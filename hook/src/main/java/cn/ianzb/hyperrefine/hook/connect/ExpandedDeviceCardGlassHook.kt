@@ -16,6 +16,7 @@ import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.WeakHashMap
 
 /** Uses the card framework's own glass renderer for shared control surfaces. */
@@ -25,24 +26,27 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
     override fun init() {
         val utils = Reflect.findClass(MATERIAL_UTILS, target.classLoader)
         val miHome = target.packageName == MiLinkLoad.SMART_HOME_PACKAGE
-        val supportsMaterial = if (miHome) null else utils.getDeclaredMethod("s", View::class.java)
-        val materialStyle = utils.getDeclaredMethod(if (miHome) "OooOo0o" else "o", Context::class.java)
-        val rendererFactory = utils.getDeclaredMethod(if (miHome) "OooOo" else "p", Context::class.java)
+        val miLinkMaterial = if (miHome) null else resolveMiLinkMaterial(utils) ?: run {
+            HookHelper.log("$tag: no supported MiLink card material API")
+            return
+        }
+        val supportsMaterial = miLinkMaterial?.supports
+        val materialStyle = miLinkMaterial?.style ?: utils.getDeclaredMethod("OooOo0o", Context::class.java)
+        val rendererFactory = miLinkMaterial?.factory ?: utils.getDeclaredMethod("OooOo", Context::class.java)
             .apply { isAccessible = true }
-        val cardMaterial = rendererFactory.returnType.getMethod(
-            if (miHome) "OooO0OO" else "b", View::class.java, Int::class.javaPrimitiveType,
+        val cardMaterial = miLinkMaterial?.render ?: rendererFactory.returnType.getMethod(
+            "OooO0OO", View::class.java, Int::class.javaPrimitiveType,
         ).apply { isAccessible = true }
         val applyGlass: (View, Int, Drawable?) -> Unit = { view, type, shape ->
             applyCardGlass(view, type, shape, supportsMaterial, materialStyle, rendererFactory, cardMaterial)
         }
-        if (miHome) {
+        if (miLinkMaterial == null) {
             val presentation = SmartHomeCardPresentation(target.classLoader)
             hookSmartHomeCardControls(applyGlass, presentation)
         } else {
-            val panelMaterial = utils.getDeclaredMethod("k", View::class.java, Int::class.javaPrimitiveType)
             val deviceCard = Reflect.findClassIfExists(DEVICE_CARD_VIEW, target.classLoader)
             val headsetCard = Reflect.findClassIfExists(HEADSET_CARD_VIEW, target.classLoader)
-            HookHelper.intercept(panelMaterial) { chain ->
+            HookHelper.intercept(miLinkMaterial.panel) { chain ->
                 val view = chain.args.getOrNull(0) as? View ?: return@intercept chain.proceed()
                 val type = chain.args.getOrNull(1) as? Int ?: return@intercept chain.proceed()
                 if (type !in 1..2 || !CcGlassKeys.isEnabled(key) || !isSharedCardControl(view, deviceCard)) {
@@ -60,8 +64,45 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
                 hookHeadsetVolumeSection(headsetCard, applyGlass)
             }
             hookHeadsetRouteRows(applyGlass)
+            HookHelper.log("$tag: MiLink card material API bound to ${miLinkMaterial.panel.name}")
             logHeadsetPreferences("MiLink UI startup")
         }
+    }
+
+    private class MiLinkMaterial(
+        val supports: Method,
+        val style: Method,
+        val factory: Method,
+        val render: Method,
+        val panel: Method,
+    )
+
+    private fun resolveMiLinkMaterial(utils: Class<*>): MiLinkMaterial? {
+        // 18.2.5 reassigned names that 18.2.4 used, so resolve each known API as a unit.
+        return resolveMiLinkMaterial(utils, "r", "n", "o", "j")
+            ?: resolveMiLinkMaterial(utils, "s", "o", "p", "k")
+    }
+
+    private fun resolveMiLinkMaterial(
+        utils: Class<*>, supportsName: String, styleName: String, factoryName: String, panelName: String,
+    ): MiLinkMaterial? {
+        val viewType = View::class.java
+        val intType = Int::class.javaPrimitiveType!!
+        fun staticMethod(name: String, vararg parameters: Class<*>): Method? =
+            Reflect.findMethodIfExists(utils, name, *parameters)?.takeIf { Modifier.isStatic(it.modifiers) }
+
+        val panel = staticMethod(panelName, viewType, intType)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return null
+        val supports = staticMethod(supportsName, viewType)
+            ?.takeIf { it.returnType == Boolean::class.javaPrimitiveType } ?: return null
+        val style = staticMethod(styleName, Context::class.java)
+            ?.takeIf { it.returnType == intType } ?: return null
+        val factory = staticMethod(factoryName, Context::class.java)
+            ?.takeUnless { it.returnType.isPrimitive } ?: return null
+        val render = runCatching { factory.returnType.getMethod("b", viewType, intType) }.getOrNull()
+            ?.takeIf { !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE } ?: return null
+        render.isAccessible = true
+        return MiLinkMaterial(supports, style, factory, render, panel)
     }
 
     private fun logHeadsetPreferences(stage: String) {
@@ -136,12 +177,8 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
 
     private fun hookHeadsetRouteRows(applyGlass: (View, Int, Drawable?) -> Unit) {
         val fragment = Reflect.findClassIfExists(HEADSET_ROUTE_FRAGMENT, target.classLoader) ?: return
-        val bind = fragment.declaredMethods.singleOrNull {
-            it.name == "a1" && it.parameterCount == 2 &&
-                it.parameterTypes[0] == View::class.java && Enum::class.java.isAssignableFrom(it.parameterTypes[1])
-        } ?: return
-        val refresh = fragment.declaredMethods.singleOrNull { it.name == "U0" && it.parameterCount == 0 }
-            ?: return
+        val newBinding = findHeadsetRouteBinding(fragment, "p1", "e1")
+        val (bind, refresh) = newBinding ?: findHeadsetRouteBinding(fragment, "a1", "U0") ?: return
         val rowsByFragment = WeakHashMap<Any, WeakHashMap<View, Int>>()
         HookHelper.hookAfter(bind) { param ->
             if (!CcGlassKeys.isEnabled(key)) return@hookAfter
@@ -166,6 +203,18 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
                 if (type == ROUTE_DEFAULT_MATERIAL) applyGlass(row, type, row.background)
             }
         }
+    }
+
+    private fun findHeadsetRouteBinding(
+        fragment: Class<*>, bindName: String, refreshName: String,
+    ): Pair<Method, Method>? {
+        val bind = fragment.declaredMethods.singleOrNull {
+            it.name == bindName && it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers) &&
+                it.parameterCount == 2 && it.parameterTypes[0] == View::class.java && it.parameterTypes[1].isEnum
+        } ?: return null
+        val refresh = Reflect.findMethodIfExists(fragment, refreshName)
+            ?.takeIf { it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers) } ?: return null
+        return bind to refresh
     }
 
     private fun hookSynergyState(applyGlass: (View, Int, Drawable?) -> Unit) {

@@ -41,7 +41,7 @@ class AppVolumeEntryHook : BaseHook() {
     /** controller → 铃声按钮布局；只在仍 attach 时复用，避免持有已销毁的面板。 */
     private val ringerCache = WeakHashMap<Any, WeakReference<View>>()
     /** parent → 上次写入的官方按钮可见性签名，避免每次音量键都重复 setVisibility。 */
-    private val officialVisibilityState = WeakHashMap<ViewGroup, Long>()
+    private val officialVisibilityState = WeakHashMap<ViewGroup, Int>()
 
     /** 滑条 → 入口；边界拖动时每帧镜像动画，不能每帧递归遍历整棵对话框。 */
     private val mirrorEntryCache = WeakHashMap<View, WeakReference<View>>()
@@ -90,17 +90,12 @@ class AppVolumeEntryHook : BaseHook() {
     @Volatile
     private var lastController: Any? = null
 
-    /** `updateExpandedH` 的参数提示；展开动画首帧 `mExpanded` 可能尚未写入。 */
-    @Volatile
-    private var expandedHint: Boolean? = null
-
     override fun init() {
         // 本 hook 同时实现「入口常显」，据实上报其生效状态。
         HookStatusReporter.markInstalled(AppVolumeKeys.ENTRY_VISIBILITY)
         HookPrefs.registerListener {
             entries.keys.toList().forEach { parent ->
                 parent.post {
-                    officialVisibilityState.remove(parent)
                     applyOfficialVisibility(parent, findDndRoot(parent))
                     lastController?.let { controller ->
                         if (controllerOwnsView(controller, parent)) {
@@ -250,7 +245,7 @@ class AppVolumeEntryHook : BaseHook() {
             Reflect.getObjectField(motion, "mNeedShowDialog") != true
         ) return
         val dialog = Reflect.getObjectField(motion, "mVolumeView") as? View ?: return
-        if (isControlCenterDialog(dialog)) return
+        if (isControlCenterDialog(dialog) || panelExpanded(dialog) != false) return
         val dnd = findDndRoot(dialog) ?: return
         val parent = dnd.parent as? ViewGroup ?: return
         val ringer = findRingerSibling(parent)
@@ -666,16 +661,20 @@ class AppVolumeEntryHook : BaseHook() {
             .forEach { method ->
                 method.isAccessible = true
                 runCatching {
+                    if (method.name == "updateExpandedH") {
+                        HookHelper.hookBefore(method) { param ->
+                            if (param.args.firstOrNull() != true) return@hookBefore
+                            val instance = param.thisObject ?: return@hookBefore
+                            val ringer = findRinger(instance) ?: return@hookBefore
+                            val parent = ringer.parent as? ViewGroup ?: return@hookBefore
+                            if (!controllerOwnsView(instance, parent)) return@hookBefore
+                            // 在官方测量二级面板前，恢复一级隐藏的共用按钮。
+                            restoreHiddenOfficialButtons(parent, findDndRoot(parent))
+                        }
+                    }
                     HookHelper.hookAfter(method) { param ->
                         param.thisObject?.let {
                             lastController = it
-                            if (method.name == "updateExpandedH") {
-                                expandedHint = param.args.getOrNull(0) as? Boolean
-                            } else if (method.name == "showVolumePanelH" || method.name == "showH") {
-                                expandedHint = false
-                            } else if (method.name == "dismissH") {
-                                expandedHint = null
-                            }
                             onController(it, method.name)
                         }
                     }
@@ -701,7 +700,6 @@ class AppVolumeEntryHook : BaseHook() {
                         if (param.args.getOrNull(0) as? Boolean != true) return@hookAfter
                         val instance = param.thisObject ?: return@hookAfter
                         lastController = instance
-                        expandedHint = false
                         hideControlCenterVolume(instance)
                     }
                 }.onFailure { HookHelper.log("$tag: hook controller CC failed", it) }
@@ -736,6 +734,17 @@ class AppVolumeEntryHook : BaseHook() {
         return false
     }
 
+    /** 二级面板显示时仍会收到物理音量键的 showH，展开状态以当前面板为准。 */
+    private fun panelExpanded(view: View, controller: Any? = lastController): Boolean? {
+        if (controller != null && controllerOwnsView(controller, view)) {
+            // 官方先写 mExpanded，再更新视图和窗口。
+            val expanded = runCatching { Reflect.getObjectField(controller, "mExpanded") as? Boolean }.getOrNull()
+            if (expanded != null) return expanded
+        }
+        val dialog = findVolumeDialog(view) ?: return null
+        return runCatching { Reflect.callMethod(dialog, "isExpanded") as? Boolean }.getOrNull()
+    }
+
     /** CC 二级面板只显示官方内容：收起模块入口、模块面板，并恢复官方按钮。 */
     private fun hideControlCenterVolume(controller: Any) {
         runCatching { AppVolumePanel.hide() }
@@ -754,10 +763,15 @@ class AppVolumeEntryHook : BaseHook() {
             null
         }) ?: findDndRoot(root) ?: return
         val parent = dnd.parent as? ViewGroup ?: return
-        officialVisibilityState.remove(parent)
+        restoreHiddenOfficialButtons(parent, dnd)
+    }
+
+    private fun restoreHiddenOfficialButtons(parent: ViewGroup, dnd: View?) {
+        val previous = officialVisibilityState.remove(parent) ?: return
+        if (previous == 0) return
         val ringer = findRingerSibling(parent)
-        applyOfficialButtonVisibility(ringer, false)
-        applyOfficialButtonVisibility(dnd, false)
+        if (hiddenButtonRoots[ringer] == true) applyOfficialButtonVisibility(ringer, false)
+        if (hiddenButtonRoots[dnd] == true) applyOfficialButtonVisibility(dnd, false)
         officialDivider(dnd, ringer)?.visibility = View.VISIBLE
         // 已经展开，只恢复按钮本体；不要按收起态重设容器高度。
         applyBothHiddenSpacing(parent, false, true)
@@ -1005,20 +1019,15 @@ class AppVolumeEntryHook : BaseHook() {
         }
         // 一级与二级复用同一组静音 / 勿扰按钮；隐藏只在收起的一级面板生效，
         // 展开后恢复按钮，避免二级菜单里的两个按钮一起消失。
-        val controller = lastController?.takeIf { controllerOwnsView(it, parent) }
-        val expanded = expandedHint ?: if (controller == null) {
-            false
-        } else {
-            (runCatching { Reflect.getObjectField(controller, "mExpanded") }
-                .getOrNull() as? Boolean) ?: false
+        if (panelExpanded(parent) != false) {
+            restoreHiddenOfficialButtons(parent, dnd)
+            return
         }
-        val hideRinger = !expanded && HookPrefs.getBoolean(AppVolumeKeys.HIDE_RINGER, false)
-        val hideDnd = !expanded && HookPrefs.getBoolean(AppVolumeKeys.HIDE_DND, false)
+        val hideRinger = HookPrefs.getBoolean(AppVolumeKeys.HIDE_RINGER, false)
+        val hideDnd = HookPrefs.getBoolean(AppVolumeKeys.HIDE_DND, false)
         // 同一 parent 上重复调用时，场景未变就不再重写官方按钮可见性 / 间距；
         // 音量键连续触发 showVolumePanelH 时这里是主要热路径。
-        var signature = if (expanded) 1L else 0L
-        if (hideRinger) signature = signature or 2L
-        if (hideDnd) signature = signature or 4L
+        val signature = (if (hideRinger) RINGER_HIDDEN else 0) or (if (hideDnd) DND_HIDDEN else 0)
         val previousSignature = officialVisibilityState[parent]
         if (previousSignature == signature) return
         val ringer = findRingerSibling(parent)
@@ -1026,9 +1035,10 @@ class AppVolumeEntryHook : BaseHook() {
         applyOfficialButtonVisibility(dnd, hideDnd)
         officialDivider(dnd, ringer)?.visibility =
             if (hideRinger || hideDnd) View.GONE else View.VISIBLE
-        applyBothHiddenSpacing(parent, hideRinger && hideDnd, expanded)
+        val bothHidden = signature == BOTH_OFFICIAL_BUTTONS_HIDDEN
+        applyBothHiddenSpacing(parent, bothHidden, false)
         officialVisibilityState[parent] = signature
-        if (!expanded && (hideRinger && hideDnd || previousSignature == 6L)) {
+        if (bothHidden || previousSignature == BOTH_OFFICIAL_BUTTONS_HIDDEN) {
             val dialog = findVolumeDialog(parent) ?: return
             runCatching {
                 Reflect.getObjectField(dialog, "mMotion")?.let { Reflect.callMethod(it, "updateShadowState") }
@@ -1092,7 +1102,7 @@ class AppVolumeEntryHook : BaseHook() {
         runCatching {
             val entryVisible = entryOf(parent)?.visibility == View.VISIBLE
             findTaggedChild(parent, TAG_DIVIDER)?.visibility =
-                if (entryVisible && !bothHidden) View.VISIBLE else View.GONE
+                if (!expanded && entryVisible && !bothHidden) View.VISIBLE else View.GONE
 
             val state = parent.parent as? View
             val outer = state?.parent as? View
@@ -1367,9 +1377,7 @@ class AppVolumeEntryHook : BaseHook() {
             hideControlCenterVolume(controller)
             return
         }
-        val expanded = expandedHint
-            ?: (runCatching { Reflect.getObjectField(controller, "mExpanded") }.getOrNull() as? Boolean
-                ?: false)
+        val expanded = panelExpanded(entry, controller) != false
         // 读后台探测快照：官方判定内部会同步调用音频服务，通话等场景单次可阻塞数秒，主线程不能直接调。
         val visibility = entryVisibility()
         val visible = !expanded &&
@@ -1414,6 +1422,7 @@ class AppVolumeEntryHook : BaseHook() {
     private fun tryAutoShow(controller: Any, entry: View, root: ViewGroup, dialog: View) {
         if (isControlCenterController(controller)) return
         if (!controllerOwnsView(controller, entry)) return
+        if (panelExpanded(dialog, controller) != false) return
         if (!canAutoShow(entry)) return
         if (AppVolumePanel.isShowing()) return
         // 入口是否可见由「入口显示方式」单独控制，自动展开不能依赖它。
@@ -1496,6 +1505,9 @@ class AppVolumeEntryHook : BaseHook() {
 
         private const val TAG_ENTRY = "tag_app_volume_entry_root"
         private const val TAG_DIVIDER = "tag_app_volume_entry_divider"
+        private const val RINGER_HIDDEN = 1
+        private const val DND_HIDDEN = 2
+        private const val BOTH_OFFICIAL_BUTTONS_HIDDEN = RINGER_HIDDEN or DND_HIDDEN
 
         /** 面板上移 / 复位动画时长。 */
         private const val SHIFT_DURATION_MS = 250L

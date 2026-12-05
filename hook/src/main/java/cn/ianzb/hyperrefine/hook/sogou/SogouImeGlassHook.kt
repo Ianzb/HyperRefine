@@ -214,7 +214,8 @@ class SogouImeGlassHook : BaseHook() {
         private val root: ViewGroup,
         private val input: ViewGroup,
         private val bottom: ViewGroup?,
-    ) : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+    ) : ViewTreeObserver.OnGlobalLayoutListener, ViewTreeObserver.OnPreDrawListener,
+        View.OnAttachStateChangeListener {
         var toolbar: View? = null
             private set
         var keys: View? = null
@@ -281,11 +282,17 @@ class SogouImeGlassHook : BaseHook() {
         }
 
         override fun onViewAttachedToWindow(view: View) {
-            view.viewTreeObserver.addOnPreDrawListener(this)
+            view.viewTreeObserver.apply {
+                addOnGlobalLayoutListener(this@Panel)
+                addOnPreDrawListener(this@Panel)
+            }
         }
 
         override fun onViewDetachedFromWindow(view: View) {
-            view.viewTreeObserver.removeOnPreDrawListener(this)
+            view.viewTreeObserver.apply {
+                removeOnGlobalLayoutListener(this@Panel)
+                removeOnPreDrawListener(this@Panel)
+            }
             updateBlur(0)
             updateCorner(0f)
             backdrop = null
@@ -295,18 +302,30 @@ class SogouImeGlassHook : BaseHook() {
             nativeBlurFailed = false
         }
 
+        override fun onGlobalLayout() {
+            // 仅在启动模糊时提前处理，其余布局更新走统一的绘制前回调。
+            if (!blurActive && !nativeBlurFailed && options.blurDp > 0f) updatePanel()
+        }
+
         override fun onPreDraw(): Boolean {
+            val wasBlurActive = blurActive
+            updatePanel()
+            // 新注册的原生模糊监听赶不上本轮 pre-draw。推迟绘制一帧，让模糊与透明底同时提交。
+            return wasBlurActive || !blurActive
+        }
+
+        private fun updatePanel() {
             if (options == Options.Disabled || !input.isShown) {
                 updateCorner(0f)
                 updateBlur(0)
-                return true
+                return
             }
             val bar = findVisible(root) { it.javaClass.name == TOOLBAR_CLASS }
             val keyboard = findVisible(root) { it.javaClass.name == KEYBOARD_CLASS }
             if (bar == null || keyboard == null || !resolveRegion(bar, keyboard)) {
                 updateCorner(0f)
                 updateBlur(0)
-                return true
+                return
             }
             toolbar = bar
             keys = keyboard
@@ -317,7 +336,6 @@ class SogouImeGlassHook : BaseHook() {
                 (options.blurDp * density).roundToInt().coerceIn(0, 400)
             } else 0
             updateBlur(radius)
-            return true
         }
 
         private fun resolveRegion(bar: View, keyboard: View): Boolean {

@@ -18,10 +18,49 @@ abstract class BundleChangelog : DefaultTask() {
 }
 
 androidComponents.onVariants { variant ->
-    val bundleChangelog = tasks.register<BundleChangelog>("bundle${variant.name.replaceFirstChar { it.uppercaseChar() }}Changelog") {
+    val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val bundleChangelog = tasks.register<BundleChangelog>("bundle${variantName}Changelog") {
         changelog.set(rootProject.layout.projectDirectory.file("changelog.md"))
     }
     variant.sources.assets?.addGeneratedSourceDirectory(bundleChangelog, BundleChangelog::assets)
+    val projectDirectory = rootProject.layout.projectDirectory
+    val licenseAssets = layout.buildDirectory.dir("generated/license-assets/${variant.name}")
+    val bundleLicenses = tasks.register<BundleLicenses>("bundle${variantName}Licenses") {
+        projectLicense.set(projectDirectory.file("LICENSE"))
+        notice.set(projectDirectory.file("NOTICE.md"))
+        licenseTexts.set(projectDirectory.dir("LICENSES"))
+        assets.set(licenseAssets)
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(bundleLicenses, BundleLicenses::assets)
+}
+
+abstract class BundleLicenses : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val projectLicense: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val notice: RegularFileProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val licenseTexts: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @get:Inject
+    protected abstract val fileSystem: FileSystemOperations
+
+    @TaskAction
+    fun copyLicenses() {
+        fileSystem.sync {
+            into(assets.dir("licenses"))
+            from(projectLicense, notice)
+            from(licenseTexts)
+        }
+    }
 }
 
 android {

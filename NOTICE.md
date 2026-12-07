@@ -1,0 +1,27 @@
+# HyperRefine 许可与第三方声明
+
+项目代码的默认许可为 [`AGPL-3.0-only`](LICENSE)。文件头或下表中的第三方组件继续适用各自的原始授权。许可证全文末尾的示例声明只用于说明如何授权新作品。
+
+## 其他许可适用范围
+
+| 范围 | 授权与来源 |
+| --- | --- |
+| Gradle Wrapper | [Apache-2.0](LICENSES/Apache-2.0.txt)，Gradle 构建工具，随源码分发 |
+| 源自 miuix 的界面组件 | [Apache-2.0](LICENSES/Apache-2.0.txt)，Copyright 2026, compose-miuix-ui contributors；适用文件保留 SPDX 与原始署名 |
+| 移植自 HyperConnectToolkit 的设备互联逻辑 | [Apache-2.0](LICENSES/Apache-2.0.txt)，[上游项目](https://github.com/silverpoetry/HyperConnectToolkit)，适用文件在 `hook/connect` 下以移植注释标记 |
+| 顶栏渐变中的 HyperBackground 实现 | [MIT](LICENSES/MIT-HyperBackground.txt)，修改与来源见 `TopBarGradientHook.kt` |
+| XiaomiHelper / HyperHelper 状态栏预览资源 | [GPL v3 全文](LICENSES/GPL-3.0.txt)，来源与文件清单见[资源说明](docs/features/THIRD_PARTY_ICONS.md)。上游未在已核对的资源文件中明确授予后续版本选择权 |
+| `hook/src/main/rust/nativehook` | [LGPL-3.0-only](LICENSES/LGPL-3.0-only.txt)，与 [GPL v3 全文](LICENSES/GPL-3.0.txt)一并提供 |
+| DexKit 2.3.0 | `Core/` 适用[上游 LGPL v3 声明](LICENSES/DexKit-Core.txt)，其他目录适用 [Apache-2.0](LICENSES/Apache-2.0.txt)。[上游版本及源码](https://github.com/LuckyPray/DexKit/tree/2.3.0) |
+| commonmark-java | [BSD-2-Clause 及原作者署名](LICENSES/BSD-2-Clause-commonmark.txt) |
+| Miuix、Kotlin、Kotlin Coroutines、AndroidX、libxposed API / Service | [Apache-2.0](LICENSES/Apache-2.0.txt)。依赖版本以 Gradle 解析结果为准 |
+
+## 版本与分发
+
+- `-only` 表示使用指定版本。`-or-later` 表示原权利人允许使用指定版本或任何后续版本。应保留上游原本的授权范围。
+- GNU 许可证正文最后的应用示例、GitHub 的简写标签和 Maven POM 都可能缺少实际的版本选择条款。优先核对具体文件和该版发行物的授权声明。无充分证据时，记录已确认的版本及来源，不推断额外授权。
+- AGPL v3 §13 和 GPL v3 §13 允许组合符合条件的作品。各部分保留各自条款。[GitHub 发布附件](https://github.com/Ianzb/HyperRefine/releases)提供每个 APK 的对应项目源码。二次分发须按实际构建版本提供对应源码并附许可及原始声明。
+- 原生库的构建和替换方式见[原生 Hook 构建文档](docs/NATIVE_HOOK.md)。若使用修改版 DexKit，可从对应上游版本构建替代 AAR，用它替换 Gradle 中的 DexKit 依赖，再按 [README](README.md) 自行构建、签名和安装 APK。
+- 仅借鉴思路的项目在应用内单独致谢。混合授权、例外条款与重新分发义务以对应源码所附声明为准。
+
+官方说明：[SPDX 版本限定标识](https://spdx.org/licenses/AGPL-3.0-only.html)、[后续版本授权标识](https://spdx.org/licenses/AGPL-3.0-or-later.html)。

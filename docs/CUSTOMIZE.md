@@ -26,7 +26,7 @@
 | 版权 | `strings.xml` → `copyright` |                                                     |
 | **Based on 标注** | `strings.xml` → `about_based_on` | 应用内「关于」页保留 `Based on MiuixGuiTemplate <版本号>` 并更新为所依据的脚手架版本（README 无需标注） |
 | 参考与致谢 | 应用内 `LicensePage.kt` → `licenses_section_refs` | 保留对参考项目的致谢（可增不可删），文档不展开具体借鉴说明 |
-| 开源协议 | 根目录 `LICENSE`、`README.md`「许可证」、`strings.xml` → `license_agpl*` | **须保持 AGPL-3.0（与 GPL-3.0 兼容）**，见第 11 节            |
+| 开源协议 | 根目录 `LICENSE`、`NOTICE.md`、`LICENSES/` | 项目默认 AGPL-3.0-only，第三方保留原始授权，见第 11 节 |
 | 许可证列表 | `ui/screen/about/LicensePage.kt` → `licenseSections` | 增删依赖库                                               |
 | 模块元数据 | `hook/src/main/resources/META-INF/xposed/{module.prop,scope.list,java_init.list}` |                                                     |
 | Hook 目标 | `hook/.../base/HookEntryRegistry.kt`、`BaseLoad` 子类 |                                                     |
@@ -367,7 +367,7 @@ HookOptionsPage(
 
 ## 11. 开源协议与致谢（必读）
 
-本模板以 AGPL-3.0 授权，同时包含 Apache-2.0 许可的第三方代码（自 [miuix](https://github.com/compose-miuix-ui/miuix) 等引入的文件保留其原始版权与 SPDX 声明），并引用了 LGPL/Apache 双许可的 [DexKit](https://github.com/LuckyPray/DexKit)。按 AGPL-3.0 的传染性要求，**本仓库及其衍生作品须以 AGPL-3.0（与 GPL-3.0 兼容，见 AGPL-3.0 §13）整体授权公开**。
+本项目代码默认采用 AGPL-3.0-only。第三方文件保留原有版权、许可证和版本选择条款。DexKit 的 Core 适用 LGPL v3，Java 与 Android 部分适用 Apache-2.0。组合 GPL v3 与 AGPL v3 内容时，按各自 §13 处理。各文件的来源、许可证文本及分发说明见 [NOTICE.md](../NOTICE.md)。
 
 ### 11.1 参考与致谢
 

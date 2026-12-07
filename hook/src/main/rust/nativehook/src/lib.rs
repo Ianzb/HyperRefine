@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0
+// SPDX-License-Identifier: LGPL-3.0-only
 //! nativehook —— 天气高级外观解锁（原生 Hook）。
 //!
 //! 天气（`com.miui.weather2`）为 Flutter + Rust 应用。经逆向确认，平板被降级的两处

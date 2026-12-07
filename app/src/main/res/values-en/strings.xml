@@ -509,10 +509,14 @@
     <string name="about_telegram_summary">https://t.me/HyperRefine</string>
     <string name="about_dependencies">Third Party Licenses &amp; Credits</string>
     <string name="about_based_on">Based on MiuixGuiTemplate 0.8.3</string>
-    <string name="license_agpl">GNU AGPL v3.0</string>
+    <string name="license_agpl">AGPL-3.0-only</string>
     <string name="license_agpl_summary">View full license text</string>
     <string name="third_party_licenses_title">Third Party Licenses &amp; Credits</string>
-    <string name="licenses_header">This app uses or draws on the following open-source projects. Thanks to all authors and contributors.</string>
+    <string name="licenses_header">HyperRefine code defaults to AGPL-3.0-only. Third-party code, assets, and dependencies retain their respective licenses.</string>
+    <string name="licenses_documents">Notices and license texts</string>
+    <string name="licenses_notice">Project license and third-party notices</string>
+    <string name="licenses_corresponding_source">Corresponding source for releases</string>
+    <string name="licenses_read_failed">Could not read the license text.</string>
     <string name="licenses_section_core">Core</string>
     <string name="licenses_section_ui">UI</string>
     <string name="licenses_section_androidx">AndroidX</string>

@@ -510,10 +510,14 @@
     <string name="about_telegram_summary">https://t.me/HyperRefine</string>
     <string name="about_dependencies">第三方许可证与致谢</string>
     <string name="about_based_on">Based on MiuixGuiTemplate 0.8.3</string>
-    <string name="license_agpl">GNU AGPL v3.0</string>
+    <string name="license_agpl">AGPL-3.0-only</string>
     <string name="license_agpl_summary">查看完整协议文本</string>
     <string name="third_party_licenses_title">第三方许可证与致谢</string>
-    <string name="licenses_header">本应用使用或参考了以下开源项目及参考项目，谨向所有作者与贡献者致谢。</string>
+    <string name="licenses_header">HyperRefine 项目代码默认采用 AGPL-3.0-only。第三方代码、资源和依赖保留各自的授权。</string>
+    <string name="licenses_documents">声明与许可全文</string>
+    <string name="licenses_notice">项目许可与第三方声明</string>
+    <string name="licenses_corresponding_source">发布版本的对应源码</string>
+    <string name="licenses_read_failed">无法读取许可文本。</string>
     <string name="licenses_section_core">核心</string>
     <string name="licenses_section_ui">界面</string>
     <string name="licenses_section_androidx">AndroidX</string>

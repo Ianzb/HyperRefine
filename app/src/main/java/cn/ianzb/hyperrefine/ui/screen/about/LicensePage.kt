@@ -1,29 +1,56 @@
 package cn.ianzb.hyperrefine.ui.screen.about
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.ianzb.hyperrefine.R
-import cn.ianzb.hyperrefine.ui.component.AppSectionCard
+import cn.ianzb.hyperrefine.ui.component.AppDialog
+import cn.ianzb.hyperrefine.ui.component.AppDialogButton
+import cn.ianzb.hyperrefine.ui.component.AppDialogButtonRow
 import cn.ianzb.hyperrefine.ui.component.AppLazyPage
 import cn.ianzb.hyperrefine.ui.component.AppSectionCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import cn.ianzb.hyperrefine.ui.component.AppArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
 /** 单个第三方库信息。 */
-data class LibraryInfo(
+private data class LibraryInfo(
     val name: String,
     val version: String,
     val license: String,
     val website: String,
+)
+
+private val licenseDocuments = linkedMapOf(
+    "HyperRefine · AGPL-3.0-only" to "LICENSE",
+    "Apache-2.0" to "Apache-2.0.txt",
+    "GNU GPL v3" to "GPL-3.0.txt",
+    "nativehook · LGPL-3.0-only" to "LGPL-3.0-only.txt",
+    "DexKit Core · LGPL v3" to "DexKit-Core.txt",
+    "HyperBackground · MIT" to "MIT-HyperBackground.txt",
+    "commonmark-java · BSD-2-Clause" to "BSD-2-Clause-commonmark.txt",
 )
 
 /** 第三方库分组。 */
@@ -36,7 +63,7 @@ private val licenseSections: List<LicenseSection> = listOf(
     LicenseSection(
         titleRes = R.string.licenses_section_core,
         libraries = listOf(
-            LibraryInfo("Kotlin", "2.4.20", "Apache-2.0", "https://kotlinlang.org/"),
+            LibraryInfo("Kotlin", "", "Apache-2.0", "https://kotlinlang.org/"),
             LibraryInfo(
                 "Kotlin Coroutines",
                 "-",
@@ -85,7 +112,7 @@ private val licenseSections: List<LicenseSection> = listOf(
         libraries = listOf(
             LibraryInfo(
                 "AndroidX Core KTX",
-                "1.19.0",
+                "1.19.1",
                 "Apache-2.0",
                 "https://developer.android.com/jetpack/androidx/releases/core",
             ),
@@ -109,7 +136,7 @@ private val licenseSections: List<LicenseSection> = listOf(
             LibraryInfo(
                 "libxposed API",
                 "102.0.0",
-                "Apache-2.0",
+                "Apache-2.0 · compileOnly",
                 "https://github.com/libxposed/api",
             ),
             LibraryInfo(
@@ -120,9 +147,9 @@ private val licenseSections: List<LicenseSection> = listOf(
             ),
             LibraryInfo(
                 "DexKit",
-                "2.2.0",
-                "LGPL-3.0 / Apache-2.0",
-                "https://github.com/LuckyPray/DexKit",
+                "2.3.0",
+                "Core: LGPL v3 · Java/Android: Apache-2.0",
+                "https://github.com/LuckyPray/DexKit/tree/2.3.0",
             ),
         ),
     ),
@@ -222,6 +249,9 @@ fun LicensePageContent(
     onBack: () -> Unit,
     isBlurEnabled: Boolean = true,
 ) {
+    val uriHandler = LocalUriHandler.current
+    val noticeTitle = stringResource(R.string.licenses_notice)
+    var selectedDocument by rememberSaveable { mutableStateOf<String?>(null) }
     AppLazyPage(
         title = stringResource(R.string.third_party_licenses_title),
         isBlurEnabled = isBlurEnabled,
@@ -239,6 +269,25 @@ fun LicensePageContent(
             )
         }
 
+        item(key = "license_documents_title") {
+            SmallTitle(text = stringResource(R.string.licenses_documents))
+        }
+        item(key = "license_documents") {
+            AppSectionCard {
+                AppArrowPreference(
+                    title = noticeTitle,
+                    onClick = { selectedDocument = "NOTICE.md" },
+                )
+                AppArrowPreference(
+                    title = stringResource(R.string.licenses_corresponding_source),
+                    onClick = { uriHandler.openUri("https://github.com/Ianzb/HyperRefine/releases") },
+                )
+                licenseDocuments.forEach { (title, filename) ->
+                    AppArrowPreference(title = title, onClick = { selectedDocument = filename })
+                }
+            }
+        }
+
         licenseSections.forEach { section ->
             item(key = "section_${section.titleRes}") {
                 SmallTitle(text = stringResource(section.titleRes))
@@ -247,22 +296,58 @@ fun LicensePageContent(
                 items = section.libraries,
                 key = { "${section.titleRes}_${it.name}" },
             ) { library ->
-                val uriHandler = LocalUriHandler.current
                 AppSectionCard {
-                    AppArrowPreference(
-                        title = library.name,
-                        summary = buildString {
-                            if (library.version.isNotBlank() && library.version != "-") {
-                                append("v").append(library.version).append(" · ")
-                            }
-                            append(library.license)
-                        },
-                        onClick = {
+                    val summary = buildString {
+                        if (library.version.isNotBlank() && library.version != "-") {
+                            append("v").append(library.version).append(" · ")
+                        }
+                        append(library.license)
+                    }
+                    if (library.website.isBlank()) {
+                        BasicComponent(title = library.name, summary = summary)
+                    } else {
+                        AppArrowPreference(title = library.name, summary = summary, onClick = {
                             uriHandler.openUri(library.website)
-                        },
-                    )
+                        })
+                    }
                 }
             }
+        }
+    }
+    selectedDocument?.let { filename ->
+        val title = licenseDocuments.entries.firstOrNull { it.value == filename }?.key ?: noticeTitle
+        key(filename) {
+            LicenseDocumentDialog(title, filename) { selectedDocument = null }
+        }
+    }
+}
+
+@Composable
+private fun LicenseDocumentDialog(title: String, filename: String, onDismiss: () -> Unit) {
+    val assets = LocalContext.current.assets
+    val errorMessage = stringResource(R.string.licenses_read_failed)
+    val text by produceState(initialValue = "", filename, errorMessage) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                assets.open("licenses/$filename").bufferedReader().use { it.readText() }
+            } catch (_: IOException) {
+                errorMessage
+            }
+        }
+    }
+    AppDialog(show = true, title = title, onDismissRequest = onDismiss) {
+        SelectionContainer(
+            modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+        ) {
+            MiuixText(text = text)
+        }
+        AppDialogButtonRow {
+            AppDialogButton(
+                text = stringResource(android.R.string.ok),
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+                primary = true,
+            )
         }
     }
 }

@@ -186,6 +186,8 @@ HyperRefine 基于个人 Android 模块开发脚手架 MiuixGuiTemplate 创建�
 
 # 许可证
 
-本项目以 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）开源。
+项目代码默认以 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.0-only`）授权。含有单独许可标记的文件和第三方组件遵循其各自的声明。
 
-本仓库同时包含 Apache-2.0 许可的第三方代码（自 [miuix](https://github.com/compose-miuix-ui/miuix) 等引入的文件保留其原始版权与许可声明）。AGPL-3.0 与 GPL-3.0 兼容（AGPL-3.0 §13）：参考或移植 GPL-3.0 项目（如 [SoundMan](https://github.com/killerprojecte/SoundMan)）时，本项目整体以 AGPL-3.0 授权分发；衍生作品须以 AGPL-3.0 授权公开，并保留应用内“参考与致谢”。
+第三方代码、资源和依赖的授权范围及来源见[第三方声明](NOTICE.md)。组合使用 GPL v3 与 AGPL v3 代码时，按各自 §13 处理，各部分继续适用原许可证。
+
+APK 附带许可与第三方声明，可在「关于 → 第三方许可证与致谢」查看。GitHub 发布附件中的 `*_source.tar.gz` 对应同次构建的 APK。

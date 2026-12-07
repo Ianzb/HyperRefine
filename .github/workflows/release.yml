@@ -93,6 +93,14 @@ jobs:
           }
         shell: pwsh
 
+      - name: 打包对应源码
+        env:
+          RELEASE_VERSION: ${{ steps.update_version.outputs.final_version }}
+        run: |
+          git ls-files -z | tar --create --gzip \
+            --file="${PROGRAM_NAME}_${RELEASE_VERSION}_source.tar.gz" \
+            --null --verbatim-files-from --files-from=-
+
       - name: 构建 Release APK (arm64-v8a)
         run: |
           chmod +x gradlew
@@ -144,12 +152,15 @@ jobs:
           $version = "${{ steps.update_version.outputs.final_version }}"
           $versionWithoutPrefix = $version -replace "^v", ""
           $notesPath = "release-notes.md"
+          $sourceNote = "### 对应源码`n下载本发布附件中的 ``${{ env.PROGRAM_NAME }}_${version}_source.tar.gz``。许可与第三方声明随源码和 APK 提供。"
           $fallbackNotes = @"
           ## ${{ env.PROGRAM_NAME }} $version
 
           ### 下载
           - **APK**: `${{ env.PROGRAM_NAME }}_$version.apk`
           - **架构**: arm64-v8a
+
+          $sourceNote
           "@
 
           $changelogPath = @("changelog.md", "docs/changelog.md", "docs/CHANGELOG.md") |
@@ -203,6 +214,8 @@ jobs:
 
           if ([string]::IsNullOrWhiteSpace($releaseNotes)) {
             $releaseNotes = $fallbackNotes.Trim()
+          } else {
+            $releaseNotes += "`n`n$sourceNote"
           }
 
           $releaseNotes | Set-Content -Path $notesPath -Encoding utf8
@@ -215,7 +228,9 @@ jobs:
         with:
           name: ${{ steps.update_version.outputs.final_version }}
           tag_name: ${{ steps.update_version.outputs.final_version }}
-          files: ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk
+          files: |
+            ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk
+            ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}_source.tar.gz
           body_path: ${{ steps.notes.outputs.notes_path }}
           token: ${{ secrets.GITHUB_TOKEN }}
           draft: false
@@ -225,7 +240,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}
-          path: ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk
+          path: |
+            ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk
+            ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}_source.tar.gz
           retention-days: 30
 
       - name: 上传到Telegram

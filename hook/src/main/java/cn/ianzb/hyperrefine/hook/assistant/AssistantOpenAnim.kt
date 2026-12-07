@@ -1,16 +1,20 @@
 package cn.ianzb.hyperrefine.hook.assistant
 
 import android.app.ActivityOptions
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 负一屏「打开应用动画」支持：记录点击源、解析 `miuix.transition.ActivityOptionsHelper`
@@ -18,23 +22,12 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * 思路参考 HyperAssistant（未开源，独立实现）：点按负一屏上的微件 / 应用图标时记下源视图，
  * 随后的 `startActivity`（2.5 秒内）先尝试用系统自带的 `ActivityOptionsHelper` 工厂构造
- * HyperViewScale 打开动画（不可用依次回退 Rounded → ScaleUp），由调用方带着 options 重新
- * 发起启动；MIUI 可能拒绝含特定键的 options，因此按固定顺序逐级剥离后重试。所有工厂都不可用
- * 时放行原始启动（应用照常打开，只是没有动画）。
+ * HyperViewScale 打开动画，不可用时回退圆角缩放。调用方将动画参数交给原有启动调用。
  */
 internal object AssistantOpenAnim {
 
     /** 记源后 2.5s 内的首次 startActivity 视为由这次点击触发。 */
     private const val ARM_WINDOW_MS = 2500L
-
-    /** MIUI 可能拒绝的 options 键：按此顺序逐级剥离重试。 */
-    val dropOrder: List<String> = listOf(
-        "android:activity.animAbortListener",
-        "miui:activity.options.injector",
-        "key_miui_config_flag",
-        "android.activity.splashScreenStyle",
-        "android:activity.view.name",
-    )
 
     @Volatile
     private var appLoader: ClassLoader? = null
@@ -54,11 +47,8 @@ internal object AssistantOpenAnim {
     @Volatile
     private var makeCapture: Method? = null
 
-    @Volatile
-    private var sourceView: View? = null
-
-    @Volatile
-    private var armedAtMs = 0L
+    private class ClickSource(val view: WeakReference<View>, val at: Long)
+    private val clickSource = AtomicReference<ClickSource?>()
 
     private val armLog = AtomicInteger(0)
     private val failLog = AtomicInteger(0)
@@ -125,44 +115,65 @@ internal object AssistantOpenAnim {
     }
 
     fun arm(view: View?, by: String) {
-        if (view == null) return
-        sourceView = view
-        armedAtMs = SystemClock.uptimeMillis()
+        if (view?.isAttachedToWindow != true || !view.isShown) return
+        clickSource.set(ClickSource(WeakReference(view), SystemClock.uptimeMillis()))
         if (armLog.getAndIncrement() < 20) {
             HookHelper.log("AssistantOpenAnim: armed by $by (${view.javaClass.simpleName} ${view.width}x${view.height})")
         }
     }
 
-    fun isArmed(): Boolean {
-        sourceView ?: return false
-        return SystemClock.uptimeMillis() - armedAtMs < ARM_WINDOW_MS
+    fun consumeArmed(): View? {
+        val source = clickSource.getAndSet(null) ?: return null
+        if (SystemClock.uptimeMillis() - source.at >= ARM_WINDOW_MS) return null
+        return source.view.get()?.takeIf { it.isAttachedToWindow && it.isShown }
     }
 
-    fun consumeArmed(): View? {
-        if (!isArmed()) return null
-        val view = sourceView
-        sourceView = null
-        armedAtMs = 0L
-        return view
+    fun cancelArmed(view: View) {
+        val source = clickSource.get() ?: return
+        if (source.view.get() === view) clickSource.compareAndSet(source, null)
     }
 
     /** 构造动画 options bundle；工厂不可用时返回 null（调用方放行原始启动）。 */
-    fun rawOptionsBundle(view: View): Bundle? {
+    fun rawOptionsBundle(view: View, intent: Intent): Bundle? {
         resolve()
-        val location = IntArray(2)
-        var width = 0
-        var height = 0
-        runCatching {
-            view.getLocationOnScreen(location)
-            width = view.width
+        val taskLaunch = (intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0
+        if (Build.VERSION.SDK_INT >= 37 && taskLaunch) {
+            // 整任务动画由 Shell 控制。传原生 SCALE_UP 及来源坐标，让系统决定是否使用。
+            return taskLaunchOptions(view, intent)
         }
-        runCatching { height = view.height }
-        invokeOptions(makeHyperScale, view)?.let { return it.toBundle() }
-        val rect = Rect(location[0], location[1], location[0] + width, location[1] + height)
-        invokeOptions(makeRounded, view, rect, width, height)?.let { return it.toBundle() }
-        invokeOptions(makeScaleUp, view, rect, width, height, 0)?.let { return it.toBundle() }
+        invokeOptions(makeHyperScale, view)?.toBundle()?.let { options ->
+            if (Build.VERSION.SDK_INT < 37) return options
+            val manager = AssistantHvsSupport.implInstance(appLoader)
+            val prepared = runCatching {
+                manager?.let {
+                    Reflect.callMethod(it, "startActivity", null, view.context, options, intent) as? Bundle
+                }
+            }.getOrNull()
+            if (prepared?.containsKey(REMOTE_TRANSITION) == true) return prepared
+        }
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0) return null
+        // 两个工厂会从视图快照内裁切，因此这里传视图局部坐标。
+        val rect = Rect(0, 0, width, height)
+        val radius = minOf(width, height) / 5
+        invokeOptions(makeRounded, view, rect, radius, 0)?.let { return it.toBundle() }
+        invokeOptions(makeScaleUp, view, rect, radius, 0, 102)?.let { return it.toBundle() }
         logFail("no factory produced a usable ActivityOptions")
         return null
+    }
+
+    private fun taskLaunchOptions(view: View, intent: Intent): Bundle? {
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0) return null
+        val options = frameworkScaleUpBundle(view) ?: return null
+        if (intent.sourceBounds == null) {
+            val location = IntArray(2)
+            view.getLocationOnScreen(location)
+            intent.sourceBounds = Rect(location[0], location[1], location[0] + width, location[1] + height)
+        }
+        return options
     }
 
     /** 框架自带的最小缩放动画（最终兜底；与本模块效果无关，只保证有过渡）。 */
@@ -202,4 +213,5 @@ internal object AssistantOpenAnim {
     }
 
     private const val HELPER = "miuix.transition.ActivityOptionsHelper"
+    const val REMOTE_TRANSITION = "android:activity.remoteTransition"
 }

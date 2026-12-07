@@ -3,8 +3,8 @@ package cn.ianzb.hyperrefine.hook.assistant
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import android.view.View
 
 /**
  * 负一屏上滑返回：合并动画强制反向。
@@ -24,7 +24,7 @@ class AssistantForceReverseHook : BaseHook() {
 
     override val key: String = AssistantKeys.FORCE_REVERSE_MERGE
 
-    private val armed = AtomicBoolean(false)
+    private val reverseDuringMerge = ThreadLocal<Boolean>()
     private val logCount = AtomicInteger(0)
 
     override fun init() {
@@ -35,42 +35,48 @@ class AssistantForceReverseHook : BaseHook() {
     private fun install(loader: ClassLoader?): Boolean {
         val transition = AssistantHvsSupport.findClass(HVS_REMOTE_TRANSITION, loader) ?: return false
         val impl = AssistantHvsSupport.findClass(HVS_ANIMATION_IMPL, loader) ?: return false
-        if (transition.declaredMethods.none { it.name == "handleMergeAnimation" }) return false
-        if (impl.declaredMethods.none { it.name == "reverseAnimationWhenMerge" }) return false
+        val merge = transition.declaredMethods.singleOrNull {
+            it.name == "handleMergeAnimation" && it.parameterCount == 4 &&
+                it.parameterTypes[0].name == "android.window.TransitionInfo"
+        } ?: return false
+        val reverse = impl.declaredMethods.singleOrNull {
+            it.name == "reverseAnimationWhenMerge" && it.parameterCount == 5 &&
+                it.parameterTypes[1] == Boolean::class.javaPrimitiveType && it.parameterTypes[3] == View::class.java
+        } ?: return false
 
-        HookHelper.hookAllMethods(transition, "handleMergeAnimation") { param ->
-            val type = transitionType(param.args)
-            val openScene = param.thisObject?.let { self ->
+        HookHelper.intercept(merge) { chain ->
+            val info = chain.args.firstOrNull()
+            val type = info?.let { runCatching { Reflect.callMethod(it, "getType") as? Int }.getOrNull() }
+            val openScene = chain.thisObject?.let { self ->
                 runCatching { Reflect.getObjectField(self, "mOpenScene") as? Boolean }.getOrNull()
-            } ?: false
-            if (type == "1021" && openScene) {
-                if (armed.compareAndSet(false, true) && logCount.getAndIncrement() < 10) {
-                    HookHelper.log("$tag: armed on merge (type=1021, mOpenScene=true)")
-                }
-            } else {
-                armed.set(false)
+            } == true
+            val previous = reverseDuringMerge.get()
+            reverseDuringMerge.set(type == 1021 && openScene)
+            try {
+                chain.proceed()
+            } finally {
+                if (previous == null) reverseDuringMerge.remove() else reverseDuringMerge.set(previous)
             }
         }
-        HookHelper.hookAllMethods(impl, "reverseAnimationWhenMerge") { param ->
-            if (!armed.getAndSet(false)) return@hookAllMethods
-            if (param.args.size > 1 && param.args[1] is Boolean) {
-                param.setArg(1, true)
-                if (logCount.getAndIncrement() < 20) {
-                    HookHelper.log("$tag: reverseToStart -> true")
-                }
+        HookHelper.intercept(reverse) { chain ->
+            val source = chain.args.getOrNull(3) as? View
+            val forceReverse = source != null && reverseDuringMerge.get() == true
+            val result = if (forceReverse && chain.args[1] != true) {
+                val args = chain.args.toTypedArray()
+                args[1] = true
+                chain.proceed(args)
+            } else {
+                chain.proceed()
             }
+            if (result == true && source != null) {
+                source.post { AssistantReturnFlight.onNativeReverse(source) }
+            }
+            if (forceReverse && logCount.getAndIncrement() < 10) {
+                HookHelper.log("$tag: native merge reversed=${result == true}")
+            }
+            result
         }
         return true
-    }
-
-    /** 从回调实参里找 `...TransitionInfo` 并取其 `getType()` 字符串（如 "1021"）。 */
-    private fun transitionType(args: List<Any?>): String? {
-        for (arg in args) {
-            val value = arg ?: continue
-            if (!value.javaClass.name.endsWith("TransitionInfo")) continue
-            return runCatching { Reflect.callMethod(value, "getType")?.toString() }.getOrNull()
-        }
-        return null
     }
 
     private companion object {

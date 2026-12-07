@@ -45,13 +45,15 @@ class AssistantLoad : BaseLoad() {
                     AssistantMaskBufferHook(),
                     HookPrefs.getBoolean(AssistantKeys.MASK_BUFFER, false),
                 )
+                val openAnimation = HookPrefs.getBoolean(AssistantKeys.OPEN_ANIM, false)
+                val returnAnimation = HookPrefs.getBoolean(AssistantKeys.RETURN_FLIGHT, false)
                 initHook(
-                    AssistantOpenAnimHook(),
-                    HookPrefs.getBoolean(AssistantKeys.OPEN_ANIM, false),
+                    AssistantOpenAnimHook(openAnimation),
+                    openAnimation || returnAnimation,
                 )
                 initHook(
                     AssistantReturnFlightHook(),
-                    HookPrefs.getBoolean(AssistantKeys.RETURN_FLIGHT, false),
+                    returnAnimation,
                 )
             }
         }

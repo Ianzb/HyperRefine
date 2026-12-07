@@ -45,12 +45,12 @@ class HostBindingRepair private constructor(
             val statusValue = bindStatusMethod.invoke(bindResult)
             val status = (statusValue as? Number)?.toInt() ?: return false
             if (status != SUCCESS) return false
-            overrideMethod.invoke(
-                multiplatformProcessor,
-                hostId,
-                true,
-                compatibilityMethod.invoke(bindResult),
-            )
+            val compatibility = compatibilityMethod.invoke(bindResult)
+            if (overrideMethod.parameterCount == 4) {
+                overrideMethod.invoke(multiplatformProcessor, hostId, true, compatibility, status)
+            } else {
+                overrideMethod.invoke(multiplatformProcessor, hostId, true, compatibility)
+            }
             boundResultField.setBoolean(proxy, true)
             startDiscoveryMethod.invoke(proxy)
         }
@@ -86,13 +86,16 @@ class HostBindingRepair private constructor(
 
             val processor = field(processorClass, "INSTANCE").get(null)
                 ?: throw NoSuchFieldException("$MULTIPLATFORM_PROCESSOR.INSTANCE")
-            val overrideMethod = method(
-                processorClass,
-                "override",
+            val overrideParameters = arrayOf(
                 String::class.java,
                 Boolean::class.java,
                 compatibilityExtraClass,
             )
+            val overrideMethod = try {
+                method(processorClass, "override", *overrideParameters, Int::class.javaPrimitiveType!!)
+            } catch (_: NoSuchMethodException) {
+                method(processorClass, "override", *overrideParameters)
+            }
 
             return HostBindingRepair(
                 headsetDiscoveriesField,

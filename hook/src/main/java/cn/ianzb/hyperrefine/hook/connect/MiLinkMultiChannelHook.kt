@@ -50,7 +50,7 @@ class MiLinkMultiChannelHook : BaseHook() {
                 try {
                     if (bindings.hostBinding.bind(hostId)) {
                         HookHelper.log("$tag: MiLink official Host bind completed: $hostId")
-                        HostBindingRepair.SUCCESS
+                        chain.proceed()
                     } else {
                         result
                     }

@@ -1,6 +1,7 @@
 package cn.ianzb.hyperrefine.hook.connect
 
 import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import cn.ianzb.hyperrefine.hook.miuix.TopBarGradientHook
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
@@ -12,9 +13,8 @@ import cn.ianzb.hyperrefine.hook.xposed.Reflect
  * 故**常驻模糊**（[alwaysBlur]）。
  *
  * 另外，小米互联内置 MIUIX 的「自带渐变遮罩」不止在 `ActionBarContainer` 里画：
- * - `ActionBarContainer` 把遮罩拆成 `J()`/`K()`/`M()` 多个内部方法绘制；
- * - `ActionBarOverlayLayout.dispatchDraw` 还会在其子 View 之上再画一层顶部渐变
- *   （`P` content-header 背景 drawable + `X5` 驱动的 `p5` 线性渐变），这层会盖在模糊之上。
+ * - `ActionBarContainer` 分别绘制主背景和渐变遮罩；
+ * - `ActionBarOverlayLayout.dispatchDraw` 另外绘制内容区顶部背景和渐变。
  *
  * 因此这里在启用时把这几处一并抑制，顶栏只剩我们加的模糊。
  */
@@ -25,14 +25,25 @@ class CirculateWorldTopBarGradientHook : TopBarGradientHook() {
     override fun init() {
         super.init()
         val loader = target.classLoader ?: return
-        suppressBarContainerMask(loader)
-        suppressOverlayContentMask(loader)
+        val overlay = Reflect.findClassIfExists(OVERLAY_LAYOUT, loader) ?: return
+        for (layout in listOf(
+            MaskLayout("q", "p1", listOf("O", "R")),
+            MaskLayout("P", "X5", listOf("J", "K", "M")),
+        )) {
+            if (suppressOverlayContentMask(overlay, layout)) {
+                suppressBarContainerMask(loader, layout.painters)
+                HookHelper.log("$tag: top bar mask fields ${layout.header}/${layout.alpha}")
+                return
+            }
+        }
+        HookHelper.log("$tag: top bar mask layout unavailable")
     }
 
-    /** 跳过内置 MIUIX `ActionBarContainer` 里画「主背景 drawable / `d1` 渐变遮罩」的内部方法。 */
-    private fun suppressBarContainerMask(loader: ClassLoader) {
+    private class MaskLayout(val header: String, val alpha: String, val painters: List<String>)
+
+    private fun suppressBarContainerMask(loader: ClassLoader, painters: List<String>) {
         val barClass = Reflect.findClassIfExists(BAR, loader) ?: return
-        for (name in BAR_MASK_PAINTERS) {
+        for (name in painters) {
             val method = Reflect.findMethodIfExists(barClass, name, Canvas::class.java) ?: continue
             HookHelper.intercept(method) { chain ->
                 if (enabled()) null else chain.proceed()
@@ -41,11 +52,13 @@ class CirculateWorldTopBarGradientHook : TopBarGradientHook() {
     }
 
     /** 抑制 `ActionBarOverlayLayout` 顶部那层自带渐变 / content-header 背景。 */
-    private fun suppressOverlayContentMask(loader: ClassLoader) {
-        val overlayClass = Reflect.findClassIfExists(OVERLAY_LAYOUT, loader) ?: return
-        val dispatchDraw = Reflect.findMethodIfExists(overlayClass, "dispatchDraw", Canvas::class.java) ?: return
-        val headerField = Reflect.findField(overlayClass, "P")
-        val gradientAlphaField = Reflect.findField(overlayClass, "X5")
+    private fun suppressOverlayContentMask(overlayClass: Class<*>, layout: MaskLayout): Boolean {
+        val dispatchDraw = Reflect.findMethodIfExists(overlayClass, "dispatchDraw", Canvas::class.java)
+            ?: return false
+        val headerField = runCatching { Reflect.findField(overlayClass, layout.header) }.getOrNull()
+            ?.takeIf { it.type == Drawable::class.java } ?: return false
+        val gradientAlphaField = runCatching { Reflect.findField(overlayClass, layout.alpha) }.getOrNull()
+            ?.takeIf { it.type == Float::class.javaPrimitiveType } ?: return false
 
         HookHelper.intercept(dispatchDraw) { chain ->
             if (!enabled()) {
@@ -64,13 +77,12 @@ class CirculateWorldTopBarGradientHook : TopBarGradientHook() {
                 }
             }
         }
+        return true
     }
 
     private companion object {
         const val BAR = "miuix.appcompat.internal.app.widget.ActionBarContainer"
         const val OVERLAY_LAYOUT = "miuix.appcompat.internal.app.widget.ActionBarOverlayLayout"
 
-        /** 画出「主背景 drawable / `d1` 渐变遮罩 / 二者组合」的私有方法。 */
-        val BAR_MASK_PAINTERS = arrayOf("J", "K", "M")
     }
 }

@@ -5,7 +5,7 @@ import java.lang.reflect.Field
 /**
  * MiLink 私有共享通道策略对象的结构适配器。
  *
- * 只接受精确的三项 `{1, 2, 4}` 数值上限表，且仅当 AndroidPad 当前值为 `1` 时改为 `2`；
+ * 只接受已确认的共享通道上限表，且仅当 AndroidPad 当前值为 `1` 时改为 `2`；
  * 已是 `2` 幂等接受，大于 `2` 或未知结构不处理。
  *
  * 移植自 HyperConnectToolkit（Apache-2.0，见应用内「第三方许可」页）。
@@ -57,10 +57,8 @@ object ChannelLimitPolicy {
     }
 
     private fun isLimitTable(limits: Map<*, *>): Boolean =
-        limits.size == 3 &&
-            isReasonableLimit(limits[ANDROID_PHONE]) &&
-            isReasonableLimit(limits[ANDROID_PAD]) &&
-            isReasonableLimit(limits[WINDOWS_PC])
+        (limits.keys == LEGACY_DEVICE_TYPES || limits.keys == CURRENT_DEVICE_TYPES) &&
+            limits.values.all(::isReasonableLimit)
 
     private fun isReasonableLimit(value: Any?): Boolean =
         value is Number && value.toInt() in 1..8
@@ -70,9 +68,9 @@ object ChannelLimitPolicy {
         (map as MutableMap<Any?, Any?>)[key] = value
     }
 
-    private const val ANDROID_PHONE = 1
     private const val ANDROID_PAD = 2
-    private const val WINDOWS_PC = 4
+    private val LEGACY_DEVICE_TYPES = setOf(1, ANDROID_PAD, 4)
+    private val CURRENT_DEVICE_TYPES = LEGACY_DEVICE_TYPES + 16777280
     private const val SINGLE_CHANNEL_LIMIT = 1
     private const val DUAL_CHANNEL_LIMIT = 2
 }

@@ -27,13 +27,21 @@ class MirrorRefreshRateHook : BaseHook() {
 
     private lateinit var classLoader: ClassLoader
     private var modern: Boolean = false
+    private var currentLayout: Boolean = false
 
     override fun init() {
         classLoader = target.classLoader ?: throw IllegalStateException("$tag: classLoader unavailable")
+        currentLayout = firstClass("E3.L")?.declaredMethods?.any {
+            it.name == "q" && it.parameterCount == 0 && it.returnType == Int::class.javaPrimitiveType
+        } == true && firstClass("G3.H")?.declaredMethods?.any {
+            it.name == "Q0" && it.returnType == MediaFormat::class.java &&
+                it.parameterTypes.contentEquals(arrayOf(String::class.java))
+        } == true
         modern = MirrorCompat.isModern(classLoader, target.appVersionCode)
         if (DeviceContext.current.isTablet) {
             installReceiver()
         } else {
+            if (currentLayout) installDisplayConfig()
             installSender()
         }
     }
@@ -48,14 +56,16 @@ class MirrorRefreshRateHook : BaseHook() {
             HookHelper.hookAfter(ctor) { applyFps(it.thisObject) }
         }
         hookBeforeAll(sink, "setVideoSinkOption") { param ->
-            if (param.args.getOrNull(0) == 259 && param.args.getOrNull(1) is Int) {
+            val option = param.args.getOrNull(0)
+            val isFps = if (currentLayout) option == 1048579 || option == 1048586 else option == 259
+            if (isFps && param.args.getOrNull(1) is Int) {
                 param.setArg(1, MirrorConfig.fps())
             }
         }
         hookBeforeAll(sink, "startMirror") { param ->
             applyFps(param.thisObject)
             val target = param.thisObject
-            if (target != null) {
+            if (target != null && !currentLayout) {
                 runCatching { Reflect.callMethod(target, "setMirrorSinkOption", 37, MirrorConfig.fps()) }
                     .onFailure { HookHelper.log("$tag: sink option 37 update failed", it) }
             }
@@ -71,7 +81,7 @@ class MirrorRefreshRateHook : BaseHook() {
                 }
             }
         }
-        HookHelper.log("$tag: receiver refresh-rate hooks installed (modern=$modern)")
+        HookHelper.log("$tag: receiver refresh-rate hooks installed (modern=$modern, currentLayout=$currentLayout)")
     }
 
     private fun applyFps(obj: Any?) {
@@ -81,7 +91,11 @@ class MirrorRefreshRateHook : BaseHook() {
 
     private fun installDisplayConfig() {
         val config = firstClass(
-            *(if (modern) arrayOf("s3.I", "r3.J") else arrayOf("r3.J", "s3.I")),
+            *(when {
+                currentLayout -> arrayOf("E3.L")
+                modern -> arrayOf("s3.I", "r3.J")
+                else -> arrayOf("r3.J", "s3.I")
+            }),
         )
         if (config != null) {
             for (ctor in config.declaredConstructors) {
@@ -92,7 +106,11 @@ class MirrorRefreshRateHook : BaseHook() {
             }
         }
         val builder = firstClass(
-            *(if (modern) arrayOf("s3.I\$b", "r3.J\$b") else arrayOf("r3.J\$b", "s3.I\$b")),
+            *(when {
+                currentLayout -> arrayOf("E3.L\$b")
+                modern -> arrayOf("s3.I\$b", "r3.J\$b")
+                else -> arrayOf("r3.J\$b", "s3.I\$b")
+            }),
         )
         if (builder != null) {
             for (ctor in builder.declaredConstructors) {
@@ -117,7 +135,7 @@ class MirrorRefreshRateHook : BaseHook() {
         installEncoder()
         installStartCapture()
         installMediaCodec()
-        HookHelper.log("$tag: sender refresh-rate hooks installed (modern=$modern)")
+        HookHelper.log("$tag: sender refresh-rate hooks installed (modern=$modern, currentLayout=$currentLayout)")
     }
 
     private fun installSource() {
@@ -125,7 +143,7 @@ class MirrorRefreshRateHook : BaseHook() {
         for (ctor in source.declaredConstructors) {
             HookHelper.hookAfter(ctor) { param ->
                 sourceFpsFields(param.thisObject)
-                sourceSetOption(param.thisObject)
+                if (!currentLayout) sourceSetOption(param.thisObject)
             }
         }
         for (name in arrayOf("initVideo", "initVideo2", "initVideoCapture", "initVideoCapture2")) {
@@ -155,10 +173,27 @@ class MirrorRefreshRateHook : BaseHook() {
 
     private fun installEncoder() {
         val encoder = firstClass(
-            *(if (modern) arrayOf("u3.H", "t3.H") else arrayOf("t3.H", "u3.H")),
+            *(when {
+                currentLayout -> arrayOf("G3.H")
+                modern -> arrayOf("u3.H", "t3.H")
+                else -> arrayOf("t3.H", "u3.H")
+            }),
         ) ?: return
         for (ctor in encoder.declaredConstructors) {
             HookHelper.hookAfter(ctor) { encoderFps(it.thisObject) }
+        }
+        if (currentLayout) {
+            // u1(bitrate, fps) 和 v1(fps) 会重建格式。保留码率，避免把刷新率写入码率参数。
+            hookBeforeAll(encoder, "u1") { param ->
+                if (param.args.getOrNull(1) is Int) param.setArg(1, MirrorConfig.fps())
+            }
+            hookBeforeAll(encoder, "v1") { param ->
+                if (param.args.singleOrNull() is Int) param.setArg(0, MirrorConfig.fps())
+            }
+            hookAfterAll(encoder, "Q0") { param ->
+                (param.result as? MediaFormat)?.let(::applyFormatFps)
+            }
+            return
         }
         if (!modern) {
             hookAfterAll(encoder, "U0") { it.setResultValue(MirrorConfig.fps()) }
@@ -184,7 +219,9 @@ class MirrorRefreshRateHook : BaseHook() {
     }
 
     private fun installStartCapture() {
-        val names = if (modern) {
+        val names = if (currentLayout) {
+            arrayOf("E3.A", "E3.m")
+        } else if (modern) {
             arrayOf("s3.z", "s3.m", "r3.A", "r3.m")
         } else {
             arrayOf("r3.A", "r3.m", "s3.z", "s3.m")

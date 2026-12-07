@@ -35,24 +35,19 @@ class MirrorFloatingWindowHook : BaseHook() {
 
     override fun init() {
         classLoader = target.classLoader ?: throw IllegalStateException("$tag: classLoader unavailable")
-        if (Reflect.findClassIfExists(SINK_WINDOW, classLoader) == null &&
-            Reflect.findClassIfExists(MIRROR_CONTROL_SINK, classLoader) == null
-        ) {
-            throw HookSkippedException("receiver classes not found")
-        }
-        modern = MirrorCompat.isModern(classLoader, target.appVersionCode)
-        installFloatingWindow()
+        val sinkWindow = Reflect.findClassIfExists(SINK_WINDOW, classLoader)
+            ?: throw HookSkippedException("SinkWindow not found")
+        val args = arrayOf(Boolean::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!)
+        val modernEntry = Reflect.findMethodIfExists(sinkWindow, "V1", *args)
+        modern = modernEntry != null
+        val entry = modernEntry ?: Reflect.findMethodIfExists(sinkWindow, "P1", *args)
+            ?: throw HookSkippedException("SinkWindow size initialization not found")
+        HookHelper.hookAfter(entry) { configureFloatingWindow(it, it.args.toTypedArray()) }
+        installFloatingWindow(sinkWindow)
     }
 
-    private fun installFloatingWindow() {
-        val sinkWindow = Reflect.findClassIfExists(SINK_WINDOW, classLoader) ?: return
+    private fun installFloatingWindow(sinkWindow: Class<*>) {
         val mirrorControlSink = Reflect.findClassIfExists(MIRROR_CONTROL_SINK, classLoader)
-
-        if (modern) {
-            hookAfterAll(sinkWindow, "V1") { configureFloatingWindow(it, it.args.toTypedArray()) }
-        } else {
-            hookAfterAll(sinkWindow, "P1") { configureFloatingWindow(it, it.args.toTypedArray()) }
-        }
 
         Reflect.findClassIfExists(SINK_WINDOW_RECEIVER, classLoader)?.let { receiver ->
             hookBeforeAll(receiver, "onReceive") { param -> onShadeReceive(param) }

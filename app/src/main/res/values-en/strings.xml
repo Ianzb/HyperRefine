@@ -555,7 +555,7 @@
     <string name="browser_mishare">Xiaomi Share</string>
     <string name="browser_mishare_summary">Open web links received via Xiaomi Share with the default browser.</string>
     <string name="browser_voice_assist">Xiaomi Hyper XiaoAi screen recognition</string>
-    <string name="browser_voice_assist_summary">Open recognized web links with the default browser.</string>
+    <string name="browser_voice_assist_summary">Open recognized web links in the default browser or show the system chooser if none is set.</string>
     <string name="browser_copy_direct">Clipboard shortcut</string>
     <string name="browser_copy_direct_summary">Use the default browser for Clipboard shortcut labels, icons and link handling.</string>
     <string name="browser_router_settings">Manage Xiaomi router</string>

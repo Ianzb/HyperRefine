@@ -34,6 +34,28 @@ class BrowserPackageHook : BaseHook() {
 
         hookLaunchIntent(pmClass)
         hookIconsAndLabel(pmClass)
+        if (target.packageName == BrowserKeys.PKG_AI_ENGINE) hookHyperAiInstallCheck(loader)
+    }
+
+    private fun hookHyperAiInstallCheck(loader: ClassLoader) {
+        val knownChecks = listOf(
+            "sa9" to "K",
+            "com.xiaomi.aicr.copydirect.util.SmartPasswordUtils" to "isInstallForApp",
+            "b59" to "A",
+            "c59" to "A",
+            "i26" to "A",
+        )
+        for ((className, name) in knownChecks) {
+            val owner = Reflect.findClassIfExists(className, loader) ?: continue
+            val method = Reflect.findMethodIfExists(owner, name, Context::class.java, String::class.java) ?: continue
+            if (method.returnType != java.lang.Boolean.TYPE) continue
+            HookHelper.hookBefore(method) { param ->
+                if (XiaomiBrowserPackages.isBrowser(param.args.getOrNull(1) as? String)) {
+                    param.setResultValue(true)
+                }
+            }
+            HookHelper.log("$tag: HyperAI install check installed on $className.${method.name}")
+        }
     }
 
     private fun hookInfoQuery(

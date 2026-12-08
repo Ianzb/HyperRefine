@@ -3,7 +3,6 @@ package cn.ianzb.hyperrefine.hook.browser
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.pm.ResolveInfo
 import android.net.Uri
 
 /**
@@ -21,40 +20,31 @@ object BrowserDefaultResolver {
     )
 
     private fun probeIntent(): Intent =
-        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.example.com")).apply {
-            addCategory(Intent.CATEGORY_BROWSABLE)
-            addCategory(Intent.CATEGORY_DEFAULT)
-        }
+        buildWebIntent(Uri.parse("https://www.example.com"), null)
 
     fun resolve(context: Context): BrowserInfo? {
         val pm = context.packageManager
         val intent = probeIntent()
+        val flags = PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
 
-        val resolved: ResolveInfo? = runCatching {
-            pm.resolveActivity(
-                intent,
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
-            )
+        val resolved = runCatching {
+            pm.resolveActivity(intent, flags)?.activityInfo
         }.getOrNull()
-        if (resolved?.activityInfo != null) {
-            val pkg = resolved.activityInfo.packageName
-            if (!XiaomiBrowserPackages.isBrowser(pkg)) {
-                return BrowserInfo(pkg, resolved.activityInfo.name, true)
-            }
-        }
-
-        val all: List<ResolveInfo> = runCatching {
-            pm.queryIntentActivities(
-                intent,
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()),
-            )
+        val handlers = runCatching {
+            pm.queryIntentActivities(intent, flags).mapNotNull { it.activityInfo }
         }.getOrDefault(emptyList())
 
-        all.firstOrNull { !XiaomiBrowserPackages.isBrowser(it.activityInfo.packageName) }?.let {
-            return BrowserInfo(it.activityInfo.packageName, it.activityInfo.name, false)
+        // ResolverActivity 是系统选择器，只有实际网页处理者才可设为目标包。
+        if (resolved != null && !XiaomiBrowserPackages.isBrowser(resolved.packageName) && handlers.any {
+                it.packageName == resolved.packageName && it.name == resolved.name
+            }
+        ) {
+            return BrowserInfo(resolved.packageName, resolved.name, true)
         }
-        val fallback = all.firstOrNull() ?: return null
-        return BrowserInfo(fallback.activityInfo.packageName, fallback.activityInfo.name, false)
+
+        val fallback = handlers.firstOrNull { !XiaomiBrowserPackages.isBrowser(it.packageName) }
+            ?: handlers.firstOrNull() ?: return null
+        return BrowserInfo(fallback.packageName, fallback.name, false)
     }
 
     fun buildWebIntent(data: Uri, pkg: String?): Intent =

@@ -1,5 +1,7 @@
 package cn.ianzb.hyperrefine.hook.connect
 
+import cn.ianzb.hyperrefine.hook.glass.HyperLightGlass
+
 import android.view.View
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
@@ -44,6 +46,7 @@ class MiLinkCardGlassHook : BaseHook() {
 
     private fun applyGlass(view: View) {
         val cls = Reflect.findClassIfExists(MATERIAL_UTILS, view.context.classLoader) ?: return
+        HyperLightGlass.manage(view, HyperLightGlass.Scene.DEFAULT)
         HookHelper.log("$tag: offline card inflated, applying material glass")
         runCatching { Reflect.callStaticMethod(cls, "a", view) }
             .onFailure { HookHelper.log("$tag: apply card glass failed", it) }

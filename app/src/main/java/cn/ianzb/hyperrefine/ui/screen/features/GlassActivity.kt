@@ -42,7 +42,7 @@ internal fun GlassContent(isBlurEnabled: Boolean, contentPadding: PaddingValues)
         specs = listOf(featureSpec(CcGlassKeys.MASTER)) + glassScenes.keys.map(::featureSpec),
     )
     val themeSection = HookSection(
-        specs = listOf(featureSpec(CcGlassKeys.THEME_MATERIAL)),
+        specs = listOf(featureSpec(CcGlassKeys.CARD_PRESS_LIGHT), featureSpec(CcGlassKeys.THEME_MATERIAL)),
     )
     val listState = rememberLazyListState()
     SearchLandingLazyColumn(

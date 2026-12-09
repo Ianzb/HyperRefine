@@ -5,6 +5,7 @@ import cn.ianzb.hyperrefine.hook.base.PackageTarget
 import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassHook
+import cn.ianzb.hyperrefine.hook.systemui.glass.CcCardPressLightHook
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcMaterialGateHook
 import cn.ianzb.hyperrefine.hook.systemui.radius.CcRadiusHook
@@ -60,7 +61,7 @@ class SystemUiLoad : BaseLoad() {
             HookPrefs.getBoolean(DeviceCenterLandscapeRightHook.KEY, false),
         )
         initHook(CcGlassHook(), HookPrefs.getBoolean(CcGlassHook.KEY, false))
-        initHook(SideGlassMirrorHook(), CcGlassKeys.isEnabled(CcGlassKeys.SIDE_VOLUME))
+        initHook(CcCardPressLightHook(), HookPrefs.getBoolean(CcGlassKeys.CARD_PRESS_LIGHT, false))
         initHook(CcMaterialGateHook(), HookPrefs.getBoolean(CcGlassKeys.THEME_MATERIAL, false))
         initHook(WallpaperDarkDimHook(), HookPrefs.getBoolean(WallpaperDimKeys.ENABLED, false))
         // 常驻：锁屏玻璃的压暗跟随系统壁纸压暗开关/滑条实时变化，不要求重启 SystemUI。

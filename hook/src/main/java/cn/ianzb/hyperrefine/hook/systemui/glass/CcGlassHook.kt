@@ -9,6 +9,7 @@ import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import android.widget.SeekBar
 import cn.ianzb.hyperrefine.hook.base.BaseHook
+import cn.ianzb.hyperrefine.hook.glass.HyperLightGlass
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.systemui.PluginLoader
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
@@ -32,8 +33,6 @@ class CcGlassHook : BaseHook() {
 
     /** 已监听布局的列表容器（避免重复添加 `OnGlobalLayoutListener`）。 */
     private val observedMediaLists = java.util.WeakHashMap<ViewGroup, Boolean>()
-    private val mediaVolumeSliders = java.util.WeakHashMap<View, java.lang.ref.WeakReference<SeekBar>>()
-    private var mediaContentClass: Class<*>? = null
 
     /** 已设置圆形轮廓的设备中心卡片。 */
     private val outlined = java.util.WeakHashMap<View, Boolean>()
@@ -42,9 +41,6 @@ class CcGlassHook : BaseHook() {
     private val bionicsDetailRows = java.util.WeakHashMap<View, Boolean>()
     private val detailTopMargins = java.util.WeakHashMap<View, Pair<Int, Int>>()
     private val detailRows = java.util.WeakHashMap<View, java.lang.ref.WeakReference<Any>>()
-    private val detailGlassParams = CcDetailGlassParams()
-    private val defaultGlassParams by lazy { bionicsParams(TOKEN_DEFAULT) }
-    private val activatedGlassParams by lazy { bionicsParams(TOKEN_ACTIVATED) }
     private var ringerResources: Class<*>? = null
 
     /**
@@ -70,7 +66,6 @@ class CcGlassHook : BaseHook() {
     override fun init() {
         val systemCl = target.classLoader ?: return
         CcGlassApi.initSystem(systemCl)
-        detailGlassParams.install()
         PluginLoader.register(key, systemCl) { pluginCl ->
             CcGlassApi.init(pluginCl)
             ringerResources = Reflect.findClassIfExists(RINGER_RES_CLASS, pluginCl)
@@ -145,6 +140,11 @@ class CcGlassHook : BaseHook() {
      */
     private fun hookBrightnessTileDetailFlag(pluginCl: ClassLoader) {
         val cls = Reflect.findClassIfExists(TILE_ICON_CLASS, pluginCl) ?: return
+        val styledTiles = java.util.WeakHashMap<View, Boolean>()
+        val getIcon = Reflect.findMethodIfExists(cls, "getIcon")
+        val style = Reflect.findMethodIfExists(
+            cls, "applyTileBackgroundStyle", java.lang.Float.TYPE, java.lang.Float.TYPE,
+        )
         val ctor = cls.declaredConstructors.firstOrNull { c ->
             c.parameterCount == 4 &&
                 c.parameterTypes[0] == android.content.Context::class.java &&
@@ -155,8 +155,29 @@ class CcGlassHook : BaseHook() {
         ctor.isAccessible = true
         runCatching {
             // (pluginContext, sysUIContext, card, isDetailTile) -> isDetailTile = false
-            HookHelper.hookBefore(ctor) { param ->
-                if (CcGlassKeys.isEnabled(CcGlassKeys.BRIGHTNESS) && param.args.getOrNull(3) == true) param.setArg(3, false)
+            HookHelper.intercept(ctor) { chain ->
+                if (!CcGlassKeys.isEnabled(CcGlassKeys.BRIGHTNESS) || chain.args.getOrNull(3) != true) {
+                    return@intercept chain.proceed()
+                }
+                val args = chain.args.toTypedArray()
+                args[3] = false
+                val result = chain.proceed(args)
+                (chain.thisObject as? View)?.let { styledTiles[it] = true }
+                result
+            }
+            if (style != null && getIcon != null) HookHelper.hookBefore(style) { param ->
+                val tile = param.thisObject as? View ?: return@hookBefore
+                if (styledTiles[tile] != true) return@hookBefore
+                val icon = getIcon.invoke(tile) as? View ?: return@hookBefore
+                val activeProgress = param.args.getOrNull(0) as? Float ?: return@hookBefore
+                if (!CcGlassKeys.isEnabled(CcGlassKeys.BRIGHTNESS)) {
+                    HyperLightGlass.release(icon)
+                    return@hookBefore
+                }
+                HyperLightGlass.manage(
+                    icon, HyperLightGlass.Scene.DEFAULT, HyperLightGlass.Tint.CONTROL_CENTER,
+                    preserveNative = activeProgress > 0f,
+                )
             }
         }.onFailure { HookHelper.log("$tag: hook brightness tile ctor failed", it) }
     }
@@ -280,12 +301,7 @@ class CcGlassHook : BaseHook() {
         if (view.width <= 0 || view.height <= 0) return
         runCatching {
             val selected = view.isSelected
-            val suffix = call(content, "getSuffix")
-            val applied = if (!selected && (suffix == "Wifi" || suffix == "Bluetooth")) {
-                detailGlassParams.applyToTarget(view) { CcGlassApi.applyDetailBionicsStyle(view, false) }
-            } else {
-                CcGlassApi.applyDetailBionicsStyle(view, selected)
-            }
+            val applied = CcGlassApi.applyDetailBionicsStyle(view, selected)
             if (applied) {
                 bionicsDetailRows[view] = true
             } else {
@@ -314,30 +330,18 @@ class CcGlassHook : BaseHook() {
     /** 详情面板补「更多设置」按钮玻璃（列表项由 [hookDetailItems] 处理）。 */
     private fun glassDetail(root: View?) {
         if (root == null) return
-        val defaults = defaultGlassParams
-        traverse(root) { child ->
-            if (idName(child) == "more_button") {
-                if (defaults == null) glass(child)
-                else detailGlassParams.capture(root, child, defaults) { glass(child) }
-            }
-        }
+        traverse(root) { child -> if (idName(child) == "more_button") glass(child) }
     }
 
     // ---------------- 播放器 ----------------
 
     private fun hookNotificationMedia(pluginCl: ClassLoader) {
         val content = Reflect.findClassIfExists(MEDIA_CONTENT_CLASS, pluginCl) ?: return
-        mediaContentClass = content
         HookHelper.hookAfter(content.getDeclaredMethod("onAttachedToWindow")) { param ->
             val root = param.thisObject as? View ?: return@hookAfter
             if (mediaScene(root) == CcGlassKeys.NOTIFICATION_MEDIA && CcGlassKeys.isEnabled(CcGlassKeys.NOTIFICATION_MEDIA)) {
                 glassMedia(root)
             }
-        }
-        HookHelper.hookAfter(content.getDeclaredMethod("onDetachedFromWindow")) { param ->
-            val root = param.thisObject as? View ?: return@hookAfter
-            mediaVolumeSliders.remove(root)?.get()?.let(detailGlassParams::clearVolumeMaterial)
-            detailGlassParams.clear(root)
         }
     }
 
@@ -346,13 +350,15 @@ class CcGlassHook : BaseHook() {
             it.javaClass.name == NOTIFICATION_MEDIA_HOST_CLASS
         }) CcGlassKeys.NOTIFICATION_MEDIA else CcGlassKeys.MEDIA
 
-    private fun mediaContent(view: View): View? {
-        val contentClass = mediaContentClass ?: return null
-        return generateSequence(view) { it.parent as? View }.firstOrNull(contentClass::isInstance)
-    }
+    private val styledMediaVolumeSliders = java.util.WeakHashMap<View, Boolean>()
 
-    private fun bionicsParams(token: String): FloatArray? =
-        CcGlassApi.bionics(token)?.let { (call(it, "getToBionicsParams") as? FloatArray)?.copyOf() }
+    private fun mediaTint(view: View) = if (mediaScene(view) == CcGlassKeys.NOTIFICATION_MEDIA) {
+        HyperLightGlass.Tint.NOTIFICATION
+    } else HyperLightGlass.Tint.CONTROL_CENTER
+
+    private fun mediaGlassScene(view: View) = if (mediaScene(view) == CcGlassKeys.NOTIFICATION_MEDIA) {
+        HyperLightGlass.Scene.NOTIFICATION
+    } else HyperLightGlass.Scene.DEFAULT
 
     private fun hookMediaVolumeSlider(pluginCl: ClassLoader) {
         val header = Reflect.findClassIfExists(MEDIA_HEADER_CLASS, pluginCl) ?: return
@@ -393,7 +399,7 @@ class CcGlassHook : BaseHook() {
                     val result = chain.proceed()
                     val slider = chain.thisObject as? SeekBar
                     if (slider != null && volumeBar.type.isInstance(slider) &&
-                        detailGlassParams.hasVolumeMaterial(slider) && usesNotificationVolumeGlass(slider)
+                        styledMediaVolumeSliders[slider] == true && usesNotificationVolumeGlass(slider)
                     ) {
                         // Miuix resets alpha on the whole LayerDrawable during drawable state updates.
                         val track = mediaVolumeTrack(slider)
@@ -422,30 +428,9 @@ class CcGlassHook : BaseHook() {
         applyBeforeGlassDraw(
             slider,
             scene = { mediaScene(slider) },
-            ready = {
-                mediaVolumeTrack(slider)?.bounds?.isEmpty == false &&
-                    notificationMediaSourceReady(slider)
-            },
+            ready = { mediaVolumeTrack(slider)?.bounds?.isEmpty == false },
             applyOnLayout = false,
-        ) {
-            mediaContent(slider)?.let { panel ->
-                mediaVolumeSliders[panel] = java.lang.ref.WeakReference(slider)
-                if (mediaScene(slider) == CcGlassKeys.NOTIFICATION_MEDIA) {
-                    val list = (call(panel, "getMRecycler") ?: findList(panel)) as? ViewGroup
-                    val source = list?.let { mediaGlassSource(mediaDeviceCards(it)) }
-                    if (source != null) captureMediaGlass(panel, source)
-                }
-            }
-            applyMediaVolumeSlider(slider)
-        }
-    }
-
-    private fun notificationMediaSourceReady(slider: SeekBar): Boolean {
-        if (mediaScene(slider) != CcGlassKeys.NOTIFICATION_MEDIA) return true
-        val panel = mediaContent(slider) ?: return true
-        val list = (call(panel, "getMRecycler") ?: findList(panel)) as? ViewGroup ?: return true
-        val cards = mediaDeviceCards(list)
-        return cards.isEmpty() || mediaGlassSource(cards) != null
+        ) { applyMediaVolumeSlider(slider) }
     }
 
     private fun mediaVolumeTrack(slider: SeekBar) =
@@ -460,15 +445,13 @@ class CcGlassHook : BaseHook() {
         val originalOutline = slider.outlineProvider
         slider.outlineProvider = MEDIA_VOLUME_TRACK_OUTLINE
         CcGlassApi.setSdfSize(slider, track.bounds.width(), track.bounds.height())
-        if (!detailGlassParams.applyToTarget(slider, retainVolumeMaterial = usesNotificationVolumeGlass(slider)) {
-                CcGlassApi.applyStyle(slider, token)
-            }
-        ) {
+        if (!CcGlassApi.applyStyle(slider, token, mediaGlassScene(slider), mediaTint(slider))) {
             slider.outlineProvider = originalOutline
             return
         }
         // The native SeekBar refreshes its colors after binding. Alpha is separate from
         // that color state, so only the inactive drawable stays hidden across refreshes.
+        styledMediaVolumeSliders[slider] = true
         layers.mutate()
         layers.findDrawableByLayerId(android.R.id.background)?.alpha = 0
         slider.invalidateOutline()
@@ -502,44 +485,12 @@ class CcGlassHook : BaseHook() {
 
     private fun applyDeviceCards(list: ViewGroup) {
         if (!CcGlassKeys.isEnabled(mediaScene(list))) return
-        val cards = mediaDeviceCards(list)
-        val panel = mediaContent(list)
-        val source = mediaGlassSource(cards)
-        if (panel != null && source != null) {
-            val changed = captureMediaGlass(panel, source)
-            if (changed) {
-                mediaVolumeSliders[panel]?.get()?.takeIf { mediaContent(it) === panel }
-                    ?.let(::scheduleMediaVolumeSlider)
-            }
-            cards.forEach { if (it !== source) applyDeviceCard(it) }
-        } else {
-            cards.forEach(::applyDeviceCard)
-        }
+        mediaDeviceCards(list).forEach(::applyDeviceCard)
     }
 
     private fun mediaDeviceCards(list: ViewGroup): List<View> =
         (0 until list.childCount).mapNotNull(list::getChildAt)
             .filter { it.isClickable && it !is android.widget.TextView }
-
-    private fun mediaGlassSource(cards: List<View>): View? {
-        val ready = cards.asSequence().filter { it.width > 0 && it.height > 0 }
-        return ready.firstOrNull { !it.isSelected } ?: ready.firstOrNull()
-    }
-
-    private fun captureMediaGlass(panel: View, source: View): Boolean {
-        val defaults = defaultGlassParams
-        val sourceDefaults = if (source.isSelected) activatedGlassParams else defaults
-        if (defaults == null || sourceDefaults == null) {
-            applyDeviceCard(source)
-            return false
-        }
-        return detailGlassParams.capture(
-            panel, source, sourceDefaults, defaults,
-            copyCustomizedValues = mediaScene(panel) == CcGlassKeys.NOTIFICATION_MEDIA,
-        ) {
-            applyDeviceCard(source)
-        }
-    }
 
     private fun applyDeviceCard(child: View) {
         // 尺寸为 0 时等下一帧布局完成后再套，避免按 0 尺寸算出错误参数（过饱和 / 不透明）。
@@ -552,10 +503,12 @@ class CcGlassHook : BaseHook() {
         child.background = null
         if (child.isSelected) {
             // 当前设备：激活柔光玻璃（白色）。
-            CcGlassApi.applyStyle(child, CcGlassApi.bionics(TOKEN_ACTIVATED))
+            CcGlassApi.applyStyle(
+                child, CcGlassApi.bionics(TOKEN_ACTIVATED), mediaGlassScene(child), preserveNative = true,
+            )
         } else {
             // 其它设备：与控制中心一级媒体卡片同款材质 token。
-            CcGlassApi.apply(child, "MediaItemToken")
+            CcGlassApi.apply(child, "MediaItemToken", mediaGlassScene(child), mediaTint(child))
         }
     }
 
@@ -618,7 +571,7 @@ class CcGlassHook : BaseHook() {
                 VolumeColumnGlass.apply(
                     columnView,
                     styleRoot = { v ->
-                        applyOnce(v, signature) { CcGlassApi.apply(it, VolumeColumnGlass.COLUMN_TOKEN) }
+                        applyOnce(v, signature) { CcGlassApi.apply(it, VolumeColumnGlass.COLUMN_TOKEN, HyperLightGlass.Scene.VOLUME) }
                     },
                     styleSlider = { v -> applyStyleOnce(v, signature) },
                 )
@@ -646,7 +599,7 @@ class CcGlassHook : BaseHook() {
                     .getOrNull() ?: return@hookAfter
                 if (!CcGlassKeys.isEnabled(if (side) CcGlassKeys.SIDE_VOLUME else CcGlassKeys.CC_VOLUME)) return@hookAfter
                 val standard = Reflect.getObjectField(helper, "mStandardView") as? View ?: return@hookAfter
-                if (standard.background != null) standard.background = null
+                if (!standard.isSelected && standard.background != null) standard.background = null
             }
         }.onFailure { HookHelper.log("$tag: hook ringer buttons failed", it) }
     }
@@ -660,7 +613,7 @@ class CcGlassHook : BaseHook() {
                 Reflect.callStaticMethod(resources, "getButtonRadius", child.context, expanded, needDialog) as? Int
             }.getOrNull() ?: return@traverse
             traverse(child) { inner ->
-                if (idName(inner) == "miui_standard_btn" && inner.background != null) {
+                if (idName(inner) == "miui_standard_btn" && !inner.isSelected && inner.background != null) {
                     inner.background = null
                 }
             }
@@ -833,12 +786,14 @@ class CcGlassHook : BaseHook() {
 
     private fun glass(view: Any?, signature: Long? = null) {
         val v = view as? View ?: return
-        applyOnce(v, signature) { CcGlassApi.apply(it, TOKEN_GLASS) }
+        val scene = if (signature != null) HyperLightGlass.Scene.VOLUME else HyperLightGlass.Scene.DEFAULT
+        applyOnce(v, signature) { CcGlassApi.apply(it, TOKEN_GLASS, scene) }
     }
 
     /** 与 [glass] 相同，但使用一级界面同款 SDF 玻璃（`DEFAULT_GLASS_TOKEN`）。 */
     private fun applyStyleOnce(view: View, signature: Long?) {
-        applyOnce(view, signature) { CcGlassApi.applyStyle(it, CcGlassApi.bionics(TOKEN_DEFAULT)) }
+        val scene = if (signature != null) HyperLightGlass.Scene.VOLUME else HyperLightGlass.Scene.DEFAULT
+        applyOnce(view, signature) { CcGlassApi.applyStyle(it, CcGlassApi.bionics(TOKEN_DEFAULT), scene) }
     }
 
     /**

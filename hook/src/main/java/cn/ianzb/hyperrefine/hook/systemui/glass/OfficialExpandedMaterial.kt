@@ -1,5 +1,7 @@
 package cn.ianzb.hyperrefine.hook.systemui.glass
 
+import cn.ianzb.hyperrefine.hook.glass.HyperLightGlass
+
 import android.content.Context
 import android.graphics.drawable.Drawable
 import android.view.View
@@ -68,6 +70,7 @@ class OfficialExpandedMaterial(
 
     /** 关闭材质。 */
     fun clear(view: View) {
+        HyperLightGlass.release(view)
         invoke(UTIL, null, "setMiBgBlur", view, 0, false, quiet = true)
         invoke(UTIL, null, "setMiBgBlur", view, 0, quiet = true)
         invoke(MI_BLUR_COMPAT, null, "setMiViewBlurModeCompat", view, 0, quiet = true)
@@ -98,6 +101,7 @@ class OfficialExpandedMaterial(
         val instance = runCatching { styleClass.getField("INSTANCE").get(null) }.getOrNull() ?: return false
         val glassToken = invoke(STYLE, instance, "getVOLUMPANEL_EXPAND_GLASS_TOKEN", quiet = true)
             .takeUnless { it === FAILED } ?: return false
+        HyperLightGlass.manage(view, HyperLightGlass.Scene.VOLUME)
         if (invoke(UTIL, null, "setMiViewBackgroundStyle", view, 1, blandColor, glassToken, quiet = true) === FAILED) {
             return false
         }

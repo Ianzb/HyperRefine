@@ -1,5 +1,7 @@
 package cn.ianzb.hyperrefine.hook.connect
 
+import cn.ianzb.hyperrefine.hook.glass.HyperLightGlass
+
 import android.content.Context
 import android.content.res.Resources
 import android.content.res.Configuration
@@ -49,7 +51,12 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
             HookHelper.intercept(miLinkMaterial.panel) { chain ->
                 val view = chain.args.getOrNull(0) as? View ?: return@intercept chain.proceed()
                 val type = chain.args.getOrNull(1) as? Int ?: return@intercept chain.proceed()
-                if (type !in 1..2 || !CcGlassKeys.isEnabled(key) || !isSharedCardControl(view, deviceCard)) {
+                if (!CcGlassKeys.isEnabled(key)) return@intercept chain.proceed()
+                if (type == 0) {
+                    HyperLightGlass.manage(view, HyperLightGlass.Scene.DEFAULT)
+                    return@intercept chain.proceed()
+                }
+                if (type !in 1..2 || !isSharedCardControl(view, deviceCard)) {
                     return@intercept chain.proceed()
                 }
                 val shape = view.background
@@ -319,6 +326,7 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
             // The bundled card SDK's separate support method references a missing symbol on 11.10.623.
             if (supportsMaterial == null && !SmartHomeCardPresentation.canUseGlass(view)) return
             val renderer = rendererFactory.invoke(null, view.context) ?: return
+            HyperLightGlass.manage(view, HyperLightGlass.Scene.DEFAULT)
             cardMaterial.invoke(renderer, view, type)
             view.background = transparent
             if (gradient != null && (name in CONTROL_OUTLINES || name == HEADSET_ROUTE_ROW)) {

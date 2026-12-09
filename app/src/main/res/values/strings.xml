@@ -557,6 +557,8 @@
     <string name="browser_mishare_summary">互传收到的网页链接改用默认浏览器打开。</string>
     <string name="browser_voice_assist">小爱识屏</string>
     <string name="browser_voice_assist_summary">识屏链接使用默认浏览器打开，未设置时显示系统浏览器选择器。</string>
+    <string name="cc_glass_card_press_light">大磁贴按压高光</string>
+    <string name="cc_glass_card_press_light_summary">柔光玻璃生效时，按压控制中心大磁贴会点亮磁贴和附近图标。</string>
     <string name="browser_copy_direct">复制直达</string>
     <string name="browser_copy_direct_summary">复制直达的文案、图标与跳转都使用默认浏览器。</string>
     <string name="browser_router_settings">管理小米路由器</string>

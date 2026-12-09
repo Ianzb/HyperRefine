@@ -1,0 +1,20 @@
+# HyperLight 柔光玻璃接入
+
+HyperRefine 通过 [HyperLight SFG API v1](https://github.com/KiminonawaResa/HyperLight/blob/main/HyperLight%20SFG%20API/SOFT_GLASS_API.md) 读取只读快照。每个宿主进程各自监听变更，在后台刷新快照，渲染调用读取内存。未启用柔光或 API 不可用时沿用原生材质。
+
+| 场景 | 接入位置 |
+| --- | --- |
+| 控制中心亮度、网络详情、播放器、融合设备中心入口 | `CcGlassApi` 与 `CcGlassHook`，关态使用控制中心混色 |
+| 通知中心播放器 | `CcGlassHook`，使用通知场景与通知混色 |
+| 侧边音量、多应用音量 | `CcGlassApi`、`OfficialExpandedMaterial`，使用音量场景 |
+| 融合设备中心设备详情、米家卡片 | `ExpandedDeviceCardGlassHook`、`SmartHomeCardPresentation`，米家外层继续保留零玻璃模糊半径 |
+| 游戏、视频、通话工具箱 | `ToolboxSidebarGlassHook`，统一沿用通用侧边栏场景 |
+| MIUIX 渐变顶栏、搜狗输入法 | 背景模糊半径由各自的设置控制 |
+| 壁纸压暗、锁屏/AOD 原生玻璃叠色、厂商玻璃圆角 | 这些功能调整压暗或几何。材质由宿主绘制，未接管宿主玻璃 |
+| HyperRefine 设置页 | 玻璃导航和弹层由 Miuix Compose 自绘，未使用系统 View 柔光参数 |
+
+`HyperLightGlass` 为模块登记的原生玻璃 View 设置防冲突标记。场景、混色、半径和 42 槽位从 API 推导，各 View 保留自己的系统基参。参数变化后对该 View 重新应用，保留视图轮廓、裁剪与合成层级。
+
+启用态的白色遮罩由系统材质保留。亮度详情根据磁贴原生动画进度切换，网络列表和播放器设备根据选中状态切换。
+
+设备回归需覆盖首次展开、条目回收重绑、切换预设、关闭 HyperLight 柔光、未安装 HyperLight，以及米家卡片展开过程中卡片内外的背景。

@@ -1,5 +1,7 @@
 package cn.ianzb.hyperrefine.hook.connect
 
+import cn.ianzb.hyperrefine.hook.glass.HyperLightGlass
+
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -89,6 +91,7 @@ internal class SmartHomeCardPresentation(private val loader: ClassLoader?) {
     fun applyBackdrop(view: View) {
         runCatching {
             if (!canUseGlass(view)) return
+            HyperLightGlass.manage(view, HyperLightGlass.Scene.DEFAULT, keepZero = true)
             val methods = backdropMethods
             methods.setGlass.invoke(view, MILINK_PANEL_GLASS.clone())
             // The provider already samples the blurred host backdrop.

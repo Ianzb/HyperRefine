@@ -10,6 +10,7 @@
 | 状态栏功能 | [`STATUSBAR_PORT.md`](STATUSBAR_PORT.md) | 查状态栏功能清单、移植记录与行为边界 |
 | 通知功能 | [`NOTIFICATION_PORT.md`](NOTIFICATION_PORT.md) | 改通知卡片、HUN、滑动裁剪相关行为 |
 | 壁纸压暗 | [`WALLPAPER_DARK_DIM.md`](WALLPAPER_DARK_DIM.md) | 改桌面 / 锁屏分别压暗、玻璃压暗 |
+| HyperLight 柔光玻璃 | [`HYPERLIGHT_SFG.md`](HYPERLIGHT_SFG.md) | 核对场景映射、兼容与验证范围 |
 | 搜狗输入法玻璃材质（实验性，暂停） | [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md) | 只读历史与失败原因；当前不作为可交付功能 |
 | 第三方图标资源来源 | [`THIRD_PARTY_ICONS.md`](THIRD_PARTY_ICONS.md) | 核对预览图、主题图标资源与许可证 |
 

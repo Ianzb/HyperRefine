@@ -10,6 +10,10 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <queries>
+        <package android:name="com.kiminonawa.HyperLight" />
+    </queries>
+
     <application
         android:name=".TemplateApp"
         android:allowBackup="true"

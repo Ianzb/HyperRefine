@@ -219,8 +219,8 @@ private val licenseSections: List<LicenseSection> = listOf(
             LibraryInfo(
                 "HyperLight",
                 "-",
-                "非开源，仅思路参考",
-                "https://github.com/KiminonawaResa/HyperLight",
+                "SFG API v1 · 公开接口兼容",
+                "https://github.com/KiminonawaResa/HyperLight/blob/main/HyperLight%20SFG%20API/SOFT_GLASS_API.md",
             ),
             LibraryInfo(
                 "HyperAssistant",

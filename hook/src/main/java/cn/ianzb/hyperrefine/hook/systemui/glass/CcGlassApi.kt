@@ -1,6 +1,7 @@
 package cn.ianzb.hyperrefine.hook.systemui.glass
 
 import android.view.View
+import cn.ianzb.hyperrefine.hook.glass.HyperLightGlass
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
 import java.lang.reflect.Method
@@ -117,10 +118,16 @@ object CcGlassApi {
     }
 
     /** 对视图应用指定材质 token（如 `DefaultContentBgMaterialToken`）。 */
-    fun apply(view: View, getterSuffix: String): Boolean {
+    fun apply(
+        view: View,
+        getterSuffix: String,
+        scene: HyperLightGlass.Scene = HyperLightGlass.Scene.DEFAULT,
+        tint: HyperLightGlass.Tint = defaultTint(scene),
+    ): Boolean {
         val token = token(getterSuffix) ?: return false
         applyMethod?.let { method ->
             return runCatching {
+                HyperLightGlass.manage(view, scene, tint)
                 method.invoke(null, view, token, false)
                 true
             }.getOrElse {
@@ -128,14 +135,21 @@ object CcGlassApi {
                 false
             }
         }
-        return applyStyle(view, bionics("DEFAULT_GLASS_TOKEN"))
+        return applyStyle(view, bionics("DEFAULT_GLASS_TOKEN"), scene, tint)
     }
 
     /** 一级界面同款：模糊模式 1 + SDF 柔光玻璃（强调色由 [bionicsToken] 决定）。 */
-    fun applyStyle(view: View, bionicsToken: Any?): Boolean {
+    fun applyStyle(
+        view: View,
+        bionicsToken: Any?,
+        scene: HyperLightGlass.Scene = HyperLightGlass.Scene.DEFAULT,
+        tint: HyperLightGlass.Tint = defaultTint(scene),
+        preserveNative: Boolean = false,
+    ): Boolean {
         val blur = setViewBlurModeMethod ?: return false
         val style = setBackgroundStyleMethod ?: return false
         return runCatching {
+            HyperLightGlass.manage(view, scene, tint, preserveNative = preserveNative)
             blur.invoke(null, view, 1)
             style.invoke(null, view, null, bionicsToken)
             true
@@ -175,7 +189,7 @@ object CcGlassApi {
             }
             if (!applied && !applyStyle(view, token)) return false
         } else {
-            if (!applyStyle(view, token)) return false
+            if (!applyStyle(view, token, preserveNative = true)) return false
             view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
         view.invalidateOutline()
@@ -190,8 +204,15 @@ object CcGlassApi {
     }
 
     fun clearBionicsStyle(view: View) {
+        HyperLightGlass.release(view)
         val style = setBackgroundStyleMethod ?: return
         Reflect.callStaticMethod(style.declaringClass, "clearBionicsMaterial", view)
+    }
+
+    private fun defaultTint(scene: HyperLightGlass.Scene) = when (scene) {
+        HyperLightGlass.Scene.DEFAULT -> HyperLightGlass.Tint.CONTROL_CENTER
+        HyperLightGlass.Scene.NOTIFICATION -> HyperLightGlass.Tint.NOTIFICATION
+        else -> HyperLightGlass.Tint.NONE
     }
 
     /** 按 getter 名取材质 token（带缓存）。 */

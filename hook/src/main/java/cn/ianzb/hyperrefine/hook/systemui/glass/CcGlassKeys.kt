@@ -19,6 +19,7 @@ object CcGlassKeys {
     const val SIDE_VOLUME = "cc_glass_side_volume"
     const val DEVICE_CENTER = "cc_glass_device_center"
     const val DEVICE_CARD = "cc_glass_device_card"
+    const val CARD_PRESS_LIGHT = "cc_glass_card_press_light"
 
     fun isEnabled(scene: String): Boolean =
         HookPrefs.getBoolean(MASTER, false) && HookPrefs.getBoolean(scene, true)

@@ -1,5 +1,7 @@
 package cn.ianzb.hyperrefine.hook.securitycenter
 
+import cn.ianzb.hyperrefine.hook.glass.HyperLightGlass
+
 import android.content.Context
 import android.view.ViewGroup
 import cn.ianzb.hyperrefine.hook.base.BaseHook
@@ -55,7 +57,11 @@ class ToolboxSidebarGlassHook : BaseHook() {
             val context = chain.args[2] as? Context ?: return@intercept chain.proceed()
 
             val applied = runCatching {
-                if (supportsGlass.invoke(null, context) == true || supportsBlur.invoke(null, context) == true) {
+                val glass = supportsGlass.invoke(null, context) == true
+                if (glass || supportsBlur.invoke(null, context) == true) {
+                    // This feature explicitly uses the normal sidebar material in each toolbox.
+                    if (glass) HyperLightGlass.manage(panel, HyperLightGlass.Scene.SIDEBAR)
+                    else HyperLightGlass.release(panel)
                     applySidebarMaterial.invoke(sidebarRenderer, panel, context)
                     true
                 } else {
@@ -81,9 +87,12 @@ class ToolboxSidebarGlassHook : BaseHook() {
         panels.forEach { (refresh, resolvePanel) ->
             HookHelper.deoptimize(refresh)
             HookHelper.intercept(refresh) { chain ->
-                if (!HookPrefs.getBoolean(key, false)) return@intercept chain.proceed()
                 val receiver = chain.thisObject ?: return@intercept chain.proceed()
                 val panel = resolvePanel(receiver) ?: return@intercept chain.proceed()
+                if (!HookPrefs.getBoolean(key, false)) {
+                    HyperLightGlass.release(panel)
+                    return@intercept chain.proceed()
+                }
 
                 val previous = refreshingPanel.get()
                 refreshingPanel.set(panel)

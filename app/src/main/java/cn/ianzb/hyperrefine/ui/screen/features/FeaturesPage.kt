@@ -444,6 +444,7 @@ private fun cornerRadiusSpecs(specs: List<OptionSpec>): List<OptionSpec> =
 private fun glassSpecs(specs: List<OptionSpec>): List<OptionSpec> =
     listOf(
         specByKey(specs, CcGlassKeys.MASTER),
+        specByKey(specs, CcGlassKeys.CARD_PRESS_LIGHT),
         specByKey(specs, CcGlassKeys.THEME_MATERIAL),
     ) + glassScenes.keys.map { specByKey(specs, it) }
 
@@ -1417,6 +1418,15 @@ internal fun featureSpecs(): List<OptionSpec> {
             showStatus = key == CcGlassKeys.DEVICE_CARD,
         )
     }
+    specs += OptionSpec(
+        key = CcGlassKeys.CARD_PRESS_LIGHT,
+        type = OptionType.SWITCH,
+        titleRes = R.string.cc_glass_card_press_light,
+        summaryRes = R.string.cc_glass_card_press_light_summary,
+        defaultBoolean = false,
+        targetPackages = systemUi,
+        showStatus = true,
+    )
     specs += OptionSpec(
         key = CcGlassKeys.THEME_MATERIAL,
         type = OptionType.SWITCH,

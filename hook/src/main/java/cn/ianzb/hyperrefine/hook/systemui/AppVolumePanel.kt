@@ -81,14 +81,6 @@ object AppVolumePanel {
     /** 面板是否正在显示。 */
     fun isShowing(): Boolean = host != null
 
-    /** 记录其它模块对「侧边一级音量列」子视图的框架玻璃调用（按子视图路径），供面板列创建时回放。 */
-    fun recordSideGlass(sourceView: View, methodName: String, args: Array<Any?>) {
-        if (officialColumns.any { isDescendant(sourceView, it.view) }) return
-        val root = columnRoot(sourceView) ?: return
-        val path = indexPath(sourceView, root) ?: return
-        SideGlassStore.record(path, methodName, args)
-    }
-
     private fun isDescendant(v: View, ancestor: View): Boolean {
         var c: View? = v
         while (c != null) {
@@ -106,19 +98,6 @@ object AppVolumePanel {
             c = c.parent as? View
         }
         return null
-    }
-
-    private fun indexPath(view: View, root: View): List<Int>? {
-        val path = ArrayList<Int>()
-        var c: View? = view
-        while (c != null && c !== root) {
-            val p = c.parent as? ViewGroup ?: return null
-            path.add(p.indexOfChild(c))
-            c = p as? View
-        }
-        if (c !== root) return null
-        path.reverse()
-        return path
     }
 
     /** 打开 / 关闭切换。 */

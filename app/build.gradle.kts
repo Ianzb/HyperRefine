@@ -74,8 +74,8 @@ android {
         applicationId = "cn.ianzb.hyperrefine"
         minSdk = 35
         targetSdk = 37
-        versionCode = 29
-        versionName = "1.17.0"
+        versionCode = 30
+        versionName = "1.17.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -158,6 +158,7 @@ dependencies {
     implementation(libs.material.icons)
     implementation(libs.commonmark)
 }
+
 
 
 

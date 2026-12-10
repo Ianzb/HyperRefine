@@ -52,7 +52,8 @@ import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Help
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Help
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 单个组件的二级设置：已验证正常的窗口结构承载全部组件内容。 */
@@ -798,7 +799,7 @@ private fun ClockFormatDocsAction() {
         },
     ) {
         Icon(
-            imageVector = MiuixIcons.Glass.Help,
+            imageVector = MiuixIcons.Symbol.Help.toImageVector(),
             contentDescription = stringResource(R.string.sb_clock_format_docs),
             tint = MiuixTheme.colorScheme.onSurface,
         )

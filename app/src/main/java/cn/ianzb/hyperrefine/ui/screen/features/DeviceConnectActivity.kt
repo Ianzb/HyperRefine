@@ -23,8 +23,7 @@ import cn.ianzb.hyperrefine.ui.screen.subpage.BaseSubPageActivity
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
+import cn.ianzb.hyperrefine.ui.icons.SettingsOutlineIcon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -129,7 +128,7 @@ private fun OpenCrossDeviceSettingsAction() {
         },
     ) {
         Icon(
-            imageVector = MiuixIcons.Glass.SettingsOutline,
+            imageVector = SettingsOutlineIcon,
             contentDescription = stringResource(R.string.device_connect_open_settings),
             tint = MiuixTheme.colorScheme.onSurface,
         )

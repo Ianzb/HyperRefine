@@ -51,9 +51,9 @@ import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Close
-import top.yukonga.miuix.kmp.icon.glass.Search
-import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
@@ -147,7 +147,7 @@ internal fun ScopeListContent(contentPadding: PaddingValues) {
                     lineLimits = TextFieldLineLimits.SingleLine,
                     leadingIcon = {
                         Icon(
-                            imageVector = MiuixIcons.Glass.Search,
+                            imageVector = MiuixIcons.Symbol.Search.toImageVector(),
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.onSurfaceContainerHigh,
                             modifier = Modifier.size(28.dp),
@@ -157,7 +157,7 @@ internal fun ScopeListContent(contentPadding: PaddingValues) {
                         if (query.isNotEmpty()) {
                             GlassIconButton(onClick = searchField::clearText, surfaceAlpha = 0f, size = 36.dp) {
                                 Icon(
-                                    imageVector = MiuixIcons.Glass.Close,
+                                    imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
                                     contentDescription = stringResource(R.string.search_clear),
                                     modifier = Modifier.size(28.dp),
                                     tint = MiuixTheme.colorScheme.onSurfaceContainerHighest,

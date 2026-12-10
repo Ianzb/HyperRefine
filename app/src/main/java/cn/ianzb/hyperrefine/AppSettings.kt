@@ -54,23 +54,28 @@ data class AppSettings(
     val checkUpdateOnLaunch: Boolean = true,
     val language: String = "",
     val hideLauncherIcon: Boolean = false,
+    val monetColor: Int? = null,
 ) {
-    fun toJson(): String {
+    fun toJson(): String = toJsonObject().toString(2)
+
+    internal fun toJsonObject(): JSONObject {
         val json = JSONObject()
         json.put("themeMode", themeMode)
+        json.put("monetColor", monetColor ?: JSONObject.NULL)
         json.put("bottomBarStyle", bottomBarStyle.value)
         json.put("railStyle", railStyle.value)
         json.put("isBlurEnabled", isBlurEnabled)
         json.put("checkUpdateOnLaunch", checkUpdateOnLaunch)
         json.put("language", language)
         json.put("hideLauncherIcon", hideLauncherIcon)
-        return json.toString(2)
+        return json
     }
 
     companion object {
         private const val PREFS_NAME = "app_settings"
 
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_MONET_COLOR = "monet_color"
         private const val KEY_BOTTOM_BAR_STYLE = "bottom_bar_style"
         private const val KEY_RAIL_STYLE = "rail_style"
         private const val KEY_BLUR_ENABLED = "blur_enabled"
@@ -81,9 +86,15 @@ data class AppSettings(
             if (floating && liquid) BottomBarStyle.IOS else BottomBarStyle.HyperOS
 
         fun fromJson(json: String): AppSettings = try {
-            val obj = JSONObject(json)
+            fromJsonObject(JSONObject(json))
+        } catch (_: Exception) {
+            AppSettings()
+        }
+
+        internal fun fromJsonObject(obj: JSONObject): AppSettings =
             AppSettings(
                 themeMode = obj.optString("themeMode", "System"),
+                monetColor = (obj.opt("monetColor") as? Number)?.toInt(),
                 bottomBarStyle = BottomBarStyle.fromValue(
                     obj.optInt(
                         "bottomBarStyle",
@@ -99,14 +110,12 @@ data class AppSettings(
                 language = obj.optString("language", ""),
                 hideLauncherIcon = obj.optBoolean("hideLauncherIcon", false),
             )
-        } catch (_: Exception) {
-            AppSettings()
-        }
 
         fun load(context: Context): AppSettings {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             return AppSettings(
                 themeMode = prefs.getString(KEY_THEME_MODE, "System") ?: "System",
+                monetColor = if (prefs.contains(KEY_MONET_COLOR)) prefs.getInt(KEY_MONET_COLOR, 0) else null,
                 bottomBarStyle = BottomBarStyle.fromValue(
                     prefs.getInt(
                         KEY_BOTTOM_BAR_STYLE,
@@ -127,6 +136,8 @@ data class AppSettings(
         fun save(context: Context, settings: AppSettings) {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putString(KEY_THEME_MODE, settings.themeMode)
+                val color = settings.monetColor
+                if (color == null) remove(KEY_MONET_COLOR) else putInt(KEY_MONET_COLOR, color)
                 putInt(KEY_BOTTOM_BAR_STYLE, settings.bottomBarStyle.value)
                 putInt(KEY_RAIL_STYLE, settings.railStyle.value)
                 putBoolean(KEY_BLUR_ENABLED, settings.isBlurEnabled)

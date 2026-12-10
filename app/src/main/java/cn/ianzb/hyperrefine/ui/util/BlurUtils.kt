@@ -18,6 +18,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -117,10 +119,7 @@ internal fun PaddingValues.withPageStartInset(): PaddingValues {
 fun rememberBlurBackdrop(): LayerBackdrop? {
     if (!isRuntimeShaderSupported() || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
     val surfaceColor = MiuixTheme.colorScheme.surface
-    return rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
+    return rememberLayerBackdrop(backgroundColor = surfaceColor)
 }
 
 /**
@@ -161,11 +160,7 @@ fun PageBackdrop(
 
 @Composable
 @ReadOnlyComposable
-fun isInDarkTheme(): Boolean {
-    val surface = MiuixTheme.colorScheme.surface
-    val luminance = 0.2126f * surface.red + 0.7152f * surface.green + 0.0722f * surface.blue
-    return luminance < 0.5f
-}
+fun isInDarkTheme(): Boolean = MiuixTheme.colorScheme.background.luminance() < 0.5f
 
 /**
  * 页面滚动容器（LazyColumn）的通用滚动配置。

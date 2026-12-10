@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -65,6 +64,8 @@ import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.OpenAppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.rememberAppPageBackStack
 import cn.ianzb.hyperrefine.ui.screen.subpage.rememberOpenAppSubPage
+import cn.ianzb.hyperrefine.ui.icons.HomeOutlineIcon
+import cn.ianzb.hyperrefine.ui.icons.SettingsOutlineIcon
 import cn.ianzb.hyperrefine.ui.theme.AppTheme
 import cn.ianzb.hyperrefine.ui.util.AppExpandedRailWidth
 import cn.ianzb.hyperrefine.ui.util.LocalAppPageStartInset
@@ -91,11 +92,10 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationRail
 import top.yukonga.miuix.kmp.glass.GlassNavigationRailDefaults
 import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.HomeOutline
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.ListView
-import top.yukonga.miuix.kmp.icon.glass.Search
-import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.ListView
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
@@ -140,9 +140,9 @@ class MainActivity : ComponentActivity() {
             var checkUpdateOnLaunch by remember { mutableStateOf(savedSettings.checkUpdateOnLaunch) }
             var hideLauncherIcon by remember { mutableStateOf(savedSettings.hideLauncherIcon) }
 
+            var monetColor by remember { mutableStateOf(savedSettings.monetColor) }
             var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
             var isCheckingUpdate by remember { mutableStateOf(false) }
-            val uriHandler = LocalUriHandler.current
             val scope = rememberCoroutineScope()
 
             LaunchedEffect(Unit) {
@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
                     this@MainActivity,
                     AppSettings(
                         themeMode = themeMode.name,
+                        monetColor = monetColor,
                         bottomBarStyle = bottomBarStyle,
                         railStyle = railStyle,
                         isBlurEnabled = isBlurEnabled,
@@ -196,7 +197,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            AppTheme(themeMode = themeMode) {
+            AppTheme(themeMode = themeMode, monetColor = monetColor) {
                 // 与 miuix 示例的 AppContent 一致：全应用只在这里放一个「只负责弹层」的外层
                 // Scaffold（无顶栏/底栏、不消费 insets），它同时包住 pager、悬浮底栏与宽屏侧栏，
                 // 因此它的 popupHost 在绘制顺序上位于这些导航 chrome 之上。
@@ -212,6 +213,7 @@ class MainActivity : ComponentActivity() {
                         CompositionLocalProvider(LocalAppContainerSize provides size) {
                             MainScreen(
                                 themeMode = themeMode,
+                                monetColor = monetColor,
                                 bottomBarStyle = bottomBarStyle,
                                 railStyle = railStyle,
                                 isBlurEnabled = isBlurEnabled,
@@ -219,6 +221,7 @@ class MainActivity : ComponentActivity() {
                                 hideLauncherIcon = hideLauncherIcon,
                                 isCheckingUpdate = isCheckingUpdate,
                                 onThemeModeChange = { themeMode = it; persistState() },
+                                onMonetColorChange = { monetColor = it; persistState() },
                                 onBottomBarStyleChange = { bottomBarStyle = it; persistState() },
                                 onRailStyleChange = { railStyle = it; persistState() },
                                 onBlurEnabledChange = { isBlurEnabled = it; persistState() },
@@ -234,10 +237,6 @@ class MainActivity : ComponentActivity() {
                                     UpdateDialog(
                                         info = info,
                                         onDismissRequest = { updateInfo = null },
-                                        onConfirm = {
-                                            updateInfo = null
-                                            runCatching { uriHandler.openUri(info.releaseUrl) }
-                                        },
                                     )
                                 }
                             }
@@ -252,6 +251,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MainScreen(
     themeMode: ColorSchemeMode,
+    monetColor: Int?,
     bottomBarStyle: BottomBarStyle,
     railStyle: RailStyle,
     isBlurEnabled: Boolean,
@@ -259,6 +259,7 @@ private fun MainScreen(
     hideLauncherIcon: Boolean,
     isCheckingUpdate: Boolean,
     onThemeModeChange: (ColorSchemeMode) -> Unit,
+    onMonetColorChange: (Int?) -> Unit,
     onBottomBarStyleChange: (BottomBarStyle) -> Unit,
     onRailStyleChange: (RailStyle) -> Unit,
     onBlurEnabledChange: (Boolean) -> Unit,
@@ -296,10 +297,10 @@ private fun MainScreen(
         stringResource(R.string.tab_about)
     )
     val icons = listOf(
-        MiuixIcons.Glass.HomeOutline,
-        MiuixIcons.Glass.ListView,
-        MiuixIcons.Glass.SettingsOutline,
-        MiuixIcons.Glass.Info
+        HomeOutlineIcon,
+        MiuixIcons.Symbol.ListView.toImageVector(),
+        SettingsOutlineIcon,
+        MiuixIcons.Symbol.Info.toImageVector()
     )
 
     LaunchedEffect(pagerState.currentPage) {
@@ -419,7 +420,9 @@ private fun MainScreen(
                     )
                     2 -> SettingsPageView(
                         currentMode = themeMode,
+                        monetColor = monetColor,
                         onModeChange = onThemeModeChange,
+                        onMonetColorChange = onMonetColorChange,
                         bottomBarStyle = bottomBarStyle,
                         onBottomBarStyleChange = onBottomBarStyleChange,
                         railStyle = railStyle,
@@ -634,7 +637,7 @@ private fun BottomNavigationBar(
                                 material = GlassNavigationBarDefaults.material(),
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Glass.Search,
+                                    imageVector = MiuixIcons.Symbol.Search.toImageVector(),
                                     contentDescription = stringResource(R.string.search_hint),
                                     modifier = Modifier.size(28.dp),
                                     tint = MiuixTheme.colorScheme.onSurface,

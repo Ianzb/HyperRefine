@@ -1,5 +1,8 @@
 package cn.ianzb.hyperrefine.prefs
 
+import android.content.Context
+import cn.ianzb.hyperrefine.AppSettings
+import cn.ianzb.hyperrefine.xposed.SafeModeReader
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -8,64 +11,56 @@ import org.json.JSONObject
  */
 object ConfigBackup {
 
-    private const val SKIP_PREFIX = "runtime_"
+    private const val FORMAT_VERSION = 1
+    private const val VERSION_KEY = "backupVersion"
+    private const val APP_SETTINGS = "appSettings"
+    private const val FEATURE_SETTINGS = "featureSettings"
+    private const val SAFE_MODE_PACKAGES = "safeModePackages"
 
-    /** 迁移标记不是用户配置项，导入时保留，但不计入“已更新”数量。 */
-    private const val MIGRATION_PREFIX = "migration_"
-
-    /** 导入结果；[changedCount] 只统计导入后值发生变化的配置项。 */
-    data class ImportResult(
-        val success: Boolean,
-        val changedCount: Int,
-    )
-
-    fun exportJson(): String {
-        val json = JSONObject()
+    fun exportJson(context: Context): String {
+        val features = JSONObject()
         PrefsStore.getAll().forEach { (key, value) ->
-            if (key.startsWith(SKIP_PREFIX)) return@forEach
-            when (value) {
-                is Set<*> -> json.put(key, JSONArray(value))
-                else -> json.put(key, value)
+            if (!PrefsStore.isBackupKey(key)) return@forEach
+            features.put(key, if (value is Set<*>) JSONArray(value) else value)
+        }
+        return JSONObject()
+            .put(VERSION_KEY, FORMAT_VERSION)
+            .put(APP_SETTINGS, AppSettings.load(context).toJsonObject())
+            .put(FEATURE_SETTINGS, features)
+            .put(SAFE_MODE_PACKAGES, JSONArray(SafeModeReader.backupEnabledPackages().sorted()))
+            .toString(2)
+    }
+
+    fun importJson(context: Context, json: String): Boolean = try {
+        val root = JSONObject(json)
+        if (root.has(VERSION_KEY)) {
+            require(root.getInt(VERSION_KEY) == FORMAT_VERSION)
+            val settings = AppSettings.fromJsonObject(root.getJSONObject(APP_SETTINGS))
+            val features = readFeatureSettings(root.getJSONObject(FEATURE_SETTINGS))
+            val safePackages = root.getJSONArray(SAFE_MODE_PACKAGES).stringSet()
+
+            AppSettings.save(context, settings)
+            PrefsStore.restoreBackup(features, replace = true)
+            SafeModeReader.restoreEnabledPackages(safePackages)
+        } else {
+            // 旧版只导出平铺功能偏好，按原语义合并。
+            PrefsStore.restoreBackup(readFeatureSettings(root), replace = false)
+        }
+        ConfigState.reload()
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun readFeatureSettings(json: JSONObject): Map<String, Any?> =
+        json.keys().asSequence().filter(PrefsStore::isBackupKey).associateWith { key ->
+            when (val value = json.get(key)) {
+                JSONObject.NULL -> null
+                is JSONArray -> value.stringSet()
+                is String, is Boolean, is Int, is Long, is Double -> value
+                else -> throw IllegalArgumentException("Unsupported preference value")
             }
         }
-        return json.toString(2)
-    }
 
-    fun importJson(json: String): ImportResult {
-        return try {
-            val obj = JSONObject(json)
-            // 先完整解析，避免解析中途失败时已写入一部分配置。
-            val incoming = linkedMapOf<String, Any?>()
-            for (key in obj.keys()) {
-                if (key.startsWith(SKIP_PREFIX)) continue
-                val raw = obj.get(key)
-                incoming[key] = when (raw) {
-                    is JSONArray -> (0 until raw.length()).map { raw.getString(it) }.toSet()
-                    JSONObject.NULL -> null
-                    is Double -> raw.toFloat()
-                    else -> raw
-                }
-            }
-
-            val current = PrefsStore.getAll()
-            var changedCount = 0
-            for ((key, value) in incoming) {
-                if (!key.startsWith(MIGRATION_PREFIX) && !valuesEqual(current[key], value)) {
-                    changedCount++
-                }
-                PrefsStore.put(key, value)
-            }
-            ConfigState.reload()
-            ImportResult(success = true, changedCount = changedCount)
-        } catch (_: Throwable) {
-            ImportResult(success = false, changedCount = 0)
-        }
-    }
-
-    private fun valuesEqual(a: Any?, b: Any?): Boolean = when {
-        a is Number && b is Number -> a.toDouble() == b.toDouble()
-        a is Set<*> && b is Set<*> ->
-            a.filterIsInstance<String>().toSet() == b.filterIsInstance<String>().toSet()
-        else -> a == b
-    }
+    private fun JSONArray.stringSet(): Set<String> = (0 until length()).map { get(it) as String }.toSet()
 }

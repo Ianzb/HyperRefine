@@ -33,8 +33,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.glass.Refresh
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -262,7 +262,7 @@ fun HookOptionsPage(
             if (quickActionPackages.isNotEmpty()) {
                 AppTopAppBarIconAction(onClick = { showQuickActions = true }) {
                     Icon(
-                        imageVector = MiuixIcons.Glass.Refresh,
+                        imageVector = MiuixIcons.Symbol.Refresh.toImageVector(),
                         modifier = Modifier.size(28.dp),
                         contentDescription = stringResource(R.string.quick_action_title),
                         tint = MiuixTheme.colorScheme.onSurface,

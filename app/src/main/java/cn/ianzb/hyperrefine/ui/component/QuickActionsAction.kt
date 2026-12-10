@@ -14,7 +14,8 @@ import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.ui.component.pref.QuickActionDialog
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Refresh
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -35,7 +36,7 @@ fun QuickActionsAction(
 
     AppTopAppBarIconAction(onClick = { showDialog = true }) {
         Icon(
-            imageVector = MiuixIcons.Glass.Refresh,
+            imageVector = MiuixIcons.Symbol.Refresh.toImageVector(),
             contentDescription = stringResource(R.string.quick_action_title),
             tint = MiuixTheme.colorScheme.onSurface,
             modifier = modifier.size(28.dp),

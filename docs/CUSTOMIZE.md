@@ -68,7 +68,7 @@ android {
 }
 ```
 
-> `gradle/libs.versions.toml` 配置的 miuix `0.9.5-beta03` 由 Maven Central 提供，包含 `miuix-glass`、`miuix-material` 和 `miuix-glass-icons`。
+> `gradle/libs.versions.toml` 配置的 miuix `0.9.5-rc05` 由 Maven Central 提供，包含 `miuix-glass`、`miuix-material` 和 `miuix-icons-symbol`。
 
 设置页新增静态偏好项时，将新行作为 `AppCardRow` 加入对应的 `appGroupedCardItems`，以字符串资源 ID 作为行键。分组会统一处理首尾圆角、外边距和模糊采样接缝。
 
@@ -139,7 +139,7 @@ private val licenseSections: List<LicenseSection> = listOf(
     LicenseSection(
         titleRes = R.string.licenses_section_core,
         libraries = listOf(
-            LibraryInfo("Kotlin", "2.4.20", "Apache-2.0", "https://kotlinlang.org/"),
+            LibraryInfo("Kotlin", "2.5.0", "Apache-2.0", "https://kotlinlang.org/"),
         ),
     ),
     // ...
@@ -343,7 +343,7 @@ HookOptionsPage(
 | 项目 | 位置 | 说明 |
 |---|---|---|
 | 应用类 | `TemplateApp.kt` | 初始化配置、服务绑定；改包名后自动生效 |
-| 检查更新 | `SettingsPage.kt` / `MainActivity.kt` | 当前为占位（点击仅提示），接入真实更新逻辑时替换 |
+| 检查更新 | `SettingsPage.kt` / `MainActivity.kt` | 支持检查、下载与调用系统安装界面，仓库和 APK 前缀见 UpdateChecker |
 | 清空 DexKit 缓存 | `SettingsPage.kt` + `xposed/RootHelper.kt` | 需要 Root，删除作用域应用的 `cache/<CACHE_DIR>` |
 | README | `README.md` | 项目简介、链接、构建说明 |
 | 发布与 CI | `.github/workflows/` + `app/build.gradle.kts` | CI 构建 Debug 产物；Release 走签名发布（`release.keystore`、环境变量 / GitHub Secrets 配置见 [README · 发布与 CI](../README.md#发布与-ci)） |

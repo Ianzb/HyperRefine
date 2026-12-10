@@ -24,7 +24,7 @@ object HyperLightGlass {
         SIDEBAR("sidebar"), VIDEO("sidebar_video"), GAME("sidebar_game"),
     }
 
-    enum class Tint { NONE, NOTIFICATION, CONTROL_CENTER }
+    enum class Tint { NONE, NOTIFICATION, CONTROL_CENTER_OFF }
 
     private enum class Property(val setter: String, vararg val types: Class<*>) {
         GLASS_BLUR("setMiGlassBlurRadius", Integer.TYPE, Integer.TYPE),
@@ -309,7 +309,7 @@ object HyperLightGlass {
 
     private fun tint(material: Material, s: Snapshot): Bundle? = when (material.tint) {
         Tint.NOTIFICATION -> s.notificationTint
-        Tint.CONTROL_CENTER -> s.controlCenterTint
+        Tint.CONTROL_CENTER_OFF -> s.controlCenterTint
         Tint.NONE -> null
     }?.takeIf { it.getBoolean("enabled") && it.getFloat("strength") > 0f }
 

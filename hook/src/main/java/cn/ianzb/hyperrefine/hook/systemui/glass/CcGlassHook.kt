@@ -175,7 +175,7 @@ class CcGlassHook : BaseHook() {
                     return@hookBefore
                 }
                 HyperLightGlass.manage(
-                    icon, HyperLightGlass.Scene.DEFAULT, HyperLightGlass.Tint.CONTROL_CENTER,
+                    icon, HyperLightGlass.Scene.DEFAULT, HyperLightGlass.Tint.CONTROL_CENTER_OFF,
                     preserveNative = activeProgress > 0f,
                 )
             }
@@ -352,10 +352,6 @@ class CcGlassHook : BaseHook() {
 
     private val styledMediaVolumeSliders = java.util.WeakHashMap<View, Boolean>()
 
-    private fun mediaTint(view: View) = if (mediaScene(view) == CcGlassKeys.NOTIFICATION_MEDIA) {
-        HyperLightGlass.Tint.NOTIFICATION
-    } else HyperLightGlass.Tint.CONTROL_CENTER
-
     private fun mediaGlassScene(view: View) = if (mediaScene(view) == CcGlassKeys.NOTIFICATION_MEDIA) {
         HyperLightGlass.Scene.NOTIFICATION
     } else HyperLightGlass.Scene.DEFAULT
@@ -445,7 +441,7 @@ class CcGlassHook : BaseHook() {
         val originalOutline = slider.outlineProvider
         slider.outlineProvider = MEDIA_VOLUME_TRACK_OUTLINE
         CcGlassApi.setSdfSize(slider, track.bounds.width(), track.bounds.height())
-        if (!CcGlassApi.applyStyle(slider, token, mediaGlassScene(slider), mediaTint(slider))) {
+        if (!CcGlassApi.applyStyle(slider, token, mediaGlassScene(slider))) {
             slider.outlineProvider = originalOutline
             return
         }
@@ -508,7 +504,7 @@ class CcGlassHook : BaseHook() {
             )
         } else {
             // 其它设备：与控制中心一级媒体卡片同款材质 token。
-            CcGlassApi.apply(child, "MediaItemToken", mediaGlassScene(child), mediaTint(child))
+            CcGlassApi.apply(child, "MediaItemToken", mediaGlassScene(child))
         }
     }
 
@@ -522,8 +518,8 @@ class CcGlassHook : BaseHook() {
                 clearSliderDarkBg(column)
             }
         }
-        glassRinger(root, expanded = true, needDialog = false)
-        byClass(root, setOf(TIMER_SEEK_BAR_NAME))
+        glassRinger(root, expanded = true, needDialog = false, scene = HyperLightGlass.Scene.DEFAULT)
+        glassTimerSlider(root, HyperLightGlass.Scene.DEFAULT)
     }
 
     private fun hookSideVolume(pluginCl: ClassLoader) {
@@ -552,14 +548,14 @@ class CcGlassHook : BaseHook() {
         // 侧边二级菜单的**整体面板**背景：清掉系统兜底色后套柔光玻璃（与滑条同样的做法）。
         (call(controller, "getVolumeContentBg") as? View)?.let { v ->
             v.background = null
-            applyStyleOnce(v, signature)
+            applySideVolumeStyle(v, signature)
         }
         glassVolumeColumns(controller, signature)
         val ringer = call(controller, "getVolumeRingerModeLayout") as? View
         val needDialog = runCatching { Reflect.getObjectField(controller, "mNeedShowDialog") }.getOrNull() as? Boolean
             ?: return
-        glassRinger(ringer, expanded, needDialog, signature)
-        byClass(ringer, setOf(TIMER_SEEK_BAR_NAME), signature)
+        glassRinger(ringer, expanded, needDialog, HyperLightGlass.Scene.VOLUME, signature)
+        glassTimerSlider(ringer, HyperLightGlass.Scene.VOLUME, signature)
     }
 
     /** 对音量控制器的所有音量列（含收起态使用的临时列 `mTempColumn`）套玻璃并清除深色底。 */
@@ -573,7 +569,7 @@ class CcGlassHook : BaseHook() {
                     styleRoot = { v ->
                         applyOnce(v, signature) { CcGlassApi.apply(it, VolumeColumnGlass.COLUMN_TOKEN, HyperLightGlass.Scene.VOLUME) }
                     },
-                    styleSlider = { v -> applyStyleOnce(v, signature) },
+                    styleSlider = { v -> applySideVolumeStyle(v, signature) },
                 )
             }
         }
@@ -604,7 +600,13 @@ class CcGlassHook : BaseHook() {
         }.onFailure { HookHelper.log("$tag: hook ringer buttons failed", it) }
     }
 
-    private fun glassRinger(root: View?, expanded: Boolean, needDialog: Boolean, signature: Long? = null) {
+    private fun glassRinger(
+        root: View?,
+        expanded: Boolean,
+        needDialog: Boolean,
+        scene: HyperLightGlass.Scene,
+        signature: Long? = null,
+    ) {
         val view = root ?: return
         val resources = ringerResources ?: return
         traverse(view) { child ->
@@ -628,7 +630,7 @@ class CcGlassHook : BaseHook() {
                 }
             }
             if (child.background != null) child.background = null
-            glass(child, signature)
+            glass(child, scene, signature)
         }
     }
 
@@ -784,16 +786,19 @@ class CcGlassHook : BaseHook() {
     private fun call(target: Any, getter: String, vararg args: Any?): Any? =
         runCatching { Reflect.callMethod(target, getter, *args) }.getOrNull()
 
-    private fun glass(view: Any?, signature: Long? = null) {
-        val v = view as? View ?: return
-        val scene = if (signature != null) HyperLightGlass.Scene.VOLUME else HyperLightGlass.Scene.DEFAULT
-        applyOnce(v, signature) { CcGlassApi.apply(it, TOKEN_GLASS, scene) }
+    private fun glass(
+        view: View,
+        scene: HyperLightGlass.Scene = HyperLightGlass.Scene.DEFAULT,
+        signature: Long? = null,
+    ) {
+        applyOnce(view, signature) { CcGlassApi.apply(it, TOKEN_GLASS, scene) }
     }
 
     /** 与 [glass] 相同，但使用一级界面同款 SDF 玻璃（`DEFAULT_GLASS_TOKEN`）。 */
-    private fun applyStyleOnce(view: View, signature: Long?) {
-        val scene = if (signature != null) HyperLightGlass.Scene.VOLUME else HyperLightGlass.Scene.DEFAULT
-        applyOnce(view, signature) { CcGlassApi.applyStyle(it, CcGlassApi.bionics(TOKEN_DEFAULT), scene) }
+    private fun applySideVolumeStyle(view: View, signature: Long) {
+        applyOnce(view, signature) {
+            CcGlassApi.applyStyle(it, CcGlassApi.bionics(TOKEN_DEFAULT), HyperLightGlass.Scene.VOLUME)
+        }
     }
 
     /**
@@ -807,15 +812,15 @@ class CcGlassHook : BaseHook() {
         return applied
     }
 
-    private fun byId(root: Any?, ids: Set<String>, signature: Long? = null) {
-        val view = root as? View ?: return
-        traverse(view) { child -> if (idName(child) in ids) glass(child, signature) }
+    private fun byId(root: View?, ids: Set<String>) {
+        val view = root ?: return
+        traverse(view) { child -> if (idName(child) in ids) glass(child) }
     }
 
-    private fun byClass(root: Any?, classNames: Set<String>, signature: Long? = null) {
-        val view = root as? View ?: return
+    private fun glassTimerSlider(root: View?, scene: HyperLightGlass.Scene, signature: Long? = null) {
+        val view = root ?: return
         traverse(view) { child ->
-            if (classNames.any { child.javaClass.simpleName == it }) glass(child, signature)
+            if (child.javaClass.simpleName == TIMER_SEEK_BAR_NAME) glass(child, scene, signature)
         }
     }
 

@@ -210,7 +210,7 @@ object CcGlassApi {
     }
 
     private fun defaultTint(scene: HyperLightGlass.Scene) = when (scene) {
-        HyperLightGlass.Scene.DEFAULT -> HyperLightGlass.Tint.CONTROL_CENTER
+        HyperLightGlass.Scene.DEFAULT -> HyperLightGlass.Tint.CONTROL_CENTER_OFF
         HyperLightGlass.Scene.NOTIFICATION -> HyperLightGlass.Tint.NOTIFICATION
         else -> HyperLightGlass.Tint.NONE
     }

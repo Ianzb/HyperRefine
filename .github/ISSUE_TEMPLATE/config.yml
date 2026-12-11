@@ -4,8 +4,8 @@ contact_links:
     url: https://t.me/HyperRefine
     about: 使用问题、讨论与反馈
   - name: 📖 通用文档
-    url: https://github.com/Ianzb/HyperRefine/tree/master/docs
+    url: https://github.com/Ianzb/HyperRefine/tree/main/docs
     about: 接口、二次开发、原生 Hook 与开发工作流
   - name: 📚 功能说明
-    url: https://github.com/Ianzb/HyperRefine/tree/master/docs/features
+    url: https://github.com/Ianzb/HyperRefine/tree/main/docs/features
     about: 状态栏、通知、图标资源等功能细节与验证说明

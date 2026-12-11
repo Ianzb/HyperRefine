@@ -8,7 +8,7 @@ body:
       value: |
         感谢反馈！提交前请先搜索现有 Issue，并确认已在 LSPosed 中启用模块、重启过目标应用。
         功能建议请使用「功能请求」模板。
-        使用说明见 [README](https://github.com/Ianzb/HyperRefine#readme)，通用开发文档见 [docs/](https://github.com/Ianzb/HyperRefine/tree/master/docs)，具体功能说明见 [docs/features/](https://github.com/Ianzb/HyperRefine/tree/master/docs/features)。
+        使用说明见 [README](https://github.com/Ianzb/HyperRefine#readme)，通用开发文档见 [docs/](https://github.com/Ianzb/HyperRefine/tree/main/docs)，具体功能说明见 [docs/features/](https://github.com/Ianzb/HyperRefine/tree/main/docs/features)。
 
   - type: input
     id: version

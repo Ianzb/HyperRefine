@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         提交前请先搜索现有 Issue，并确认功能不在现有文档范围内。
-        功能入口与说明见 [README](https://github.com/Ianzb/HyperRefine#readme) 和 [docs/features/](https://github.com/Ianzb/HyperRefine/tree/master/docs/features)。
+        功能入口与说明见 [README](https://github.com/Ianzb/HyperRefine#readme) 和 [docs/features/](https://github.com/Ianzb/HyperRefine/tree/main/docs/features)。
 
   - type: input
     id: scope

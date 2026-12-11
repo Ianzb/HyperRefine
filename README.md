@@ -93,7 +93,7 @@ miuix = "0.9.5-rc05"
 
 仓库内置 GitHub Actions 工作流：
 
-- **`.github/workflows/ci.yml`** — 推送到 `master`（改动 `app/**`、`hook/**`、Gradle 文件）或提交 PR 时构建 Debug APK，上传为 Actions Artifacts（保留 7 天）；配置 Telegram 后可自动推送到测试版分区。
+- **`.github/workflows/ci.yml`** — 推送到 `main`（改动 `app/**`、`hook/**`、Gradle 文件）或提交 PR 时构建 Debug APK，上传为 Actions Artifacts（保留 7 天）；配置 Telegram 后可自动推送到测试版分区。
 - **`.github/workflows/release.yml`** — 推送 `v*.*.*` 标签或手动触发时构建**签名** Release APK，发布到 GitHub Release（Release Notes 取自 `changelog.md` 对应版本段落）并上传 Artifact（保留 30 天）；配置 Telegram 后可自动推送到正式版分区。
 
 ## Release 签名配置（二次开发须自行配置）

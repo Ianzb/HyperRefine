@@ -26,16 +26,17 @@ class BrowserLoad : BaseLoad() {
     override fun onPackageLoaded(target: PackageTarget) {
         if (!HookPrefs.getBoolean(BrowserKeys.MASTER, false)) return
         val pkg = target.packageName
-        val isXiaomiApp = XiaomiBrowserPackages.isXiaomiSystemApp(pkg)
 
         if (HookPrefs.getBoolean(BrowserKeys.INTENT_INTERCEPT, true)) {
             initHook(BrowserFrameworkHook(), true)
         }
-        if (HookPrefs.getBoolean(BrowserKeys.FAKE_INSTALLED, true) && isXiaomiApp) {
+        if (HookPrefs.getBoolean(BrowserKeys.FAKE_INSTALLED, true) &&
+            XiaomiBrowserPackages.isFakeInstalledTarget(pkg)
+        ) {
             initHook(BrowserPackageHook(), true)
         }
         if (HookPrefs.getBoolean(BrowserKeys.PENDING_INTENT, true) &&
-            (pkg == BrowserKeys.PKG_MISHARE || isXiaomiApp)
+            pkg in XiaomiBrowserPackages.XIAOMI_SYSTEM_APPS
         ) {
             initHook(BrowserPendingIntentHook(), true)
         }

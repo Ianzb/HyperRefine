@@ -7,6 +7,8 @@ package cn.ianzb.hyperrefine.hook.browser
  */
 object XiaomiBrowserPackages {
 
+    private const val XIAOMI_ACCOUNT = "com.xiaomi.account"
+
     /** 小米浏览器可能使用的包名。 */
     val BROWSER: Set<String> = setOf(
         "com.android.browser",
@@ -47,4 +49,8 @@ object XiaomiBrowserPackages {
         if (pkg in XIAOMI_SYSTEM_APPS) return true
         return pkg.startsWith("com.miui.") || pkg.startsWith("com.xiaomi.") || pkg.startsWith("com.milink.")
     }
+
+    /** 小米账号启动时会读取浏览器签名；保留宽泛判定，但不能向其注入无签名伪装包。 */
+    fun isFakeInstalledTarget(pkg: String?): Boolean =
+        isXiaomiSystemApp(pkg) && pkg != XIAOMI_ACCOUNT
 }

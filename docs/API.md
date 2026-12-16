@@ -425,7 +425,12 @@ object DexKitCacheManager {
 }
 ```
 
-缓存文件位于目标应用 `dataDir/cache/hyperrefine/dexkit_cache.json`，带 `version / pkgVersion / osVersion` 失效校验与文件锁。
+缓存文件位于目标应用 `dataDir/cache/hyperrefine/dexkit_cache.json`，写入时使用文件锁。
+
+- `version` 由 `JsonFileCache.CACHE_VERSION` 控制，当前为 `2`。缓存结构或 finder 匹配语义发生不兼容变化时递增。
+- `pkgVersion` 记录主 APK 和所有 split APK 的路径、大小与修改时间，并在能读取 `ApplicationInfo.longVersionCode` 时纳入完整的 64 位版本号。任一 APK 文件信息不可用时，本次只使用内存缓存。SystemUI 还校验 `osVersion`（`Build.VERSION.INCREMENTAL`）。
+- 版本失配时丢弃旧快照。命中的单个成员或列表任一项反序列化、反射解析失败时，移除该键并重新执行一次 finder。全部成员解析成功后才写回，失败则向调用方传播异常。
+- LSPosed 日志中的 `DexKit cache invalidated` 表示快照失效。`DexKit invalid cache entry` 记录失效键，随后通过 `DexKit refreshed cache entry` 或 `DexKit cache refresh failed` 确认重新查询的结果。
 
 ### 2.4 在 `BaseHook` 中使用
 

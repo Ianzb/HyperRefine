@@ -24,4 +24,5 @@ dependencies {
     api(libs.dexkit)
     compileOnly(libs.androidx.recyclerview)
     testImplementation(libs.junit)
+    testRuntimeOnly(libs.json)
 }

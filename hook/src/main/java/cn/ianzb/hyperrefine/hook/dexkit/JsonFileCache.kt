@@ -1,7 +1,9 @@
 package cn.ianzb.hyperrefine.hook.dexkit
 
 import android.util.Log
+import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.luckypray.dexkit.DexKitCacheBridge
 import org.luckypray.dexkit.annotations.DexKitExperimentalApi
@@ -26,10 +28,11 @@ internal class JsonFileCache(
     private val pkgVersion: String?,
     private val osVersion: String?,
     private val tag: String,
+    private val logger: (String) -> Unit = HookHelper::log,
 ) : DexKitCacheBridge.Cache {
 
     companion object {
-        private const val CACHE_VERSION = 1
+        private const val CACHE_VERSION = 2
         private const val KEY_VERSION = "version"
         private const val KEY_PKG_VERSION = "pkgVersion"
         private const val KEY_OS_VERSION = "osVersion"
@@ -54,8 +57,14 @@ internal class JsonFileCache(
     private val dirty = AtomicBoolean(false)
 
     init {
-        loadAndValidate()
+        if (pkgVersion.isNullOrBlank()) {
+            report("APK identity unavailable, using memory cache only")
+        } else {
+            loadAndValidate()
+        }
     }
+
+    fun report(message: String) = logger("$tag: DexKit $message")
 
     override fun getString(key: String, default: String?): String? = synchronized(ioLock) {
         applyWriteSuggestionsLocked()
@@ -92,6 +101,7 @@ internal class JsonFileCache(
     }
 
     fun flush() {
+        if (pkgVersion.isNullOrBlank()) return
         synchronized(ioLock) {
             while (true) {
                 val suggestionCount = applyWriteSuggestionsLocked()
@@ -119,10 +129,14 @@ internal class JsonFileCache(
                 val filePkgVersion = root.takeIf { it.has(KEY_PKG_VERSION) }?.getString(KEY_PKG_VERSION)
                 val fileOsVersion = root.takeIf { it.has(KEY_OS_VERSION) }?.getString(KEY_OS_VERSION)
 
-                var needClear = fileVersion != CACHE_VERSION
-                if (pkgVersion != null && pkgVersion != filePkgVersion) needClear = true
-                if (osVersion != null && osVersion != fileOsVersion) needClear = true
-                if (needClear) {
+                val invalidReason = when {
+                    fileVersion != CACHE_VERSION -> "cache version changed"
+                    pkgVersion != filePkgVersion -> "APK identity changed"
+                    osVersion != null && osVersion != fileOsVersion -> "OS version changed"
+                    else -> null
+                }
+                if (invalidReason != null) {
+                    report("cache invalidated ($invalidReason)")
                     dirty.set(true)
                     return
                 }
@@ -139,10 +153,14 @@ internal class JsonFileCache(
                     }
                 }
             } catch (t: Throwable) {
-                Log.w(TAG, "$tag: failed to load DexKit cache, starting fresh", t)
                 strings.clear()
                 lists.clear()
                 dirty.set(true)
+                if (t is JSONException) {
+                    report("cache invalidated (malformed JSON)")
+                } else {
+                    Log.w(TAG, "$tag: failed to load DexKit cache, starting fresh", t)
+                }
             }
         }
     }

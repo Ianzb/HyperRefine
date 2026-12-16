@@ -1,25 +1,26 @@
 package cn.ianzb.hyperrefine.hook.dexkit
 
-import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.util.Log
 import cn.ianzb.hyperrefine.hook.base.PackageTarget
+import cn.ianzb.hyperrefine.hook.xposed.Reflect
+import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.DexKitCacheBridge
 import org.luckypray.dexkit.DexKitCacheBridge.RecyclableBridge
 import org.luckypray.dexkit.annotations.DexKitExperimentalApi
 import org.luckypray.dexkit.result.ClassData
-import org.luckypray.dexkit.result.ClassDataList
 import org.luckypray.dexkit.result.FieldData
-import org.luckypray.dexkit.result.FieldDataList
 import org.luckypray.dexkit.result.MethodData
-import org.luckypray.dexkit.result.MethodDataList
 import org.luckypray.dexkit.result.base.BaseData
 import org.luckypray.dexkit.wrap.DexClass
 import org.luckypray.dexkit.wrap.DexField
 import org.luckypray.dexkit.wrap.DexMethod
 import org.luckypray.dexkit.wrap.ISerializable
 import java.io.File
+import java.lang.reflect.Modifier
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 
 /**
  * DexKit CacheBridge 生命周期与带缓存的成员解析。
@@ -71,61 +72,78 @@ object DexKitCacheManager {
 
     @Suppress("UNCHECKED_CAST")
     fun <T> findMember(key: String, finder: IDexKit): T? {
-        val currentTarget = target ?: throw IllegalStateException("DexKit not ready")
-        val classLoader = currentTarget.classLoader ?: throw IllegalStateException("DexKit classLoader unavailable")
-
-        cache?.getString(key, null)?.let { cached ->
-            return deserializeAndResolve(cached, classLoader) as T
-        }
-
-        val currentBridge = bridge ?: throw IllegalStateException("DexKit not initialized")
-        var result: Any? = null
-        currentBridge.withBridge { rawBridge ->
-            val data: BaseData = try {
-                finder.dexkit(rawBridge)
-            } catch (e: ReflectiveOperationException) {
-                throw RuntimeException(e)
-            }
-            result = resolveAndCache(data, key, classLoader)
-        }
-        return result as T?
+        val classLoader = target?.classLoader ?: error("DexKit classLoader unavailable")
+        val currentCache = cache ?: error("DexKit not initialized")
+        return resolveMember(currentCache, key, classLoader) {
+            query { finder.dexkit(it).toDescriptor() }
+        } as T
     }
 
     @Suppress("UNCHECKED_CAST")
     fun <T> findMemberList(key: String, finder: IDexKitList): List<T>? {
-        val currentTarget = target ?: throw IllegalStateException("DexKit not ready")
-        val classLoader = currentTarget.classLoader ?: throw IllegalStateException("DexKit classLoader unavailable")
-
-        cache?.getStringList(key, null)?.let { cached ->
-            return cached.map { deserializeAndResolve(it, classLoader) as T }
-        }
-
-        val currentBridge = bridge ?: throw IllegalStateException("DexKit not initialized")
-        val resultList = mutableListOf<T>()
-        currentBridge.withBridge { rawBridge ->
-            val dataList = try {
-                finder.dexkit(rawBridge)
-            } catch (e: ReflectiveOperationException) {
-                throw RuntimeException(e)
+        val classLoader = target?.classLoader ?: error("DexKit classLoader unavailable")
+        val currentCache = cache ?: error("DexKit not initialized")
+        return resolveMemberList(currentCache, key, classLoader) {
+            query { rawBridge ->
+                finder.dexkit(rawBridge).map { (it as BaseData).toDescriptor() }
             }
-            val serialized = mutableListOf<String>()
-            when (dataList) {
-                is FieldDataList -> for (f in dataList) {
-                    serialized.add(f.toDexField().serialize())
-                    resultList.add(f.getFieldInstance(classLoader) as T)
-                }
-                is MethodDataList -> for (m in dataList) {
-                    serialized.add(m.toDexMethod().serialize())
-                    resultList.add(m.getMethodInstance(classLoader) as T)
-                }
-                is ClassDataList -> for (c in dataList) {
-                    serialized.add(c.toDexClass().serialize())
-                    resultList.add(c.getInstance(classLoader) as T)
-                }
-            }
-            cache?.putStringList(key, serialized)
+        } as List<T>
+    }
+
+    private fun <Result : Any> query(finder: (DexKitBridge) -> Result): Result {
+        val currentBridge = bridge ?: error("DexKit not initialized")
+        lateinit var result: Result
+        currentBridge.withBridge { result = finder(it) }
+        return result
+    }
+
+    internal fun resolveMember(
+        cache: JsonFileCache,
+        key: String,
+        classLoader: ClassLoader,
+        finder: () -> MemberDescriptor,
+    ): Any = resolveOrQuery(cache, key, cache.getString(key, null), { serialized ->
+        deserializeAndResolve(serialized, classLoader)
+    }) {
+        val descriptor = finder()
+        val member = descriptor.resolve(classLoader)
+        cache.putString(key, descriptor.serialize())
+        member
+    }
+
+    internal fun resolveMemberList(
+        cache: JsonFileCache,
+        key: String,
+        classLoader: ClassLoader,
+        finder: () -> List<MemberDescriptor>,
+    ): List<Any> = resolveOrQuery(cache, key, cache.getStringList(key, null), { serialized ->
+        serialized.map { deserializeAndResolve(it, classLoader) }
+    }) {
+        val descriptors = finder()
+        val members = descriptors.map { it.resolve(classLoader) }
+        cache.putStringList(key, descriptors.map { it.serialize() })
+        members
+    }
+
+    private inline fun <Stored : Any, Result : Any> resolveOrQuery(
+        cache: JsonFileCache,
+        key: String,
+        cached: Stored?,
+        resolveCached: (Stored) -> Result,
+        query: () -> Result,
+    ): Result {
+        if (cached == null) return query()
+        try {
+            return resolveCached(cached)
+        } catch (failure: Throwable) {
+            if (failure !is Exception && failure !is LinkageError) throw failure
+            cache.remove(key)
+            cache.report("invalid cache entry $key (${failure.javaClass.simpleName}), retrying finder")
         }
-        return resultList
+        return runCatching(query)
+            .onSuccess { cache.report("refreshed cache entry $key") }
+            .onFailure { cache.report("cache refresh failed for $key (${it.javaClass.simpleName})") }
+            .getOrThrow()
     }
 
     fun releaseBridge() {
@@ -168,8 +186,10 @@ object DexKitCacheManager {
         if (!cacheDir.exists()) cacheDir.mkdirs()
         val cacheFile = File(cacheDir, CACHE_FILE)
 
-        val (versionName, versionCode) = packageVersion(target.packageName)
-        val pkgVersion = if (versionName != null && versionCode != null) "$versionName($versionCode)" else null
+        val versionCode = runCatching {
+            Reflect.findField(ApplicationInfo::class.java, "longVersionCode").getLong(appInfo)
+        }.getOrNull()
+        val pkgVersion = apkIdentity(appInfo.sourceDir, appInfo.splitSourceDirs, versionCode)
         val isSystemUi = "com.android.systemui" == target.packageName
         val osVersion = if (isSystemUi) Build.VERSION.INCREMENTAL else null
 
@@ -187,42 +207,50 @@ object DexKitCacheManager {
         }
     }
 
-    private fun packageVersion(packageName: String): Pair<String?, Int?> = runCatching {
-        val context = currentApplication()
-        val info = context?.packageManager?.getPackageInfo(packageName, 0)
-        info?.versionName to info?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else @Suppress("DEPRECATION") it.versionCode }
-    }.getOrNull() ?: (null to null)
+    internal fun apkIdentity(
+        sourceDir: String?,
+        splitSourceDirs: Array<out String?>?,
+        versionCode: Long? = null,
+    ): String? {
+        val paths = listOf(sourceDir) + splitSourceDirs.orEmpty()
+        return buildString {
+            if (versionCode != null && versionCode > 0) append("version=$versionCode|")
+            for (path in paths) {
+                if (path.isNullOrBlank()) return null
+                val attributes = try {
+                    Files.readAttributes(File(path).toPath(), BasicFileAttributes::class.java)
+                } catch (_: Exception) {
+                    return null
+                }
+                val modified = attributes.lastModifiedTime().toMillis()
+                if (!attributes.isRegularFile || attributes.size() <= 0 || modified <= 0) return null
+                append("${path.length}:$path:${attributes.size()}:$modified|")
+            }
+        }
+    }
 
-    private fun currentApplication(): Application? = runCatching {
-        val thread = Class.forName("android.app.ActivityThread")
-        thread.getMethod("currentApplication").invoke(null) as? Application
-    }.getOrNull()
+    private fun deserializeAndResolve(serialized: String, classLoader: ClassLoader): Any =
+        MemberDescriptor(ISerializable.deserialize(serialized)).resolve(classLoader)
 
-    private fun deserializeAndResolve(serialized: String, classLoader: ClassLoader): Any {
-        return when (val wrapper = ISerializable.deserialize(serialized)) {
-            is DexMethod -> wrapper.getMethodInstance(classLoader)
-            is DexField -> wrapper.getFieldInstance(classLoader)
+    internal class MemberDescriptor(
+        private val wrapper: ISerializable,
+        private val isStatic: Boolean? = null,
+    ) {
+        fun serialize(): String = wrapper.serialize()
+
+        fun resolve(classLoader: ClassLoader): Any = when (wrapper) {
+            is DexMethod -> wrapper.getMethodInstance(classLoader, isStatic)
+            is DexField -> wrapper.getFieldInstance(classLoader, isStatic)
             is DexClass -> wrapper.getInstance(classLoader)
             else -> throw IllegalStateException("Unknown ISerializable type: ${wrapper.javaClass}")
         }
     }
 
-    private fun resolveAndCache(data: BaseData, key: String, classLoader: ClassLoader): Any {
-        return when (data) {
-            is FieldData -> {
-                cache?.putString(key, data.toDexField().serialize())
-                data.getFieldInstance(classLoader)
-            }
-            is MethodData -> {
-                cache?.putString(key, data.toDexMethod().serialize())
-                data.getMethodInstance(classLoader)
-            }
-            is ClassData -> {
-                cache?.putString(key, data.toDexClass().serialize())
-                data.getInstance(classLoader)
-            }
-            else -> throw IllegalStateException("Unknown BaseData type: ${data.javaClass}")
-        }
+    private fun BaseData.toDescriptor(): MemberDescriptor = when (this) {
+        is FieldData -> MemberDescriptor(toDexField(), Modifier.isStatic(modifiers))
+        is MethodData -> MemberDescriptor(toDexMethod(), Modifier.isStatic(modifiers))
+        is ClassData -> MemberDescriptor(toDexClass())
+        else -> throw IllegalStateException("Unknown BaseData type: $javaClass")
     }
 
     private fun deleteRecursively(file: File) {

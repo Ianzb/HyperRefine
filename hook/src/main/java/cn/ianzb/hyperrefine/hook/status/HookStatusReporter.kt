@@ -34,6 +34,10 @@ object HookStatusReporter {
     @Volatile
     private var reported = false
 
+    /** 是否存在晚于首次上报的运行期状态更新（允许再次广播）。 */
+    @Volatile
+    private var pendingUpdate = false
+
     @Volatile
     private var attachHookInstalled = false
 
@@ -79,12 +83,46 @@ object HookStatusReporter {
         }
     }
 
+    /**
+     * 运行期更新单个配置键的真实状态（如原生补丁延迟生效、恢复成功或失败）。
+     *
+     * 与 [flush] 不同，允许在进程首次上报后再次发送；广播带状态更新标记，
+     * App 侧不会把它计为一次进程启动。
+     */
+    @Synchronized
+    fun publishUpdate(
+        sourcePackage: String,
+        sourceProcess: String,
+        key: String,
+        installed: Boolean,
+    ) {
+        if (key.isBlank()) return
+        pendingSource = sourcePackage to sourceProcess
+        evaluatedKeys.add(key)
+        if (installed) {
+            failedKeys.remove(key)
+            installedKeys.add(key)
+        } else {
+            installedKeys.remove(key)
+            failedKeys.add(key)
+        }
+        pendingUpdate = true
+        val context = currentApplication() ?: systemContext()
+        if (context != null) {
+            reportIfPending(context)
+        } else {
+            ensureAttachHook()
+            scheduleDeferredRetry()
+        }
+    }
+
     @Synchronized
     fun reset() {
         installedKeys.clear()
         evaluatedKeys.clear()
         failedKeys.clear()
         reported = false
+        pendingUpdate = false
     }
 
     /** 挂载 `Application.attach(Context)`，在进程上下文就绪后补发一次状态。 */
@@ -111,7 +149,9 @@ object HookStatusReporter {
     @Synchronized
     private fun reportIfPending(context: Context) {
         val source = pendingSource ?: return
-        if (reported || evaluatedKeys.isEmpty()) return
+        if (evaluatedKeys.isEmpty()) return
+        val statusUpdate = pendingUpdate && reported
+        if (reported && !statusUpdate) return
         report(
             context = context,
             sourcePackage = source.first,
@@ -119,8 +159,10 @@ object HookStatusReporter {
             installed = ArrayList(installedKeys),
             evaluated = ArrayList(evaluatedKeys),
             failed = ArrayList(failedKeys),
+            statusUpdate = statusUpdate,
         )
         reported = true
+        pendingUpdate = false
     }
 
     private fun report(
@@ -130,6 +172,7 @@ object HookStatusReporter {
         installed: ArrayList<String>,
         evaluated: ArrayList<String>,
         failed: ArrayList<String>,
+        statusUpdate: Boolean,
     ) {
         try {
             val intent = Intent(HookStatusContract.ACTION_HOOKS_ACTIVE)
@@ -145,6 +188,7 @@ object HookStatusReporter {
                 .putStringArrayListExtra(HookStatusContract.EXTRA_INSTALLED_KEYS, installed)
                 .putStringArrayListExtra(HookStatusContract.EXTRA_EVALUATED_KEYS, evaluated)
                 .putStringArrayListExtra(HookStatusContract.EXTRA_FAILED_KEYS, failed)
+                .putExtra(HookStatusContract.EXTRA_STATUS_UPDATE, statusUpdate)
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
@@ -156,7 +200,7 @@ object HookStatusReporter {
                 context.sendBroadcast(intent)
             }
             HookHelper.log(
-                "hook status reported: installed=$installed failed=$failed @ $sourceProcess"
+                "hook status reported: installed=$installed failed=$failed update=$statusUpdate @ $sourceProcess"
             )
         } catch (t: Throwable) {
             HookHelper.log("hook status report failed @ $sourceProcess", t)

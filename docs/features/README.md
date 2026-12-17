@@ -8,6 +8,7 @@
 |---|---|---|
 | 状态栏图标自定义 | [`STATUSBAR_ICON_CUSTOMIZATION.md`](STATUSBAR_ICON_CUSTOMIZATION.md) | 改图标模式、时钟 / 网速 / 电池布局、隐藏或着色 |
 | 状态栏功能 | [`STATUSBAR_PORT.md`](STATUSBAR_PORT.md) | 查状态栏功能清单、移植记录与行为边界 |
+| 状态栏胶囊（CapsuleBar） | [`STATUSBAR_CAPSULE.md`](STATUSBAR_CAPSULE.md) | 改胶囊外观/颜色/填充/显示场景/手势与快捷磁贴，或核对上游对照与验证状态 |
 | 通知功能 | [`NOTIFICATION_PORT.md`](NOTIFICATION_PORT.md) | 改通知卡片、HUN、滑动裁剪相关行为 |
 | 壁纸压暗 | [`WALLPAPER_DARK_DIM.md`](WALLPAPER_DARK_DIM.md) | 改桌面 / 锁屏分别压暗、玻璃压暗 |
 | HyperLight 柔光玻璃 | [`HYPERLIGHT_SFG.md`](HYPERLIGHT_SFG.md) | 核对场景映射、兼容与验证范围 |

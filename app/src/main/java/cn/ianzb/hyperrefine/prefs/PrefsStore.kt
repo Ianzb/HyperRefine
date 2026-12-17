@@ -30,6 +30,7 @@ object PrefsStore {
         if (prefs == null) {
             prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
+        HomeNativeConfigMirror.init(context)
     }
 
     fun attachRemote(remotePrefs: SharedPreferences?) {
@@ -48,6 +49,7 @@ object PrefsStore {
             target.all.keys.filter { it.startsWith(KEY_PREFIX) && it !in values }.forEach { remove(it) }
             values.forEach { (storageKey, value) -> writeValue(storageKey, value) }
         }
+        HomeNativeConfigMirror.onPrefsChanged()
     }
 
     fun isRemoteAttached(): Boolean = remote != null
@@ -77,12 +79,14 @@ object PrefsStore {
         val storageKey = key(key)
         applyTo(prefs, storageKey, value)
         applyTo(remote, storageKey, value)
+        HomeNativeConfigMirror.onPrefsChanged(storageKey)
     }
 
     fun remove(key: String) {
         val storageKey = key(key)
         prefs?.edit { remove(storageKey) }
         remote?.edit { remove(storageKey) }
+        HomeNativeConfigMirror.onPrefsChanged(storageKey)
     }
 
     fun getAll(): Map<String, Any?> =
@@ -106,11 +110,13 @@ object PrefsStore {
         }
         restore(prefs)
         restore(remote)
+        HomeNativeConfigMirror.onPrefsChanged()
     }
 
     fun clearAll() {
         prefs?.edit { clear() }
         remote?.edit { clear() }
+        HomeNativeConfigMirror.onPrefsChanged()
     }
 
     private fun applyTo(target: SharedPreferences?, storageKey: String, value: Any?) {

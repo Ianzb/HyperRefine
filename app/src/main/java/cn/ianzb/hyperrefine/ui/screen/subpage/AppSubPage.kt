@@ -76,9 +76,17 @@ import cn.ianzb.hyperrefine.ui.component.pref.withSearchTarget
 import cn.ianzb.hyperrefine.ui.screen.features.SystemUiActivity
 import cn.ianzb.hyperrefine.ui.screen.features.SystemUiActions
 import cn.ianzb.hyperrefine.ui.screen.features.SystemUiContent
+import cn.ianzb.hyperrefine.ui.screen.features.LauncherActivity
+import cn.ianzb.hyperrefine.ui.screen.features.LauncherActions
+import cn.ianzb.hyperrefine.ui.screen.features.LauncherContent
 import cn.ianzb.hyperrefine.ui.screen.features.AppBeautifyActivity
 import cn.ianzb.hyperrefine.ui.screen.features.AppBeautifyActions
 import cn.ianzb.hyperrefine.ui.screen.features.AppBeautifyContent
+import cn.ianzb.hyperrefine.ui.screen.features.AppFontActivity
+import cn.ianzb.hyperrefine.ui.screen.features.AppFontContent
+import cn.ianzb.hyperrefine.ui.screen.features.CapsuleActivity
+import cn.ianzb.hyperrefine.ui.screen.features.CapsuleActions
+import cn.ianzb.hyperrefine.ui.screen.features.CapsuleContent
 import cn.ianzb.hyperrefine.ui.screen.features.DeviceConnectActivity
 import cn.ianzb.hyperrefine.ui.screen.features.DeviceConnectActions
 import cn.ianzb.hyperrefine.ui.screen.features.DeviceConnectContent
@@ -114,7 +122,9 @@ internal enum class AppSubPage(
     val percentLocation: String? = null,
 ) {
     SystemUi(R.string.feature_system_ui, SystemUiActivity::class.java),
+    Launcher(R.string.feature_launcher, LauncherActivity::class.java),
     AppBeautify(R.string.feature_app_beautify, AppBeautifyActivity::class.java),
+    AppFont(R.string.feature_app_font, AppFontActivity::class.java),
     DeviceConnect(R.string.device_connect, DeviceConnectActivity::class.java),
     SecurityCenter(R.string.section_security_center, SecurityCenterActivity::class.java),
     VoiceAssist(R.string.section_voice_assist, VoiceAssistActivity::class.java),
@@ -140,6 +150,7 @@ internal enum class AppSubPage(
     CcVolume(R.string.appearance_cc_volume, PercentStyleActivity::class.java, SystemUi, percentLocation = PercentLocation.CC_VOLUME),
     SideVolume(R.string.appearance_side_volume, PercentStyleActivity::class.java, SystemUi, percentLocation = PercentLocation.SIDE_VOLUME),
     NetworkIcons(R.string.sb_icon_title, NetworkIconsActivity::class.java, SystemUi),
+    Capsule(R.string.capsule_title, CapsuleActivity::class.java, SystemUi),
     IconSettings(R.string.sb_icon_detail, IconSettingsActivity::class.java, NetworkIcons),
     PackageInstaller(R.string.section_packageinstaller, PackageInstallerActivity::class.java, Experimental),
     Scope(R.string.home_scope, ScopeListActivity::class.java),
@@ -223,7 +234,9 @@ internal fun AppSubPageContent(page: AppSubPage, isBlurEnabled: Boolean, onBack:
         onBack = onBack,
         topBarActions = when (page) {
             AppSubPage.SystemUi -> SystemUiActions
+            AppSubPage.Launcher -> LauncherActions
             AppSubPage.AppBeautify -> AppBeautifyActions
+            AppSubPage.AppFont -> null
             AppSubPage.DeviceConnect -> DeviceConnectActions
             AppSubPage.SecurityCenter -> SecurityCenterActions
             AppSubPage.VoiceAssist -> VoiceAssistActions
@@ -241,6 +254,7 @@ internal fun AppSubPageContent(page: AppSubPage, isBlurEnabled: Boolean, onBack:
             AppSubPage.Wallpaper -> WallpaperActions
             AppSubPage.DarkMode -> DarkModeActions
             AppSubPage.WindowManager -> WindowManagerActions
+            AppSubPage.Capsule -> CapsuleActions
             AppSubPage.TopBarBlur -> TopBarBlurActions
             AppSubPage.Assistant -> AssistantActions
             AppSubPage.Ime -> ImeActions
@@ -254,7 +268,9 @@ internal fun AppSubPageContent(page: AppSubPage, isBlurEnabled: Boolean, onBack:
         CompositionLocalProvider(LocalSearchTarget provides searchTarget) {
             when (page) {
                 AppSubPage.SystemUi -> SystemUiContent(isBlurEnabled, padding)
+                AppSubPage.Launcher -> LauncherContent(isBlurEnabled, padding)
                 AppSubPage.AppBeautify -> AppBeautifyContent(isBlurEnabled, padding)
+                AppSubPage.AppFont -> AppFontContent(isBlurEnabled, padding)
                 AppSubPage.DeviceConnect -> DeviceConnectContent(isBlurEnabled, padding)
                 AppSubPage.SecurityCenter -> SecurityCenterContent(isBlurEnabled, padding)
                 AppSubPage.VoiceAssist -> VoiceAssistContent(isBlurEnabled, padding)
@@ -272,6 +288,7 @@ internal fun AppSubPageContent(page: AppSubPage, isBlurEnabled: Boolean, onBack:
                 AppSubPage.Wallpaper -> WallpaperContent(isBlurEnabled, padding)
                 AppSubPage.DarkMode -> DarkModeContent(isBlurEnabled, padding)
                 AppSubPage.WindowManager -> WindowManagerContent(isBlurEnabled, padding)
+                AppSubPage.Capsule -> CapsuleContent(isBlurEnabled, padding)
                 AppSubPage.TopBarBlur -> TopBarBlurContent(isBlurEnabled, padding)
                 AppSubPage.Assistant -> AssistantContent(isBlurEnabled, padding)
                 AppSubPage.Ime -> ImeContent(isBlurEnabled, padding)

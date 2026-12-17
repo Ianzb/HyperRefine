@@ -1,0 +1,61 @@
+package cn.ianzb.hyperrefine.hook.nativehook
+
+import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+
+/**
+ * 桌面原生补丁的 JNI 桥。
+ *
+ * 原生库必须已经由 [NativeHookHelper] 载入；仅在桌面主进程调用有效。
+ * 返回值对应原生库的 `HOME_STATUS_*`：明确区分已生效、等待 `libapp.so`、
+ * 版本未适配、补丁失败等状态，不再用布尔值误报成功。
+ */
+object NativeHomeBridge {
+
+    /** Java 侧兜底状态：原生库未加载或 JNI 调用异常。 */
+    const val STATUS_BRIDGE_UNAVAILABLE = -1
+    const val STATUS_NOT_PROCESS = 0
+    const val STATUS_APPLIED = 1
+    const val STATUS_WAITING_MODULE = 2
+    const val STATUS_UNSUPPORTED = 3
+    const val STATUS_PATCH_FAILED = 4
+    const val STATUS_DISABLED = 5
+
+    @JvmStatic
+    private external fun nativeSetHideWorldCirculate(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetHideWorldCirculateStatus(): Int
+
+    @JvmStatic
+    fun setHideWorldCirculate(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetHideWorldCirculate(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetHideWorldCirculate failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getHideWorldCirculateStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetHideWorldCirculateStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetHideWorldCirculateStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun statusName(status: Int): String = when (status) {
+        STATUS_BRIDGE_UNAVAILABLE -> "BRIDGE_UNAVAILABLE"
+        STATUS_NOT_PROCESS -> "NOT_HOME_PROCESS"
+        STATUS_APPLIED -> "APPLIED"
+        STATUS_WAITING_MODULE -> "WAITING_LIBAPP"
+        STATUS_UNSUPPORTED -> "UNSUPPORTED_HOME_BUILD"
+        STATUS_PATCH_FAILED -> "PATCH_FAILED"
+        STATUS_DISABLED -> "DISABLED"
+        else -> "UNKNOWN($status)"
+    }
+}

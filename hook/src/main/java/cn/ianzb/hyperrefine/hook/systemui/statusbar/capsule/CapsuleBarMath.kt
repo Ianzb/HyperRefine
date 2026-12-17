@@ -1,0 +1,91 @@
+/*
+ * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 126828eb62ae2d790998d7edfafb99d06b9943c6.
+ * Copyright (c) 2026 MOUAJMD, MIT License (see LICENSES/MIT-CapsuleBar.txt).
+ * Modified for HyperRefine: pure Kotlin math extracted from CapsuleState / CircularStatusView for JVM tests.
+ */
+package cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule
+
+/** 与 Android 框架无关的胶囊数值规则。 */
+object CapsuleBarMath {
+
+    /**
+     * 综合 SignalStrength.getLevel() 与各制式 CellSignalStrength 的 level / dBm 计算 0..4 格。
+     * [cellLevels] 与 [cellDbms] 按下标一一对应。
+     */
+    fun extractSignalLevel(bestLevel: Int, cellLevels: IntArray, cellDbms: IntArray): Int {
+        var best = bestLevel
+        for (i in cellLevels.indices) {
+            val level = cellLevels[i]
+            if (level > best) best = level
+            val dbm = cellDbms.getOrElse(i) { 0 }
+            if (dbm < 0 && dbm > -140 && best <= 1) {
+                when {
+                    dbm >= -95 -> if (best < 4) best = 4
+                    dbm >= -105 -> if (best < 3) best = 3
+                    dbm >= -115 -> if (best < 2) best = 2
+                }
+            }
+        }
+        return best.coerceIn(0, 4)
+    }
+
+    /** 与 Android TelephonyDisplayInfo / TelephonyManager 常量对应的网络制式文本。 */
+    fun isNrDisplay(networkType: Int, overrideNetworkType: Int): Boolean =
+        networkType == 20 || overrideNetworkType == 3 || overrideNetworkType == 5
+
+    fun resolveNetGen(networkType: Int, overrideNetworkType: Int, nr: Boolean): String {
+        if (nr) return "5G"
+        if (networkType == 13 || networkType == 18 ||
+            overrideNetworkType == 1 || overrideNetworkType == 2
+        ) {
+            return "4G"
+        }
+        return when (networkType) {
+            3, 5, 6, 8, 9, 10, 12, 14, 15, 17 -> "3G"
+            1, 2, 4, 7, 11, 16 -> "2G"
+            else -> "4G"
+        }
+    }
+
+    /** CapsuleBar `resolveActiveCellularGen` 的纯函数版本。 */
+    fun resolveActiveCellularGen(
+        dataSlot: Int,
+        sim1Level: Int,
+        sim2Level: Int,
+        sim1NetGen: String,
+        sim2NetGen: String,
+        sim1Is5G: Boolean,
+        sim2Is5G: Boolean,
+    ): String {
+        fun genForLevel(netGen: String, is5G: Boolean): String =
+            netGen.ifEmpty { if (is5G) "5G" else "4G" }
+
+        return when (dataSlot) {
+            0 -> genForLevel(sim1NetGen, sim1Is5G)
+            1 -> genForLevel(sim2NetGen, sim2Is5G)
+            else -> when {
+                sim1Level >= 0 -> genForLevel(sim1NetGen, sim1Is5G)
+                sim2Level >= 0 -> genForLevel(sim2NetGen, sim2Is5G)
+                else -> "4G"
+            }
+        }
+    }
+
+    /** 信号点阵点亮数量；5 点阵按 level/4*5 近似映射（与原作一致）。 */
+    fun litDotCount(level: Int, dotCount: Int): Int {
+        val clamped = level.coerceIn(0, 4)
+        if (dotCount == 5) return (clamped * 5f / 4f + 0.5f).toInt().coerceIn(0, 5)
+        return clamped.coerceIn(0, dotCount)
+    }
+
+    /** capsule 样式内网络图标与电量文本相对中心的间距。 */
+    fun halfDistance(
+        baseHalfDist: Float,
+        deltaHalf: Float,
+        minHalfDist: Float,
+        maxHalfDist: Float,
+    ): Float {
+        val upper = maxOf(minHalfDist, maxHalfDist)
+        return (baseHalfDist + deltaHalf).coerceIn(minHalfDist, upper)
+    }
+}

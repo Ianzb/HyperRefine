@@ -50,6 +50,7 @@ private val licenseDocuments = linkedMapOf(
     "nativehook · LGPL-3.0-only" to "LGPL-3.0-only.txt",
     "DexKit Core · LGPL v3" to "DexKit-Core.txt",
     "HyperBackground · MIT" to "MIT-HyperBackground.txt",
+    "CapsuleBar · MIT" to "MIT-CapsuleBar.txt",
     "commonmark-java · BSD-2-Clause" to "BSD-2-Clause-commonmark.txt",
 )
 
@@ -203,6 +204,12 @@ private val licenseSections: List<LicenseSection> = listOf(
                 "-",
                 "MIT，顶栏渐变（MIUIX 顶栏模糊）功能移植",
                 "https://github.com/Solomonstery/HyperBackground",
+            ),
+            LibraryInfo(
+                "CapsuleBar",
+                "126828e",
+                "MIT，状态栏胶囊功能移植与修改",
+                "https://github.com/MOUAJMD/CapsuleBar",
             ),
             LibraryInfo(
                 "HyperCeiler",

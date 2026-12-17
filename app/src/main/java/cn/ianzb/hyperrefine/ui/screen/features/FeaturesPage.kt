@@ -14,6 +14,7 @@ import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.experimental.packageinstaller.InstallerExperiment
 import cn.ianzb.hyperrefine.hook.assistant.AssistantKeys
 import cn.ianzb.hyperrefine.hook.browser.BrowserKeys
+import cn.ianzb.hyperrefine.hook.home.HomeKeys
 import cn.ianzb.hyperrefine.hook.connect.BluetoothHighestSampleRateHook
 import cn.ianzb.hyperrefine.hook.connect.BluetoothAudioLoad
 import cn.ianzb.hyperrefine.hook.connect.ConnectKeys
@@ -28,8 +29,8 @@ import cn.ianzb.hyperrefine.hook.systemserver.DarkModeScheduleKeys
 import cn.ianzb.hyperrefine.hook.systemui.AodBatteryStyleHook
 import cn.ianzb.hyperrefine.hook.systemui.AodBottomIconsHook
 import cn.ianzb.hyperrefine.hook.systemui.AodFullScreenKeepHook
-import cn.ianzb.hyperrefine.hook.systemui.FiveGSwitchHook
 import cn.ianzb.hyperrefine.hook.systemui.CcTileTiltHook
+import cn.ianzb.hyperrefine.hook.systemui.FiveGSwitchHook
 import cn.ianzb.hyperrefine.hook.systemui.VolumeBarKeys
 import cn.ianzb.hyperrefine.hook.systemui.VolumeTimerHook
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
@@ -72,7 +73,9 @@ fun FeaturesPageView(
             HookSection(
                 specs = listOf(
                     specByKey(specs, KEY_SYSTEM_UI),
+                    specByKey(specs, KEY_LAUNCHER),
                     specByKey(specs, KEY_APP_BEAUTIFY),
+                    specByKey(specs, KEY_APP_FONT),
                     specByKey(specs, KEY_DEVICE_CONNECT),
                     specByKey(specs, KEY_SECURITY_CENTER),
                     specByKey(specs, KEY_VOICE_ASSIST),
@@ -91,13 +94,14 @@ fun FeaturesPageView(
                 titleRes = R.string.feature_system_ui,
                 specs = listOf(
                     specByKey(specs, KEY_STATUS_BAR),
+                    specByKey(specs, KEY_STATUS_BAR_CAPSULE),
                     specByKey(specs, KEY_GLASS),
                     specByKey(specs, KEY_CC_RADIUS),
+                    specByKey(specs, CcTileTiltHook.KEY),
                     specByKey(specs, PercentLocation.entryKey(PercentLocation.CC_BRIGHTNESS)),
                     specByKey(specs, KEY_DEVICE_CENTER),
                     specByKey(specs, KEY_NETWORK),
                     specByKey(specs, PercentLocation.entryKey(PercentLocation.CC_VOLUME)),
-                    specByKey(specs, CcTileTiltHook.KEY),
                     specByKey(specs, PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)),
                     specByKey(specs, KEY_APP_VOLUME),
                     specByKey(specs, KEY_VOLUME_BAR_LAYOUT),
@@ -120,6 +124,11 @@ fun FeaturesPageView(
                             }
                             openDetail(context, openInHost, component, key)
                         },
+                    ),
+                    HookSubPage(
+                        titleRes = R.string.capsule_title,
+                        specs = capsuleSpecs(specs),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Capsule, key) },
                     ),
                     HookSubPage(
                         titleRes = R.string.notifications_title,
@@ -205,6 +214,11 @@ fun FeaturesPageView(
                 ),
             ),
             HookSubPage(
+                titleRes = R.string.feature_launcher,
+                specs = launcherSpecs(specs),
+                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Launcher, key) },
+            ),
+            HookSubPage(
                 titleRes = R.string.feature_app_beautify,
                 specs = listOf(
                     specByKey(specs, KEY_TOP_BAR_BLUR),
@@ -217,6 +231,11 @@ fun FeaturesPageView(
                         onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.TopBarBlur, key) },
                     ),
                 ),
+            ),
+            HookSubPage(
+                titleRes = R.string.feature_app_font,
+                specs = listOf(specByKey(specs, KEY_APP_FONT)),
+                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.AppFont, key) },
             ),
             HookSubPage(
                 titleRes = R.string.device_connect,
@@ -284,6 +303,10 @@ fun FeaturesPageView(
         when (spec.key) {
             KEY_SYSTEM_UI ->
                 openAppSubPage(context, openInHost, AppSubPage.SystemUi, searchTarget)
+            KEY_LAUNCHER ->
+                openAppSubPage(context, openInHost, AppSubPage.Launcher, searchTarget)
+            KEY_APP_FONT ->
+                openAppSubPage(context, openInHost, AppSubPage.AppFont, searchTarget)
             KEY_APP_BEAUTIFY ->
                 openAppSubPage(context, openInHost, AppSubPage.AppBeautify, searchTarget)
             KEY_SECURITY_CENTER ->
@@ -339,7 +362,9 @@ fun FeaturesPageView(
 }
 
 const val KEY_SYSTEM_UI = "feature_system_ui"
+const val KEY_LAUNCHER = "feature_launcher"
 const val KEY_APP_BEAUTIFY = "feature_app_beautify"
+const val KEY_APP_FONT = "feature_app_font"
 const val KEY_TOP_BAR_BLUR = "feature_top_bar_blur"
 const val KEY_IME = "feature_ime"
 const val KEY_WINDOW_MANAGER = "feature_window_manager"
@@ -479,6 +504,12 @@ fun topBarSpecs(specs: List<OptionSpec>): List<OptionSpec> =
 fun weatherSpecs(specs: List<OptionSpec>): List<OptionSpec> =
     listOf(
         specByKey(specs, WeatherKeys.ADVANCED),
+    )
+
+/** 系统桌面二级页内的配置项，用于功能页搜索直达。 */
+private fun launcherSpecs(specs: List<OptionSpec>): List<OptionSpec> =
+    listOf(
+        specByKey(specs, HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
     )
 
 /** 融合设备中心二级页内的配置项，用于功能页搜索直达。 */
@@ -689,9 +720,28 @@ internal fun featureSpecs(): List<OptionSpec> {
             titleRes = R.string.feature_system_ui,
         ),
         OptionSpec(
+            key = KEY_LAUNCHER,
+            type = OptionType.ARROW,
+            titleRes = R.string.feature_launcher,
+        ),
+        OptionSpec(
+            key = HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE,
+            type = OptionType.SWITCH,
+            titleRes = R.string.home_hide_recents_world_circulate,
+            summaryRes = R.string.home_hide_recents_world_circulate_summary,
+            defaultBoolean = false,
+            targetPackages = listOf(HomeKeys.TARGET_PACKAGE),
+            showStatus = true,
+        ),
+        OptionSpec(
             key = KEY_APP_BEAUTIFY,
             type = OptionType.ARROW,
             titleRes = R.string.feature_app_beautify,
+        ),
+        OptionSpec(
+            key = KEY_APP_FONT,
+            type = OptionType.ARROW,
+            titleRes = R.string.feature_app_font,
         ),
         OptionSpec(
             key = KEY_TOP_BAR_BLUR,
@@ -1438,6 +1488,15 @@ internal fun featureSpecs(): List<OptionSpec> {
         targetPackages = systemUi,
         showStatus = true,
     )
+    specs += OptionSpec(
+        key = CcTileTiltHook.KEY,
+        type = OptionType.SWITCH,
+        titleRes = R.string.cc_tile_tilt,
+        summaryRes = R.string.cc_tile_tilt_summary,
+        defaultBoolean = false,
+        targetPackages = systemUi,
+        showStatus = true,
+    )
     PercentLocation.all().forEach { location ->
         val titleRes = when (location) {
             PercentLocation.CC_VOLUME -> R.string.appearance_cc_volume
@@ -1488,15 +1547,6 @@ internal fun featureSpecs(): List<OptionSpec> {
         specs += OptionSpec(
             key = "${location}_font_weight",
             type = OptionType.SLIDER,
-    specs += OptionSpec(
-        key = CcTileTiltHook.KEY,
-        type = OptionType.SWITCH,
-        titleRes = R.string.cc_tile_tilt,
-        summaryRes = R.string.cc_tile_tilt_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi,
-        showStatus = true,
-    )
             titleRes = R.string.percent_font_weight,
             summaryRes = R.string.percent_font_weight_summary,
             defaultFloat = 400f,
@@ -1570,6 +1620,7 @@ internal fun featureSpecs(): List<OptionSpec> {
     specs += ccRadiusSpecs(systemUi)
     specs += notificationFeatureSpecs()
     specs += statusBarFeatureSpecs()
+    specs += capsuleFeatureSpecs()
     specs += InstallerExperiment.registrySpecs()
     return specs
 }

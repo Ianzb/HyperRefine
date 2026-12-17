@@ -1,0 +1,644 @@
+package cn.ianzb.hyperrefine.ui.screen.features
+
+import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import cn.ianzb.hyperrefine.R
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleBarKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleColorUtils
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleConfigReader
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsulePrefsSource
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CircularStatusView
+import cn.ianzb.hyperrefine.prefs.ConfigState
+import cn.ianzb.hyperrefine.prefs.OptionRegistry
+import cn.ianzb.hyperrefine.prefs.OptionSpec
+import cn.ianzb.hyperrefine.ui.component.AppArrowPreference
+import cn.ianzb.hyperrefine.ui.component.AppDialog
+import cn.ianzb.hyperrefine.ui.component.AppDialogButton
+import cn.ianzb.hyperrefine.ui.component.AppDialogButtonRow
+import cn.ianzb.hyperrefine.ui.component.AppSectionCard
+import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
+import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
+import cn.ianzb.hyperrefine.ui.component.pref.HookSection
+import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
+import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
+import cn.ianzb.hyperrefine.ui.component.pref.rememberOptionEnabled
+import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
+import cn.ianzb.hyperrefine.ui.screen.subpage.BaseSubPageActivity
+import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
+import cn.ianzb.hyperrefine.ui.util.claimPagerSwipe
+import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
+import top.yukonga.miuix.kmp.basic.HsvHueSlider
+import top.yukonga.miuix.kmp.basic.HsvSaturationSlider
+import top.yukonga.miuix.kmp.basic.HsvValueSlider
+import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
+
+/** 「状态栏胶囊」二级页。 */
+class CapsuleActivity : BaseSubPageActivity() {
+
+    override val titleRes: Int = R.string.capsule_title
+
+    override val topBarActions: @Composable () -> Unit = CapsuleActions
+
+    @Composable
+    override fun SubPageContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
+        CapsuleContent(isBlurEnabled, contentPadding)
+    }
+}
+
+internal val CapsuleActions: @Composable () -> Unit = {
+    QuickActionsAction(listOf(CapsuleBarKeys.TARGET))
+}
+
+@Composable
+internal fun CapsuleContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
+    val scrollBehavior = LocalSubPageScrollBehavior.current
+    val listState = rememberLazyListState()
+    val specs = remember { capsuleSpecs(featureSpecs()) }
+    LaunchedEffect(specs) { OptionRegistry.registerAll(specs) }
+
+    fun spec(key: String): OptionSpec = specs.first { it.key == key }
+
+    val generalSection = HookSection(
+        titleRes = R.string.capsule_section_general,
+        specs = listOf(spec(CapsuleBarKeys.ENABLED)),
+    )
+    val appearanceKeys = listOf(
+        CapsuleBarKeys.STYLE,
+        CapsuleBarKeys.SCALE,
+        CapsuleBarKeys.OFFSET_X,
+        CapsuleBarKeys.OFFSET_Y,
+        CapsuleBarKeys.INNER_GAP,
+        CapsuleBarKeys.CELL_DISPLAY,
+        CapsuleBarKeys.FILL_ENABLED,
+        CapsuleBarKeys.FILL_COLOR,
+        CapsuleBarKeys.FILL_ALPHA,
+    )
+    val colorKeys = listOf(
+        CapsuleBarKeys.COLOR_MODE,
+        CapsuleBarKeys.CUSTOM_CHARGE_COLOR,
+        CapsuleBarKeys.CUSTOM_LOW_BATT_COLOR,
+        CapsuleBarKeys.CUSTOM_POWER_SAVE_COLOR,
+        CapsuleBarKeys.CUSTOM_VPN_COLOR,
+    )
+    val sceneKeys = listOf(
+        CapsuleBarKeys.SHOW_LOCKSCREEN,
+        CapsuleBarKeys.SHOW_QS_HEADER,
+    )
+    val gestureKeys = listOf(
+        CapsuleBarKeys.TAP_ACTION,
+        CapsuleBarKeys.TAP_TILE_SPEC,
+        CapsuleBarKeys.LONG_PRESS_ACTION,
+        CapsuleBarKeys.LONG_PRESS_TILE_SPEC,
+    )
+    val feedbackKeys = listOf(
+        CapsuleBarKeys.HAPTIC_ENABLED,
+        CapsuleBarKeys.TOAST_ENABLED,
+        CapsuleBarKeys.LOW_BATT_THRESHOLD,
+    )
+    val appearanceSection = HookSection(R.string.capsule_section_appearance, appearanceKeys.map(::spec))
+    val colorSection = HookSection(R.string.capsule_section_colors, colorKeys.map(::spec))
+    val sceneSection = HookSection(R.string.capsule_section_scene, sceneKeys.map(::spec))
+    val gestureSection = HookSection(R.string.capsule_section_gestures, gestureKeys.map(::spec))
+    val feedbackSection = HookSection(R.string.capsule_section_feedback, feedbackKeys.map(::spec))
+
+    var colorDialogKey by remember { mutableStateOf<String?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
+
+    SearchLandingLazyColumn(
+        scrollBehavior = scrollBehavior,
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (scrollBehavior != null) {
+                    Modifier.pageScrollModifiers(
+                        showTopAppBar = true,
+                        topAppBarScrollBehavior = scrollBehavior,
+                        contentState = listState,
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+        contentPadding = contentPadding,
+    ) {
+        searchSectionItem(generalSection) {
+            HookSectionCard(generalSection) {
+                generalSection.specs.forEach { option ->
+                    HookOptionView(spec = option)
+                }
+            }
+        }
+        item(key = "capsule_preview") {
+            CapsulePreviewCard()
+        }
+        listOf(appearanceSection, colorSection, sceneSection, gestureSection, feedbackSection).forEach { section ->
+            searchSectionItem(section) {
+                HookSectionCard(section) {
+                    section.specs.forEach { option ->
+                        when (option.key) {
+                            in CAPSULE_COLOR_KEYS -> CapsuleColorPreference(spec = option, onClick = { colorDialogKey = option.key })
+                            CapsuleBarKeys.TAP_TILE_SPEC -> CapsuleTilePreference(
+                                spec = option,
+                                labelKey = CapsuleBarKeys.TAP_TILE_LABEL,
+                            )
+                            CapsuleBarKeys.LONG_PRESS_TILE_SPEC -> CapsuleTilePreference(
+                                spec = option,
+                                labelKey = CapsuleBarKeys.LONG_PRESS_TILE_LABEL,
+                            )
+                            else -> HookOptionView(spec = option)
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "capsule_reset") {
+            AppSectionCard(topSpace = 12.dp) {
+                AppArrowPreference(
+                    title = stringResource(R.string.capsule_reset_title),
+                    summary = stringResource(R.string.capsule_reset_summary),
+                    onClick = { confirmReset = true },
+                )
+            }
+        }
+        item(key = "capsule_footer_hint") {
+            MiuixText(
+                text = stringResource(R.string.capsule_footer_hint),
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = MiuixTheme.textStyles.footnote2,
+                modifier = Modifier.padding(horizontal = 28.dp).padding(bottom = 16.dp),
+            )
+        }
+    }
+
+    colorDialogKey?.let { keyName ->
+        val colorSpec = specs.firstOrNull { it.key == keyName }
+        if (colorSpec != null) {
+            key(keyName) {
+                CapsuleColorDialog(spec = colorSpec, onDismiss = { colorDialogKey = null })
+            }
+        }
+    }
+    if (confirmReset) {
+        CapsuleResetDialog(onDismiss = { confirmReset = false })
+    }
+}
+
+@Composable
+private fun CapsuleResetDialog(onDismiss: () -> Unit) {
+    AppDialog(
+        show = true,
+        title = stringResource(R.string.capsule_reset_title),
+        summary = stringResource(R.string.capsule_reset_summary),
+        onDismissRequest = onDismiss,
+    ) {
+        AppDialogButtonRow {
+            AppDialogButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            )
+            AppDialogButton(
+                text = stringResource(R.string.hook_slider_restore_default),
+                onClick = {
+                    resetCapsuleDefaults()
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+                destructive = true,
+            )
+        }
+    }
+}
+
+// ---------------- Color picker ----------------
+
+@Composable
+private fun CapsuleColorPreference(spec: OptionSpec, onClick: () -> Unit) {
+    val enabled = rememberOptionEnabled(spec)
+    val raw = ConfigState.string(spec.key, spec.defaultString)
+    val opaque = (CapsuleColorUtils.parse(raw) ?: CapsuleColorUtils.parse(spec.defaultString) ?: Color.White.toArgb()) or 0xFF000000.toInt()
+    AppArrowPreference(
+        title = stringResource(spec.titleRes),
+        summary = CapsuleColorUtils.format(opaque),
+        startAction = { ColorSwatch(Color(opaque)) },
+        onClick = onClick,
+        enabled = enabled,
+    )
+}
+
+@Composable
+private fun ColorSwatch(color: Color) {
+    Box(
+        Modifier.size(18.dp)
+            .background(color, CircleShape)
+            .border(1.dp, MiuixTheme.colorScheme.outline.copy(alpha = 0.5f), CircleShape),
+    )
+}
+
+private fun parsePickerHex(input: String): Int? {
+    val raw = input.trim().removePrefix("#")
+    if (raw.length != 6) return null
+    return CapsuleColorUtils.parse(raw)
+}
+
+private fun hsvOf(color: Int): FloatArray = FloatArray(3).also { AndroidColor.colorToHSV(color, it) }
+
+@Composable
+private fun CapsuleColorDialog(spec: OptionSpec, onDismiss: () -> Unit) {
+    val defaultRgb = (CapsuleColorUtils.parse(spec.defaultString) ?: Color.White.toArgb()) or 0xFF000000.toInt()
+    val stored = ConfigState.string(spec.key, spec.defaultString)
+    val initial = (CapsuleColorUtils.parse(stored) ?: defaultRgb) or 0xFF000000.toInt()
+    val hex = rememberTextFieldState(CapsuleColorUtils.format(initial))
+    val input = hex.text.toString().trim()
+    val parsed = parsePickerHex(input)
+    val invalid = parsed == null
+
+    var sliderColor by remember { mutableStateOf(initial) }
+    val initialHsv = remember { hsvOf(initial) }
+    var hue by remember { mutableFloatStateOf(initialHsv[0]) }
+    var saturation by remember { mutableFloatStateOf(initialHsv[1]) }
+    var brightness by remember { mutableFloatStateOf(initialHsv[2]) }
+
+    LaunchedEffect(parsed) {
+        val target = parsed ?: return@LaunchedEffect
+        if (target != sliderColor) {
+            val hsv = hsvOf(target)
+            hue = hsv[0]
+            saturation = hsv[1]
+            brightness = hsv[2]
+            sliderColor = target
+        }
+    }
+
+    fun updateDraft() {
+        val selected = Color.hsv(hue, saturation, brightness).toArgb() or 0xFF000000.toInt()
+        sliderColor = selected
+        hex.setTextAndPlaceCursorAtEnd(CapsuleColorUtils.format(selected))
+    }
+
+    val previewColor = parsed ?: sliderColor
+
+    AppDialog(
+        show = true,
+        title = stringResource(spec.titleRes),
+        summary = spec.summaryRes.takeIf { it != 0 }?.let { stringResource(it) },
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GlassTextField(
+                state = hex,
+                label = stringResource(R.string.monet_hex_input),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (invalid) {
+                MiuixText(
+                    text = stringResource(R.string.monet_hex_invalid),
+                    color = MiuixTheme.colorScheme.error,
+                    style = MiuixTheme.textStyles.footnote2,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ColorSwatch(Color(previewColor))
+                MiuixText(
+                    text = CapsuleColorUtils.format(previewColor),
+                    style = MiuixTheme.textStyles.body2,
+                )
+                Spacer(Modifier.weight(1f))
+                MiuixText(
+                    text = stringResource(R.string.capsule_color_default, CapsuleColorUtils.format(defaultRgb)),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.footnote2,
+                )
+            }
+            MiuixText(
+                text = stringResource(R.string.capsule_color_presets),
+                style = MiuixTheme.textStyles.body2,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CapsuleColorUtils.presets().forEach { preset ->
+                    val presetColor = CapsuleColorUtils.parse(preset) ?: return@forEach
+                    val selected = (presetColor or 0xFF000000.toInt()) == previewColor
+                    Box(
+                        Modifier.size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(presetColor))
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                shape = CircleShape,
+                            )
+                            .clickable {
+                                hex.setTextAndPlaceCursorAtEnd(CapsuleColorUtils.format(presetColor or 0xFF000000.toInt()))
+                            },
+                    )
+                }
+            }
+            MiuixText(text = stringResource(R.string.monet_color_hue), style = MiuixTheme.textStyles.body2)
+            HsvHueSlider(hue, { hue = it * 360f; updateDraft() })
+            MiuixText(text = stringResource(R.string.monet_color_saturation), style = MiuixTheme.textStyles.body2)
+            HsvSaturationSlider(hue, saturation, { saturation = it; updateDraft() })
+            MiuixText(text = stringResource(R.string.monet_color_brightness), style = MiuixTheme.textStyles.body2)
+            HsvValueSlider(hue, saturation, brightness, { brightness = it; updateDraft() })
+        }
+        AppDialogButtonRow {
+            AppDialogButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            )
+            AppDialogButton(
+                text = stringResource(R.string.hook_slider_restore_default),
+                onClick = {
+                    ConfigState.set(spec.key, spec.defaultString)
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+            )
+            AppDialogButton(
+                text = stringResource(R.string.action_confirm),
+                onClick = {
+                    parsed?.let { ConfigState.set(spec.key, CapsuleColorUtils.format(it)) }
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+                primary = true,
+                enabled = !invalid,
+            )
+        }
+    }
+}
+
+// ---------------- Live preview ----------------
+
+private data class CapsulePreviewScenario(
+    val titleRes: Int,
+    val battery: Int,
+    val charging: Boolean,
+    val wifiConnected: Boolean,
+    val wifiLevel: Int,
+    val cellularDataActive: Boolean,
+    val dataSlot: Int,
+    val sim1Level: Int,
+    val sim2Level: Int,
+    val sim1Is5G: Boolean,
+    val sim2Is5G: Boolean,
+    val sim1NetGen: String,
+    val sim2NetGen: String,
+    val powerSave: Boolean,
+    val vpnOnWifi: Boolean,
+)
+
+private val previewScenarios: List<CapsulePreviewScenario> = listOf(
+    CapsulePreviewScenario(
+        titleRes = R.string.capsule_preview_scenario_daily,
+        battery = 76, charging = false,
+        wifiConnected = true, wifiLevel = 3,
+        cellularDataActive = false, dataSlot = 0,
+        sim1Level = 4, sim2Level = 3,
+        sim1Is5G = true, sim2Is5G = false,
+        sim1NetGen = "5G", sim2NetGen = "4G",
+        powerSave = false, vpnOnWifi = false,
+    ),
+    CapsulePreviewScenario(
+        titleRes = R.string.capsule_preview_scenario_mobile,
+        battery = 64, charging = false,
+        wifiConnected = false, wifiLevel = 0,
+        cellularDataActive = true, dataSlot = 0,
+        sim1Level = 4, sim2Level = 3,
+        sim1Is5G = true, sim2Is5G = false,
+        sim1NetGen = "5G", sim2NetGen = "4G",
+        powerSave = false, vpnOnWifi = false,
+    ),
+    CapsulePreviewScenario(
+        titleRes = R.string.capsule_preview_scenario_charging,
+        battery = 42, charging = true,
+        wifiConnected = true, wifiLevel = 2,
+        cellularDataActive = false, dataSlot = 0,
+        sim1Level = 3, sim2Level = 2,
+        sim1Is5G = false, sim2Is5G = false,
+        sim1NetGen = "4G", sim2NetGen = "4G",
+        powerSave = false, vpnOnWifi = false,
+    ),
+    CapsulePreviewScenario(
+        titleRes = R.string.capsule_preview_scenario_low_batt,
+        battery = 12, charging = false,
+        wifiConnected = true, wifiLevel = 1,
+        cellularDataActive = false, dataSlot = 0,
+        sim1Level = 2, sim2Level = 1,
+        sim1Is5G = false, sim2Is5G = false,
+        sim1NetGen = "4G", sim2NetGen = "4G",
+        powerSave = false, vpnOnWifi = false,
+    ),
+    CapsulePreviewScenario(
+        titleRes = R.string.capsule_preview_scenario_power_save,
+        battery = 35, charging = false,
+        wifiConnected = true, wifiLevel = 2,
+        cellularDataActive = false, dataSlot = 0,
+        sim1Level = 3, sim2Level = 2,
+        sim1Is5G = false, sim2Is5G = false,
+        sim1NetGen = "4G", sim2NetGen = "4G",
+        powerSave = true, vpnOnWifi = false,
+    ),
+    CapsulePreviewScenario(
+        titleRes = R.string.capsule_preview_scenario_vpn,
+        battery = 58, charging = false,
+        wifiConnected = true, wifiLevel = 3,
+        cellularDataActive = false, dataSlot = 0,
+        sim1Level = 4, sim2Level = 2,
+        sim1Is5G = true, sim2Is5G = false,
+        sim1NetGen = "5G", sim2NetGen = "4G",
+        powerSave = false, vpnOnWifi = true,
+    ),
+)
+
+private object AppCapsulePrefsSource : CapsulePrefsSource {
+    override fun boolean(key: String, default: Boolean): Boolean = ConfigState.bool(key, default)
+    override fun string(key: String, default: String): String = ConfigState.string(key, default)
+    override fun int(key: String, default: Int): Int = ConfigState.int(key, default)
+}
+
+@Composable
+private fun CapsulePreviewCard() {
+    val cfg = CapsuleConfigReader.read(AppCapsulePrefsSource)
+    var scenarioIndex by rememberSaveable { mutableStateOf(0) }
+    var darkBackground by rememberSaveable { mutableStateOf(true) }
+    val scenario = previewScenarios[scenarioIndex.coerceIn(previewScenarios.indices)]
+    val clockColor = if (darkBackground) Color.White else Color(0xFF1A1C1E)
+    val previewBackground = if (darkBackground) Color(0xFF1E2430) else Color(0xFFEFF3FA)
+    val mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+
+    AppSectionCard(title = stringResource(R.string.capsule_section_preview)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth().height(72.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(previewBackground),
+            ) {
+                MiuixText(
+                    text = "9:41",
+                    color = clockColor,
+                    style = MiuixTheme.textStyles.headline1,
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp),
+                )
+                Box(
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 44.dp),
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            CircularStatusView(ctx).apply {
+                                hasGestureActive = false
+                                hasTapAction = false
+                                hasLongPressAction = false
+                                isClickable = false
+                                isLongClickable = false
+                            }
+                        },
+                        update = { view ->
+                            view.applyVisualConfig(cfg)
+                            view.hasGestureActive = false
+                            view.hasTapAction = false
+                            view.hasLongPressAction = false
+                            view.isClickable = false
+                            view.isLongClickable = false
+                            view.batteryLevel = scenario.battery
+                            view.wifiConnected = scenario.wifiConnected
+                            view.wifiLevel = scenario.wifiLevel
+                            view.cellularDataActive = scenario.cellularDataActive
+                            view.dataSlot = scenario.dataSlot
+                            view.sim1Level = scenario.sim1Level
+                            view.sim2Level = scenario.sim2Level
+                            view.sim1Is5G = scenario.sim1Is5G
+                            view.sim2Is5G = scenario.sim2Is5G
+                            view.sim1Roam = false
+                            view.sim2Roam = false
+                            view.sim1NetGen = scenario.sim1NetGen
+                            view.sim2NetGen = scenario.sim2NetGen
+                            view.isPowerSaveMode = scenario.powerSave
+                            view.vpnOnWifi = scenario.vpnOnWifi
+                            view.vpnCellularSlot = -1
+                            view.setChargingState(scenario.charging)
+                            view.updateTint(clockColor.toArgb())
+                            view.invalidate()
+                        },
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).claimPagerSwipe(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                previewScenarios.forEachIndexed { index, item ->
+                    CapsuleChip(
+                        text = stringResource(item.titleRes),
+                        selected = scenarioIndex == index,
+                        onClick = { scenarioIndex = index },
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CapsuleChip(
+                    text = stringResource(R.string.capsule_preview_dark),
+                    selected = darkBackground,
+                    onClick = { darkBackground = true },
+                )
+                CapsuleChip(
+                    text = stringResource(R.string.capsule_preview_light),
+                    selected = !darkBackground,
+                    onClick = { darkBackground = false },
+                )
+            }
+            if (!cfg.enabled) {
+                MiuixText(
+                    text = stringResource(R.string.capsule_preview_disabled),
+                    color = mutedColor,
+                    style = MiuixTheme.textStyles.footnote2,
+                )
+            }
+            MiuixText(
+                text = stringResource(R.string.capsule_preview_monet_hint),
+                color = mutedColor,
+                style = MiuixTheme.textStyles.footnote2,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CapsuleChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) colors.onSurface else colors.surfaceContainer)
+            .border(
+                width = 1.dp,
+                color = if (selected) colors.onSurface else colors.outline.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(50),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        MiuixText(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1,
+            color = if (selected) colors.surface else colors.onSurfaceVariantSummary,
+        )
+    }
+}

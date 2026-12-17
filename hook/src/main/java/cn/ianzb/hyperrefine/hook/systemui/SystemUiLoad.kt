@@ -19,6 +19,7 @@ import cn.ianzb.hyperrefine.hook.systemui.statusbar.MobileIndicatorVisibilityHoo
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconHook
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleBarHook
 
 /**
  * 系统界面（com.android.systemui）目标 Load：
@@ -62,11 +63,13 @@ class SystemUiLoad : BaseLoad() {
         )
         initHook(CcGlassHook(), HookPrefs.getBoolean(CcGlassHook.KEY, false))
         initHook(CcCardPressLightHook(), HookPrefs.getBoolean(CcGlassKeys.CARD_PRESS_LIGHT, false))
-        initHook(CcMaterialGateHook(), HookPrefs.getBoolean(CcGlassKeys.THEME_MATERIAL, false))
         initHook(CcTileTiltHook(), HookPrefs.getBoolean(CcTileTiltHook.KEY, false))
+        initHook(CcMaterialGateHook(), HookPrefs.getBoolean(CcGlassKeys.THEME_MATERIAL, false))
         initHook(WallpaperDarkDimHook(), HookPrefs.getBoolean(WallpaperDimKeys.ENABLED, false))
         // 常驻：锁屏玻璃的压暗跟随系统壁纸压暗开关/滑条实时变化，不要求重启 SystemUI。
         initHook(LockGlassDimHook(), true)
+        // 常驻：状态栏胶囊在偏好变化时实时挂载 / 卸载，不要求重启 SystemUI。
+        initHook(CapsuleBarHook(), true)
         // 总开关开启，或任一组件的单项自定义开启，即挂载圆角 hook
         // （总开关关闭时单项自定义仍生效，未自定义的组件保持系统默认）。
         val radiusEnabled = HookPrefs.getBoolean(CcRadiusKeys.MASTER, false) ||

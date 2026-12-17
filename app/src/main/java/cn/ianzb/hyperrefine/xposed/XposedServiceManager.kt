@@ -3,6 +3,7 @@ package cn.ianzb.hyperrefine.xposed
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import cn.ianzb.hyperrefine.prefs.HomeNativeConfigMirror
 import cn.ianzb.hyperrefine.prefs.PrefsStore
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
@@ -36,6 +37,7 @@ object XposedServiceManager {
             this@XposedServiceManager.service = service
             isActivated = true
             PrefsStore.attachRemote(service.getRemotePreferences(PrefsStore.REMOTE_GROUP))
+            HomeNativeConfigMirror.onServiceBound(service)
             SafeModeReader.attach(service)
             refreshScope()
         }
@@ -45,6 +47,7 @@ object XposedServiceManager {
             isActivated = false
             scope = emptyList()
             PrefsStore.attachRemote(null)
+            HomeNativeConfigMirror.onServiceDied()
             SafeModeReader.attach(null)
         }
     }

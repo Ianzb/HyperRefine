@@ -10,6 +10,7 @@
 | 源自 miuix 的界面组件 | [Apache-2.0](LICENSES/Apache-2.0.txt)，Copyright 2026, compose-miuix-ui contributors；适用文件保留 SPDX 与原始署名 |
 | 移植自 HyperConnectToolkit 的设备互联逻辑 | [Apache-2.0](LICENSES/Apache-2.0.txt)，[上游项目](https://github.com/silverpoetry/HyperConnectToolkit)，适用文件在 `hook/connect` 下以移植注释标记 |
 | 顶栏渐变中的 HyperBackground 实现 | [MIT](LICENSES/MIT-HyperBackground.txt)，修改与来源见 `TopBarGradientHook.kt` |
+| 状态栏胶囊（CapsuleBar） | [MIT](LICENSES/MIT-CapsuleBar.txt)，Copyright (c) 2026 MOUAJMD，来源 [MOUAJMD/CapsuleBar](https://github.com/MOUAJMD/CapsuleBar)（commit `126828e`）；修改与来源见 `hook/systemui/statusbar/capsule` 各文件头 |
 | XiaomiHelper / HyperHelper 状态栏预览资源 | [GPL v3 全文](LICENSES/GPL-3.0.txt)，来源与文件清单见[资源说明](docs/features/THIRD_PARTY_ICONS.md)。上游未在已核对的资源文件中明确授予后续版本选择权 |
 | `hook/src/main/rust/nativehook` | [LGPL-3.0-only](LICENSES/LGPL-3.0-only.txt)，与 [GPL v3 全文](LICENSES/GPL-3.0.txt)一并提供 |
 | DexKit 2.3.0 | `Core/` 适用[上游 LGPL v3 声明](LICENSES/DexKit-Core.txt)，其他目录适用 [Apache-2.0](LICENSES/Apache-2.0.txt)。[上游版本及源码](https://github.com/LuckyPray/DexKit/tree/2.3.0) |

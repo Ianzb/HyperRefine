@@ -55,17 +55,20 @@ internal fun SystemUiContent(isBlurEnabled: Boolean, contentPadding: PaddingValu
     val scrollBehavior = LocalSubPageScrollBehavior.current
     val statusBarSection = HookSection(
         titleRes = R.string.sb_title,
-        specs = listOf(featureSpec(KEY_STATUS_BAR)),
+        specs = listOf(
+            featureSpec(KEY_STATUS_BAR),
+            featureSpec(KEY_STATUS_BAR_CAPSULE),
+        ),
     )
     val controlCenterSection = HookSection(
         titleRes = R.string.feature_control_center,
         specs = listOf(
             featureSpec(KEY_GLASS),
             featureSpec(KEY_CC_RADIUS),
+            featureSpec(CcTileTiltHook.KEY),
             featureSpec(PercentLocation.entryKey(PercentLocation.CC_BRIGHTNESS)),
             featureSpec(KEY_DEVICE_CENTER),
             featureSpec(KEY_NETWORK),
-            featureSpec(CcTileTiltHook.KEY),
         ),
     )
     val volumeSection = HookSection(
@@ -112,6 +115,7 @@ internal fun SystemUiContent(isBlurEnabled: Boolean, contentPadding: PaddingValu
     val openSubPage: (String) -> Unit = { key ->
         when (key) {
             KEY_STATUS_BAR -> openAppSubPage(context, openInHost, AppSubPage.NetworkIcons, null)
+            KEY_STATUS_BAR_CAPSULE -> openAppSubPage(context, openInHost, AppSubPage.Capsule, null)
             KEY_GLASS ->
                 openAppSubPage(context, openInHost, AppSubPage.Glass, null)
             KEY_CC_RADIUS ->

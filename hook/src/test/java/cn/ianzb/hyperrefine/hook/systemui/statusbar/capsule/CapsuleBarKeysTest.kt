@@ -1,0 +1,79 @@
+package cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CapsuleBarKeysTest {
+
+    @Test fun allKeysAreUniquePrefixedAndExcludeEnabled() {
+        assertEquals(25, CapsuleBarKeys.ALL.size)
+        assertEquals(CapsuleBarKeys.ALL.size, CapsuleBarKeys.ALL.toSet().size)
+        assertFalse(CapsuleBarKeys.ENABLED in CapsuleBarKeys.ALL)
+        assertEquals(CapsuleBarKeys.PREFIX + "enabled", CapsuleBarKeys.ENABLED)
+        assertTrue(CapsuleBarKeys.ALL.all { it.startsWith(CapsuleBarKeys.PREFIX) })
+        assertEquals(
+            (CapsuleBarKeys.ALL + CapsuleBarKeys.ENABLED).size,
+            (CapsuleBarKeys.ALL + CapsuleBarKeys.ENABLED).toSet().size,
+        )
+    }
+
+    @Test fun actionValuesAndLabelsStayInSync() {
+        assertEquals(15, CapsuleBarKeys.ACTION_VALUES.size)
+        assertEquals(15, CapsuleBarKeys.ACTION_LABELS.size)
+        assertEquals(CapsuleBarKeys.ACTION_VALUES.size, CapsuleBarKeys.ACTION_VALUES.toSet().size)
+        assertTrue(CapsuleBarKeys.ACTION_LABELS.all { it.isNotBlank() })
+        assertTrue(CapsuleBarKeys.ACTION_LABELS.all { it in CapsuleBarKeys.ACTION_LABELS.toSet() })
+        assertEquals(CapsuleBarKeys.ACTION_NONE, CapsuleBarKeys.ACTION_VALUES.first())
+        assertEquals(CapsuleBarKeys.ACTION_QS_TILE, CapsuleBarKeys.ACTION_VALUES.last())
+        assertTrue(CapsuleBarKeys.isValidAction(CapsuleBarKeys.ACTION_SCREENSHOT))
+        assertFalse(CapsuleBarKeys.isValidAction("reboot"))
+        assertFalse(CapsuleBarKeys.isValidAction(""))
+    }
+
+    @Test fun actionOfFallsBackOnlyForInvalidValues() {
+        assertEquals(CapsuleBarKeys.ACTION_WIFI, CapsuleBarKeys.actionOf("wifi", "power_save"))
+        assertEquals("power_save", CapsuleBarKeys.actionOf("unknown", "power_save"))
+        assertEquals("power_save", CapsuleBarKeys.actionOf(null, "power_save"))
+        assertEquals("power_save", CapsuleBarKeys.actionOf("", "power_save"))
+        assertEquals(CapsuleBarKeys.ACTION_QS_TILE, CapsuleBarKeys.actionOf("qs_tile", "none"))
+    }
+
+    @Test fun enumFallbacksMatchDefaults() {
+        assertEquals(CapsuleBarKeys.STYLE_RING, CapsuleBarKeys.styleOf("ring"))
+        assertEquals(CapsuleBarKeys.DEFAULT_STYLE, CapsuleBarKeys.styleOf("pill"))
+        assertEquals(CapsuleBarKeys.DEFAULT_STYLE, CapsuleBarKeys.styleOf(null))
+        assertEquals(CapsuleBarKeys.CELL_DISPLAY_GEN, CapsuleBarKeys.cellDisplayOf("gen"))
+        assertEquals(CapsuleBarKeys.DEFAULT_CELL_DISPLAY, CapsuleBarKeys.cellDisplayOf("bars"))
+        assertEquals(CapsuleBarKeys.COLOR_MODE_OFF, CapsuleBarKeys.colorModeOf("off"))
+        assertEquals(CapsuleBarKeys.DEFAULT_COLOR_MODE, CapsuleBarKeys.colorModeOf("dynamic"))
+        assertEquals(CapsuleBarKeys.COLOR_MODE_VALUES.size, CapsuleBarKeys.COLOR_MODE_VALUES.toSet().size)
+    }
+
+    @Test fun clampsKeepValuesInsideDeclaredRanges() {
+        assertEquals(CapsuleBarKeys.MIN_SCALE, CapsuleBarKeys.clampScale(-1))
+        assertEquals(CapsuleBarKeys.MAX_SCALE, CapsuleBarKeys.clampScale(1000))
+        assertEquals(120, CapsuleBarKeys.clampScale(120))
+
+        assertEquals(CapsuleBarKeys.MIN_OFFSET_X, CapsuleBarKeys.clampOffsetX(-100))
+        assertEquals(CapsuleBarKeys.MAX_OFFSET_X, CapsuleBarKeys.clampOffsetX(100))
+        assertEquals(-7, CapsuleBarKeys.clampOffsetX(-7))
+
+        assertEquals(CapsuleBarKeys.MIN_OFFSET_Y, CapsuleBarKeys.clampOffsetY(-100))
+        assertEquals(CapsuleBarKeys.MAX_OFFSET_Y, CapsuleBarKeys.clampOffsetY(100))
+        assertEquals(6, CapsuleBarKeys.clampOffsetY(6))
+
+        assertEquals(CapsuleBarKeys.MIN_INNER_GAP, CapsuleBarKeys.clampInnerGap(-100))
+        assertEquals(CapsuleBarKeys.MAX_INNER_GAP, CapsuleBarKeys.clampInnerGap(100))
+        assertEquals(3, CapsuleBarKeys.clampInnerGap(3))
+
+        assertEquals(CapsuleBarKeys.MIN_FILL_ALPHA, CapsuleBarKeys.clampFillAlpha(-1))
+        assertEquals(CapsuleBarKeys.MAX_FILL_ALPHA, CapsuleBarKeys.clampFillAlpha(101))
+        assertEquals(42, CapsuleBarKeys.clampFillAlpha(42))
+
+        assertEquals(CapsuleBarKeys.MIN_LOW_BATT_THRESHOLD, CapsuleBarKeys.clampThreshold(-1))
+        assertEquals(CapsuleBarKeys.MAX_LOW_BATT_THRESHOLD, CapsuleBarKeys.clampThreshold(51))
+        assertEquals(25, CapsuleBarKeys.clampThreshold(25))
+    }
+}

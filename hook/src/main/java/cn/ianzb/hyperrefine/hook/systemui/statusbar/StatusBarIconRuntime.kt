@@ -27,6 +27,7 @@ import android.widget.TextView
 import cn.ianzb.hyperrefine.hook.device.DeviceContext
 import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleBarCoordinator
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
 import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
@@ -264,15 +265,19 @@ internal object StatusBarIconRuntime {
      */
     fun filterIconBlockList(manager: Any, slots: List<*>): List<String> {
         val names = slots.mapNotNull { it as? String }
-        if (names.isEmpty()) return names
+            .filterNot { CapsuleBarCoordinator.isCapsuleBlockSlot(manager, it) }
+        if (names.isEmpty()) return CapsuleBarCoordinator.mergeBlockList(manager, names)
         iconBlockListBases.putIfAbsent(manager, names)
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return names
+        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) {
+            return CapsuleBarCoordinator.mergeBlockList(manager, names)
+        }
         val snapshot = StatusBarIconConfigReader.load()
-        return names.filterNot { slot ->
+        val filtered = names.filterNot { slot ->
             val component = StatusBarIconRegistry.right.firstOrNull { it.slot == slot }
                 ?: return@filterNot false
             snapshot.config(component.id).display == StatusBarIconMode.ALWAYS.value
         }
+        return CapsuleBarCoordinator.mergeBlockList(manager, filtered)
     }
 
     /** 配置变化后重新应用 block list；关闭 ALWAYS 时恢复原生列表。 */
@@ -654,30 +659,45 @@ internal object StatusBarIconRuntime {
      */
     fun applyNotificationLimit(container: View?) {
         container ?: return
+        val state = readNotificationLimitState(container) ?: return
         if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) {
-            notificationMaxBases.remove(container)?.let { base ->
-                setNotificationMax(container, base)
-            }
+            val base = notificationMaxBases.remove(container) ?: return
+            if (!NotificationLimitPolicy.needsApply(state, base)) return
+            setNotificationMax(container, base)
+            refreshNotificationDots(container)
             return
         }
-        val current = runCatching {
-            Reflect.getObjectField(container, "mMaxIcons") as? Int
-        }.getOrNull() ?: return
-        val max = notificationMaxCache.takeIf { it > 0 } ?: StatusBarIconConfigReader
-            .loadComponent(StatusBarIconRegistry.NOTIFICATIONS)
-            .maxNotifications
-            .coerceIn(1, 16)
+        val max = notificationMaxCache.takeIf { it > 0 } ?: NotificationLimitPolicy
+            .resolveTarget(
+                StatusBarIconConfigReader
+                    .loadComponent(StatusBarIconRegistry.NOTIFICATIONS)
+                    .maxNotifications,
+            )
             .also { notificationMaxCache = it }
-        if (current == max) return
+        if (!NotificationLimitPolicy.needsApply(state, max)) return
         // 原生初始值可能是 Integer.MAX_VALUE；关闭模块时应回到系统三图标，
         // 而不是把这个哨兵值写回宿主。
         if (!notificationMaxBases.containsKey(container)) {
-            notificationMaxBases[container] = current.takeIf { it in 1..64 } ?: 3
+            notificationMaxBases[container] = NotificationLimitPolicy.captureBase(state.maxIcons)
         }
         setNotificationMax(container, max)
         // 缩到 3 个以下时宿主可能不会主动重算 mFirstOverflowIndex；圆点仍停在
         // 旧图标上。这里在下一帧按新上限重算可见状态，再重绘圆点。
         refreshNotificationDots(container)
+    }
+
+    private fun readNotificationLimitState(container: View): NotificationLimitPolicy.State? {
+        val maxIcons = runCatching {
+            Reflect.getObjectField(container, "mMaxIcons") as? Int
+        }.getOrNull() ?: return null
+        val maxStaticIcons = runCatching {
+            Reflect.getObjectField(container, "mMaxStaticIcons") as? Int
+        }.getOrNull()
+        val inject = runCatching { Reflect.getObjectField(container, "mInject") }.getOrNull()
+        val showNotificationIcons = inject?.let {
+            runCatching { Reflect.getObjectField(it, "showNotificationIcons") as? Int }.getOrNull()
+        }
+        return NotificationLimitPolicy.State(maxIcons, maxStaticIcons, showNotificationIcons)
     }
 
     fun refreshNotificationDots(container: View?) {
@@ -1729,6 +1749,7 @@ internal object StatusBarIconRuntime {
                     val slot = runCatching {
                         Reflect.callMethod(child, "getSlot") as? String
                     }.getOrNull() ?: continue
+                    if (CapsuleBarCoordinator.shouldHideSlotInGroup(group, slot)) continue
                     val component = StatusBarIconRegistry.right.firstOrNull { it.slot == slot }
                         ?: continue
                     val config = snapshot.config(component.id)
@@ -1932,6 +1953,7 @@ internal object StatusBarIconRuntime {
             val ignored = currentIgnored.toMutableList()
             StatusBarIconRegistry.right.forEach { component ->
                 val slot = component.slot ?: return@forEach
+                if (CapsuleBarCoordinator.shouldHideSlotInGroup(group, slot)) return@forEach
                 // 只对已经存在的原生 View 记录归属；vpn 等 View 可能在连接后才出现。
                 val child = findChildBySlot(group, slot) ?: return@forEach
                 val config = snapshot.config(component.id)
@@ -1987,6 +2009,7 @@ internal object StatusBarIconRuntime {
                 val child = group.getChildAt(i) ?: continue
                 val slot = runCatching { Reflect.callMethod(child, "getSlot") as? String }.getOrNull()
                     ?: continue
+                if (CapsuleBarCoordinator.shouldHideSlotInGroup(group, slot)) continue
                 val component = StatusBarIconRegistry.right.firstOrNull { it.slot == slot } ?: continue
                 val config = snapshot.config(component.id)
                 trackedIds[child] = component.id
@@ -2203,6 +2226,7 @@ internal object StatusBarIconRuntime {
             evaluator: StatusBarIconConditionEvaluator,
         ) {
             view ?: return
+            if (id == StatusBarIconRegistry.BATTERY && CapsuleBarCoordinator.isBatteryControlled(view)) return
             val config = snapshot.config(id)
             trackedIds[view] = id
             val baseView = capture(view)
@@ -2483,6 +2507,7 @@ internal object StatusBarIconRuntime {
                     lastIgnored = native
                 }
             }
+            CapsuleBarCoordinator.onRuntimeRestored()
         }
 
         private fun reconcileSpecialVisibility() {
@@ -2704,6 +2729,7 @@ internal object StatusBarIconRuntime {
                 @Suppress("UNCHECKED_CAST")
                 (Reflect.getObjectField(group, "ignoredSlots") as? List<String>).orEmpty()
             }.getOrDefault(emptyList())
+                .filterNot { CapsuleBarCoordinator.isCapsuleAddedSlot(group, it) }
 
         private fun findChildBySlot(group: ViewGroup, slot: String): View? {
             for (i in 0 until group.childCount) {

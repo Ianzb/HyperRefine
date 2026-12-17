@@ -1,0 +1,145 @@
+package cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CapsuleBarMathTest {
+
+    @Test fun extractSignalLevelKeepsBestOrClampsToRange() {
+        assertEquals(2, CapsuleBarMath.extractSignalLevel(2, intArrayOf(), intArrayOf()))
+        assertEquals(4, CapsuleBarMath.extractSignalLevel(7, intArrayOf(), intArrayOf()))
+        assertEquals(0, CapsuleBarMath.extractSignalLevel(-1, intArrayOf(), intArrayOf()))
+        assertEquals(3, CapsuleBarMath.extractSignalLevel(0, intArrayOf(1, 3, 2), intArrayOf()))
+        assertEquals(4, CapsuleBarMath.extractSignalLevel(1, intArrayOf(0), intArrayOf(-90)))
+    }
+
+    @Test fun extractSignalLevelFallsBackToDbmOnlyWhenLevelIsLow() {
+        assertEquals(4, CapsuleBarMath.extractSignalLevel(0, intArrayOf(0), intArrayOf(-90)))
+        assertEquals(4, CapsuleBarMath.extractSignalLevel(0, intArrayOf(0), intArrayOf(-95)))
+        assertEquals(3, CapsuleBarMath.extractSignalLevel(0, intArrayOf(0), intArrayOf(-96)))
+        assertEquals(3, CapsuleBarMath.extractSignalLevel(0, intArrayOf(0), intArrayOf(-105)))
+        assertEquals(2, CapsuleBarMath.extractSignalLevel(0, intArrayOf(0), intArrayOf(-106)))
+        assertEquals(2, CapsuleBarMath.extractSignalLevel(1, intArrayOf(0), intArrayOf(-115)))
+        assertEquals(0, CapsuleBarMath.extractSignalLevel(0, intArrayOf(0), intArrayOf(-116)))
+        assertEquals(0, CapsuleBarMath.extractSignalLevel(0, intArrayOf(0), intArrayOf(0)))
+        assertEquals(0, CapsuleBarMath.extractSignalLevel(0, intArrayOf(0), intArrayOf(-140)))
+        // 已有 2 格以上时不使用 dBm 兜底。
+        assertEquals(2, CapsuleBarMath.extractSignalLevel(2, intArrayOf(0), intArrayOf(-90)))
+    }
+
+    @Test fun isNrDisplayMatchesTelephonyConstants() {
+        assertTrue(CapsuleBarMath.isNrDisplay(20, 0))
+        assertTrue(CapsuleBarMath.isNrDisplay(0, 3))
+        assertTrue(CapsuleBarMath.isNrDisplay(13, 5))
+        assertFalse(CapsuleBarMath.isNrDisplay(13, 0))
+        assertFalse(CapsuleBarMath.isNrDisplay(13, 1))
+        assertFalse(CapsuleBarMath.isNrDisplay(3, 2))
+    }
+
+    @Test fun resolveNetGenMapsLegacyRadioTypes() {
+        assertEquals("5G", CapsuleBarMath.resolveNetGen(1, 0, nr = true))
+        assertEquals("5G", CapsuleBarMath.resolveNetGen(20, 0, nr = true))
+
+        assertEquals("4G", CapsuleBarMath.resolveNetGen(13, 0, nr = false))
+        assertEquals("4G", CapsuleBarMath.resolveNetGen(18, 0, nr = false))
+        assertEquals("4G", CapsuleBarMath.resolveNetGen(3, 1, nr = false))
+        assertEquals("4G", CapsuleBarMath.resolveNetGen(3, 2, nr = false))
+
+        for (type in listOf(3, 5, 6, 8, 9, 10, 12, 14, 15, 17)) {
+            assertEquals("type=$type", "3G", CapsuleBarMath.resolveNetGen(type, 0, nr = false))
+        }
+        for (type in listOf(1, 2, 4, 7, 11, 16)) {
+            assertEquals("type=$type", "2G", CapsuleBarMath.resolveNetGen(type, 0, nr = false))
+        }
+        assertEquals("4G", CapsuleBarMath.resolveNetGen(0, 0, nr = false))
+        assertEquals("4G", CapsuleBarMath.resolveNetGen(99, 0, nr = false))
+        assertEquals("4G", CapsuleBarMath.resolveNetGen(20, 0, nr = false))
+    }
+
+    @Test fun resolveActiveCellularGenFollowsDataSlotThenFallsBack() {
+        assertEquals(
+            "5G",
+            CapsuleBarMath.resolveActiveCellularGen(
+                dataSlot = 0,
+                sim1Level = 3,
+                sim2Level = 4,
+                sim1NetGen = "5G",
+                sim2NetGen = "4G",
+                sim1Is5G = true,
+                sim2Is5G = false,
+            ),
+        )
+        assertEquals(
+            "4G",
+            CapsuleBarMath.resolveActiveCellularGen(
+                dataSlot = 1,
+                sim1Level = 3,
+                sim2Level = 4,
+                sim1NetGen = "5G",
+                sim2NetGen = "4G",
+                sim1Is5G = true,
+                sim2Is5G = false,
+            ),
+        )
+        assertEquals(
+            "3G",
+            CapsuleBarMath.resolveActiveCellularGen(-1, 3, 4, "3G", "4G", false, false),
+        )
+        assertEquals(
+            "4G",
+            CapsuleBarMath.resolveActiveCellularGen(-1, -1, 2, "5G", "4G", true, false),
+        )
+        assertEquals(
+            "4G",
+            CapsuleBarMath.resolveActiveCellularGen(-1, -1, -1, "5G", "5G", true, true),
+        )
+    }
+
+    @Test fun resolveActiveCellularGenUsesIs5GWhenNetGenEmpty() {
+        assertEquals(
+            "5G",
+            CapsuleBarMath.resolveActiveCellularGen(0, 3, 4, "", "4G", true, false),
+        )
+        assertEquals(
+            "4G",
+            CapsuleBarMath.resolveActiveCellularGen(0, 3, 4, "", "5G", false, true),
+        )
+        assertEquals(
+            "5G",
+            CapsuleBarMath.resolveActiveCellularGen(1, 3, 4, "4G", "", false, true),
+        )
+        assertEquals(
+            "5G",
+            CapsuleBarMath.resolveActiveCellularGen(-1, 2, -1, "", "", true, false),
+        )
+    }
+
+    @Test fun litDotCountMapsLevelToFourOrFiveDots() {
+        assertEquals(0, CapsuleBarMath.litDotCount(0, 4))
+        assertEquals(1, CapsuleBarMath.litDotCount(1, 4))
+        assertEquals(4, CapsuleBarMath.litDotCount(4, 4))
+        assertEquals(4, CapsuleBarMath.litDotCount(9, 4))
+        assertEquals(0, CapsuleBarMath.litDotCount(-2, 4))
+
+        assertEquals(0, CapsuleBarMath.litDotCount(0, 5))
+        assertEquals(1, CapsuleBarMath.litDotCount(1, 5))
+        assertEquals(3, CapsuleBarMath.litDotCount(2, 5))
+        assertEquals(4, CapsuleBarMath.litDotCount(3, 5))
+        assertEquals(5, CapsuleBarMath.litDotCount(4, 5))
+        assertEquals(5, CapsuleBarMath.litDotCount(8, 5))
+        assertEquals(0, CapsuleBarMath.litDotCount(-1, 5))
+
+        assertEquals(3, CapsuleBarMath.litDotCount(4, 3))
+        assertEquals(0, CapsuleBarMath.litDotCount(2, 0))
+    }
+
+    @Test fun halfDistanceClampsBetweenMinAndMax() {
+        assertEquals(10f, CapsuleBarMath.halfDistance(10f, 0f, 4f, 20f), 0.001f)
+        assertEquals(20f, CapsuleBarMath.halfDistance(10f, 15f, 4f, 20f), 0.001f)
+        assertEquals(4f, CapsuleBarMath.halfDistance(10f, -15f, 4f, 20f), 0.001f)
+        assertEquals(6.75f, CapsuleBarMath.halfDistance(5.5f, 1.25f, 4f, 10f), 0.001f)
+        assertEquals(8f, CapsuleBarMath.halfDistance(10f, 0f, 8f, 2f), 0.001f)
+    }
+}

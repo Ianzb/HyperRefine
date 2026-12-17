@@ -44,11 +44,14 @@ class HookStatusReceiver : BroadcastReceiver() {
         val source = requireNotNull(sourcePackage)
 
         // 目标进程成功装载 hook 即视为一次进程启动，用于安全模式的崩溃循环计数。
-        SafeModeReader.initialize(context)
-        SafeModeReader.recordProcessStart(
-            source,
-            intent.getStringExtra(HookStatusContract.EXTRA_SOURCE_PROCESS) ?: source,
-        )
+        // 运行期状态更新（如桌面原生补丁从等待变为生效）不代表新进程启动，不得计入。
+        if (!intent.getBooleanExtra(HookStatusContract.EXTRA_STATUS_UPDATE, false)) {
+            SafeModeReader.initialize(context)
+            SafeModeReader.recordProcessStart(
+                source,
+                intent.getStringExtra(HookStatusContract.EXTRA_SOURCE_PROCESS) ?: source,
+            )
+        }
 
         val reportedVersion = intent.getLongExtra(HookStatusContract.EXTRA_MODULE_VERSION, 0L)
         HookStatusStore.initialize(context)

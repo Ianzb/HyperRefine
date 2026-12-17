@@ -43,4 +43,7 @@ object HookStatusContract {
 
     /** 本进程安装失败的配置键集合（`ArrayList<String>`）。 */
     const val EXTRA_FAILED_KEYS = "failed_keys"
+
+    /** 运行期状态更新（非进程启动）；App 侧据此跳过进程启动计数，避免误触发安全模式。 */
+    const val EXTRA_STATUS_UPDATE = "status_update"
 }

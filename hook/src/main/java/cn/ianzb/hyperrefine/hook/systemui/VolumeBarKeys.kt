@@ -19,6 +19,9 @@ object VolumeBarKeys {
     /** 面板背景左右内边距（dp）。 */
     const val PANEL_PAD_HORIZONTAL = "volume_bar_panel_pad_horizontal"
 
+    /** 去除侧边音量面板外部背景阴影（独立开关，不依赖玻璃或其它音量功能）。 */
+    const val REMOVE_SHADOW = "volume_bar_remove_shadow"
+
     /** 音量条高度 / 宽度调节总开关（统一多应用面板 + 官方侧边音量条）。 */
     const val BAR_SIZE = "volume_bar_size"
 

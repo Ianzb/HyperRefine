@@ -567,6 +567,7 @@ private fun volumeBarLayoutSpecs(specs: List<OptionSpec>): List<OptionSpec> =
         specByKey(specs, VolumeBarKeys.PANEL_BG),
         specByKey(specs, VolumeBarKeys.PANEL_PAD_VERTICAL),
         specByKey(specs, VolumeBarKeys.PANEL_PAD_HORIZONTAL),
+        specByKey(specs, VolumeBarKeys.REMOVE_SHADOW),
         specByKey(specs, VolumeBarKeys.BAR_SIZE),
         specByKey(specs, VolumeBarKeys.BAR_HEIGHT),
         specByKey(specs, VolumeBarKeys.BAR_WIDTH),
@@ -2079,6 +2080,15 @@ private fun buildVolumeBarSpecs(systemUi: List<String>): List<OptionSpec> = list
         sliderValueLabelRes = R.string.volume_bar_panel_pad_horizontal,
         targetPackages = systemUi,
         dependsOn = VolumeBarKeys.PANEL_BG,
+    ),
+    OptionSpec(
+        key = VolumeBarKeys.REMOVE_SHADOW,
+        type = OptionType.SWITCH,
+        titleRes = R.string.volume_bar_remove_shadow,
+        summaryRes = R.string.volume_bar_remove_shadow_summary,
+        defaultBoolean = false,
+        targetPackages = systemUi,
+        showStatus = true,
     ),
     OptionSpec(
         key = VolumeBarKeys.BAR_SIZE,

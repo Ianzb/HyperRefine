@@ -22,6 +22,8 @@ import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.status.HookStatusReporter
 import cn.ianzb.hyperrefine.hook.systemui.AppVolumePlayback
+import cn.ianzb.hyperrefine.hook.systemui.VolumeBarKeys
+import cn.ianzb.hyperrefine.hook.systemui.VolumeShadowPolicy
 import cn.ianzb.hyperrefine.hook.systemui.radius.CcRadiusKeys
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
@@ -107,11 +109,20 @@ class MiSoundAppVolumeHook : BaseHook() {
     /** 每张卡片最近一次已套用的空状态（见 EMPTY_STATE_*），用于避免 poll 中重复套用。 */
     private val emptyStateApplied = java.util.WeakHashMap<View, Int>()
 
+    /** 已套用样式的原生卡片（弱引用），用于偏好切换时实时更新 elevation。 */
+    private val styledCards = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, Boolean>())
+
+    @Volatile
+    private var lastRemoveShadow: Boolean? = null
+
     override fun init() {
         hookWindowManager()
         hookController()
         hookVolumeUiService()
         hookMediaColumnCrashGuard()
+        runCatching { HookPrefs.registerListener { onShadowPreferenceChanged() } }
+            .onFailure { HookHelper.log("$tag: register preference listener failed", it) }
+        onShadowPreferenceChanged()
         // 「系统界面模式」把音量转发到本进程生效 / 同步：尽早拿到应用 Context 注册接收器，
         // 避免用户尚未打开过官方面板（VolumeUIService 未启动）时收不到转发。
         currentApplication()?.let { ctx ->
@@ -373,7 +384,8 @@ class MiSoundAppVolumeHook : BaseHook() {
                     outline.setRoundRect(0, 0, v.width, v.height, radius)
                 }
             }
-            card.elevation = 6f * density
+            styledCards[card] = true
+            applyCardShadowPreference(card)
             applyCardBackground(card, radius, isNightMode(context))
             // 首帧模糊 / 边框可能未就绪，布局完成后补套几次。
             card.post { applyCardBackground(card, radius, isNightMode(context)) }
@@ -1090,6 +1102,29 @@ class MiSoundAppVolumeHook : BaseHook() {
     /** 套用卡片背景模糊边框。 */
     private fun applyCardBackground(view: View, cornerRadius: Float, isNight: Boolean) {
         applyBackdropBlur(view, cornerRadius, isNight)
+    }
+
+    /** 按「去除背景阴影」开关设置卡片 elevation；关闭时恢复原生 6dp。 */
+    private fun applyCardShadowPreference(card: View) {
+        val elevation = VolumeShadowPolicy.miSoundCardElevation(
+            HookPrefs.getBoolean(VolumeBarKeys.REMOVE_SHADOW, false),
+            card.resources.displayMetrics.density,
+        )
+        if (card.elevation != elevation) card.elevation = elevation
+    }
+
+    @Synchronized
+    private fun onShadowPreferenceChanged() {
+        val removeShadow = HookPrefs.getBoolean(VolumeBarKeys.REMOVE_SHADOW, false)
+        if (lastRemoveShadow == removeShadow) return
+        lastRemoveShadow = removeShadow
+        val cards = synchronized(styledCards) { styledCards.keys.toList() }
+        for (card in cards) {
+            val handler = card.handler ?: continue
+            handler.post {
+                if (card.isAttachedToWindow) applyCardShadowPreference(card)
+            }
+        }
     }
 
     private fun applyBackdropBlur(view: View, cornerRadius: Float, isNight: Boolean) {

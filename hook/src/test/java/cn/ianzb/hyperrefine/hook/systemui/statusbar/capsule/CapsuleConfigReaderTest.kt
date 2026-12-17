@@ -27,10 +27,10 @@ class CapsuleConfigReaderTest {
         assertEquals(0, config.offsetYdp)
         assertEquals(0, config.innerGapDp)
         assertEquals("icon", config.cellDisplayMode)
-        assertFalse(config.showOnLockscreen)
-        assertFalse(config.showOnQsHeader)
-        assertEquals("monet", config.colorMode)
-        assertEquals(CapsuleColorUtils.parse("#60A5FA"), config.customChargeColor)
+        assertTrue(config.showOnLockscreen)
+        assertTrue(config.showOnQsHeader)
+        assertEquals("custom", config.colorMode)
+        assertEquals(CapsuleColorUtils.parse("#4ADE80"), config.customChargeColor)
         assertEquals(CapsuleColorUtils.parse("#FF897D"), config.customLowBattColor)
         assertEquals(CapsuleColorUtils.parse("#FDD663"), config.customPowerSaveColor)
         assertEquals(CapsuleColorUtils.parse("#4285F4"), config.customVpnColor)
@@ -126,8 +126,8 @@ class CapsuleConfigReaderTest {
             MapSource(
                 booleans = mapOf(
                     keys.ENABLED to true,
-                    keys.SHOW_LOCKSCREEN to true,
-                    keys.SHOW_QS_HEADER to true,
+                    keys.SHOW_LOCKSCREEN to false,
+                    keys.SHOW_QS_HEADER to false,
                     keys.FILL_ENABLED to true,
                     keys.HAPTIC_ENABLED to false,
                     keys.TOAST_ENABLED to false,
@@ -135,7 +135,7 @@ class CapsuleConfigReaderTest {
                 strings = mapOf(
                     keys.STYLE to keys.STYLE_RING,
                     keys.CELL_DISPLAY to keys.CELL_DISPLAY_GEN,
-                    keys.COLOR_MODE to keys.COLOR_MODE_CUSTOM,
+                    keys.COLOR_MODE to keys.COLOR_MODE_MONET,
                     keys.CUSTOM_CHARGE_COLOR to "#112233",
                     keys.CUSTOM_LOW_BATT_COLOR to "#80445566",
                     keys.CUSTOM_POWER_SAVE_COLOR to "#ABCDEF",
@@ -165,9 +165,9 @@ class CapsuleConfigReaderTest {
         assertEquals(7, config.offsetYdp)
         assertEquals(4, config.innerGapDp)
         assertEquals(keys.CELL_DISPLAY_GEN, config.cellDisplayMode)
-        assertTrue(config.showOnLockscreen)
-        assertTrue(config.showOnQsHeader)
-        assertEquals(keys.COLOR_MODE_CUSTOM, config.colorMode)
+        assertFalse(config.showOnLockscreen)
+        assertFalse(config.showOnQsHeader)
+        assertEquals(keys.COLOR_MODE_MONET, config.colorMode)
         assertEquals(0xFF112233.toInt(), config.customChargeColor)
         assertEquals(0x80445566.toInt(), config.customLowBattColor)
         assertEquals(0xFFABCDEF.toInt(), config.customPowerSaveColor)
@@ -190,7 +190,7 @@ class CapsuleConfigReaderTest {
         val defaults = CapsuleConfig.DEFAULT
         assertTrue(defaults.hasAnyGesture)
         assertFalse(defaults.isRing)
-        assertFalse(defaults.isCustomColorMode)
+        assertTrue(defaults.isCustomColorMode)
         assertFalse(defaults.isAccentDisabled)
         assertFalse(defaults.isGenText)
 

@@ -21,7 +21,7 @@ import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 /**
  * 「音量条布局」二级页（系统界面 → 音量）。
  *
- * 面板背景调节 / 音量条尺寸 / 音量条间距 / 竖直位置 / 二级面板位置 / 自动平衡高度。
+ * 面板背景调节 / 面板阴影 / 音量条尺寸 / 音量条间距 / 竖直位置 / 二级面板位置 / 自动平衡高度。
  */
 class VolumeBarLayoutActivity : BaseSubPageActivity() {
 
@@ -54,6 +54,12 @@ internal fun VolumeBarLayoutContent(isBlurEnabled: Boolean, contentPadding: Padd
                 featureSpec(VolumeBarKeys.PANEL_BG),
                 featureSpec(VolumeBarKeys.PANEL_PAD_VERTICAL),
                 featureSpec(VolumeBarKeys.PANEL_PAD_HORIZONTAL),
+            ),
+        ),
+        HookSection(
+            titleRes = R.string.volume_bar_shadow_section,
+            specs = listOf(
+                featureSpec(VolumeBarKeys.REMOVE_SHADOW),
             ),
         ),
         HookSection(

@@ -240,7 +240,10 @@ class AppVolumeEntryHook : BaseHook() {
     }
 
     private fun adjustCollapsedShadow(motion: Any, resources: Class<*>) {
-        if (!hideBothOfficialButtons() ||
+        if (!VolumeShadowPolicy.canAdjustCollapsedShadow(
+                HookPrefs.getBoolean(VolumeBarKeys.REMOVE_SHADOW, false),
+            ) ||
+            !hideBothOfficialButtons() ||
             Reflect.getObjectField(motion, "mExpanded") != false ||
             Reflect.getObjectField(motion, "mNeedShowDialog") != true
         ) return

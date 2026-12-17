@@ -20,7 +20,7 @@
 | 信号与网络 | 单卡单行、双卡双行（SIM1 上 / SIM2 下）、无卡保留 4 个暗点；5G 5 点、4G 及其他 4 点；Wi-Fi 亮/暗、流量双箭头、Wi-Fi 与移动数据槽位选择 | `CapsuleBarMath.resolveActiveCellularGen`、`litDotCount`、`resolveNetGen`；`CapsuleState` 读取 Telephony/Wi-Fi/Connectivity 回调与广播 | **完整支持**。无 SIM 时保留暗点；当前数据卡取自系统 data slot |
 | 蜂窝显示 | 信号点阵样式 `icon` / 制式文字 `gen` | `statusbar_capsule_cell_display` 下拉 | **完整支持** |
 | 布局 | 整体缩放 60%–150%；水平偏移、垂直偏移、内部间距；填充开关/颜色/透明度 0–100 | `SCALE`、`OFFSET_X`、`OFFSET_Y`、`INNER_GAP`、`FILL_ENABLED`、`FILL_COLOR`、`FILL_ALPHA` | **完整支持**。X 实际范围按上游源码 `-24..24` dp（上游 README 的 ±36dp 与源码/滑条不一致，以源码为准）；Y `-12..12` dp；内部间距 `-8..8` dp |
-| 颜色 | 配色模式 莫奈 `monet` / 自定义 `custom` / 关闭强调色 `off`；自定义充电、低电量、省电模式、VPN 四色；默认值与上游一致 | `COLOR_MODE`、`CUSTOM_*_COLOR`；取色对话框支持十六进制、10 个预设与 HSV 滑条 | **完整支持**。莫奈取色读取 `system_accent1_*` 资源；关闭强调色时退回状态栏 tint |
+| 颜色 | 配色模式 莫奈 `monet` / 自定义 `custom` / 关闭强调色 `off`；自定义充电、低电量、省电模式、VPN 四色；默认使用自定义配色 | `COLOR_MODE`、`CUSTOM_*_COLOR`；取色对话框支持十六进制、10 个预设与 HSV 滑条 | **完整支持**。莫奈取色读取 `system_accent1_*` 资源；关闭强调色时退回状态栏 tint |
 | 显示场景 | 首页状态栏常驻；锁屏状态栏独立开关；通知栏/控制中心顶栏独立开关 | `SHOW_LOCKSCREEN`、`SHOW_QS_HEADER`；按四个已反编译验证的宿主（HOME / KEYGUARD / QS / QS_FAKE）分别建立会话，胶囊作为各宿主 `MiuiBatteryMeterView` 的真实子 View 显示，不创建额外叠层（`FrameLayout`）、Spacer、固定偏移或屏幕坐标钳制 | **完整支持**。任一宿主结构校验失败时跳过该宿主，不隐藏原生电池与图标 |
 | 手势动作 | 单击与长按分别绑定 15 种动作：无动作、移动数据、省电模式、Wi-Fi、蓝牙、手电筒、自动旋转、勿扰、响铃/震动/静音、飞行模式、锁屏、截屏、展开通知栏、展开快捷设置面板、指定快捷磁贴 | `CapsuleGestureExecutor` 逐一映射；默认单击 `mobile_data`、长按 `power_save`；`haptic` / `toast` 开关控制反馈 | **部分支持**：截屏仅调用 `ScreenshotHelper` 截屏；上游失败时用 `InputManager.injectInputEvent(KEYCODE_SYSRQ)` 兜底，本模块按“禁止输入注入”硬约束移除该兜底。其余 14 种动作完整 |
 | 快捷磁贴选择 | 设置页通过广播 IPC 向 SystemUI 请求实时磁贴列表，弹窗选择或手填 Spec/类名；运行期点击活体磁贴 | 胶囊启用且配置快捷磁贴手势时，SystemUI 侧注册包名限定的请求/回复广播：合并弱引用捕获的活体磁贴与 `sysui_qs_tiles` 兜底列表回复 App。App 选择器用 Miuix 列表展示、搜索（名称/Spec/类名）与选中态，支持刷新、超时提示与手动输入高级选项；`CapsuleTileBridge.matchTile` 精确 Spec → 忽略大小写精确 Spec/名称/类名 → 子串模糊，任一层多候选返回歧义并拒绝执行；点击结果按真实反射调用结果反馈 | **完整支持并增强**。仍需先下拉一次控制中心捕获活体磁贴；选择器仅在 SystemUI 可达时返回列表，超时可重试或手动输入。`TAP_TILE_LABEL` / `LONG_PRESS_TILE_LABEL` 为隐藏兼容键，Spec 为空时回退 |
@@ -48,13 +48,13 @@
 | `fill_enabled` | Boolean | false | — | 外观与布局：胶囊内部填充 |
 | `fill_color` | String | `#55000000` | 6/8 位十六进制 | 外观与布局：填充色；依赖 `fill_enabled` |
 | `fill_alpha` | Int | 30 | 0..100（%） | 外观与布局：填充透明度；依赖 `fill_enabled` |
-| `color_mode` | String | `monet` | `monet` 莫奈 / `custom` 自定义 / `off` 关闭强调色 | 颜色 |
-| `custom_charge_color` | String | `#60A5FA` | 6/8 位十六进制 | 颜色：充电强调色；依赖 `color_mode=custom` |
+| `color_mode` | String | `custom` | `monet` 莫奈 / `custom` 自定义 / `off` 关闭强调色 | 颜色 |
+| `custom_charge_color` | String | `#4ADE80` | 6/8 位十六进制 | 颜色：充电强调色；依赖 `color_mode=custom` |
 | `custom_low_batt_color` | String | `#FF897D` | 6/8 位十六进制 | 颜色：低电量强调色；依赖 `color_mode=custom` |
 | `custom_power_save_color` | String | `#FDD663` | 6/8 位十六进制 | 颜色：省电模式强调色；依赖 `color_mode=custom` |
 | `custom_vpn_color` | String | `#4285F4` | 6/8 位十六进制 | 颜色：VPN 强调色；依赖 `color_mode=custom` |
-| `show_lockscreen` | Boolean | false | — | 显示场景：锁屏状态栏 |
-| `show_qs_header` | Boolean | false | — | 显示场景：通知栏 / 控制中心顶栏 |
+| `show_lockscreen` | Boolean | true | — | 显示场景：锁屏状态栏 |
+| `show_qs_header` | Boolean | true | — | 显示场景：通知栏 / 控制中心顶栏 |
 | `tap_action` | String | `mobile_data` | 15 个动作值之一 | 手势动作：单击动作 |
 | `tap_tile_spec` | String | `""` | 任意文本 | 手势动作：单击目标快捷磁贴；依赖 `tap_action=qs_tile` |
 | `tap_tile_label` | String | `""` | 隐藏兼容键 | 单击磁贴 Spec 为空时的回退匹配值；页面不显示，重置时清空 |

@@ -85,6 +85,8 @@ class SystemUiLoad : BaseLoad() {
                 HookPrefs.getBoolean(VolumeBarKeys.BUTTON_STYLE, false),
         )
         initHook(VolumeBarSizeHook(), HookPrefs.getBoolean(VolumeBarKeys.BAR_SIZE, false))
+        // 常驻：侧边音量去阴影独立于玻璃与其它音量功能，按偏好实时生效，不要求重启 SystemUI。
+        initHook(VolumeShadowHook(), true)
         initHook(VolumeTimerHook(), HookPrefs.getBoolean(VolumeTimerHook.KEY, false))
         initHook(SideVolumePositionHook(), HookPrefs.getBoolean(VolumeBarKeys.SIDE_POS, false))
         initHook(SidePanelPositionHook(), HookPrefs.getBoolean(VolumeBarKeys.L2_POS, false))

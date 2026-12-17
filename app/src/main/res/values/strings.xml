@@ -284,6 +284,9 @@
     <string name="volume_bar_panel_pad_vertical_summary">面板背景与音量条之间的上下内边距</string>
     <string name="volume_bar_panel_pad_horizontal">左右间距</string>
     <string name="volume_bar_panel_pad_horizontal_summary">面板背景与音量条之间的左右内边距</string>
+    <string name="volume_bar_shadow_section">面板阴影</string>
+    <string name="volume_bar_remove_shadow">去除背景阴影</string>
+    <string name="volume_bar_remove_shadow_summary">移除侧边音量面板周围的阴影效果。</string>
     <string name="volume_bar_size_section">音量条尺寸</string>
     <string name="volume_bar_size">音量条高度/宽度调节</string>
     <string name="volume_bar_size_summary">统一调整多应用音量面板与侧边音量条的高度、宽度</string>

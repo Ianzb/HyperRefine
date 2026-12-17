@@ -53,13 +53,13 @@ object CapsuleBarKeys {
     const val DEFAULT_CELL_DISPLAY = "icon"
     const val CELL_DISPLAY_ICON = "icon"
     const val CELL_DISPLAY_GEN = "gen"
-    const val DEFAULT_SHOW_LOCKSCREEN = false
-    const val DEFAULT_SHOW_QS_HEADER = false
-    const val DEFAULT_COLOR_MODE = "monet"
+    const val DEFAULT_SHOW_LOCKSCREEN = true
+    const val DEFAULT_SHOW_QS_HEADER = true
     const val COLOR_MODE_MONET = "monet"
     const val COLOR_MODE_CUSTOM = "custom"
     const val COLOR_MODE_OFF = "off"
-    const val DEFAULT_CUSTOM_CHARGE_COLOR = "#60A5FA"
+    const val DEFAULT_COLOR_MODE = COLOR_MODE_CUSTOM
+    const val DEFAULT_CUSTOM_CHARGE_COLOR = "#4ADE80"
     const val DEFAULT_CUSTOM_LOW_BATT_COLOR = "#FF897D"
     const val DEFAULT_CUSTOM_POWER_SAVE_COLOR = "#FDD663"
     const val DEFAULT_CUSTOM_VPN_COLOR = "#4285F4"

@@ -284,6 +284,9 @@
     <string name="volume_bar_panel_pad_vertical_summary">Vertical padding between the panel background and the volume bars</string>
     <string name="volume_bar_panel_pad_horizontal">Horizontal spacing</string>
     <string name="volume_bar_panel_pad_horizontal_summary">Horizontal padding between the panel background and the volume bars</string>
+    <string name="volume_bar_shadow_section">Panel shadow</string>
+    <string name="volume_bar_remove_shadow">Remove background shadow</string>
+    <string name="volume_bar_remove_shadow_summary">Remove the shadow around the side volume panel.</string>
     <string name="volume_bar_size_section">Volume bar size</string>
     <string name="volume_bar_size">Volume bar height / width</string>
     <string name="volume_bar_size_summary">Adjust the height and width of the Multi-app volume bars and the side volume bar together</string>

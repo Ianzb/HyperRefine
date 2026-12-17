@@ -583,6 +583,8 @@
     <string name="browser_voice_assist_summary">Open recognized web links in the default browser or show the system chooser if none is set.</string>
     <string name="cc_glass_card_press_light">Large tile press highlight</string>
     <string name="cc_glass_card_press_light_summary">When soft glass is active, pressing a large Control Center tile lights up the tile and nearby icons.</string>
+    <string name="cc_tile_tilt">Small tile press tilt</string>
+    <string name="cc_tile_tilt_summary">Tilt small Control Center tiles toward the touched corner with the same animation curves as large tiles, without affecting taps, long presses or press highlights.</string>
     <string name="browser_copy_direct">Clipboard shortcut</string>
     <string name="browser_copy_direct_summary">Use the default browser for Clipboard shortcut labels, icons and link handling.</string>
     <string name="browser_router_settings">Manage Xiaomi router</string>

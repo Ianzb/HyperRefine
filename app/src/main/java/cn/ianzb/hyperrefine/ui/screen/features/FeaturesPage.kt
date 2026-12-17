@@ -29,6 +29,7 @@ import cn.ianzb.hyperrefine.hook.systemui.AodBatteryStyleHook
 import cn.ianzb.hyperrefine.hook.systemui.AodBottomIconsHook
 import cn.ianzb.hyperrefine.hook.systemui.AodFullScreenKeepHook
 import cn.ianzb.hyperrefine.hook.systemui.FiveGSwitchHook
+import cn.ianzb.hyperrefine.hook.systemui.CcTileTiltHook
 import cn.ianzb.hyperrefine.hook.systemui.VolumeBarKeys
 import cn.ianzb.hyperrefine.hook.systemui.VolumeTimerHook
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
@@ -96,6 +97,7 @@ fun FeaturesPageView(
                     specByKey(specs, KEY_DEVICE_CENTER),
                     specByKey(specs, KEY_NETWORK),
                     specByKey(specs, PercentLocation.entryKey(PercentLocation.CC_VOLUME)),
+                    specByKey(specs, CcTileTiltHook.KEY),
                     specByKey(specs, PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)),
                     specByKey(specs, KEY_APP_VOLUME),
                     specByKey(specs, KEY_VOLUME_BAR_LAYOUT),
@@ -1486,6 +1488,15 @@ internal fun featureSpecs(): List<OptionSpec> {
         specs += OptionSpec(
             key = "${location}_font_weight",
             type = OptionType.SLIDER,
+    specs += OptionSpec(
+        key = CcTileTiltHook.KEY,
+        type = OptionType.SWITCH,
+        titleRes = R.string.cc_tile_tilt,
+        summaryRes = R.string.cc_tile_tilt_summary,
+        defaultBoolean = false,
+        targetPackages = systemUi,
+        showStatus = true,
+    )
             titleRes = R.string.percent_font_weight,
             summaryRes = R.string.percent_font_weight_summary,
             defaultFloat = 400f,

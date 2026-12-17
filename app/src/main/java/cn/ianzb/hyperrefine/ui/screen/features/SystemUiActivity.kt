@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.connect.BluetoothAudioLoad
 import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
+import cn.ianzb.hyperrefine.hook.systemui.CcTileTiltHook
 import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
 import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
@@ -64,6 +65,7 @@ internal fun SystemUiContent(isBlurEnabled: Boolean, contentPadding: PaddingValu
             featureSpec(PercentLocation.entryKey(PercentLocation.CC_BRIGHTNESS)),
             featureSpec(KEY_DEVICE_CENTER),
             featureSpec(KEY_NETWORK),
+            featureSpec(CcTileTiltHook.KEY),
         ),
     )
     val volumeSection = HookSection(

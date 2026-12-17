@@ -63,6 +63,7 @@ class SystemUiLoad : BaseLoad() {
         initHook(CcGlassHook(), HookPrefs.getBoolean(CcGlassHook.KEY, false))
         initHook(CcCardPressLightHook(), HookPrefs.getBoolean(CcGlassKeys.CARD_PRESS_LIGHT, false))
         initHook(CcMaterialGateHook(), HookPrefs.getBoolean(CcGlassKeys.THEME_MATERIAL, false))
+        initHook(CcTileTiltHook(), HookPrefs.getBoolean(CcTileTiltHook.KEY, false))
         initHook(WallpaperDarkDimHook(), HookPrefs.getBoolean(WallpaperDimKeys.ENABLED, false))
         // 常驻：锁屏玻璃的压暗跟随系统壁纸压暗开关/滑条实时变化，不要求重启 SystemUI。
         initHook(LockGlassDimHook(), true)

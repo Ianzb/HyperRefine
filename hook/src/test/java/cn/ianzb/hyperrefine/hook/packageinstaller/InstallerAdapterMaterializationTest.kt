@@ -12,6 +12,8 @@ import org.luckypray.dexkit.result.FieldUsingType
 import org.luckypray.dexkit.result.MethodData
 import org.luckypray.dexkit.result.MethodDataList
 import org.luckypray.dexkit.result.UsingFieldData
+import java.lang.reflect.Constructor
+import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
 
 /** Runs the production converter with actual DexKit result types. Lazy values are fixtures, not JNI results. */
@@ -91,25 +93,36 @@ class InstallerAdapterMaterializationTest {
         assertEquals(null, cache.complete(complete.descriptor))
     }
 
+    @Test fun dexKitResultFixtureMatchesInstalledDependencyShape() {
+        val f = Fixture()
+        val method = f.method(1, modifiers = 8, code = listOf(0x12, 0x11), descriptor = "Lfixture/Api;->read()Ljava/lang/String;")
+        assertEquals("Lfixture/Api;->read()Ljava/lang/String;", method.descriptor)
+        assertEquals(8, method.modifiers)
+        assertEquals(listOf(0x12, 0x11), method.opCodes)
+        val field = f.field("Lfixture/Owner;->title:Ljava/lang/String;")
+        assertEquals("Lfixture/Owner;->title:Ljava/lang/String;", field.descriptor)
+        val converted = f.convert(method)
+        assertEquals("fixture.Api", converted.owner)
+        assertEquals("read", converted.name)
+        assertEquals("java.lang.String", converted.returnType)
+        assertTrue(converted.isStatic)
+        assertEquals(listOf(0x12, 0x11), converted.opcodes)
+    }
+
     private fun method() = InstallerMethod("Lfixture/Owner;->body()Ljava/lang/Object;", "fixture.Owner", "body", "java.lang.Object", emptyList(), false)
 
     private class Fixture {
         private val bridge: DexKitBridge
         private val index: InstallerDexKitIndex
         init {
-            // Allocate an inert Java object: no native constructor, open(), handle or target code is run.
-            val type = Class.forName("sun.misc.Unsafe")
-            val field = type.getDeclaredField("theUnsafe").apply { isAccessible = true }
-            bridge = type.getMethod("allocateInstance", Class::class.java).invoke(field.get(null), DexKitBridge::class.java) as DexKitBridge
-            index = InstallerDexKitIndex::class.java.getDeclaredConstructor(DexKitBridge::class.java).apply { isAccessible = true }.newInstance(bridge)
+            bridge = DexKitResultFixture.allocateBridge()
+            index = InstallerDexKitIndex::class.java.getDeclaredConstructor(DexKitBridge::class.java)
+                .apply { isAccessible = true }.newInstance(bridge)
         }
 
         fun method(dex: Int, modifiers: Int = 0, code: List<Int> = emptyList(),
                    descriptor: String = "Lfixture/Owner;->body()Ljava/lang/Object;", prime: Boolean = true): MethodData {
-            val result = MethodData::class.java.getDeclaredConstructor(DexKitBridge::class.java, Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java,
-                Int::class.javaPrimitiveType, List::class.java).apply { isAccessible = true }
-                .newInstance(bridge, 9, dex, 2, modifiers, descriptor, 3, emptyList<Int>())
+            val result = DexKitResultFixture.method(bridge, dex, modifiers, descriptor)
             if (prime) {
                 lazy(result, "usingStrings", emptyList<String>())
                 lazy(result, "annotations", emptyList<Any>())
@@ -120,12 +133,10 @@ class InstallerAdapterMaterializationTest {
             return result
         }
 
-        fun field(descriptor: String): FieldData = FieldData::class.java.getDeclaredConstructor(DexKitBridge::class.java,
-            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
-            String::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }.newInstance(bridge, 4, 0, 2, 0, descriptor, 3)
+        fun field(descriptor: String): FieldData = DexKitResultFixture.field(bridge, descriptor)
 
         fun lazy(value: Any, name: String, content: Any) {
-            value.javaClass.getDeclaredField("${name}\$delegate").apply { isAccessible = true }.set(value, lazyOf(content))
+            DexKitResultFixture.replaceLazy(value, name, content)
         }
 
         fun convert(data: MethodData): InstallerMethod = try {
@@ -135,4 +146,137 @@ class InstallerAdapterMaterializationTest {
             throw error.targetException
         }
     }
+}
+
+/**
+ * Instantiates inert DexKit result objects without native calls.
+ *
+ * [MethodData] and [FieldData] only expose private constructors, and their parameter lists change
+ * between DexKit releases (2.3.0 inserted `accessFlags` before `descriptor`). Resolve the live
+ * constructor by parameter role instead of pinning a signature so dependency updates fail here
+ * with the actual constructor shape instead of a generic `NoSuchMethodException`.
+ */
+private object DexKitResultFixture {
+    private const val METHOD_ID = 9
+    private const val FIELD_ID = 4
+    private const val CLASS_ID = 2
+    private const val RETURN_TYPE_ID = 3
+
+    fun allocateBridge(): DexKitBridge {
+        // Allocate an inert Java object: no native constructor, open(), handle or target code is run.
+        val type = Class.forName("sun.misc.Unsafe")
+        val field = type.getDeclaredField("theUnsafe").apply { isAccessible = true }
+        return type.getMethod("allocateInstance", Class::class.java).invoke(field.get(null), DexKitBridge::class.java) as DexKitBridge
+    }
+
+    fun method(bridge: DexKitBridge, dexId: Int, modifiers: Int, descriptor: String): MethodData {
+        val result = instantiate(
+            MethodData::class.java,
+            bridge = bridge,
+            descriptor = descriptor,
+            baseInts = listOf(METHOD_ID, dexId, CLASS_ID, modifiers),
+            trailingInts = listOf(RETURN_TYPE_ID),
+            listValue = emptyList<Int>(),
+        )
+        check(result.descriptor == descriptor && result.modifiers == modifiers) {
+            "DexKit MethodData constructor mapping changed: expected descriptor=$descriptor modifiers=$modifiers, " +
+                "got descriptor=${result.descriptor} modifiers=${result.modifiers}; update DexKitResultFixture"
+        }
+        return result
+    }
+
+    fun field(bridge: DexKitBridge, descriptor: String): FieldData {
+        val result = instantiate(
+            FieldData::class.java,
+            bridge = bridge,
+            descriptor = descriptor,
+            baseInts = listOf(FIELD_ID, 0, CLASS_ID, 0),
+            trailingInts = listOf(RETURN_TYPE_ID),
+            listValue = null,
+        )
+        check(result.descriptor == descriptor && result.modifiers == 0) {
+            "DexKit FieldData constructor mapping changed: expected descriptor=$descriptor modifiers=0, " +
+                "got descriptor=${result.descriptor} modifiers=${result.modifiers}; update DexKitResultFixture"
+        }
+        return result
+    }
+
+    fun replaceLazy(target: Any, name: String, content: Any) {
+        val field = findField(target.javaClass, "${name}\$delegate")
+            ?: throw AssertionError(
+                "DexKit ${target.javaClass.name} no longer exposes lazy property '$name' " +
+                    "(expected field '${name}\$delegate'); update DexKitResultFixture for the installed DexKit version"
+            )
+        check(Lazy::class.java.isAssignableFrom(field.type)) {
+            "DexKit ${target.javaClass.name}.${field.name} is ${field.type.name}, expected a Kotlin Lazy delegate"
+        }
+        field.isAccessible = true
+        field.set(target, lazyOf(content))
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> instantiate(
+        type: Class<T>,
+        bridge: DexKitBridge,
+        descriptor: String,
+        baseInts: List<Int>,
+        trailingInts: List<Int>,
+        listValue: List<Int>?,
+    ): T {
+        val constructors = type.declaredConstructors.filter { constructor ->
+            !constructor.isSynthetic && constructor.parameterTypes.none { it.name.endsWith("DefaultConstructorMarker") }
+        }
+        val constructor = constructors.singleOrNull { it.parameterTypes.firstOrNull() == DexKitBridge::class.java }
+            ?: throw AssertionError(
+                "Unsupported ${type.name} constructor shape in DexKit; update DexKitResultFixture. " +
+                    "Declared constructors: ${type.declaredConstructors.joinToString { describe(it) }}"
+            )
+        val parameters = constructor.parameterTypes
+        val descriptorIndex = parameters.indexOf(String::class.java)
+        check(descriptorIndex > 0 && parameters.indexOf(DexKitBridge::class.java) == 0) {
+            "Unsupported ${type.name} constructor parameter order: ${describe(constructor)}"
+        }
+
+        var baseCursor = 0
+        var trailingCursor = 0
+        val arguments = Array<Any?>(parameters.size) { index ->
+            val parameter = parameters[index]
+            when {
+                parameter == DexKitBridge::class.java -> bridge
+                parameter == String::class.java -> if (index == descriptorIndex) descriptor else
+                    throw AssertionError("Unexpected extra String parameter in ${type.name} constructor: ${describe(constructor)}")
+                parameter == Int::class.javaPrimitiveType -> if (index < descriptorIndex) {
+                    // Leading ints are id, dexId, classId, modifiers; additional flag ints (e.g. 2.3.0 accessFlags) mirror modifiers.
+                    if (baseCursor < baseInts.size) baseInts[baseCursor++] else baseInts.last()
+                } else {
+                    trailingInts.getOrNull(trailingCursor++) ?: throw AssertionError(
+                        "Unexpected extra int parameter in ${type.name} constructor: ${describe(constructor)}"
+                    )
+                }
+                parameter == List::class.java -> listValue ?: throw AssertionError(
+                    "Unexpected List parameter in ${type.name} constructor: ${describe(constructor)}"
+                )
+                else -> throw AssertionError(
+                    "Unsupported ${type.name} constructor parameter ${parameter.name}: ${describe(constructor)}"
+                )
+            }
+        }
+        check(baseCursor >= baseInts.size && trailingCursor == trailingInts.size) {
+            "Unsupported ${type.name} constructor parameter count: ${describe(constructor)}"
+        }
+        constructor.isAccessible = true
+        return constructor.newInstance(*arguments) as T
+    }
+
+    private fun findField(type: Class<*>, name: String): Field? {
+        var current: Class<*>? = type
+        while (current != null) {
+            current.declaredFields.firstOrNull { it.name == name }?.let { return it }
+            current = current.superclass
+        }
+        return null
+    }
+
+    private fun describe(constructor: Constructor<*>): String =
+        constructor.parameterTypes.joinToString(", ", "(", ")") { it.simpleName }
 }

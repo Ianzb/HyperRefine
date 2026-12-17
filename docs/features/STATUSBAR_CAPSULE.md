@@ -159,12 +159,13 @@
 - `:app:testDebugUnitTest`：6 个测试类、26 个用例全部通过（`CapsuleOptionsTest` 9、`CapsuleTilePickerTest` 4，其余既有 13）。
 - `:hook:testDebugUnitTest` 胶囊定向：13 个测试类、71 个用例全部通过（在既有 12 类 68 个基础上新增 `CapsuleResidualPolicyTest` 3 个：`CapsuleBarKeysTest` 5、`CapsuleBarMathTest` 8、`CapsuleBarSlotsTest` 13、`CapsuleBatteryGeometryTest` 3、`CapsuleColorUtilsTest` 7、`CapsuleConfigReaderTest` 5、`CapsuleHapticsTest` 3、`CapsuleHookContractTest` 1、`CapsuleResidualPolicyTest` 3、`CapsuleTakeoverEngineTest` 5、`CapsuleTileCaptureTest` 6、`CapsuleTileInvokerTest` 7、`CapsuleTintTest` 5）。
 - 通知图标数量回归：`NotificationLimitPolicyTest` 3 个、`NotificationCompatibilityTest` 9 个全部通过，验证三字段同时校验与原生基线捕获。
-- `:hook:testDebugUnitTest` 全量：371 个用例，6 个失败均为下述既有 `InstallerAdapterMaterializationTest` 问题，其余 365 个通过。
+- JDK 25 全量复测通过。Hook 372 项、App 26 项，共 398 项，无失败、错误或跳过。Debug APK 构建通过。
 - 只读核对：反编译设备 `device-MiuiSystemUI.apk` 核对四类宿主的 `battery` / `statusIcons` 资源 id、`MiuiBatteryMeterView` 的 `mBatteryDigitalView` / `mBatteryChargingView` / `mBatteryPercentContainer` 字段、`onMeasure` / `onLayout` final 行为、`updateLightDarkTint` 6 参签名、`mUseTint` / `mTintAreas` / `mDarkIntensity` / `mTintColor` / `mLightColor` / `mDarkColor` 字段，以及 `ControlCenterFakeStatusIcons` 过渡宿主；本轮补充核对 `ModernStatusBarMobileView` / `ModernStatusBarView`、`MiuiStatusIconContainer.onLayout` / `onViewRemoved` 临时视图与 `MobileTypeDrawable.draw` 越界绘制路径。证据详见 `reverse_report/t02_evidence.md` §7、§8、§10。
 
-### 既有问题（非本功能引入）
+### DexKit 2.3.0 测试兼容性
 
-- `:hook:testDebugUnitTest` 全量运行中 `InstallerAdapterMaterializationTest` 的 6 个用例失败：`NoSuchMethodException: org.luckypray.dexkit.result.MethodData.<init>(...)`，为工作区既有 DexKit 版本/反射构造签名不一致问题，未改动该文件。
+- DexKit 2.3.0 为 `MethodData` 和 `FieldData` 的私有构造器新增了 `accessFlags`，导致沿用旧签名的 6 项测试失败。
+- 测试夹具现按实际构造器参数创建对象，并校验转换结果。`InstallerAdapterMaterializationTest` 原有 7 项和新增的 1 项回归测试均通过。生产代码未改动。
 
 ### 手机验收与回归清单
 

@@ -333,15 +333,38 @@ static HOME_WORLD_CIRCULATE_LEGACY_BYTES: &[u8] = &[
     0x41, 0x3f, 0x40, 0xf9, // ldr x1, [x26, #0x78]
     0x21, 0xe4, 0x59, 0xf9, // ldr x1, [x1, #0x33c8]
 ];
+// 平板桌面 8.01.03.1036（pad-8.01.03.1036.apk，libapp.so
+// sha256=3a2ab6cb0316092401a8fc1b2b3deba1284382b702470311853625cc2a6b1672）：
+// 同名函数（libapp.so vaddr 0x1428ffc），函数体结构与 1029/8244 相同，仅 BL
+// 相对偏移不同，因此单独列一条精确签名（不跨版本通配）。
+static HOME_WORLD_CIRCULATE_1036_BYTES: &[u8] = &[
+    0xfd, 0x79, 0xbf, 0xa9, // stp fp, lr, [x15, #-0x10]!
+    0xfd, 0x03, 0x0f, 0xaa, // mov fp, x15
+    0x8c, 0x68, 0xd8, 0x97, // bl 0xa43234
+    0xe0, 0x01, 0x20, 0x37, // tbnz w0, #4, 0x1429044
+    0x41, 0x3f, 0x40, 0xf9, // ldr x1, [x26, #0x78]
+    0x21, 0x5c, 0x5e, 0xf9, // ldr x1, [x1, #0x3cb8]
+];
 static HOME_WORLD_CIRCULATE_PATCHES: &[AotPatch] = &[
     AotPatch { offset: 0, expected: 0xa9bf79fd, replacement: 0x9100c2c0 }, // add x0, x22, #0x30
     AotPatch { offset: 4, expected: 0xaa0f03fd, replacement: 0xd65f03c0 }, // ret
+];
+// 1036 入口位于 4 KB 页尾（0x1428ffc），入口两条补丁会跨页并被保护拒绝。
+// 将 0x1429008 的条件分支改为无条件跳转到函数内原有 false 返回 0x1429034，
+// 序言已执行，随后走原有 0x1429038..0x1429040 的栈恢复与返回。
+static HOME_WORLD_CIRCULATE_1036_PATCHES: &[AotPatch] = &[
+    AotPatch { offset: 12, expected: 0x372001e0, replacement: 0x1400000b }, // b 0x1429034
 ];
 
 const WEATHER_AOT_INDEX: usize = 0;
 const HOME_AOT_INDEX: usize = 1;
 const HOME_AOT_LEGACY_INDEX: usize = 2;
-const HOME_AOT_INDICES: [usize; 2] = [HOME_AOT_INDEX, HOME_AOT_LEGACY_INDEX];
+const HOME_AOT_1036_INDEX: usize = 3;
+const HOME_AOT_INDICES: [usize; 3] = [
+    HOME_AOT_INDEX,
+    HOME_AOT_LEGACY_INDEX,
+    HOME_AOT_1036_INDEX,
+];
 
 static AOT_SIGNATURES: &[AotSignature] = &[
     AotSignature {
@@ -365,10 +388,18 @@ static AOT_SIGNATURES: &[AotSignature] = &[
         mask: M_ALL,
         patches: HOME_WORLD_CIRCULATE_PATCHES,
     },
+    AotSignature {
+        name: "home-hide-recents-world-circulate-8.01.03.1036",
+        module: HOME_APP_LIB,
+        bytes: HOME_WORLD_CIRCULATE_1036_BYTES,
+        mask: M_ALL,
+        patches: HOME_WORLD_CIRCULATE_1036_PATCHES,
+    },
 ];
 
 /// 各签名是否已完整应用（仅完整写入、写后校验且权限恢复成功后置位）。
-static AOT_APPLIED: [AtomicBool; 3] = [
+static AOT_APPLIED: [AtomicBool; 4] = [
+    AtomicBool::new(false),
     AtomicBool::new(false),
     AtomicBool::new(false),
     AtomicBool::new(false),
@@ -1267,6 +1298,15 @@ mod tests {
         }
     }
 
+    #[repr(C, align(4096))]
+    struct PageAlignedMemory([u32; 2048]);
+
+    impl PageAlignedMemory {
+        fn new() -> Box<Self> {
+            Box::new(Self([0; 2048]))
+        }
+    }
+
     struct FakeBackendState {
         region_start: usize,
         region_end: usize,
@@ -1384,10 +1424,11 @@ mod tests {
         unsafe { core::ptr::read_volatile(addr as *const u32) }
     }
 
-    fn new_local_state() -> (Mutex<()>, [AtomicBool; 3]) {
+    fn new_local_state() -> (Mutex<()>, [AtomicBool; 4]) {
         (
             Mutex::new(()),
             [
+                AtomicBool::new(false),
                 AtomicBool::new(false),
                 AtomicBool::new(false),
                 AtomicBool::new(false),
@@ -1520,6 +1561,107 @@ mod tests {
             assert!(st.write_calls.is_empty());
             assert!(st.flush_calls.is_empty());
             assert!(st.logs.iter().any(|l| l.contains("cross-page")));
+        });
+    }
+
+    #[test]
+    fn cross_page_patch_aborts_on_4k_page_without_any_write() {
+        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        let mem = PageAlignedMemory::new();
+        let page = mem.0.as_ptr() as usize;
+        assert_eq!(page & 0xfff, 0);
+        let hit = page + 0xffc;
+        write_word(hit, sig.patches[0].expected);
+        write_word(hit + 4, sig.patches[1].expected);
+        let backend = FakeBackend::new(4096, page, 8192, vec![]);
+
+        assert!(!apply_signature_patches(
+            sig,
+            hit as *mut u8,
+            page,
+            8192,
+            &backend
+        ));
+
+        assert_eq!(read_word(hit), sig.patches[0].expected);
+        assert_eq!(read_word(hit + 4), sig.patches[1].expected);
+        backend.with_state(|st| {
+            assert!(st.mprotect_calls.is_empty());
+            assert!(st.write_calls.is_empty());
+            assert!(st.flush_calls.is_empty());
+            assert!(st.logs.iter().any(|l| l.contains("cross-page")));
+        });
+    }
+
+    #[test]
+    fn home_1036_single_page_patch_applies_and_restores_on_4k_page() {
+        let sig = &AOT_SIGNATURES[HOME_AOT_1036_INDEX];
+        assert_eq!(sig.patches.len(), 1);
+        let patch = &sig.patches[0];
+        assert_eq!(patch.offset, 12);
+        let mem = PageAlignedMemory::new();
+        let page = mem.0.as_ptr() as usize;
+        assert_eq!(page & 0xfff, 0);
+        let hit = page + 0xffc;
+        assert_eq!(hit & 0xfff, 0xffc);
+        let mut originals = [0u32; 6];
+        for (i, original) in originals.iter_mut().enumerate() {
+            let offset = i * 4;
+            *original = u32::from_le_bytes(sig.bytes[offset..offset + 4].try_into().unwrap());
+            write_word(hit + offset, *original);
+        }
+        assert_eq!(originals[3], patch.expected);
+        let patch_addr = hit + patch.offset as usize;
+        assert_eq!(patch_addr & 0xfff, 8);
+
+        let (lock, flags) = new_local_state();
+        let backend = FakeBackend::new(4096, page, 8192, vec![]);
+        let applied = execute_aot_signature_with(
+            &lock,
+            &flags,
+            HOME_AOT_1036_INDEX,
+            sig,
+            || Some((hit as *mut u8, page, 8192)),
+            &backend,
+        );
+        assert!(applied);
+        assert!(flags[HOME_AOT_1036_INDEX].load(Ordering::Acquire));
+        for (i, original) in originals.iter().enumerate() {
+            let expected = if i == 3 { patch.replacement } else { *original };
+            assert_eq!(read_word(hit + i * 4), expected);
+        }
+        assert_eq!(read_word(patch_addr), 0x1400000b);
+        backend.with_state(|st| {
+            assert_eq!(st.mprotect_calls.len(), 2);
+            assert_eq!(
+                st.mprotect_calls[0],
+                (page + 0x1000, 4096, RX | PROT_WRITE)
+            );
+            assert_eq!(st.mprotect_calls[1], (page + 0x1000, 4096, RX));
+            assert_eq!(st.write_calls, vec![(patch_addr, patch.replacement)]);
+            assert_eq!(st.flush_calls, vec![(patch_addr, patch_addr + 4)]);
+            assert!(!st.logs.iter().any(|l| l.contains("cross-page")));
+        });
+
+        assert!(restore_signature_patches(
+            sig,
+            hit as *mut u8,
+            page,
+            8192,
+            &backend
+        ));
+        for (i, original) in originals.iter().enumerate() {
+            assert_eq!(read_word(hit + i * 4), *original);
+        }
+        backend.with_state(|st| {
+            assert_eq!(st.mprotect_calls.len(), 4);
+            assert_eq!(
+                st.mprotect_calls[2],
+                (page + 0x1000, 4096, RX | PROT_WRITE)
+            );
+            assert_eq!(st.mprotect_calls[3], (page + 0x1000, 4096, RX));
+            let values: Vec<u32> = st.write_calls.iter().map(|(_, value)| *value).collect();
+            assert_eq!(values, vec![patch.replacement, patch.expected]);
         });
     }
 
@@ -1785,14 +1927,38 @@ mod tests {
     }
 
     #[test]
-    fn legacy_home_signature_is_registered() {
-        assert_eq!(AOT_SIGNATURES.len(), 3);
-        assert_eq!(HOME_AOT_INDICES, [HOME_AOT_INDEX, HOME_AOT_LEGACY_INDEX]);
-        assert_ne!(
-            AOT_SIGNATURES[HOME_AOT_INDEX].bytes,
-            AOT_SIGNATURES[HOME_AOT_LEGACY_INDEX].bytes
+    fn home_signatures_are_registered() {
+        assert_eq!(AOT_SIGNATURES.len(), 4);
+        assert_eq!(AOT_APPLIED.len(), AOT_SIGNATURES.len());
+        assert_eq!(
+            HOME_AOT_INDICES,
+            [HOME_AOT_INDEX, HOME_AOT_LEGACY_INDEX, HOME_AOT_1036_INDEX]
         );
-        assert!(AOT_SIGNATURES[HOME_AOT_LEGACY_INDEX].name.contains("8.01.02.8244"));
+        let current = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        let legacy = &AOT_SIGNATURES[HOME_AOT_LEGACY_INDEX];
+        let pad_1036 = &AOT_SIGNATURES[HOME_AOT_1036_INDEX];
+        assert_ne!(current.bytes, legacy.bytes);
+        assert_ne!(current.bytes, pad_1036.bytes);
+        assert_ne!(legacy.bytes, pad_1036.bytes);
+        assert!(current.name.contains("8.01.03.1029"));
+        assert!(legacy.name.contains("8.01.02.8244"));
+        assert!(pad_1036.name.contains("8.01.03.1036"));
+        for idx in [HOME_AOT_INDEX, HOME_AOT_LEGACY_INDEX] {
+            assert_eq!(AOT_SIGNATURES[idx].module, HOME_APP_LIB);
+            assert!(core::ptr::eq(
+                AOT_SIGNATURES[idx].patches,
+                HOME_WORLD_CIRCULATE_PATCHES
+            ));
+        }
+        assert_eq!(pad_1036.module, HOME_APP_LIB);
+        assert!(core::ptr::eq(
+            pad_1036.patches,
+            HOME_WORLD_CIRCULATE_1036_PATCHES
+        ));
+        assert_eq!(pad_1036.patches.len(), 1);
+        assert_eq!(pad_1036.patches[0].offset, 12);
+        assert_eq!(pad_1036.patches[0].expected, 0x372001e0);
+        assert_eq!(pad_1036.patches[0].replacement, 0x1400000b);
     }
 
     #[test]

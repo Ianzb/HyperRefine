@@ -11,8 +11,16 @@ object CapsuleBarMath {
     /**
      * 综合 SignalStrength.getLevel() 与各制式 CellSignalStrength 的 level / dBm 计算 0..4 格。
      * [cellLevels] 与 [cellDbms] 按下标一一对应。
+     * [miuiLevel] 为 MIUI/HyperOS 的 0..4 格系统显示等级（SignalStrength.getMiuiLevel()）；
+     * 有效时优先采用以与系统状态栏信号格一致，缺失或越界时回退到 AOSP / dBm 规则。
      */
-    fun extractSignalLevel(bestLevel: Int, cellLevels: IntArray, cellDbms: IntArray): Int {
+    fun extractSignalLevel(
+        bestLevel: Int,
+        cellLevels: IntArray,
+        cellDbms: IntArray,
+        miuiLevel: Int? = null,
+    ): Int {
+        if (miuiLevel != null && miuiLevel in 0..4) return miuiLevel
         var best = bestLevel
         for (i in cellLevels.indices) {
             val level = cellLevels[i]

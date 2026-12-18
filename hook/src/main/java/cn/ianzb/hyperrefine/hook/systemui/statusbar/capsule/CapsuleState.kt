@@ -503,6 +503,16 @@ class CapsuleState {
     }
 
     companion object {
+        /**
+         * MIUI/HyperOS 的 0..4 格系统信号等级。该方法在框架中标记为隐藏 API，
+         * 取不到时返回 null 由旧算法兜底。
+         */
+        private val miuiLevelMethod: Method? by lazy {
+            runCatching {
+                SignalStrength::class.java.getDeclaredMethod("getMiuiLevel").apply { isAccessible = true }
+            }.getOrNull()
+        }
+
         fun extractSignalLevel(sig: SignalStrength?): Int {
             if (sig == null) return 0
             return try {
@@ -510,7 +520,8 @@ class CapsuleState {
                 val cells = sig.cellSignalStrengths.orEmpty()
                 val levels = IntArray(cells.size) { cells[it]?.level ?: 0 }
                 val dbms = IntArray(cells.size) { cells[it]?.dbm ?: 0 }
-                CapsuleBarMath.extractSignalLevel(best, levels, dbms)
+                val miuiLevel = runCatching { miuiLevelMethod?.invoke(sig) as? Int }.getOrNull()
+                CapsuleBarMath.extractSignalLevel(best, levels, dbms, miuiLevel)
             } catch (_: Throwable) {
                 0
             }

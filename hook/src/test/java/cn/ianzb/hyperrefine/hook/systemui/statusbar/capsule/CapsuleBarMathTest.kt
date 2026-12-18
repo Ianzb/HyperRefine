@@ -29,6 +29,17 @@ class CapsuleBarMathTest {
         assertEquals(2, CapsuleBarMath.extractSignalLevel(2, intArrayOf(0), intArrayOf(-90)))
     }
 
+    @Test fun extractSignalLevelPrefersValidMiuiLevel() {
+        // 手机实测：NR_SA ssRsrp=-82 时 AOSP level=2，但系统 miuiLevel=4（状态栏满格 4 格）。
+        assertEquals(4, CapsuleBarMath.extractSignalLevel(2, intArrayOf(2), intArrayOf(-82), miuiLevel = 4))
+        assertEquals(5, CapsuleBarMath.litDotCount(4, 5))
+        assertEquals(0, CapsuleBarMath.extractSignalLevel(2, intArrayOf(2), intArrayOf(-82), miuiLevel = 0))
+        // 无效 / 缺失的 miuiLevel 回退到原算法。
+        assertEquals(2, CapsuleBarMath.extractSignalLevel(2, intArrayOf(2), intArrayOf(-82), miuiLevel = null))
+        assertEquals(2, CapsuleBarMath.extractSignalLevel(2, intArrayOf(2), intArrayOf(-82), miuiLevel = -1))
+        assertEquals(2, CapsuleBarMath.extractSignalLevel(2, intArrayOf(2), intArrayOf(-82), miuiLevel = 5))
+    }
+
     @Test fun isNrDisplayMatchesTelephonyConstants() {
         assertTrue(CapsuleBarMath.isNrDisplay(20, 0))
         assertTrue(CapsuleBarMath.isNrDisplay(0, 3))

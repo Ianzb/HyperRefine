@@ -76,6 +76,7 @@ class CcGlassHook : BaseHook() {
                 .onFailure { HookHelper.log("$tag: hook notification media failed", it) }
             hookBrightnessTileDetailFlag(pluginCl)
             hookMoreButton(pluginCl)
+            hookDetailResources(pluginCl)
             hookDetailItems(systemCl)
             hookToggleItems(systemCl)
             hookRingerButtons(pluginCl)
@@ -781,6 +782,25 @@ class CcGlassHook : BaseHook() {
         }.onFailure { HookHelper.log("$tag: hook more button failed", it) }
     }
 
+    /** 详情页重新绑定材质时系统会写回原生 token，这里在写入完成后恢复当前详情页更多按钮的玻璃。 */
+    private fun hookDetailResources(pluginCl: ClassLoader) {
+        val cls = Reflect.findClassIfExists(DETAIL_PANEL_DELEGATE_CLASS, pluginCl) ?: return
+        val method = Reflect.findMethodIfExists(cls, "updateResources", java.lang.Boolean.TYPE) ?: return
+        HookHelper.deoptimize(method)
+        runCatching {
+            HookHelper.hookAfter(method) { param ->
+                if (!CcGlassKeys.isEnabled(CcGlassKeys.NETWORK)) return@hookAfter
+                val delegate = param.thisObject ?: return@hookAfter
+                val button = runCatching {
+                    if (Reflect.getObjectField(delegate, "detailAdapter") == null) return@runCatching null
+                    val binding = Reflect.getObjectField(delegate, "binding") ?: return@runCatching null
+                    Reflect.getObjectField(binding, "moreButton") as? View
+                }.getOrNull() ?: return@hookAfter
+                CcGlassApi.apply(button, TOKEN_GLASS)
+            }
+        }.onFailure { HookHelper.log("$tag: hook detail resources failed", it) }
+    }
+
     // ---------------- 工具 ----------------
 
     private fun call(target: Any, getter: String, vararg args: Any?): Any? =
@@ -891,6 +911,8 @@ class CcGlassHook : BaseHook() {
             "com.android.systemui.miui.volume.MiuiRingerModeLayout\$RingerButtonHelper"
         private const val MORE_BUTTON_CLASS =
             "miui.systemui.controlcenter.widget.DetailPanelMoreButtonView"
+        private const val DETAIL_PANEL_DELEGATE_CLASS =
+            "miui.systemui.controlcenter.panel.secondary.detail.DetailPanelDelegate"
         private const val SIDE_VOLUME_CONTROLLER =
             "com.android.systemui.miui.volume.VolumePanelViewController"
         private const val RINGER_RES_CLASS =

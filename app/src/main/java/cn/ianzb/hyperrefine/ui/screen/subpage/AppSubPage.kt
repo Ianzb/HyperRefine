@@ -58,9 +58,6 @@ import cn.ianzb.hyperrefine.ui.screen.features.AssistantContent
 import cn.ianzb.hyperrefine.ui.screen.features.ImeActivity
 import cn.ianzb.hyperrefine.ui.screen.features.ImeActions
 import cn.ianzb.hyperrefine.ui.screen.features.ImeContent
-import cn.ianzb.hyperrefine.ui.screen.features.WeatherActivity
-import cn.ianzb.hyperrefine.ui.screen.features.WeatherActions
-import cn.ianzb.hyperrefine.ui.screen.features.WeatherContent
 import cn.ianzb.hyperrefine.experimental.packageinstaller.PackageInstallerActivity
 import cn.ianzb.hyperrefine.experimental.packageinstaller.PackageInstallerActions
 import cn.ianzb.hyperrefine.experimental.packageinstaller.PackageInstallerContent
@@ -103,7 +100,6 @@ import cn.ianzb.hyperrefine.ui.screen.features.BrowserActivity
 import cn.ianzb.hyperrefine.ui.screen.features.BrowserActions
 import cn.ianzb.hyperrefine.ui.screen.features.BrowserContent
 import cn.ianzb.hyperrefine.ui.screen.features.ExperimentalActivity
-import cn.ianzb.hyperrefine.ui.screen.features.ExperimentalActions
 import cn.ianzb.hyperrefine.ui.screen.features.ExperimentalContent
 import cn.ianzb.hyperrefine.ui.component.SubPageScaffold
 import cn.ianzb.hyperrefine.ui.screen.about.LicensePageContent
@@ -145,7 +141,6 @@ internal enum class AppSubPage(
     WindowManager(R.string.feature_window_manager, WindowManagerActivity::class.java, SystemUi),
     TopBarBlur(R.string.feature_top_bar_blur, TopBarBlurActivity::class.java, AppBeautify),
     Assistant(R.string.feature_assistant, AssistantActivity::class.java, Experimental),
-    Weather(R.string.feature_weather, WeatherActivity::class.java, Experimental),
     CcBrightness(R.string.appearance_cc_brightness, PercentStyleActivity::class.java, SystemUi, percentLocation = PercentLocation.CC_BRIGHTNESS),
     CcVolume(R.string.appearance_cc_volume, PercentStyleActivity::class.java, SystemUi, percentLocation = PercentLocation.CC_VOLUME),
     SideVolume(R.string.appearance_side_volume, PercentStyleActivity::class.java, SystemUi, percentLocation = PercentLocation.SIDE_VOLUME),
@@ -242,7 +237,6 @@ internal fun AppSubPageContent(page: AppSubPage, isBlurEnabled: Boolean, onBack:
             AppSubPage.VoiceAssist -> VoiceAssistActions
             AppSubPage.Passkey -> PasskeyActions
             AppSubPage.Browser -> BrowserActions
-            AppSubPage.Experimental -> ExperimentalActions
             AppSubPage.Glass -> GlassActions
             AppSubPage.CornerRadius -> CornerRadiusActions
             AppSubPage.DeviceCenter -> DeviceCenterActions
@@ -258,7 +252,6 @@ internal fun AppSubPageContent(page: AppSubPage, isBlurEnabled: Boolean, onBack:
             AppSubPage.TopBarBlur -> TopBarBlurActions
             AppSubPage.Assistant -> AssistantActions
             AppSubPage.Ime -> ImeActions
-            AppSubPage.Weather -> WeatherActions
             AppSubPage.CcBrightness, AppSubPage.CcVolume, AppSubPage.SideVolume -> percentActions
             AppSubPage.IconSettings -> iconActions
             AppSubPage.PackageInstaller -> PackageInstallerActions
@@ -292,7 +285,6 @@ internal fun AppSubPageContent(page: AppSubPage, isBlurEnabled: Boolean, onBack:
                 AppSubPage.TopBarBlur -> TopBarBlurContent(isBlurEnabled, padding)
                 AppSubPage.Assistant -> AssistantContent(isBlurEnabled, padding)
                 AppSubPage.Ime -> ImeContent(isBlurEnabled, padding)
-                AppSubPage.Weather -> WeatherContent(isBlurEnabled, padding)
                 AppSubPage.CcBrightness -> PercentStyleContent(PercentLocation.CC_BRIGHTNESS, padding)
                 AppSubPage.CcVolume -> PercentStyleContent(PercentLocation.CC_VOLUME, padding)
                 AppSubPage.SideVolume -> PercentStyleContent(PercentLocation.SIDE_VOLUME, padding)

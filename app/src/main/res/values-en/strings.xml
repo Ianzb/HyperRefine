@@ -271,10 +271,6 @@
  <string name="top_bar_advanced_file_explorer_summary">Fix the file list being covered by the path bar on folder pages; the home page is unaffected</string>
 
     <string name="section_experimental">Experimental</string>
-    <string name="section_weather">Weather</string>
-    <string name="feature_weather">Advanced Weather appearance</string>
-    <string name="weather_advanced">Unlock advanced appearance</string>
-    <string name="weather_advanced_summary">Force-enable progressive blur, glass material and dynamic weather effects. Restart the Weather app to take effect.</string>
 
     <string name="volume_bar_layout_title">Volume bar layout</string>
     <string name="volume_bar_panel_section">Panel background</string>

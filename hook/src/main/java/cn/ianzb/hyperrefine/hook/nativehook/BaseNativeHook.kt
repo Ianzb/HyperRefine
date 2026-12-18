@@ -12,10 +12,10 @@ import cn.ianzb.hyperrefine.hook.rule.VersionContext
  * 本类负责把它接入模板的“开关配置 + 状态上报 + 版本筛选”链路。
  *
  * ```kotlin
- * class HomeTweaksNative : BaseNativeHook() {
- *     override val libraryName = "hometweaks"
- *     override val key = "native_hometweaks"
- *     override val versionGate = hookVersionGate { app("com.miui.home") { ge("8.01.02.7709") } }
+ * class SampleNativeHook : BaseNativeHook() {
+ *     override val libraryName = "samplehook"
+ *     override val key = "native_sample_hook"
+ *     override val versionGate = hookVersionGate { app("com.example.target") { ge("1.0.0") } }
  * }
  * ```
  */

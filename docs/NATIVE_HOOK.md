@@ -4,6 +4,7 @@
 > - 负责：Rust NativeHook 的 libxposed 契约、符号定位、修改手段、`cargo-ndk` 构建、加载与排查。
 > - 不负责：JavaHook 接入（见 [`API.md`](API.md) §1、§7）、UI / 配置页（见 [`API.md`](API.md) §3–6）、adb 授权与许可证（见 [`WORKFLOW.md`](WORKFLOW.md)）。
 > - 前置：先按 [`STRUCTURE.md`](STRUCTURE.md) §5.5 找到 Native 接线点；本文不重复通用 Hook 注册流程。
+> - 强制规范：所有 NativeHook 的行为、安全红线与验收标准见 [`NATIVE_HOOK_SPEC.md`](NATIVE_HOOK_SPEC.md)；本文与其同时生效。
 
 本文档面向使用本模板做**原生 Hook** 的开发者。本项目的 NativeHook **只服务 Rust 应用**（`flutter_rust_bridge` 生成的库、纯 Rust `.so` 等），因此全流程不涉及 C/C++：模块侧与目标侧都以 Rust 为中心。
 

@@ -41,7 +41,6 @@ import cn.ianzb.hyperrefine.hook.sogou.SogouImeKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.ScreenRecognitionRadiusHook
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistKeys
-import cn.ianzb.hyperrefine.hook.weather.WeatherKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
@@ -277,7 +276,6 @@ fun FeaturesPageView(
             HookSubPage(
                 titleRes = R.string.section_experimental,
                 specs = listOf(
-                    specByKey(specs, KEY_WEATHER),
                     specByKey(specs, KEY_ASSISTANT),
                     InstallerExperiment.entrySpec(),
                 ),
@@ -287,11 +285,6 @@ fun FeaturesPageView(
                         titleRes = R.string.feature_assistant,
                         specs = assistantSpecs(specs),
                         onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Assistant, key) },
-                    ),
-                    HookSubPage(
-                        titleRes = R.string.feature_weather,
-                        specs = weatherSpecs(specs),
-                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Weather, key) },
                     ),
                     InstallerExperiment.searchPage(context, openInHost),
                 ),
@@ -323,8 +316,6 @@ fun FeaturesPageView(
                 openAppSubPage(context, openInHost, AppSubPage.Browser, searchTarget)
             KEY_EXPERIMENTAL ->
                 openAppSubPage(context, openInHost, AppSubPage.Experimental, searchTarget)
-            KEY_WEATHER ->
-                openAppSubPage(context, openInHost, AppSubPage.Weather, searchTarget)
         }
     }
 
@@ -370,7 +361,6 @@ const val KEY_IME = "feature_ime"
 const val KEY_WINDOW_MANAGER = "feature_window_manager"
 const val KEY_GLASS = "feature_glass"
 const val KEY_EXPERIMENTAL = "feature_experimental"
-const val KEY_WEATHER = "feature_weather"
 const val KEY_VOLUME_BAR_LAYOUT = "feature_volume_bar_layout"
 const val KEY_DEVICE_CENTER = "feature_device_center"
 const val KEY_APP_VOLUME = "feature_app_volume"
@@ -498,12 +488,6 @@ fun topBarSpecs(specs: List<OptionSpec>): List<OptionSpec> =
         specByKey(specs, TopBarKeys.ADVANCED_NOTES),
         specByKey(specs, TopBarKeys.ADVANCED_CALCULATOR),
         specByKey(specs, TopBarKeys.ADVANCED_FILE_EXPLORER),
-    )
-
-/** 天气高级外观二级页内的配置项，用于功能页搜索直达。 */
-fun weatherSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, WeatherKeys.ADVANCED),
     )
 
 /** 系统桌面二级页内的配置项，用于功能页搜索直达。 */
@@ -768,11 +752,6 @@ internal fun featureSpecs(): List<OptionSpec> {
             key = KEY_EXPERIMENTAL,
             type = OptionType.ARROW,
             titleRes = R.string.section_experimental,
-        ),
-        OptionSpec(
-            key = KEY_WEATHER,
-            type = OptionType.ARROW,
-            titleRes = R.string.feature_weather,
         ),
         OptionSpec(
             key = KEY_VOLUME_BAR_LAYOUT,
@@ -1420,15 +1399,6 @@ internal fun featureSpecs(): List<OptionSpec> {
             defaultBoolean = true,
             targetPackages = listOf("com.android.fileexplorer"),
             dependsOn = TopBarKeys.ADVANCED,
-        ),
-        OptionSpec(
-            key = WeatherKeys.ADVANCED,
-            type = OptionType.SWITCH,
-            titleRes = R.string.weather_advanced,
-            summaryRes = R.string.weather_advanced_summary,
-            defaultBoolean = false,
-            targetPackages = listOf(WeatherKeys.TARGET_PACKAGE),
-            showStatus = true,
         ),
     )
     specs += passkeyFeatureSpecs(passkeyTargets)

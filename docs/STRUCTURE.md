@@ -7,7 +7,7 @@
 >
 > 本文回答两个问题：**改一个功能要动哪些文件**，以及**怎样用最小的读取范围定位问题**。
 >
-> 配套文档：接口与接入细节见 [`API.md`](API.md)，Rust Hook 见 [`NATIVE_HOOK.md`](NATIVE_HOOK.md)，真机 / 逆向 / 合规见 [`WORKFLOW.md`](WORKFLOW.md)，包名与二次开发清单见 [`CUSTOMIZE.md`](CUSTOMIZE.md)。
+> 配套文档：接口与接入细节见 [`API.md`](API.md)，Rust Hook 见 [`NATIVE_HOOK.md`](NATIVE_HOOK.md)（契约 / 构建 / 接入）与 [`NATIVE_HOOK_SPEC.md`](NATIVE_HOOK_SPEC.md)（行为规范），真机 / 逆向 / 合规见 [`WORKFLOW.md`](WORKFLOW.md)，包名与二次开发清单见 [`CUSTOMIZE.md`](CUSTOMIZE.md)。
 >
 > 快照：`1.16.0`（`versionCode = 25`）。目录和文件数量会随版本变化，结构约定保持稳定。
 
@@ -106,7 +106,7 @@
 | `safemode/` | 安全模式兜底 |
 | `systemui/` | 状态栏、控制中心、锁屏、通知、音量等 SystemUI Hook |
 | `systemserver/` | `system_server` 侧 Hook |
-| `connect/`、`browser/`、`passkey/`、`home/`、`miuix/`、`misound/`、`notification/`、`securitycenter/`、`sogou/`、`status/`、`volume/`、`weather/`、`assistant/`、`voiceassist/`、`packageinstaller/` | 按目标应用 / 领域分包 |
+| `connect/`、`browser/`、`passkey/`、`home/`、`miuix/`、`misound/`、`notification/`、`securitycenter/`、`sogou/`、`status/`、`volume/`、`assistant/`、`voiceassist/`、`packageinstaller/` | 按目标应用 / 领域分包 |
 
 领域包内常见命名：
 
@@ -202,7 +202,7 @@ HookOptionsPage 渲染              目标进程 BaseHook.init()
 
 ### 5.5 新增 Native Hook
 
-按 [`NATIVE_HOOK.md`](NATIVE_HOOK.md) 执行；本仓库的固定接线点是：
+按 [`NATIVE_HOOK.md`](NATIVE_HOOK.md)（契约与构建）与 [`NATIVE_HOOK_SPEC.md`](NATIVE_HOOK_SPEC.md)（行为与安全规范）执行；本仓库的固定接线点是：
 
 - `hook/src/main/rust/nativehook/` 写 `#[no_mangle] pub extern "C"` 入口。
 - `cargo ndk -t arm64-v8a -o hook/src/main/jniLibs build --release`。
@@ -250,7 +250,7 @@ HookOptionsPage 渲染              目标进程 BaseHook.init()
 
 ### 6.5 文档与合规
 
-- 改功能行为时同步 `changelog.md`；改接口 / 接入方式时同步 `docs/API.md`；改原生 Hook 时同步 `docs/NATIVE_HOOK.md`。
+- 改功能行为时同步 `changelog.md`；改接口 / 接入方式时同步 `docs/API.md`；改原生 Hook 时同步 `docs/NATIVE_HOOK.md` 与 `docs/NATIVE_HOOK_SPEC.md`。
 - 逆向产物只放 [`WORKFLOW.md`](WORKFLOW.md) 约定的本地目录，永不提交、不 `git add -f`。
 - 第三方代码 / 资源先查许可证；无许可证的项目只借鉴思路并在 `LicensePage.kt` 致谢，不复制代码或文案。
 - 真机 adb 操作逐次获得授权，默认只读；不要用屏幕点击 / 滑动 / 截图代替日志验证。

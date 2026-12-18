@@ -271,10 +271,6 @@
  <string name="top_bar_advanced_file_explorer_summary">修复文件夹页文件列表被路径栏遮挡，主页等不受影响</string>
 
     <string name="section_experimental">实验性功能</string>
-    <string name="section_weather">天气</string>
-    <string name="feature_weather">天气高级外观</string>
-    <string name="weather_advanced">解锁高级外观</string>
-    <string name="weather_advanced_summary">强制开启渐进模糊、玻璃材质与动态天气特效；重启天气应用后生效</string>
 
     <string name="volume_bar_layout_title">音量条布局</string>
     <string name="volume_bar_panel_section">面板背景</string>

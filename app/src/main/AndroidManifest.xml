@@ -134,10 +134,6 @@
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
         <activity
-            android:name=".ui.screen.features.WeatherActivity"
-            android:exported="false"
-            android:theme="@style/Theme.HyperRefine" />
-        <activity
             android:name=".ui.screen.features.LauncherActivity"
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />

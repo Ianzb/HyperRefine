@@ -1,27 +1,18 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-//! nativehook —— 天气高级外观解锁 / 桌面最近任务妙享中心按钮隐藏（原生 Hook）。
+//! nativehook —— 桌面最近任务妙享中心按钮隐藏（原生 Hook）。
 //!
-//! 目标进程按 `/proc/self/cmdline` 区分：
-//!
-//! - 天气（`com.miui.weather2`）：Flutter + Rust 应用，在渲染引擎
-//!   `libhyper_opengl.so`（MajesticGL）侧伪装非平板并解锁 AOT 分支。
-//! - 桌面（`com.miui.home`）：Flutter + Dart AOT（`libapp.so`）。最近任务侧边菜单的
-//!   妙享中心（WorldCirculate）按钮由 Dart 函数
-//!   `ApplicationConfig.isSupportRecentsMenuEnterWorldCirculate` 门控；开关开启时把该函数
-//!   入口改写为恒返回 false，菜单列表不再生成该项，自然不占位也不可点击。
+//! 仅面向桌面进程（`com.miui.home`）：Flutter + Dart AOT（`libapp.so`）中
+//! `ApplicationConfig.isSupportRecentsMenuEnterWorldCirculate` 门控最近任务侧边菜单的
+//! 妙享中心（WorldCirculate）按钮；开关开启时把目标函数改写为恒返回 false，菜单列表
+//! 不再生成该项。
 //!
 //! 桌面补丁默认关闭：纯原生桌面（无 classes.dex，Java 入口不运行）由原生库直接读取
-//! App 写入的配置文件 `Android/media/cn.ianzb.hyperrefine/hyperrefine-native.conf`；
-//! 有 Java 入口的环境仍可由 `NativeHomeBridge` JNI 显式启用/恢复。未开启时不做任何修改。
-//!
-//! 1. **雨雪物理**：`MajesticGLRenderer::onDrawFrame` 中的开关为
-//!    `isHighDeviceLevelOS1() && !isPadDevice()`，平板上 `isPadDevice()==1` 会直接跳过
-//!    雨雪粒子物理，因此把 `isPadDevice()` 伪装为非平板即可放行。
-//! 2. **主页渐进模糊**：引擎背景模糊由 `sigma>eps && flag` 决定，`sigma` 由 Dart 调
-//!    `setBlurRadius()` 写入 `this+0x3B8`；平板主页这条分支不调用该 FFI，导致 sigma
-//!    恒为 0。这里在每帧绘制前若发现 sigma≈0 就补一个兜底值。
-//!
-//! 只有必要的两项判定被 hook，其余（属性伪造 / 设备分级 / 诊断）已移除。
+//! App 写入的配置文件。设备保护路径 `/data/user_de/0/com.miui.home/files/hyperrefine-native.conf`
+//! 在首次解锁前即可读，优先于外部媒体路径；原生库监听配置变化，桌面早于解锁启动时
+//! 也能在配置落盘后应用或恢复。补丁应用后常驻只读探测目标指令，发现系统回收导致
+//! 指令回退时在预算内事务重打并 best-effort mlock / madvise 看护目标页；出现混合、
+//! 未知或不可读指令时 fail-closed 永久停止写入。有 Java 入口的环境可由
+//! `NativeHomeBridge` JNI 显式启用/恢复；未开启时不做任何修改。
 //!
 //! 构建（需 `cargo-ndk`）：
 //! ```text
@@ -34,6 +25,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 use std::ffi::{CStr, CString};
+use std::io::{BufRead, BufReader, Read};
 use std::sync::Mutex;
 
 /// 框架提供的内联 hook 原语。
@@ -53,31 +45,45 @@ pub struct NativeAPIEntries {
 }
 
 static HOOK: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+static UNHOOK: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
 
-/// 天气进程：仅在此进程安装天气相关 hook。
-const WEATHER_PROCESS: &str = "com.miui.weather2";
 /// 桌面进程：仅在此进程应用最近任务补丁。
 const HOME_PROCESS: &str = "com.miui.home";
 
-/// 天气渲染引擎库名。雨雪物理与背景模糊都在其中。
-const OPENGL_LIB: &str = "libhyper_opengl.so";
 /// 桌面 Dart AOT 主库名。
 const HOME_APP_LIB: &str = "libapp.so";
 /// 纯原生桌面进程读取的配置文件与键（App 侧 `HomeNativeConfigMirror` 原子写入）。
 const HOME_CONFIG_KEY: &str = "home_hide_recents_world_circulate";
 const HOME_CONFIG_FILE: &str = "hyperrefine-native.conf";
+/// 设备保护存储中的配置：桌面 directBootAware，首次解锁前外部媒体路径不可读但此路径可读。
+const HOME_DE_CONFIG_PATH: &str =
+    "/data/user_de/0/com.miui.home/files/hyperrefine-native.conf";
+/// 设备保护路径优先，其余为已解锁后的外部媒体目录兼容回退。
 const HOME_CONFIG_PATHS: &[&str] = &[
+    HOME_DE_CONFIG_PATH,
     "/storage/emulated/0/Android/media/cn.ianzb.hyperrefine/hyperrefine-native.conf",
     "/sdcard/Android/media/cn.ianzb.hyperrefine/hyperrefine-native.conf",
     "/data/media/0/Android/media/cn.ianzb.hyperrefine/hyperrefine-native.conf",
-    "/data/adb/lspd/modules/0/cn.ianzb.hyperrefine/files/hyperrefine-native.conf",
 ];
 
-static IS_WEATHER_PROCESS: AtomicBool = AtomicBool::new(false);
 static IS_HOME_PROCESS: AtomicBool = AtomicBool::new(false);
 static HOME_HIDE_WORLD_CIRCULATE: AtomicBool = AtomicBool::new(false);
 /// Java 入口通过 JNI 显式设置后，不让磁盘配置覆盖其启停决策。
 static HOME_CONFIG_FROM_JNI: AtomicBool = AtomicBool::new(false);
+static HOME_FAILED_CLOSED: AtomicBool = AtomicBool::new(false);
+/// 串行化桌面配置读取与补丁/恢复，避免监听线程、模块回调与 JNI 交叉。
+static HOME_SYNC_LOCK: Mutex<()> = Mutex::new(());
+#[cfg(not(test))]
+static HOME_CONFIG_WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
+#[cfg(not(test))]
+static HOME_WATCHDOG_STARTED: AtomicBool = AtomicBool::new(false);
+
+fn lock_home_sync() -> std::sync::MutexGuard<'static, ()> {
+    match HOME_SYNC_LOCK.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
 
 #[cfg(not(test))]
 extern "C" {
@@ -88,14 +94,41 @@ extern "C" {
 #[cfg(test)]
 #[no_mangle]
 unsafe extern "C" fn dlsym(_handle: *mut c_void, _symbol: *const c_char) -> *mut c_void {
+    // SAFETY: 测试桩不访问任何指针。
     core::ptr::null_mut()
+}
+
+const LOG_MAX_BYTES: usize = 512;
+const LOG_TRUNCATED_SUFFIX: &str = " ...[truncated]";
+
+/// 日志文本消毒：替换内嵌 NUL 并按 UTF-8 边界限制总长度，保证 `CString` 与日志缓冲有界。
+fn prepare_log_message(msg: &str) -> String {
+    let truncated = msg.len() > LOG_MAX_BYTES;
+    let budget = if truncated {
+        LOG_MAX_BYTES.saturating_sub(LOG_TRUNCATED_SUFFIX.len())
+    } else {
+        LOG_MAX_BYTES
+    };
+    let mut out = String::with_capacity(msg.len().min(LOG_MAX_BYTES));
+    for ch in msg.chars() {
+        let ch = if ch == '\0' { ' ' } else { ch };
+        if out.len() + ch.len_utf8() > budget {
+            break;
+        }
+        out.push(ch);
+    }
+    if truncated {
+        out.push_str(LOG_TRUNCATED_SUFFIX);
+    }
+    out
 }
 
 #[cfg(not(test))]
 fn log(msg: &str) {
     let tag = CString::new("NativeHook").unwrap_or_default();
     let fmt = CString::new("%s").unwrap_or_default();
-    let text = CString::new(msg).unwrap_or_default();
+    let text = CString::new(prepare_log_message(msg)).unwrap_or_default();
+    // SAFETY: 标签、格式串与文本均为有效 NUL 结尾 C 字符串，格式串固定为 "%s"。
     unsafe {
         __android_log_print(4, tag.as_ptr(), fmt.as_ptr(), text.as_ptr());
     }
@@ -117,6 +150,7 @@ fn install_hook(target: *mut c_void, replace: *mut c_void) -> Result<*mut c_void
     // SAFETY: 指针来自框架注入的 HookFunType。
     let hook: HookFunType = unsafe { core::mem::transmute(raw) };
     let mut backup: *mut c_void = core::ptr::null_mut();
+    // SAFETY: 目标与替换函数指针由调用方按 HookFunType 契约提供，backup 指向栈上有效指针。
     let ret = unsafe { hook(target, replace, &mut backup) };
     if ret == 0 {
         Ok(backup)
@@ -128,13 +162,23 @@ fn install_hook(target: *mut c_void, replace: *mut c_void) -> Result<*mut c_void
 /// 在指定库句柄内解析符号地址。
 fn lookup(handle: *mut c_void, symbol: &str) -> *mut c_void {
     let name = cstring(symbol);
+    // SAFETY: `name` 为有效 NUL 结尾 C 字符串；`handle` 由调用方提供。
     unsafe { dlsym(handle, name.as_ptr()) }
 }
 
-/// 读取主进程名（`/proc/self/cmdline` 首个字段）。
+const PROCESS_NAME_MAX_BYTES: usize = 256;
+
+/// 读取主进程名（`/proc/self/cmdline` 首个字段），读取长度有界。
 fn process_name() -> Option<String> {
-    let bytes = std::fs::read("/proc/self/cmdline").ok()?;
-    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+    let file = std::fs::File::open("/proc/self/cmdline").ok()?;
+    let mut bytes = Vec::new();
+    let mut limited = file.take((PROCESS_NAME_MAX_BYTES as u64).saturating_add(1));
+    limited.read_to_end(&mut bytes).ok()?;
+    let scan_len = bytes.len().min(PROCESS_NAME_MAX_BYTES);
+    let end = bytes[..scan_len]
+        .iter()
+        .position(|b| *b == 0)
+        .unwrap_or(scan_len);
     Some(String::from_utf8_lossy(&bytes[..end]).into_owned())
 }
 
@@ -142,62 +186,18 @@ fn is_process(name: &str) -> bool {
     process_name().as_deref() == Some(name)
 }
 
-// ---- 1. 雨雪物理：把 isPadDevice() 伪装为非平板 ----
-//
-// `onDrawFrame` 的雨雪开关为 `isHighDeviceLevelOS1() && !isPadDevice()`；
-// 平板上 `isPadDevice()==1` 会跳过 `WeatherRenderer::onPre/DrawPhysics`。
-
-static ORIG_PAD: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
-static ORIG_IN_PAD: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
-
-unsafe extern "C" fn fake_pad(_this: *mut c_void) -> c_int {
-    0
-}
-
-unsafe extern "C" fn fake_in_pad(_this: *mut c_void) -> c_int {
-    0
-}
-
-static OPENGL_HOOKED: AtomicBool = AtomicBool::new(false);
-
-/// 渲染引擎加载后安装两处 hook；幂等。
-fn hook_engine(handle: *mut c_void) {
-    if OPENGL_HOOKED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let targets: [(&str, *mut c_void, &AtomicPtr<c_void>); 2] = [
-        ("_ZNK11DeviceUtils11isPadDeviceEv", fake_pad as *mut c_void, &ORIG_PAD),
-        ("_ZNK11DeviceUtils11isInPadModeEv", fake_in_pad as *mut c_void, &ORIG_IN_PAD),
-    ];
-    for (symbol, replace, backup) in targets {
-        let target = lookup(handle, symbol);
-        if target.is_null() {
-            log(&format!("symbol not found: {symbol}"));
-            continue;
-        }
-        match install_hook(target, replace) {
-            Ok(orig) => {
-                backup.store(orig, Ordering::Release);
-                log(&format!("hooked {symbol}"));
-            }
-            Err(code) => log(&format!("hook {symbol} failed: {code}")),
-        }
-    }
-}
-
 // =====================================================================
 // AOT 签名补丁引擎
 // ---------------------------------------------------------------------
-// 目标：不依赖函数符号，对已加载的 ELF（天气的 Dart AOT `libapp.so`）按“字节 +
-// 掩码”特征定位目标函数，并改写其中的分支/立即数。这是 HomeTweaks
-// （com.miui.home.tweaks）「hook Dart 层」所用的技术。
+// 目标：不依赖函数符号，对已加载的 ELF（桌面 Dart AOT `libapp.so`）按“字节 +
+// 掩码”特征定位目标函数，并改写其中的分支/立即数。
 //
-// 流程：dl_iterate_phdr 找模块 → 可执行段内扫描签名 → 相对偏移定位 4 字节指令
-//       → 从 /proc/self/maps 读取原页权限 → 临时加 W → 校验原值 → 写入新值
-//       → 刷 ICache → 恢复原页权限。
+// 流程：dl_iterate_phdr 找模块 → 可执行段内唯一命中扫描 → 相对偏移定位 4 字节指令
+//       → 从 /proc/self/maps 读取原页权限 → 校验签名与范围 → 临时加 W → 校验原值
+//       → 事务写入与 ICache 刷新 → 回读校验 → 恢复原页权限。
 //
-// SIGS 中每条对应「某版本的一次补丁」；不匹配时原值校验失败会安全跳过。
-// 当前天气版本尚未产出可用签名，故表为空（基础设施就绪，见逆向文档 §6）。
+// 签名表仅登记当前已确认的桌面版本；任何冲突（同签名多命中 / 多签名同时命中）
+// 或未知版本一律不写入并 fail-closed。
 // =====================================================================
 
 type DlIteratePhdrCallback =
@@ -234,18 +234,44 @@ const PF_X: u32 = 1;
 extern "C" {
     fn dl_iterate_phdr(callback: DlIteratePhdrCallback, data: *mut c_void) -> c_int;
     fn mprotect(addr: *mut c_void, len: usize, prot: c_int) -> c_int;
+    fn mlock(addr: *const c_void, len: usize) -> c_int;
+    fn munlock(addr: *const c_void, len: usize) -> c_int;
     fn getauxval(type_: usize) -> usize;
+}
+
+#[cfg(not(test))]
+fn lock_memory_page(addr: usize, len: usize) -> c_int {
+    // SAFETY: `addr` 为页对齐地址，`len` 为页长；mlock 仅锁定用户空间映射页。
+    unsafe { mlock(addr as *const c_void, len) }
+}
+
+#[cfg(not(test))]
+fn unlock_memory_page(addr: usize, len: usize) -> c_int {
+    // SAFETY: `addr`/`len` 来自受管页列表，与已成功 mlock 的区间一致。
+    unsafe { munlock(addr as *const c_void, len) }
+}
+
+#[cfg(test)]
+fn lock_memory_page(_addr: usize, _len: usize) -> c_int {
+    0
+}
+
+#[cfg(test)]
+fn unlock_memory_page(_addr: usize, _len: usize) -> c_int {
+    0
 }
 
 #[cfg(test)]
 #[no_mangle]
 unsafe extern "C" fn dl_iterate_phdr(_cb: DlIteratePhdrCallback, _data: *mut c_void) -> c_int {
+    // SAFETY: 测试桩不调用回调或解引用指针。
     0
 }
 
 #[cfg(test)]
 #[no_mangle]
 unsafe extern "C" fn mprotect(_addr: *mut c_void, _len: usize, _prot: c_int) -> c_int {
+    // SAFETY: 测试桩不访问任何指针。
     -1
 }
 
@@ -264,10 +290,17 @@ static MOD_BASE: AtomicUsize = AtomicUsize::new(0);
 static MOD_EXEC: AtomicUsize = AtomicUsize::new(0);
 static MOD_EXEC_LEN: AtomicUsize = AtomicUsize::new(0);
 
-/// 当前要查找的模块名后缀（仅在 `dl_iterate_phdr` 调用期间有效）。
-static TARGET_NAME: AtomicPtr<c_char> = AtomicPtr::new(core::ptr::null_mut());
+/// 未适配/签名冲突时记录的模块身份，只有身份变化才重新扫描。
+static HOME_UNSUPPORTED_BASE: AtomicUsize = AtomicUsize::new(0);
+static HOME_UNSUPPORTED_EXEC: AtomicUsize = AtomicUsize::new(0);
+static HOME_UNSUPPORTED_EXEC_LEN: AtomicUsize = AtomicUsize::new(0);
+
+struct PhdrSearch {
+    target: *const c_char,
+}
 
 /// 一次补丁：相对签名起点的偏移 + 期望原值 + 新值。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct AotPatch {
     offset: usize,
     expected: u32,
@@ -286,26 +319,8 @@ struct AotSignature {
 /// 全匹配掩码。
 const M_ALL: &[u8] = &[0xffu8; 24];
 
-// ---- 签名表：按当前版本硬编码，版本变更即失效（见逆向文档 §6） ----
+// ---- 签名表：按当前版本硬编码，版本变更即失效 ----
 //
-// 「渐进模糊」解锁：`PassBlurWindow`（`libweather_app.so`）用 `effective_tablet`
-// 决定是否走平板/降级分支；该函数（vaddr 0x32b3f0）逻辑为
-// `MiuiOsBuild_is_tablet() || (persist.sys.<prop>==2 && ...)`，平板恒返回 true，
-// 于是 PassBlur（渐进模糊）不启用。把它入口改成 `mov w0,#0; ret`（恒返回 false），
-// 即强制 `effective_tablet=false`，放行手机分支。
-static WEATHER_TABLET_BYTES: &[u8] = &[
-    0xfd, 0x7b, 0xbd, 0xa9, // stp x29, x30, [sp, #-0x30]!
-    0xf5, 0x0b, 0x00, 0xf9, // str x21, [sp, #0x10]
-    0xf4, 0x4f, 0x02, 0xa9, // stp x20, x19, [sp, #0x20]
-    0xfd, 0x03, 0x00, 0x91, // mov x29, sp
-    0xf3, 0x03, 0x00, 0xaa, // mov x19, x0
-    0xe3, 0x3b, 0x0c, 0x94, // bl MiuiOsBuild_new@plt
-];
-static WEATHER_TABLET_PATCHES: &[AotPatch] = &[
-    AotPatch { offset: 0, expected: 0xa9bd7bfd, replacement: 0x52800000 }, // mov w0, #0
-    AotPatch { offset: 4, expected: 0xf9000bf5, replacement: 0xd65f03c0 }, // ret
-];
-
 // 桌面 8.01.03.1029（RELEASE-8.01.03.1029-261123-12081903-R）：
 // 实际 REDMI K90 Pro Max（Android 17 / HyperOS 4，手机）桌面包 libapp.so
 // sha256=72c384bdd1518aca44b1acd842eab427ab44a9cc8d79d0e07cfb37ca4efcf76b；
@@ -356,10 +371,9 @@ static HOME_WORLD_CIRCULATE_1036_PATCHES: &[AotPatch] = &[
     AotPatch { offset: 12, expected: 0x372001e0, replacement: 0x1400000b }, // b 0x1429034
 ];
 
-const WEATHER_AOT_INDEX: usize = 0;
-const HOME_AOT_INDEX: usize = 1;
-const HOME_AOT_LEGACY_INDEX: usize = 2;
-const HOME_AOT_1036_INDEX: usize = 3;
+const HOME_AOT_INDEX: usize = 0;
+const HOME_AOT_LEGACY_INDEX: usize = 1;
+const HOME_AOT_1036_INDEX: usize = 2;
 const HOME_AOT_INDICES: [usize; 3] = [
     HOME_AOT_INDEX,
     HOME_AOT_LEGACY_INDEX,
@@ -367,13 +381,6 @@ const HOME_AOT_INDICES: [usize; 3] = [
 ];
 
 static AOT_SIGNATURES: &[AotSignature] = &[
-    AotSignature {
-        name: "weather-effective-tablet",
-        module: "libweather_app.so",
-        bytes: WEATHER_TABLET_BYTES,
-        mask: M_ALL,
-        patches: WEATHER_TABLET_PATCHES,
-    },
     AotSignature {
         name: "home-hide-recents-world-circulate-8.01.03.1029",
         module: HOME_APP_LIB,
@@ -398,8 +405,7 @@ static AOT_SIGNATURES: &[AotSignature] = &[
 ];
 
 /// 各签名是否已完整应用（仅完整写入、写后校验且权限恢复成功后置位）。
-static AOT_APPLIED: [AtomicBool; 4] = [
-    AtomicBool::new(false),
+static AOT_APPLIED: [AtomicBool; 3] = [
     AtomicBool::new(false),
     AtomicBool::new(false),
     AtomicBool::new(false),
@@ -408,6 +414,13 @@ static AOT_APPLIED: [AtomicBool; 4] = [
 static AOT_LOCK: Mutex<()> = Mutex::new(());
 /// 桌面补丁的定位/启用/恢复串行化；保证 `MOD_*` 扫描上下文不被并发覆盖。
 static HOME_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_home_patch() -> std::sync::MutexGuard<'static, ()> {
+    match HOME_LOCK.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
 
 // 返回给 Java 侧的真实补丁状态；与 NativeHomeBridge 常量一一对应。
 const HOME_STATUS_NOT_PROCESS: i32 = 0;
@@ -420,15 +433,22 @@ const HOME_STATUS_DISABLED: i32 = 5;
 static HOME_STATUS: AtomicUsize = AtomicUsize::new(HOME_STATUS_DISABLED as usize);
 static HOME_APPLIED_INDEX: AtomicUsize = AtomicUsize::new(usize::MAX);
 static HOME_HIT_ADDR: AtomicUsize = AtomicUsize::new(0);
+static HOME_APPLIED_BASE: AtomicUsize = AtomicUsize::new(0);
+static HOME_APPLIED_EXEC: AtomicUsize = AtomicUsize::new(0);
+static HOME_APPLIED_EXEC_LEN: AtomicUsize = AtomicUsize::new(0);
 
-/// 查找指定模块（按名后缀），返回 `(load_base, exec_addr, exec_len)`；未找到返回 0。
+/// 查找指定模块（完整库名或路径最后一段精确匹配），返回 `(load_base, exec_addr, exec_len)`；未找到返回 0。
 fn find_module(suffix: &str) -> (usize, usize, usize) {
     MOD_BASE.store(0, Ordering::Release);
     MOD_EXEC.store(0, Ordering::Release);
     MOD_EXEC_LEN.store(0, Ordering::Release);
     let name = cstring(suffix);
-    TARGET_NAME.store(name.as_ptr() as *mut c_char, Ordering::Release);
-    unsafe { dl_iterate_phdr(phdr_cb, core::ptr::null_mut()) };
+    let mut search = PhdrSearch {
+        target: name.as_ptr(),
+    };
+    let data = (&mut search as *mut PhdrSearch).cast::<c_void>();
+    // SAFETY: `data` 指向本栈帧的 `PhdrSearch`，在 `dl_iterate_phdr` 同步回调期间有效。
+    let _ = unsafe { dl_iterate_phdr(phdr_cb, data) };
     (
         MOD_BASE.load(Ordering::Acquire),
         MOD_EXEC.load(Ordering::Acquire),
@@ -436,61 +456,516 @@ fn find_module(suffix: &str) -> (usize, usize, usize) {
     )
 }
 
+fn library_name_matches(name: &[u8], target: &[u8]) -> bool {
+    if name.is_empty() || target.is_empty() || name.len() < target.len() {
+        return false;
+    }
+    if name == target {
+        return true;
+    }
+    name.len() > target.len()
+        && name[name.len() - target.len() - 1] == b'/'
+        && &name[name.len() - target.len()..] == target
+}
+
+fn library_path_matches(name: &str, target: &str) -> bool {
+    name == target
+        || name
+            .strip_suffix(target)
+            .and_then(|prefix| prefix.strip_suffix('/'))
+            .is_some()
+}
+
 /// 记录目标模块的 load base 与可执行段范围。
-unsafe extern "C" fn phdr_cb(info: *mut DlPhdrInfo, _size: usize, _data: *mut c_void) -> c_int {
+unsafe extern "C" fn phdr_cb(info: *mut DlPhdrInfo, _size: usize, data: *mut c_void) -> c_int {
+    if info.is_null() || data.is_null() {
+        return 0;
+    }
+    // SAFETY: 回调数据来自 `find_module` 的栈上 `PhdrSearch`，同步调用期间有效。
+    let search = unsafe { &*(data as *const PhdrSearch) };
+    if search.target.is_null() {
+        return 0;
+    }
+    // SAFETY: `dl_iterate_phdr` 保证传入的 `info` 指针非空且仅在回调期间有效。
     let info = unsafe { &*info };
     if info.dlpi_name.is_null() {
         return 0;
     }
-    let target = TARGET_NAME.load(Ordering::Acquire);
-    if target.is_null() {
-        return 0;
-    }
-    let target = unsafe { CStr::from_ptr(target) }.to_bytes();
+    // SAFETY: `search.target` 来自有效 `CString`；`dlpi_name` 已判空，加载器提供 NUL 结尾字符串。
+    let target = unsafe { CStr::from_ptr(search.target) }.to_bytes();
+    // SAFETY: 同上，`dlpi_name` 已判空且由动态链接器提供有效 NUL 结尾字符串。
     let name = unsafe { CStr::from_ptr(info.dlpi_name) }.to_bytes();
-    if name.len() < target.len() || &name[name.len() - target.len()..] != target {
+    if !library_name_matches(name, target) {
         return 0;
     }
-    MOD_BASE.store(info.dlpi_addr, Ordering::Release);
+    if info.dlpi_phnum > 0 && info.dlpi_phdr.is_null() {
+        return 0;
+    }
     for i in 0..info.dlpi_phnum as usize {
+        // SAFETY: `dlpi_phdr` 已判空，`dlpi_phnum` 由加载器给出，`i` 在其范围内。
         let ph = unsafe { &*info.dlpi_phdr.add(i) };
         if ph.p_type == PT_LOAD && (ph.p_flags & PF_X) != 0 {
-            MOD_EXEC.store(info.dlpi_addr + ph.p_vaddr as usize, Ordering::Release);
-            MOD_EXEC_LEN.store(ph.p_memsz as usize, Ordering::Release);
+            let Ok(vaddr) = usize::try_from(ph.p_vaddr) else {
+                return 0;
+            };
+            let Ok(len) = usize::try_from(ph.p_memsz) else {
+                return 0;
+            };
+            if len == 0 {
+                return 0;
+            }
+            let Some(exec) = info.dlpi_addr.checked_add(vaddr) else {
+                return 0;
+            };
+            if exec.checked_add(len).is_none() {
+                return 0;
+            }
+            MOD_BASE.store(info.dlpi_addr, Ordering::Release);
+            MOD_EXEC.store(exec, Ordering::Release);
+            MOD_EXEC_LEN.store(len, Ordering::Release);
             break;
         }
     }
     1
 }
 
-/// 在可执行段内按签名扫描，返回命中地址。
-fn scan_signature(sig: &AotSignature) -> *mut u8 {
-    let start = MOD_EXEC.load(Ordering::Acquire) as *const u8;
-    let len = MOD_EXEC_LEN.load(Ordering::Acquire);
-    let n = sig.bytes.len();
-    if start.is_null() || len == 0 || n == 0 || sig.mask.len() != n {
-        return core::ptr::null_mut();
+/// 校验签名表项自身不变量；任何不满足的静态表项在写入前即被拒绝。
+fn validate_signature(sig: &AotSignature) -> Result<(), &'static str> {
+    if sig.module != HOME_APP_LIB {
+        return Err("signature module mismatch");
     }
-    let limit = len.saturating_sub(n);
-    let mut i = 0usize;
-    while i <= limit {
-        let mut ok = true;
-        let mut j = 0usize;
-        while j < n {
-            // SAFETY: i+j < len 由 limit 保证。
-            let cur = unsafe { *start.add(i + j) };
-            if (sig.mask[j] & cur) != (sig.mask[j] & sig.bytes[j]) {
-                ok = false;
+    if sig.bytes.is_empty() {
+        return Err("empty signature bytes");
+    }
+    if sig.bytes.len() % 4 != 0 {
+        return Err("signature length not 4-byte aligned");
+    }
+    if sig.mask.len() != sig.bytes.len() {
+        return Err("signature mask length mismatch");
+    }
+    if sig.patches.is_empty() {
+        return Err("empty patch set");
+    }
+    for (i, patch) in sig.patches.iter().enumerate() {
+        if patch.expected == patch.replacement {
+            return Err("patch replacement equals expected");
+        }
+        if patch.offset & 3 != 0 {
+            return Err("unaligned patch offset");
+        }
+        let Some(end) = patch.offset.checked_add(4) else {
+            return Err("patch offset overflow");
+        };
+        if end > sig.bytes.len() {
+            return Err("patch offset outside signature");
+        }
+        for prev in &sig.patches[..i] {
+            let Some(prev_end) = prev.offset.checked_add(4) else {
+                return Err("patch offset overflow");
+            };
+            if patch.offset < prev_end && prev.offset < end {
+                return Err("overlapping patches");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScanOutcome {
+    NotFound,
+    Found(usize),
+    Multiple { first: usize, second: usize },
+    Invalid(&'static str),
+}
+
+/// 在可执行段内按 4 字节步长扫描签名；同一映射内校验可读可执行后再读取字节。
+fn scan_signature_with<B: PatchBackend>(
+    sig: &AotSignature,
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+) -> ScanOutcome {
+    if let Err(reason) = validate_signature(sig) {
+        return ScanOutcome::Invalid(reason);
+    }
+    if exec == 0 || exec_len == 0 {
+        return ScanOutcome::Invalid("empty exec segment");
+    }
+    if exec & 3 != 0 {
+        return ScanOutcome::Invalid("unaligned exec segment");
+    }
+    let Some(exec_end) = exec.checked_add(exec_len) else {
+        return ScanOutcome::Invalid("exec segment overflow");
+    };
+    let n = sig.bytes.len();
+    if n > exec_len {
+        return ScanOutcome::NotFound;
+    }
+    let Some(limit) = exec_end.checked_sub(n) else {
+        return ScanOutcome::NotFound;
+    };
+    let mut cursor = exec;
+    let mut first_hit: Option<usize> = None;
+    while cursor <= limit {
+        let Some(map) = backend.mapping(cursor) else {
+            return ScanOutcome::Invalid("exec segment mapping unavailable");
+        };
+        if map.start > cursor || map.end <= cursor || map.end < map.start {
+            return ScanOutcome::Invalid("invalid exec mapping range");
+        }
+        if map.prot & PROT_READ == 0 || map.prot & PROT_EXEC == 0 {
+            return ScanOutcome::Invalid("exec mapping lacks read/execute");
+        }
+        let chunk_end = map.end.min(exec_end);
+        while cursor <= limit {
+            let Some(sig_end) = cursor.checked_add(n) else {
+                return ScanOutcome::Invalid("candidate range overflow");
+            };
+            if sig_end > chunk_end {
                 break;
             }
-            j += 1;
+            let mut matched = true;
+            for (j, &expected_byte) in sig.bytes.iter().enumerate() {
+                // SAFETY: `cursor + n <= chunk_end`，且已确认该范围落在当前可读映射内。
+                let cur = backend.read_byte(cursor + j);
+                let mask = sig.mask[j];
+                if (mask & cur) != (mask & expected_byte) {
+                    matched = false;
+                    break;
+                }
+            }
+            if matched {
+                if let Some(first) = first_hit {
+                    return ScanOutcome::Multiple {
+                        first,
+                        second: cursor,
+                    };
+                }
+                first_hit = Some(cursor);
+            }
+            cursor += 4;
         }
-        if ok {
-            return unsafe { start.add(i) as *mut u8 };
+        if cursor <= limit {
+            let Some(aligned) = chunk_end.checked_add(3).map(|v| v & !3usize) else {
+                return ScanOutcome::Invalid("scan boundary overflow");
+            };
+            if aligned < cursor {
+                return ScanOutcome::Invalid("scan made no progress");
+            }
+            cursor = aligned;
         }
-        i += 4; // AArch64 指令 4 字节对齐
     }
-    core::ptr::null_mut()
+    match first_hit {
+        Some(hit) => ScanOutcome::Found(hit),
+        None => ScanOutcome::NotFound,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SignatureChoice {
+    None,
+    One { idx: usize, hit: usize },
+    Conflict,
+    Invalid(&'static str),
+}
+
+/// 扫描一组签名并强制唯一性：同签名多命中或任意两条同时命中都视为冲突且拒绝写入。
+fn select_unique_signature<B: PatchBackend>(
+    indices: &[usize],
+    signatures: &[AotSignature],
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+) -> SignatureChoice {
+    let mut found: Option<(usize, usize)> = None;
+    for &idx in indices {
+        let Some(sig) = signatures.get(idx) else {
+            return SignatureChoice::Invalid("signature index out of range");
+        };
+        if let Err(reason) = validate_signature(sig) {
+            backend.log(&format!("AOT: {} signature invalid: {reason}", sig.name));
+            return SignatureChoice::Invalid(reason);
+        }
+        match scan_signature_with(sig, exec, exec_len, backend) {
+            ScanOutcome::NotFound => {}
+            ScanOutcome::Found(hit) => {
+                if let Some((first_idx, first_hit)) = found {
+                    backend.log(&format!(
+                        "AOT conflict: {} at 0x{first_hit:x} and {} at 0x{hit:x} both matched; rejecting all writes",
+                        signatures[first_idx].name, sig.name
+                    ));
+                    return SignatureChoice::Conflict;
+                }
+                found = Some((idx, hit));
+            }
+            ScanOutcome::Multiple { first, second } => {
+                backend.log(&format!(
+                    "AOT conflict: {} matched multiple locations 0x{first:x} and 0x{second:x}; rejecting all writes",
+                    sig.name
+                ));
+                return SignatureChoice::Conflict;
+            }
+            ScanOutcome::Invalid(reason) => {
+                backend.log(&format!("AOT: {} scan failed: {reason}", sig.name));
+                return SignatureChoice::Invalid(reason);
+            }
+        }
+    }
+    match found {
+        Some((idx, hit)) => SignatureChoice::One { idx, hit },
+        None => SignatureChoice::None,
+    }
+}
+
+/// 一条签名全部目标指令字的运行期状态。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PatchWordState {
+    Applied,
+    Reverted,
+    Mixed,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProbeOutcome {
+    Applied,
+    Reverted,
+    Mixed {
+        expected: usize,
+        replaced: usize,
+        total: usize,
+    },
+    Unknown {
+        addr: usize,
+        expected: u32,
+        replacement: u32,
+        actual: u32,
+    },
+}
+
+impl ProbeOutcome {
+    fn state(self) -> PatchWordState {
+        match self {
+            ProbeOutcome::Applied => PatchWordState::Applied,
+            ProbeOutcome::Reverted => PatchWordState::Reverted,
+            ProbeOutcome::Mixed { .. } => PatchWordState::Mixed,
+            ProbeOutcome::Unknown { .. } => PatchWordState::Unknown,
+        }
+    }
+
+    fn describe(self) -> String {
+        match self {
+            ProbeOutcome::Applied => "state=applied".to_string(),
+            ProbeOutcome::Reverted => "state=reverted".to_string(),
+            ProbeOutcome::Mixed {
+                expected,
+                replaced,
+                total,
+            } => format!(
+                "state=mixed words_expected={expected} words_replaced={replaced} total={total}"
+            ),
+            ProbeOutcome::Unknown {
+                addr,
+                expected,
+                replacement,
+                actual,
+            } => format!(
+                "state=unknown addr=0x{addr:x} expected=0x{expected:08x} replacement=0x{replacement:08x} actual=0x{actual:08x}"
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProbeFailure {
+    InvalidSignature(&'static str),
+    MissingTargetOrExec,
+    RangeOverflow,
+    OutsideExec {
+        addr: usize,
+        exec: usize,
+        exec_end: usize,
+    },
+    Unaligned {
+        addr: usize,
+    },
+    OffsetOutsideSignature {
+        offset: usize,
+        sig_len: usize,
+    },
+    MappingUnavailable {
+        addr: usize,
+    },
+    MappingNotReadable {
+        addr: usize,
+        prot: c_int,
+    },
+    MappingNotCovering {
+        addr: usize,
+        start: usize,
+        end: usize,
+    },
+    ReadFailed {
+        addr: usize,
+    },
+}
+
+impl ProbeFailure {
+    fn describe(self) -> String {
+        match self {
+            ProbeFailure::InvalidSignature(reason) => format!("signature invalid: {reason}"),
+            ProbeFailure::MissingTargetOrExec => "missing target or exec segment".to_string(),
+            ProbeFailure::RangeOverflow => "target range overflow".to_string(),
+            ProbeFailure::OutsideExec {
+                addr,
+                exec,
+                exec_end,
+            } => format!("target 0x{addr:x} outside exec 0x{exec:x}..0x{exec_end:x}"),
+            ProbeFailure::Unaligned { addr } => format!("unaligned target 0x{addr:x}"),
+            ProbeFailure::OffsetOutsideSignature { offset, sig_len } => {
+                format!("patch offset {offset} outside signature len {sig_len}")
+            }
+            ProbeFailure::MappingUnavailable { addr } => format!("no mapping for 0x{addr:x}"),
+            ProbeFailure::MappingNotReadable { addr, prot } => {
+                format!("mapping 0x{addr:x} not readable (prot={prot})")
+            }
+            ProbeFailure::MappingNotCovering { addr, start, end } => {
+                format!("mapping 0x{start:x}..0x{end:x} does not cover 0x{addr:x}")
+            }
+            ProbeFailure::ReadFailed { addr } => format!("read failed at 0x{addr:x}"),
+        }
+    }
+}
+
+/// 详细版只读探测：返回可观测的失败原因或混合/未知指令细节，供终态日志记录一次。
+fn probe_signature_outcome<B: PatchBackend>(
+    sig: &AotSignature,
+    hit_addr: usize,
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+) -> Result<ProbeOutcome, ProbeFailure> {
+    validate_signature(sig).map_err(ProbeFailure::InvalidSignature)?;
+    if hit_addr == 0 || exec_len == 0 {
+        return Err(ProbeFailure::MissingTargetOrExec);
+    }
+    let exec_end = exec.checked_add(exec_len).ok_or(ProbeFailure::RangeOverflow)?;
+    let count = sig.patches.len();
+    let mut words = Vec::with_capacity(count);
+    for patch in sig.patches {
+        let addr = hit_addr
+            .checked_add(patch.offset)
+            .ok_or(ProbeFailure::RangeOverflow)?;
+        let target_end = addr.checked_add(4).ok_or(ProbeFailure::RangeOverflow)?;
+        if addr < exec || target_end > exec_end {
+            return Err(ProbeFailure::OutsideExec {
+                addr,
+                exec,
+                exec_end,
+            });
+        }
+        if addr & 3 != 0 {
+            return Err(ProbeFailure::Unaligned { addr });
+        }
+        if patch
+            .offset
+            .checked_add(4)
+            .map_or(true, |end| end > sig.bytes.len())
+        {
+            return Err(ProbeFailure::OffsetOutsideSignature {
+                offset: patch.offset,
+                sig_len: sig.bytes.len(),
+            });
+        }
+        let map = backend
+            .mapping(addr)
+            .ok_or(ProbeFailure::MappingUnavailable { addr })?;
+        if map.prot & PROT_READ == 0 {
+            return Err(ProbeFailure::MappingNotReadable {
+                addr,
+                prot: map.prot,
+            });
+        }
+        if map.start > addr || map.end < target_end {
+            return Err(ProbeFailure::MappingNotCovering {
+                addr,
+                start: map.start,
+                end: map.end,
+            });
+        }
+        let word = backend
+            .read_u32(addr)
+            .ok_or(ProbeFailure::ReadFailed { addr })?;
+        words.push(word);
+    }
+    let mut expected_count = 0usize;
+    let mut replaced_count = 0usize;
+    for (patch, &word) in sig.patches.iter().zip(words.iter()) {
+        if word == patch.expected {
+            expected_count += 1;
+        } else if word == patch.replacement {
+            replaced_count += 1;
+        } else {
+            let addr = hit_addr + patch.offset;
+            return Ok(ProbeOutcome::Unknown {
+                addr,
+                expected: patch.expected,
+                replacement: patch.replacement,
+                actual: word,
+            });
+        }
+    }
+    if expected_count == count {
+        Ok(ProbeOutcome::Reverted)
+    } else if replaced_count == count {
+        Ok(ProbeOutcome::Applied)
+    } else {
+        Ok(ProbeOutcome::Mixed {
+            expected: expected_count,
+            replaced: replaced_count,
+            total: count,
+        })
+    }
+}
+
+#[cfg(test)]
+fn classify_patch_words(patches: &[AotPatch], words: &[u32]) -> PatchWordState {
+    if patches.is_empty() || patches.len() != words.len() {
+        return PatchWordState::Unknown;
+    }
+    let mut expected = 0usize;
+    let mut replaced = 0usize;
+    for (patch, &word) in patches.iter().zip(words.iter()) {
+        if word == patch.expected {
+            expected += 1;
+        } else if word == patch.replacement {
+            replaced += 1;
+        } else {
+            return PatchWordState::Unknown;
+        }
+    }
+    if expected == words.len() {
+        PatchWordState::Reverted
+    } else if replaced == words.len() {
+        PatchWordState::Applied
+    } else {
+        PatchWordState::Mixed
+    }
+}
+
+/// 只读检查一条签名当前的目标指令字，读取前先验证范围与 `/proc/self/maps` 可读覆盖。
+#[cfg(test)]
+fn probe_signature_state<B: PatchBackend>(
+    sig: &AotSignature,
+    hit_addr: usize,
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+) -> Option<PatchWordState> {
+    probe_signature_outcome(sig, hit_addr, exec, exec_len, backend)
+        .ok()
+        .map(ProbeOutcome::state)
 }
 
 /// 刷新指令缓存（AArch64）。
@@ -498,16 +973,21 @@ fn scan_signature(sig: &AotSignature) -> *mut u8 {
 unsafe fn flush_icache(begin: usize, end: usize) {
     let mut addr = begin & !63usize;
     while addr < end {
+        // SAFETY: `dc cvau` 清理指定缓存行到 PoU，参数为 64 字节对齐地址。
         unsafe { core::arch::asm!("dc cvau, {a}", a = in(reg) addr, options(nostack, preserves_flags)) };
         addr += 64;
     }
+    // SAFETY: `dsb ish` 为无操作数的内存屏障。
     unsafe { core::arch::asm!("dsb ish", options(nostack, preserves_flags)) };
     let mut addr = begin & !63usize;
     while addr < end {
+        // SAFETY: `ic ivau` 使指定缓存行的指令失效，参数为 64 字节对齐地址。
         unsafe { core::arch::asm!("ic ivau, {a}", a = in(reg) addr, options(nostack, preserves_flags)) };
         addr += 64;
     }
+    // SAFETY: `dsb ish` 为无操作数的内存屏障。
     unsafe { core::arch::asm!("dsb ish", options(nostack, preserves_flags)) };
+    // SAFETY: `isb` 为无操作数的指令同步屏障。
     unsafe { core::arch::asm!("isb", options(nostack, preserves_flags)) };
 }
 
@@ -517,11 +997,141 @@ unsafe fn flush_icache(_begin: usize, _end: usize) {
 }
 
 fn page_size() -> usize {
+    // SAFETY: `getauxval` 为只读查询，`AT_PAGESZ` 返回系统页大小。
     let size = unsafe { getauxval(AT_PAGESZ) };
     if size.is_power_of_two() && size >= 4096 {
         size
     } else {
         4096
+    }
+}
+
+// ---- madvise(MADV_DONTNEED) 回收拦截层（独立于看护线程的补充防线） ----
+const MADV_DONTNEED: c_int = 4;
+
+type MadviseFn = unsafe extern "C" fn(addr: *mut c_void, len: usize, advice: c_int) -> c_int;
+
+static MADVISE_ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+static MADVISE_HOOK_ATTEMPTED: AtomicBool = AtomicBool::new(false);
+static HOME_PROTECTED_RANGES: Mutex<Vec<ProtectedRange>> = Mutex::new(Vec::new());
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ProtectedRange {
+    start: usize,
+    end: usize,
+}
+
+fn build_protected_ranges(sig: &AotSignature, hit_addr: usize, page: usize) -> Vec<ProtectedRange> {
+    let mut ranges = Vec::new();
+    if hit_addr == 0 || !page.is_power_of_two() || page < 4 {
+        return ranges;
+    }
+    for patch in sig.patches {
+        let Some(addr) = hit_addr.checked_add(patch.offset) else {
+            continue;
+        };
+        let Some(target_end) = addr.checked_add(4) else {
+            continue;
+        };
+        let start = addr & !(page - 1);
+        let Some(range_end) = start.checked_add(page) else {
+            continue;
+        };
+        if target_end > range_end {
+            continue;
+        }
+        if !ranges
+            .iter()
+            .any(|r: &ProtectedRange| r.start == start && r.end == range_end)
+        {
+            ranges.push(ProtectedRange {
+                start,
+                end: range_end,
+            });
+        }
+    }
+    ranges.sort_unstable_by_key(|r| r.start);
+    ranges
+}
+
+fn replace_protected_ranges(ranges: Vec<ProtectedRange>) {
+    let mut guard = match HOME_PROTECTED_RANGES.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    *guard = ranges;
+}
+
+fn clear_protected_ranges() {
+    let mut guard = match HOME_PROTECTED_RANGES.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    guard.clear();
+}
+
+fn set_home_protected_ranges(sig: &AotSignature, hit_addr: usize) {
+    replace_protected_ranges(build_protected_ranges(sig, hit_addr, page_size()));
+}
+
+fn ranges_overlap_any(ranges: &[ProtectedRange], start: usize, end: usize) -> bool {
+    ranges.iter().any(|r| start < r.end && r.start < end)
+}
+
+/// madvise 热路径：不分配、不记录日志、不阻塞；仅在原语不可用时退回看护线程。
+unsafe extern "C" fn hook_madvise(addr: *mut c_void, len: usize, advice: c_int) -> c_int {
+    let original = MADVISE_ORIGINAL.load(Ordering::Acquire);
+    if original.is_null() {
+        return -1;
+    }
+    // SAFETY: `original` 仅在安装 hook 成功且 backup 非空后写入，ABI 与 madvise 一致。
+    let original: MadviseFn = unsafe { core::mem::transmute(original) };
+    if addr.is_null() || len == 0 || advice != MADV_DONTNEED {
+        // SAFETY: 参数原样转发给原 madvise 实现。
+        return unsafe { original(addr, len, advice) };
+    }
+    let start = addr as usize;
+    let Some(end) = start.checked_add(len) else {
+        // SAFETY: 参数原样转发给原 madvise 实现。
+        return unsafe { original(addr, len, advice) };
+    };
+    let suppress = {
+        let ranges = match HOME_PROTECTED_RANGES.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        ranges_overlap_any(&ranges, start, end)
+    };
+    if suppress {
+        return 0;
+    }
+    // SAFETY: 参数原样转发给原 madvise 实现。
+    unsafe { original(addr, len, advice) }
+}
+
+/// 入口阶段安装一次 MADV_DONTNEED 拦截；失败只记录一次并降级为看护线程 + mlock 保护。
+fn install_madvise_hook() {
+    if MADVISE_HOOK_ATTEMPTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let target = lookup(core::ptr::null_mut(), "madvise");
+    if target.is_null() {
+        log("madvise: hook skipped (symbol unavailable); watchdog + mlock protection only");
+        return;
+    }
+    match install_hook(target, hook_madvise as *mut c_void) {
+        Ok(backup) if !backup.is_null() => {
+            MADVISE_ORIGINAL.store(backup, Ordering::Release);
+            log("madvise: MADV_DONTNEED interception installed");
+        }
+        Ok(_) => {
+            log("madvise: hook install returned null backup; watchdog + mlock protection only");
+        }
+        Err(code) => {
+            log(&format!(
+                "madvise: hook install failed ({code}); watchdog + mlock protection only"
+            ));
+        }
     }
 }
 
@@ -532,17 +1142,31 @@ struct MappingInfo {
     prot: c_int,
 }
 
-/// 从 `/proc/self/maps` 读取包含 `addr` 的映射范围与权限。
+/// 从 `/proc/self/maps` 逐行读取包含 `addr` 的映射范围与权限（不整块信任）。
 fn mapping_info(addr: usize) -> Option<MappingInfo> {
-    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
-    for line in maps.lines() {
+    let file = std::fs::File::open("/proc/self/maps").ok()?;
+    let reader = BufReader::new(file);
+    for line in reader.lines() {
+        let Ok(line) = line else {
+            break;
+        };
         let mut fields = line.split_whitespace();
-        let Some(range) = fields.next() else { continue };
-        let Some(perms) = fields.next() else { continue };
-        let Some((start_s, end_s)) = range.split_once('-') else { continue };
-        let Ok(start) = usize::from_str_radix(start_s, 16) else { continue };
-        let Ok(end) = usize::from_str_radix(end_s, 16) else { continue };
-        if addr < start || addr >= end {
+        let Some(range) = fields.next() else {
+            continue;
+        };
+        let Some(perms) = fields.next() else {
+            continue;
+        };
+        let Some((start_s, end_s)) = range.split_once('-') else {
+            continue;
+        };
+        let Ok(start) = usize::from_str_radix(start_s, 16) else {
+            continue;
+        };
+        let Ok(end) = usize::from_str_radix(end_s, 16) else {
+            continue;
+        };
+        if start >= end || addr < start || addr >= end {
             continue;
         }
         let bytes = perms.as_bytes();
@@ -566,7 +1190,9 @@ trait PatchBackend {
     fn page_size(&self) -> usize;
     fn mapping(&self, addr: usize) -> Option<MappingInfo>;
     fn mprotect(&self, addr: usize, len: usize, prot: c_int) -> c_int;
-    fn read_u32(&self, addr: usize) -> u32;
+    fn read_u32(&self, addr: usize) -> Option<u32>;
+    /// 调用方必须先用 `mapping()` 校验该地址所在范围可读。
+    fn read_byte(&self, addr: usize) -> u8;
     fn write_u32(&self, addr: usize, value: u32);
     fn flush_icache(&self, begin: usize, end: usize);
     fn log(&self, msg: &str);
@@ -584,18 +1210,32 @@ impl PatchBackend for RealBackend {
     }
 
     fn mprotect(&self, addr: usize, len: usize, prot: c_int) -> c_int {
+        // SAFETY: 调用方已完成页对齐、范围与映射权限前置校验。
         unsafe { mprotect(addr as *mut c_void, len, prot) }
     }
 
-    fn read_u32(&self, addr: usize) -> u32 {
-        unsafe { core::ptr::read_volatile(addr as *const u32) }
+    fn read_u32(&self, addr: usize) -> Option<u32> {
+        let end = addr.checked_add(4)?;
+        let map = mapping_info(addr)?;
+        if map.prot & PROT_READ == 0 || map.start > addr || map.end < end {
+            return None;
+        }
+        // SAFETY: 已确认 `addr..addr+4` 完整落在可读映射内且按 4 字节对齐。
+        Some(unsafe { core::ptr::read_volatile(addr as *const u32) })
+    }
+
+    fn read_byte(&self, addr: usize) -> u8 {
+        // SAFETY: 调用方用 `mapping()` 确认该地址落在已校验可读映射范围内。
+        unsafe { core::ptr::read_volatile(addr as *const u8) }
     }
 
     fn write_u32(&self, addr: usize, value: u32) {
+        // SAFETY: 调用方已确认目标页临时具备 PROT_WRITE 且地址 4 字节对齐。
         unsafe { core::ptr::write_volatile(addr as *mut u32, value) };
     }
 
     fn flush_icache(&self, begin: usize, end: usize) {
+        // SAFETY: 调用参数来自已验证的目标指令范围，刷新函数仅执行 AArch64 缓存维护序列。
         unsafe { flush_icache(begin, end) };
     }
 
@@ -616,20 +1256,31 @@ struct PlannedPage {
     original: c_int,
 }
 
-/// 恢复单页原权限；失败重试一次并记录日志（保留上一版恢复逻辑）。
-fn restore_page<B: PatchBackend>(backend: &B, page: &PlannedPage) -> bool {
+/// 恢复单页原权限；失败重试一次并记录日志。
+fn restore_page<B: PatchBackend>(
+    backend: &B,
+    page: &PlannedPage,
+    sig_name: &str,
+    op: &str,
+) -> bool {
     let mut restore = backend.mprotect(page.start, page.len, page.original);
     if restore != 0 {
         backend.log(&format!(
-            "AOT: mprotect restore 0x{:x} prot={} failed: {restore}, retrying",
-            page.start, page.original
+            "AOT: {} [{op}] mprotect restore 0x{:x} prot={} failed: {restore}, retrying",
+            sig_name, page.start, page.original
         ));
         restore = backend.mprotect(page.start, page.len, page.original);
+        if restore == 0 {
+            backend.log(&format!(
+                "AOT: {} [{op}] mprotect restore 0x{:x} prot={} retry succeeded (rc=0)",
+                sig_name, page.start, page.original
+            ));
+        }
     }
     if restore != 0 {
         backend.log(&format!(
-            "AOT: mprotect restore 0x{:x} prot={} failed: {restore}",
-            page.start, page.original
+            "AOT: {} [{op}] mprotect restore 0x{:x} prot={} failed: {restore}",
+            sig_name, page.start, page.original
         ));
         return false;
     }
@@ -637,7 +1288,8 @@ fn restore_page<B: PatchBackend>(backend: &B, page: &PlannedPage) -> bool {
 }
 
 /// 事务化改写一条签名的全部补丁（应用=expected→replacement，恢复=replacement→expected）。
-/// 要求全部目标位于同一页，跨页直接拒绝；写后校验，失败回滚，原权限恢复成功才返回 true。
+/// 先完成签名、范围、映射、权限与当前指令字全部只读校验，再临时加写；写入后回读，
+/// 失败回滚，原权限恢复成功才算成功。
 fn rewrite_signature_patches<B: PatchBackend>(
     sig: &AotSignature,
     hit: *mut u8,
@@ -647,6 +1299,7 @@ fn rewrite_signature_patches<B: PatchBackend>(
     forward: bool,
 ) -> bool {
     let hit_addr = hit as usize;
+    let op = if forward { "apply" } else { "restore" };
     if hit_addr == 0 {
         backend.log(&format!("AOT: {} validation failed: null target", sig.name));
         return false;
@@ -659,8 +1312,8 @@ fn rewrite_signature_patches<B: PatchBackend>(
         backend.log(&format!("AOT: {} validation failed: exec segment overflow", sig.name));
         return false;
     };
-    if sig.patches.is_empty() {
-        backend.log(&format!("AOT: {} validation failed: empty patch set", sig.name));
+    if let Err(reason) = validate_signature(sig) {
+        backend.log(&format!("AOT: {} signature invalid: {reason}", sig.name));
         return false;
     }
 
@@ -695,33 +1348,22 @@ fn rewrite_signature_patches<B: PatchBackend>(
             ));
             return false;
         }
-        if patches
-            .iter()
-            .any(|prev| addr < prev.addr + 4 && prev.addr < target_end)
-        {
+        let overlaps = patches.iter().any(|prev| {
+            prev.addr
+                .checked_add(4)
+                .map_or(true, |prev_end| addr < prev_end && prev.addr < target_end)
+        });
+        if overlaps {
             backend.log(&format!(
                 "AOT: {} validation failed: overlapping patches at 0x{addr:x}",
                 sig.name
             ));
             return false;
         }
-        let (from_val, to_val) = if forward {
-            (p.expected, p.replacement)
-        } else {
-            (p.replacement, p.expected)
-        };
-        let cur = backend.read_u32(addr);
-        if cur != from_val {
-            backend.log(&format!(
-                "AOT: {} validation failed at 0x{addr:x}: expected 0x{from_val:08x}, got 0x{cur:08x}",
-                sig.name
-            ));
-            return false;
-        }
         patches.push(PlannedPatch {
             addr,
-            expected: from_val,
-            replacement: to_val,
+            expected: if forward { p.expected } else { p.replacement },
+            replacement: if forward { p.replacement } else { p.expected },
         });
     }
 
@@ -784,6 +1426,31 @@ fn rewrite_signature_patches<B: PatchBackend>(
         ));
         return false;
     }
+    if first_map.prot & PROT_READ == 0 {
+        backend.log(&format!(
+            "AOT: {} validation failed: mapping 0x{page_start:x} not readable, skip patch",
+            sig.name
+        ));
+        return false;
+    }
+
+    // 只读阶段：全部补丁的当前指令必须与期望值一致；失败不写任何字节。
+    for pp in &patches {
+        let Some(cur) = backend.read_u32(pp.addr) else {
+            backend.log(&format!(
+                "AOT: {} validation failed at 0x{:x}: target unreadable",
+                sig.name, pp.addr
+            ));
+            return false;
+        };
+        if cur != pp.expected {
+            backend.log(&format!(
+                "AOT: {} validation failed at 0x{:x}: expected 0x{:08x}, got 0x{cur:08x}",
+                sig.name, pp.addr, pp.expected
+            ));
+            return false;
+        }
+    }
     let page_info = PlannedPage {
         start: page_start,
         len: page,
@@ -791,14 +1458,19 @@ fn rewrite_signature_patches<B: PatchBackend>(
     };
 
     // 权限阶段 1：临时加 W；失败不写入任何指令。
-    let rc = backend.mprotect(page_info.start, page_info.len, page_info.original | PROT_WRITE);
+    let writable_prot = page_info.original | PROT_WRITE;
+    let rc = backend.mprotect(page_info.start, page_info.len, writable_prot);
     if rc != 0 {
         backend.log(&format!(
-            "AOT: mprotect add-write 0x{:x} len=0x{:x} failed: {rc}",
-            page_info.start, page_info.len
+            "AOT: {} [{op}] mprotect add-write 0x{:x} len=0x{:x} prot=0x{:x}->0x{:x} failed: {rc}",
+            sig.name, page_info.start, page_info.len, page_info.original, writable_prot
         ));
         return false;
     }
+    backend.log(&format!(
+        "AOT: {} [{op}] mprotect add-write 0x{:x} len=0x{:x} prot=0x{:x}->0x{:x} ok (rc=0)",
+        sig.name, page_info.start, page_info.len, page_info.original, writable_prot
+    ));
 
     // 权限阶段 2：写入全部补丁并刷新指令缓存，然后回读校验实际字节。
     for pp in &patches {
@@ -807,16 +1479,26 @@ fn rewrite_signature_patches<B: PatchBackend>(
     }
     for pp in &patches {
         let after = backend.read_u32(pp.addr);
-        if after != pp.replacement {
+        if after != Some(pp.replacement) {
+            let got = match after {
+                Some(v) => format!("0x{v:08x}"),
+                None => "unreadable".to_string(),
+            };
             backend.log(&format!(
-                "AOT: {} verification failed at 0x{:x}: expected 0x{:08x}, got 0x{after:08x}",
+                "AOT: {} [{op}] verification failed at 0x{:x}: expected 0x{:08x}, got {got}",
                 sig.name, pp.addr, pp.replacement
             ));
             for rp in patches.iter().rev() {
                 backend.write_u32(rp.addr, rp.expected);
                 backend.flush_icache(rp.addr, rp.addr + 4);
             }
-            if !restore_page(backend, &page_info) {
+            backend.log(&format!(
+                "AOT: {} [{op}] rollback wrote original value to {}/{} patch(es)",
+                sig.name,
+                patches.len(),
+                patches.len()
+            ));
+            if !restore_page(backend, &page_info, sig.name, op) {
                 backend.log(&format!(
                     "AOT: {} rollback restored instructions but page 0x{:x} permissions remain writable",
                     sig.name, page_info.start
@@ -827,14 +1509,31 @@ fn rewrite_signature_patches<B: PatchBackend>(
     }
 
     // 权限阶段 3：恢复原权限；失败重试一次，仍失败则页保持可写，可直接回写原指令。
-    if restore_page(backend, &page_info) {
+    if restore_page(backend, &page_info, sig.name, op) {
+        let verb = if forward { "patched" } else { "restored" };
+        backend.log(&format!(
+            "AOT: {} [{op}] {verb} & verified {}/{} patch(es) at 0x{hit_addr:x}; page 0x{:x} prot=0x{:x} restored (rc=0)",
+            sig.name,
+            patches.len(),
+            patches.len(),
+            page_info.start,
+            page_info.original
+        ));
         return true;
     }
     for pp in patches.iter().rev() {
         backend.write_u32(pp.addr, pp.expected);
         backend.flush_icache(pp.addr, pp.addr + 4);
     }
-    if !restore_page(backend, &page_info) {
+    if restore_page(backend, &page_info, sig.name, op) {
+        backend.log(&format!(
+            "AOT: {} [{op}] page permission restore failed; rollback wrote original value to {}/{} patch(es) and restored page 0x{:x}",
+            sig.name,
+            patches.len(),
+            patches.len(),
+            page_info.start
+        ));
+    } else {
         backend.log(&format!(
             "AOT: {} rollback restored instructions but page 0x{:x} permissions remain writable",
             sig.name, page_info.start
@@ -891,11 +1590,11 @@ fn execute_aot_signature_with<B: PatchBackend>(
         return false;
     };
     if !apply_signature_patches(sig, hit, exec, exec_len, backend) {
-        log(&format!("AOT: {} patch failed, not marked applied", sig.name));
+        backend.log(&format!("AOT: {} patch failed, not marked applied", sig.name));
         return false;
     }
     applied.store(true, Ordering::Release);
-    log(&format!(
+    backend.log(&format!(
         "AOT: {} patched {}/{}",
         sig.name,
         sig.patches.len(),
@@ -912,35 +1611,10 @@ fn execute_aot_signature(
     execute_aot_signature_with(&AOT_LOCK, &AOT_APPLIED, idx, sig, resolve, &RealBackend)
 }
 
-/// 应用单条签名；目标模块未就绪或补丁失败时保留未应用状态，等下次回调重试。
-fn apply_aot_signature(idx: usize) {
-    let Some(sig) = AOT_SIGNATURES.get(idx) else {
-        return;
-    };
-    execute_aot_signature(idx, sig, || {
-        let (base, exec, exec_len) = find_module(sig.module);
-        if base == 0 || exec == 0 {
-            return None;
-        }
-        let hit = scan_signature(sig);
-        if hit.is_null() {
-            log(&format!(
-                "AOT: {} not found in {} (base=0x{base:x}, exec=0x{exec:x}, len=0x{exec_len:x})",
-                sig.name, sig.module
-            ));
-            return None;
-        }
-        Some((hit, exec, exec_len))
-    });
-}
-
-/// 天气进程：按既有逻辑在模块就绪后应用天气补丁。
-fn apply_weather_aot() {
-    apply_aot_signature(WEATHER_AOT_INDEX);
-}
-
 /// 桌面模块首次定位到 libapp.so 的日志去重标记。
 static HOME_MODULE_LOGGED: AtomicBool = AtomicBool::new(false);
+
+const HOME_CONFIG_MAX_BYTES: usize = 64 * 1024;
 
 /// 解析原生配置文件：只认 `home_hide_recents_world_circulate`，无文件/缺键/非法值均按关闭处理。
 fn parse_home_native_config(text: &str) -> Result<Option<bool>, &'static str> {
@@ -976,10 +1650,26 @@ enum HomeConfigRead {
     Invalid(String, &'static str),
 }
 
+fn read_bounded_config_text(mut file: std::fs::File) -> Result<String, &'static str> {
+    let mut buf = Vec::new();
+    let mut limited = file.by_ref().take((HOME_CONFIG_MAX_BYTES as u64).saturating_add(1));
+    limited
+        .read_to_end(&mut buf)
+        .map_err(|_| "read failed")?;
+    if buf.len() > HOME_CONFIG_MAX_BYTES {
+        return Err("file exceeds 64 KiB limit");
+    }
+    String::from_utf8(buf).map_err(|_| "invalid utf-8")
+}
+
 fn read_home_native_config(paths: &[&str]) -> HomeConfigRead {
     for path in paths {
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let Ok(file) = std::fs::File::open(path) else {
             continue;
+        };
+        let text = match read_bounded_config_text(file) {
+            Ok(text) => text,
+            Err(reason) => return HomeConfigRead::Invalid((*path).to_string(), reason),
         };
         return match parse_home_native_config(&text) {
             Ok(Some(true)) => HomeConfigRead::Enabled((*path).to_string()),
@@ -1027,6 +1717,247 @@ fn reload_home_native_config(trigger: &str) -> bool {
     }
 }
 
+#[cfg(test)]
+fn start_home_config_watcher() {}
+
+#[cfg(not(test))]
+fn start_home_config_watcher() {
+    if HOME_CONFIG_WATCHER_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if std::thread::Builder::new()
+        .name("hyperrefine-home-cfg".to_string())
+        .spawn(home_watch::run)
+        .is_err()
+    {
+        HOME_CONFIG_WATCHER_STARTED.store(false, Ordering::Release);
+        log("home: failed to start config watcher thread");
+    }
+}
+
+#[cfg(not(test))]
+fn reconcile_home_config_from_watch() {
+    let _guard = lock_home_sync();
+    if HOME_CONFIG_FROM_JNI.load(Ordering::Acquire) {
+        return;
+    }
+    let enabled = reload_home_native_config("config-watch");
+    if enabled {
+        let status = apply_home_aot();
+        log(&format!(
+            "home: config-watch apply status={} ({})",
+            home_status_name(status),
+            status
+        ));
+    } else if HOME_APPLIED_INDEX.load(Ordering::Acquire) != usize::MAX {
+        let status = restore_home_aot();
+        log(&format!(
+            "home: config-watch restore status={} ({})",
+            home_status_name(status),
+            status
+        ));
+    } else {
+        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+    }
+}
+
+#[cfg(not(test))]
+mod home_watch {
+    use super::*;
+    use std::io;
+    use std::thread;
+    use std::time::Duration;
+
+    const HOME_DE_HOME_DIR: &str = "/data/user_de/0/com.miui.home";
+    const HOME_DE_FILES_DIR: &str = "/data/user_de/0/com.miui.home/files";
+    const FILES_DIR_NAME: &str = "files";
+
+    const IN_ATTRIB: u32 = 0x0000_0004;
+    const IN_CLOSE_WRITE: u32 = 0x0000_0008;
+    const IN_MOVED_TO: u32 = 0x0000_0080;
+    const IN_CREATE: u32 = 0x0000_0100;
+    const IN_DELETE: u32 = 0x0000_0200;
+    const IN_DELETE_SELF: u32 = 0x0000_0400;
+    const IN_MOVE_SELF: u32 = 0x0000_0800;
+    const IN_Q_OVERFLOW: u32 = 0x0000_4000;
+    const IN_IGNORED: u32 = 0x0000_8000;
+    const IN_ISDIR: u32 = 0x4000_0000;
+    const WATCH_MASK: u32 = IN_ATTRIB
+        | IN_CLOSE_WRITE
+        | IN_MOVED_TO
+        | IN_CREATE
+        | IN_DELETE
+        | IN_DELETE_SELF
+        | IN_MOVE_SELF;
+
+    extern "C" {
+        fn inotify_init1(flags: c_int) -> c_int;
+        fn inotify_add_watch(fd: c_int, pathname: *const c_char, mask: u32) -> c_int;
+        fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
+        fn close(fd: c_int) -> c_int;
+    }
+
+    fn event_name(bytes: &[u8]) -> &str {
+        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+        core::str::from_utf8(&bytes[..end]).unwrap_or("")
+    }
+
+    const HOME_CONFIG_POLL_INTERVAL_MS: u64 = 1000;
+
+    fn config_stamp() -> Option<(std::time::SystemTime, u64)> {
+        for path in HOME_CONFIG_PATHS {
+            if let Ok(meta) = std::fs::metadata(path) {
+                return Some((meta.modified().ok()?, meta.len()));
+            }
+        }
+        None
+    }
+
+    /// 低频轮询兜底：仅当配置候选文件元数据变化时重新读取并协调，不产生日志风暴。
+    fn poll_config_loop() {
+        let mut last_stamp = config_stamp();
+        loop {
+            thread::sleep(Duration::from_millis(HOME_CONFIG_POLL_INTERVAL_MS));
+            let now_stamp = config_stamp();
+            if now_stamp != last_stamp {
+                last_stamp = now_stamp;
+                reconcile_home_config_from_watch();
+            }
+        }
+    }
+
+    pub(super) fn run() {
+        // SAFETY: `inotify_init1` 仅返回文件描述符或负错误码，不涉及指针。
+        let fd = unsafe { inotify_init1(0) };
+        if fd < 0 {
+            log("home: config watcher init failed; degraded to low-frequency polling");
+            poll_config_loop();
+            return;
+        }
+        let parent_path = cstring(HOME_DE_HOME_DIR);
+        let files_path = cstring(HOME_DE_FILES_DIR);
+        // SAFETY: 路径指针来自有效 `CString`，`fd` 为有效 inotify 描述符。
+        let mut wd_parent = unsafe { inotify_add_watch(fd, parent_path.as_ptr(), WATCH_MASK) };
+        // SAFETY: 同上。
+        let mut wd_files = unsafe { inotify_add_watch(fd, files_path.as_ptr(), WATCH_MASK) };
+        if wd_parent < 0 && wd_files < 0 {
+            log("home: config watcher cannot watch launcher data dir; degraded to low-frequency polling");
+            // SAFETY: `fd >= 0` 为本函数打开的 inotify 描述符。
+            unsafe { close(fd) };
+            poll_config_loop();
+            return;
+        }
+        log(&format!(
+            "home: config watcher active parent_wd={wd_parent} files_wd={wd_files}"
+        ));
+        reconcile_home_config_from_watch();
+
+        let mut buf = [0u8; 4096];
+        loop {
+            // SAFETY: `buf` 为 4 KiB 栈缓冲区，`fd` 为本函数持有的有效描述符。
+            let n = unsafe { read(fd, buf.as_mut_ptr() as *mut c_void, buf.len()) };
+            if n < 0 {
+                let err = io::Error::last_os_error();
+                if err.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                log(&format!(
+                    "home: config watcher read failed: {err}; degraded to low-frequency polling"
+                ));
+                break;
+            }
+            if n == 0 {
+                break;
+            }
+            let mut offset = 0usize;
+            let mut relevant = false;
+            let mut need_rearm = false;
+            while offset + 16 <= n as usize {
+                let wd = i32::from_ne_bytes([
+                    buf[offset],
+                    buf[offset + 1],
+                    buf[offset + 2],
+                    buf[offset + 3],
+                ]);
+                let mask = u32::from_ne_bytes([
+                    buf[offset + 4],
+                    buf[offset + 5],
+                    buf[offset + 6],
+                    buf[offset + 7],
+                ]);
+                let len = u32::from_ne_bytes([
+                    buf[offset + 12],
+                    buf[offset + 13],
+                    buf[offset + 14],
+                    buf[offset + 15],
+                ]) as usize;
+                let name_start = offset + 16;
+                let next = name_start.saturating_add(len);
+                if next > n as usize {
+                    break;
+                }
+                let name = event_name(&buf[name_start..next]);
+                offset = next;
+
+                if mask & IN_Q_OVERFLOW != 0 {
+                    relevant = true;
+                    need_rearm = true;
+                    continue;
+                }
+                if wd == wd_parent && wd_parent >= 0 {
+                    if name == FILES_DIR_NAME && mask & IN_ISDIR != 0 {
+                        relevant = true;
+                        need_rearm = true;
+                    }
+                    if mask & (IN_IGNORED | IN_DELETE_SELF | IN_MOVE_SELF) != 0 {
+                        wd_parent = -1;
+                        need_rearm = true;
+                    }
+                } else if wd == wd_files && wd_files >= 0 {
+                    if mask & (IN_IGNORED | IN_DELETE_SELF | IN_MOVE_SELF) != 0 {
+                        wd_files = -1;
+                        relevant = true;
+                        need_rearm = true;
+                    } else if name == HOME_CONFIG_FILE {
+                        relevant = true;
+                    }
+                }
+            }
+            if need_rearm || wd_files < 0 {
+                if wd_parent < 0 {
+                    // SAFETY: 路径指针来自有效 `CString`，`fd` 有效。
+                    wd_parent = unsafe { inotify_add_watch(fd, parent_path.as_ptr(), WATCH_MASK) };
+                    if wd_parent >= 0 {
+                        log(&format!("home: config watcher rearmed parent_wd={wd_parent}"));
+                    }
+                }
+                // SAFETY: 同上。
+                let new_files = unsafe { inotify_add_watch(fd, files_path.as_ptr(), WATCH_MASK) };
+                if new_files >= 0 {
+                    if wd_files < 0 {
+                        log(&format!("home: config watcher rearmed files_wd={new_files}"));
+                    }
+                    wd_files = new_files;
+                } else {
+                    wd_files = -1;
+                }
+                if wd_parent < 0 && wd_files < 0 {
+                    log("home: config watcher rearm failed; degraded to low-frequency polling");
+                    break;
+                }
+            }
+            if relevant {
+                // 合并同一次原子写入触发的多个事件，避免读到中间状态。
+                thread::sleep(Duration::from_millis(20));
+                reconcile_home_config_from_watch();
+            }
+        }
+        // SAFETY: `fd >= 0` 为本函数打开的 inotify 描述符，退出前仅关闭一次。
+        unsafe { close(fd) };
+        poll_config_loop();
+    }
+}
+
 fn home_status_name(status: i32) -> &'static str {
     match status {
         HOME_STATUS_NOT_PROCESS => "NOT_HOME_PROCESS",
@@ -1039,9 +1970,232 @@ fn home_status_name(status: i32) -> &'static str {
     }
 }
 
+#[cfg(not(test))]
+const HOME_TICK_INTERVAL_MS: u64 = 1000;
+const HOME_MAX_LOCKED_PAGES: usize = 8;
+const HOME_REPAIR_STABLE_TICKS: u32 = 30;
+const HOME_REPAIR_BURST_LIMIT: u32 = 3;
+const HOME_REPAIR_BACKOFF_BASE_TICKS: u32 = 2;
+const HOME_REPAIR_BACKOFF_MAX_TICKS: u32 = 60;
+const HOME_REPAIR_COOLDOWN_TICKS: u32 = 30;
+
+fn home_repair_backoff_ticks(failures: u32) -> u32 {
+    if failures == 0 {
+        return 0;
+    }
+    let shift = core::cmp::min(failures - 1, 16);
+    let delay = HOME_REPAIR_BACKOFF_BASE_TICKS.saturating_mul(1u32 << shift);
+    if delay > HOME_REPAIR_BACKOFF_MAX_TICKS {
+        HOME_REPAIR_BACKOFF_MAX_TICKS
+    } else {
+        delay
+    }
+}
+
+/// 由常驻 watch 线程按 tick 推进的修复预算：限制连续重打，失败指数退避，稳定后重置。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HomeRepairBudget {
+    tick: u32,
+    last_event_tick: u32,
+    burst: u32,
+    failures: u32,
+    next_allowed_tick: u32,
+    cooldown_until: u32,
+    repairs: u32,
+}
+
+impl HomeRepairBudget {
+    const fn new() -> Self {
+        Self {
+            tick: 0,
+            last_event_tick: 0,
+            burst: 0,
+            failures: 0,
+            next_allowed_tick: 0,
+            cooldown_until: 0,
+            repairs: 0,
+        }
+    }
+
+    fn advance_tick(&mut self) {
+        self.tick = self.tick.saturating_add(1);
+        if self.burst > 0
+            && self.tick.saturating_sub(self.last_event_tick) >= HOME_REPAIR_STABLE_TICKS
+        {
+            self.burst = 0;
+            self.failures = 0;
+        }
+    }
+
+    fn allows_write(&self) -> bool {
+        self.burst < HOME_REPAIR_BURST_LIMIT
+            && self.tick >= self.next_allowed_tick
+            && self.tick >= self.cooldown_until
+    }
+
+    fn wait_ticks(&self) -> u32 {
+        let allowed = if self.next_allowed_tick > self.cooldown_until {
+            self.next_allowed_tick
+        } else {
+            self.cooldown_until
+        };
+        allowed.saturating_sub(self.tick)
+    }
+
+    fn record_repair(&mut self) {
+        self.last_event_tick = self.tick;
+        self.burst = self.burst.saturating_add(1);
+        self.failures = 0;
+        self.repairs = self.repairs.saturating_add(1);
+        self.next_allowed_tick = self.tick.saturating_add(1);
+        if self.burst >= HOME_REPAIR_BURST_LIMIT {
+            self.cooldown_until = self.tick.saturating_add(HOME_REPAIR_COOLDOWN_TICKS);
+        }
+    }
+
+    fn record_failure(&mut self) {
+        self.last_event_tick = self.tick;
+        self.failures = self.failures.saturating_add(1);
+        self.burst = self.burst.saturating_add(1);
+        let delay = home_repair_backoff_ticks(self.failures);
+        self.next_allowed_tick = self.tick.saturating_add(delay);
+        if self.burst >= HOME_REPAIR_BURST_LIMIT {
+            self.cooldown_until = self.tick.saturating_add(HOME_REPAIR_COOLDOWN_TICKS);
+        }
+    }
+
+    #[cfg(test)]
+    fn repairs(&self) -> u32 {
+        self.repairs
+    }
+
+    #[cfg(test)]
+    fn failures(&self) -> u32 {
+        self.failures
+    }
+}
+
+#[derive(Clone, Copy)]
+struct HomeLockedPage {
+    start: usize,
+    len: usize,
+}
+
+static HOME_LOCKED_PAGES: Mutex<Vec<HomeLockedPage>> = Mutex::new(Vec::new());
+static HOME_MLOCK_FAILED_LOGGED: AtomicBool = AtomicBool::new(false);
+
+/// 补丁成功后仅对目标指令所在页做 best-effort mlock，失败由 watch 线程重打兜底。
+fn lock_home_pages(sig: &AotSignature, hit_addr: usize) {
+    let page = page_size();
+    if !page.is_power_of_two() || page < 4 {
+        return;
+    }
+    let mut locked = match HOME_LOCKED_PAGES.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    for patch in sig.patches {
+        let Some(addr) = hit_addr.checked_add(patch.offset) else {
+            continue;
+        };
+        let start = addr & !(page - 1);
+        if locked.iter().any(|p| p.start == start) {
+            continue;
+        }
+        if locked.len() >= HOME_MAX_LOCKED_PAGES {
+            continue;
+        }
+        let rc = lock_memory_page(start, page);
+        if rc == 0 {
+            locked.push(HomeLockedPage { start, len: page });
+        } else if !HOME_MLOCK_FAILED_LOGGED.swap(true, Ordering::AcqRel) {
+            log(&format!(
+                "home: mlock 0x{start:x} failed ({rc}), watchdog remains the fallback"
+            ));
+        }
+    }
+}
+
+fn unlock_home_pages() {
+    let pages: Vec<HomeLockedPage> = {
+        let mut locked = match HOME_LOCKED_PAGES.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        core::mem::take(&mut *locked)
+    };
+    for page in pages {
+        let rc = unlock_memory_page(page.start, page.len);
+        if rc != 0 {
+            log(&format!("home: munlock 0x{:x} failed ({rc})", page.start));
+        }
+    }
+}
+
+fn home_unsupported_matches(base: usize, exec: usize, exec_len: usize) -> bool {
+    base != 0
+        && exec != 0
+        && exec_len != 0
+        && HOME_UNSUPPORTED_BASE.load(Ordering::Acquire) == base
+        && HOME_UNSUPPORTED_EXEC.load(Ordering::Acquire) == exec
+        && HOME_UNSUPPORTED_EXEC_LEN.load(Ordering::Acquire) == exec_len
+}
+
+fn set_home_unsupported_mapping(base: usize, exec: usize, exec_len: usize) {
+    HOME_UNSUPPORTED_BASE.store(base, Ordering::Release);
+    HOME_UNSUPPORTED_EXEC.store(exec, Ordering::Release);
+    HOME_UNSUPPORTED_EXEC_LEN.store(exec_len, Ordering::Release);
+}
+
+fn clear_home_unsupported_mapping() {
+    HOME_UNSUPPORTED_BASE.store(0, Ordering::Release);
+    HOME_UNSUPPORTED_EXEC.store(0, Ordering::Release);
+    HOME_UNSUPPORTED_EXEC_LEN.store(0, Ordering::Release);
+}
+
+fn clear_home_applied_state_locked() {
+    let idx = HOME_APPLIED_INDEX.swap(usize::MAX, Ordering::AcqRel);
+    if let Some(flag) = AOT_APPLIED.get(idx) {
+        flag.store(false, Ordering::Release);
+    }
+    HOME_HIT_ADDR.store(0, Ordering::Release);
+    HOME_APPLIED_BASE.store(0, Ordering::Release);
+    HOME_APPLIED_EXEC.store(0, Ordering::Release);
+    HOME_APPLIED_EXEC_LEN.store(0, Ordering::Release);
+    clear_protected_ranges();
+}
+
+fn record_home_applied_locked(idx: usize, hit: usize, base: usize, exec: usize, exec_len: usize) {
+    HOME_APPLIED_INDEX.store(idx, Ordering::Release);
+    HOME_HIT_ADDR.store(hit, Ordering::Release);
+    HOME_APPLIED_BASE.store(base, Ordering::Release);
+    HOME_APPLIED_EXEC.store(exec, Ordering::Release);
+    HOME_APPLIED_EXEC_LEN.store(exec_len, Ordering::Release);
+}
+
+fn mark_home_failed_closed(reason: &str, detail: Option<&str>) {
+    if !HOME_FAILED_CLOSED.swap(true, Ordering::AcqRel) {
+        match detail {
+            Some(detail) => log(&format!(
+                "home: fail closed ({reason}): {detail}; writes stopped"
+            )),
+            None => log(&format!(
+                "home: fail closed ({reason}), target instruction mixed/unknown/unreadable; writes stopped"
+            )),
+        }
+    }
+    clear_protected_ranges();
+    HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+}
+
 /// 桌面进程：只有开关开启时才应用最近任务补丁。
 /// 返回 HOME_STATUS_*，明确区分等待模块、版本未适配、补丁失败与已生效。
 fn apply_home_aot() -> i32 {
+    let _guard = lock_home_patch();
+    apply_home_aot_locked()
+}
+
+fn apply_home_aot_locked() -> i32 {
     if !IS_HOME_PROCESS.load(Ordering::Acquire) {
         return HOME_STATUS_NOT_PROCESS;
     }
@@ -1049,22 +2203,18 @@ fn apply_home_aot() -> i32 {
         HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         return HOME_STATUS_DISABLED;
     }
-    let _guard = match HOME_LOCK.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    let applied_idx = HOME_APPLIED_INDEX.load(Ordering::Acquire);
-    if applied_idx != usize::MAX
-        && AOT_APPLIED
-            .get(applied_idx)
-            .map(|flag| flag.load(Ordering::Acquire))
-            .unwrap_or(false)
-    {
-        HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
-        return HOME_STATUS_APPLIED;
+    if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
+        HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+        return HOME_STATUS_PATCH_FAILED;
     }
     let (base, exec, exec_len) = find_module(HOME_APP_LIB);
     if base == 0 || exec == 0 {
+        clear_home_unsupported_mapping();
+        if HOME_APPLIED_INDEX.load(Ordering::Acquire) != usize::MAX {
+            log("home: libapp.so no longer mapped; clearing stale applied state");
+            clear_home_applied_state_locked();
+            unlock_home_pages();
+        }
         let prev = HOME_STATUS.load(Ordering::Acquire) as i32;
         if prev != HOME_STATUS_WAITING_MODULE {
             log("home: libapp.so not loaded yet; waiting for load callback / retry");
@@ -1072,94 +2222,589 @@ fn apply_home_aot() -> i32 {
         HOME_STATUS.store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
         return HOME_STATUS_WAITING_MODULE;
     }
+    if home_unsupported_matches(base, exec, exec_len) {
+        HOME_STATUS.store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
+        return HOME_STATUS_UNSUPPORTED;
+    }
+    if HOME_UNSUPPORTED_BASE.load(Ordering::Acquire) != 0 {
+        clear_home_unsupported_mapping();
+        log("home: libapp.so mapping identity changed; clearing unsupported marker and rescanning");
+    }
+    let applied_idx = HOME_APPLIED_INDEX.load(Ordering::Acquire);
+    if applied_idx != usize::MAX {
+        let flag_applied = AOT_APPLIED
+            .get(applied_idx)
+            .map(|flag| flag.load(Ordering::Acquire))
+            .unwrap_or(false);
+        if !flag_applied {
+            clear_home_applied_state_locked();
+            unlock_home_pages();
+        } else {
+            let hit = HOME_HIT_ADDR.load(Ordering::Acquire);
+            let same_mapping = base == HOME_APPLIED_BASE.load(Ordering::Acquire)
+                && exec == HOME_APPLIED_EXEC.load(Ordering::Acquire)
+                && exec_len == HOME_APPLIED_EXEC_LEN.load(Ordering::Acquire);
+            if same_mapping && hit != 0 {
+                let sig = AOT_SIGNATURES.get(applied_idx);
+                let probe = match sig {
+                    Some(s) => probe_signature_outcome(s, hit, exec, exec_len, &RealBackend),
+                    None => Err(ProbeFailure::InvalidSignature(
+                        "applied signature index out of range",
+                    )),
+                };
+                match probe {
+                    Ok(ProbeOutcome::Applied) => {
+                        HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+                        return HOME_STATUS_APPLIED;
+                    }
+                    Ok(ProbeOutcome::Reverted) => {
+                        let Some(sig) = sig else {
+                            HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                            return HOME_STATUS_PATCH_FAILED;
+                        };
+                        log("home: target instruction reverted while enabled; re-applying");
+                        AOT_APPLIED[applied_idx].store(false, Ordering::Release);
+                        let ok = execute_aot_signature(applied_idx, sig, || {
+                            Some((hit as *mut u8, exec, exec_len))
+                        });
+                        if ok {
+                            record_home_applied_locked(applied_idx, hit, base, exec, exec_len);
+                            lock_home_pages(sig, hit);
+                            set_home_protected_ranges(sig, hit);
+                            clear_home_unsupported_mapping();
+                            HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+                            log(&format!(
+                                "home: patch re-applied & verified ({}) via {}",
+                                sig.patches.len(),
+                                sig.name
+                            ));
+                            return HOME_STATUS_APPLIED;
+                        }
+                        clear_home_applied_state_locked();
+                        unlock_home_pages();
+                        HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                        log(&format!(
+                            "home: patch re-apply failed for {}; not marked applied",
+                            sig.name
+                        ));
+                        return HOME_STATUS_PATCH_FAILED;
+                    }
+                    Ok(outcome) => {
+                        let detail = match sig {
+                            Some(sig) => format!(
+                                "sig={} hit=0x{hit:x} {}",
+                                sig.name,
+                                outcome.describe()
+                            ),
+                            None => format!("hit=0x{hit:x} {}", outcome.describe()),
+                        };
+                        mark_home_failed_closed("mixed/unknown target instruction", Some(&detail));
+                        unlock_home_pages();
+                        return HOME_STATUS_PATCH_FAILED;
+                    }
+                    Err(err) => {
+                        let (now_base, now_exec, now_len) = find_module(HOME_APP_LIB);
+                        if now_base == 0
+                            || now_exec == 0
+                            || now_base != base
+                            || now_exec != exec
+                            || now_len != exec_len
+                        {
+                            log("home: libapp.so changed during patch validation; rescanning");
+                            clear_home_applied_state_locked();
+                            unlock_home_pages();
+                            HOME_STATUS
+                                .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+                            return HOME_STATUS_WAITING_MODULE;
+                        }
+                        let detail = match sig {
+                            Some(sig) => format!(
+                                "sig={} hit=0x{hit:x} exec=0x{exec:x} len=0x{exec_len:x} {}",
+                                sig.name,
+                                err.describe()
+                            ),
+                            None => format!(
+                                "hit=0x{hit:x} exec=0x{exec:x} len=0x{exec_len:x} {}",
+                                err.describe()
+                            ),
+                        };
+                        mark_home_failed_closed("unreadable target instruction", Some(&detail));
+                        unlock_home_pages();
+                        return HOME_STATUS_PATCH_FAILED;
+                    }
+                }
+            } else {
+                log("home: libapp.so mapping changed; discarding stale applied state and rescanning");
+                clear_home_applied_state_locked();
+                unlock_home_pages();
+            }
+        }
+    }
+    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+    if base == 0 || exec == 0 {
+        HOME_STATUS.store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+        return HOME_STATUS_WAITING_MODULE;
+    }
     if !HOME_MODULE_LOGGED.swap(true, Ordering::AcqRel) {
         log(&format!(
-            "home: libapp.so found base=0x{base:x} exec=0x{exec:x} len=0x{exec_len:x}"
+            "home: libapp.so found source=phdr base=0x{base:x} exec=0x{exec:x} len=0x{exec_len:x}"
         ));
     }
-    for idx in HOME_AOT_INDICES {
-        let Some(sig) = AOT_SIGNATURES.get(idx) else {
-            continue;
-        };
-        let hit = scan_signature(sig);
-        if hit.is_null() {
-            continue;
-        }
-        log(&format!(
-            "home: signature matched {} at 0x{:x} (vaddr offset 0x{:x})",
-            sig.name,
-            hit as usize,
-            (hit as usize).saturating_sub(base)
-        ));
-        let ok = execute_aot_signature(idx, sig, || Some((hit, exec, exec_len)));
-        if ok || AOT_APPLIED[idx].load(Ordering::Acquire) {
-            HOME_APPLIED_INDEX.store(idx, Ordering::Release);
-            HOME_HIT_ADDR.store(hit as usize, Ordering::Release);
-            HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+    match select_unique_signature(
+        &HOME_AOT_INDICES,
+        AOT_SIGNATURES,
+        exec,
+        exec_len,
+        &RealBackend,
+    ) {
+        SignatureChoice::One { idx, hit } => {
+            let Some(sig) = AOT_SIGNATURES.get(idx) else {
+                HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                log("home: selected signature index out of range; no write attempted");
+                return HOME_STATUS_PATCH_FAILED;
+            };
             log(&format!(
-                "home: patch applied & verified ({}/{}) via {}",
-                sig.patches.len(),
-                sig.patches.len(),
+                "home: signature matched {} at 0x{hit:x} (vaddr offset 0x{:x})",
+                sig.name,
+                hit.saturating_sub(base)
+            ));
+            let ok = execute_aot_signature(idx, sig, || Some((hit as *mut u8, exec, exec_len)));
+            if ok || AOT_APPLIED[idx].load(Ordering::Acquire) {
+                record_home_applied_locked(idx, hit, base, exec, exec_len);
+                lock_home_pages(sig, hit);
+                set_home_protected_ranges(sig, hit);
+                clear_home_unsupported_mapping();
+                HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+                log(&format!(
+                    "home: patch applied & verified ({}/{}) via {}",
+                    sig.patches.len(),
+                    sig.patches.len(),
+                    sig.name
+                ));
+                return HOME_STATUS_APPLIED;
+            }
+            HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+            log(&format!(
+                "home: patch failed for {} (see AOT validation/mprotect logs), not marked applied",
                 sig.name
             ));
-            return HOME_STATUS_APPLIED;
+            HOME_STATUS_PATCH_FAILED
         }
-        HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
-        log(&format!(
-            "home: patch failed for {} (see AOT validation/mprotect logs), not marked applied",
-            sig.name
-        ));
-        return HOME_STATUS_PATCH_FAILED;
+        SignatureChoice::Conflict => {
+            set_home_unsupported_mapping(base, exec, exec_len);
+            HOME_STATUS.store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
+            log(&format!(
+                "home: signature conflict in libapp.so (base=0x{base:x}, exec_len=0x{exec_len:x}); all writes rejected, unsupported Home build"
+            ));
+            HOME_STATUS_UNSUPPORTED
+        }
+        SignatureChoice::Invalid(_) => {
+            HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+            log("home: signature validation/scan failed; no write attempted");
+            HOME_STATUS_PATCH_FAILED
+        }
+        SignatureChoice::None => {
+            set_home_unsupported_mapping(base, exec, exec_len);
+            HOME_STATUS.store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
+            log(&format!(
+                "home: libapp.so loaded (base=0x{base:x}, exec_len=0x{exec_len:x}) but no supported signature matched; unsupported Home build, skipped"
+            ));
+            HOME_STATUS_UNSUPPORTED
+        }
     }
-    HOME_STATUS.store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
-    log(&format!(
-        "home: libapp.so loaded (base=0x{base:x}, exec_len=0x{exec_len:x}) but no supported signature matched; unsupported Home build, skipped"
-    ));
-    HOME_STATUS_UNSUPPORTED
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RestoreDisposition {
+    Restore,
+    ClearDisabled,
+    RefuseFailClosed,
+}
+
+/// 恢复状态机：按探测状态与模块身份变化决定执行反向事务、清理禁用或 fail-closed。
+fn restore_disposition(state: Option<PatchWordState>, module_changed: bool) -> RestoreDisposition {
+    match state {
+        Some(PatchWordState::Applied) if !module_changed => RestoreDisposition::Restore,
+        Some(PatchWordState::Applied) => RestoreDisposition::ClearDisabled,
+        Some(PatchWordState::Reverted) => RestoreDisposition::ClearDisabled,
+        Some(PatchWordState::Mixed) | Some(PatchWordState::Unknown) => {
+            RestoreDisposition::RefuseFailClosed
+        }
+        None if module_changed => RestoreDisposition::ClearDisabled,
+        None => RestoreDisposition::RefuseFailClosed,
+    }
 }
 
 /// 关闭开关时恢复原始指令（幂等）；成功/已关闭返回 DISABLED，恢复失败返回 PATCH_FAILED。
 fn restore_home_aot() -> i32 {
-    let _guard = match HOME_LOCK.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    };
+    let _guard = lock_home_patch();
+    restore_home_aot_locked()
+}
+
+fn restore_home_aot_locked() -> i32 {
+    if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
+        HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+        return HOME_STATUS_PATCH_FAILED;
+    }
     let idx = HOME_APPLIED_INDEX.load(Ordering::Acquire);
-    if idx == usize::MAX
-        || !AOT_APPLIED
-            .get(idx)
-            .map(|flag| flag.load(Ordering::Acquire))
-            .unwrap_or(false)
+    if idx == usize::MAX {
+        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+        return HOME_STATUS_DISABLED;
+    }
+    if !AOT_APPLIED
+        .get(idx)
+        .map(|flag| flag.load(Ordering::Acquire))
+        .unwrap_or(false)
     {
+        clear_home_applied_state_locked();
+        unlock_home_pages();
         HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         return HOME_STATUS_DISABLED;
     }
     let Some(sig) = AOT_SIGNATURES.get(idx) else {
+        clear_home_applied_state_locked();
+        unlock_home_pages();
         HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         return HOME_STATUS_DISABLED;
     };
-    let hit = HOME_HIT_ADDR.load(Ordering::Acquire) as *mut u8;
+    let hit = HOME_HIT_ADDR.load(Ordering::Acquire);
     let (base, exec, exec_len) = find_module(HOME_APP_LIB);
-    if base == 0 || exec == 0 {
-        log("home: libapp.so not mapped during restore; clearing applied state");
-        AOT_APPLIED[idx].store(false, Ordering::Release);
-        HOME_APPLIED_INDEX.store(usize::MAX, Ordering::Release);
-        HOME_HIT_ADDR.store(0, Ordering::Release);
-        HOME_MODULE_LOGGED.store(false, Ordering::Release);
+    let same_mapping = base != 0
+        && exec != 0
+        && hit != 0
+        && base == HOME_APPLIED_BASE.load(Ordering::Acquire)
+        && exec == HOME_APPLIED_EXEC.load(Ordering::Acquire)
+        && exec_len == HOME_APPLIED_EXEC_LEN.load(Ordering::Acquire);
+    if !same_mapping {
+        log("home: libapp.so unmapped or remapped during restore; clearing stale applied state");
+        clear_home_applied_state_locked();
+        unlock_home_pages();
         HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         return HOME_STATUS_DISABLED;
     }
-    if restore_signature_patches(sig, hit, exec, exec_len, &RealBackend) {
-        AOT_APPLIED[idx].store(false, Ordering::Release);
-        HOME_APPLIED_INDEX.store(usize::MAX, Ordering::Release);
-        HOME_HIT_ADDR.store(0, Ordering::Release);
-        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
-        log(&format!("home: original instructions restored via {}", sig.name));
-        HOME_STATUS_DISABLED
+    let probed_outcome = probe_signature_outcome(sig, hit, exec, exec_len, &RealBackend);
+    let probed = probed_outcome.ok().map(ProbeOutcome::state);
+    let module_changed = if probed.is_some() {
+        false
     } else {
+        let (now_base, now_exec, now_len) = find_module(HOME_APP_LIB);
+        now_base == 0
+            || now_exec == 0
+            || now_base != base
+            || now_exec != exec
+            || now_len != exec_len
+    };
+    match restore_disposition(probed, module_changed) {
+        RestoreDisposition::Restore => {
+            if restore_signature_patches(sig, hit as *mut u8, exec, exec_len, &RealBackend) {
+                clear_home_applied_state_locked();
+                unlock_home_pages();
+                HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+                log(&format!("home: original instructions restored via {}", sig.name));
+                HOME_STATUS_DISABLED
+            } else {
+                HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                log("home: restore failed; patch state kept for retry");
+                HOME_STATUS_PATCH_FAILED
+            }
+        }
+        RestoreDisposition::ClearDisabled => {
+            if module_changed {
+                log("home: libapp.so changed during restore; clearing stale applied state");
+            } else if matches!(probed, Some(PatchWordState::Reverted)) {
+                log("home: target instructions already original during restore; clearing applied state");
+            }
+            clear_home_applied_state_locked();
+            unlock_home_pages();
+            HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+            HOME_STATUS_DISABLED
+        }
+        RestoreDisposition::RefuseFailClosed => {
+            let (reason, detail) = match probed_outcome {
+                Ok(outcome) => (
+                    "restore refused: mixed/unknown target instruction",
+                    format!(
+                        "sig={} hit=0x{hit:x} {}",
+                        sig.name,
+                        outcome.describe()
+                    ),
+                ),
+                Err(err) => (
+                    "restore refused: unreadable target instruction",
+                    format!(
+                        "sig={} hit=0x{hit:x} exec=0x{exec:x} len=0x{exec_len:x} {}",
+                        sig.name,
+                        err.describe()
+                    ),
+                ),
+            };
+            mark_home_failed_closed(reason, Some(&detail));
+            unlock_home_pages();
+            HOME_STATUS_PATCH_FAILED
+        }
+    }
+}
+
+#[cfg(test)]
+fn start_home_watchdog() {}
+
+#[cfg(not(test))]
+fn start_home_watchdog() {
+    if HOME_WATCHDOG_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if std::thread::Builder::new()
+        .name("hyperrefine-home-watch".to_string())
+        .spawn(run_home_watchdog)
+        .is_err()
+    {
+        HOME_WATCHDOG_STARTED.store(false, Ordering::Release);
+        log("home: failed to start watchdog thread");
+        return;
+    }
+    log(&format!(
+        "home: watchdog thread started tick_ms={HOME_TICK_INTERVAL_MS}"
+    ));
+}
+
+#[cfg(not(test))]
+fn run_home_watchdog() {
+    let mut budget = HomeRepairBudget::new();
+    let mut repair_pending = false;
+    let mut budget_logged = false;
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(HOME_TICK_INTERVAL_MS));
+        budget.advance_tick();
+        let _sync = lock_home_sync();
+        if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
+            unlock_home_pages();
+            log("home: watchdog exiting after fail-closed");
+            return;
+        }
+        if !IS_HOME_PROCESS.load(Ordering::Acquire) {
+            continue;
+        }
+        let enabled = HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire);
+        let _home = lock_home_patch();
+        if enabled {
+            if HOME_APPLIED_INDEX.load(Ordering::Acquire) == usize::MAX {
+                if HOME_STATUS.load(Ordering::Acquire) as i32 == HOME_STATUS_UNSUPPORTED {
+                    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+                    if base != 0 && exec != 0 && home_unsupported_matches(base, exec, exec_len) {
+                        continue;
+                    }
+                    clear_home_unsupported_mapping();
+                    if base != 0 && exec != 0 {
+                        log("home: libapp.so mapping changed; rescanning previously unsupported build");
+                    }
+                }
+                if !budget.allows_write() {
+                    if !budget_logged {
+                        budget_logged = true;
+                        log(&format!(
+                            "home: apply retry delayed by repair budget ({} tick(s))",
+                            budget.wait_ticks()
+                        ));
+                    }
+                    continue;
+                }
+                let status = apply_home_aot_locked();
+                if status == HOME_STATUS_PATCH_FAILED {
+                    budget.record_failure();
+                    repair_pending = false;
+                    budget_logged = false;
+                    log(&format!(
+                        "home: apply failed; retry in {} tick(s)",
+                        budget.wait_ticks()
+                    ));
+                } else if status == HOME_STATUS_APPLIED {
+                    repair_pending = false;
+                    budget_logged = false;
+                }
+            } else {
+                service_home_active_locked(&mut budget, &mut repair_pending, &mut budget_logged);
+            }
+        } else if HOME_APPLIED_INDEX.load(Ordering::Acquire) != usize::MAX {
+            if !budget.allows_write() {
+                if !budget_logged {
+                    budget_logged = true;
+                    log(&format!(
+                        "home: restore retry delayed by repair budget ({} tick(s))",
+                        budget.wait_ticks()
+                    ));
+                }
+                continue;
+            }
+            let status = restore_home_aot_locked();
+            if status == HOME_STATUS_PATCH_FAILED {
+                budget.record_failure();
+                budget_logged = false;
+                log(&format!(
+                    "home: restore failed; retry in {} tick(s)",
+                    budget.wait_ticks()
+                ));
+            } else {
+                repair_pending = false;
+                budget_logged = false;
+            }
+        } else {
+            repair_pending = false;
+            budget_logged = false;
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn service_home_active_locked(
+    budget: &mut HomeRepairBudget,
+    repair_pending: &mut bool,
+    budget_logged: &mut bool,
+) {
+    let idx = HOME_APPLIED_INDEX.load(Ordering::Acquire);
+    if idx == usize::MAX {
+        *repair_pending = false;
+        *budget_logged = false;
+        return;
+    }
+    let Some(sig) = AOT_SIGNATURES.get(idx) else {
+        log("home: applied signature index out of range; clearing stale state");
+        clear_home_applied_state_locked();
+        unlock_home_pages();
         HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
-        log("home: restore failed; patch state kept for retry");
-        HOME_STATUS_PATCH_FAILED
+        return;
+    };
+    let hit = HOME_HIT_ADDR.load(Ordering::Acquire);
+    let stored_base = HOME_APPLIED_BASE.load(Ordering::Acquire);
+    let stored_exec = HOME_APPLIED_EXEC.load(Ordering::Acquire);
+    let stored_len = HOME_APPLIED_EXEC_LEN.load(Ordering::Acquire);
+    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+    if base == 0 || exec == 0 {
+        log("home: libapp.so unmapped while monitored; clearing cached patch state");
+        clear_home_applied_state_locked();
+        clear_home_unsupported_mapping();
+        unlock_home_pages();
+        *repair_pending = false;
+        *budget_logged = false;
+        HOME_STATUS.store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+        return;
+    }
+    if hit == 0
+        || base != stored_base
+        || exec != stored_exec
+        || exec_len != stored_len
+    {
+        log("home: libapp.so mapping changed; rescanning and applying");
+        clear_home_applied_state_locked();
+        clear_home_unsupported_mapping();
+        unlock_home_pages();
+        *repair_pending = false;
+        if !budget.allows_write() {
+            if !*budget_logged {
+                *budget_logged = true;
+                log(&format!(
+                    "home: apply after remap delayed by repair budget ({} tick(s))",
+                    budget.wait_ticks()
+                ));
+            }
+            return;
+        }
+        let status = apply_home_aot_locked();
+        if status == HOME_STATUS_PATCH_FAILED {
+            budget.record_failure();
+            *budget_logged = false;
+            log(&format!(
+                "home: apply after remap failed; retry in {} tick(s)",
+                budget.wait_ticks()
+            ));
+        } else if status == HOME_STATUS_APPLIED {
+            *budget_logged = false;
+        }
+        return;
+    }
+    match probe_signature_outcome(sig, hit, exec, exec_len, &RealBackend) {
+        Ok(ProbeOutcome::Applied) => {
+            *repair_pending = false;
+            *budget_logged = false;
+            HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+        }
+        Ok(ProbeOutcome::Reverted) => {
+            if !*repair_pending {
+                *repair_pending = true;
+                log(&format!(
+                    "home: target instruction reverted while monitored; re-applying {}",
+                    sig.name
+                ));
+            }
+            if !budget.allows_write() {
+                if !*budget_logged {
+                    *budget_logged = true;
+                    log(&format!(
+                        "home: repair budget cooling down for {} tick(s)",
+                        budget.wait_ticks()
+                    ));
+                }
+                return;
+            }
+            AOT_APPLIED[idx].store(false, Ordering::Release);
+            let ok = execute_aot_signature(idx, sig, || {
+                Some((hit as *mut u8, exec, exec_len))
+            });
+            if ok {
+                record_home_applied_locked(idx, hit, base, exec, exec_len);
+                lock_home_pages(sig, hit);
+                set_home_protected_ranges(sig, hit);
+                HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+                budget.record_repair();
+                *repair_pending = false;
+                *budget_logged = false;
+                log(&format!(
+                    "home: patch re-applied & verified ({}) via {}",
+                    sig.patches.len(),
+                    sig.name
+                ));
+            } else {
+                clear_home_applied_state_locked();
+                unlock_home_pages();
+                HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                budget.record_failure();
+                *repair_pending = false;
+                *budget_logged = false;
+                log(&format!(
+                    "home: re-apply failed; retry in {} tick(s)",
+                    budget.wait_ticks()
+                ));
+            }
+        }
+        Ok(outcome) => {
+            let detail = format!("sig={} hit=0x{hit:x} {}", sig.name, outcome.describe());
+            mark_home_failed_closed("mixed/unknown target instruction", Some(&detail));
+            unlock_home_pages();
+        }
+        Err(err) => {
+            let (now_base, now_exec, now_len) = find_module(HOME_APP_LIB);
+            if now_base == 0
+                || now_exec == 0
+                || now_base != base
+                || now_exec != exec
+                || now_len != exec_len
+            {
+                log("home: libapp.so changed during probe; clearing stale state");
+                clear_home_applied_state_locked();
+                clear_home_unsupported_mapping();
+                unlock_home_pages();
+                *repair_pending = false;
+                *budget_logged = false;
+                HOME_STATUS.store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+                return;
+            }
+            let detail = format!(
+                "sig={} hit=0x{hit:x} exec=0x{exec:x} len=0x{exec_len:x} {}",
+                sig.name,
+                err.describe()
+            );
+            mark_home_failed_closed("unreadable target instruction", Some(&detail));
+            unlock_home_pages();
+        }
     }
 }
 
@@ -1168,24 +2813,24 @@ unsafe extern "C" fn on_module_loaded(name: *const c_char, handle: *mut c_void) 
     if name.is_null() || handle.is_null() {
         return;
     }
+    // SAFETY: 调用方保证 `name` 为有效 NUL 结尾 C 字符串。
     let lib_name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
-    if IS_WEATHER_PROCESS.load(Ordering::Acquire) {
-        if lib_name.ends_with(OPENGL_LIB) {
-            hook_engine(handle);
-        }
-        apply_weather_aot();
-    }
-    if IS_HOME_PROCESS.load(Ordering::Acquire) && lib_name.ends_with(HOME_APP_LIB) {
+    if IS_HOME_PROCESS.load(Ordering::Acquire) && library_path_matches(&lib_name, HOME_APP_LIB) {
+        let _guard = lock_home_sync();
         let enabled = if HOME_CONFIG_FROM_JNI.load(Ordering::Acquire) {
             HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire)
         } else {
             reload_home_native_config("on_module_loaded")
         };
         if enabled {
-            log("home: on_module_loaded received for libapp.so; config enabled, applying");
+            log(&format!(
+                "home: on_module_loaded library={lib_name}; config enabled, applying"
+            ));
             apply_home_aot();
         } else {
-            log("home: on_module_loaded received for libapp.so; config disabled");
+            log(&format!(
+                "home: on_module_loaded library={lib_name}; config disabled"
+            ));
             if HOME_APPLIED_INDEX.load(Ordering::Acquire) != usize::MAX {
                 restore_home_aot();
             } else {
@@ -1209,18 +2854,28 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         return HOME_STATUS_NOT_PROCESS;
     }
     IS_HOME_PROCESS.store(true, Ordering::Release);
+    if enabled > 1 {
+        let status = HOME_STATUS.load(Ordering::Acquire) as i32;
+        log(&format!(
+            "home: JNI setHideWorldCirculate invalid value={enabled}; ignored, status={} ({status})",
+            home_status_name(status)
+        ));
+        return status;
+    }
+    let _guard = lock_home_sync();
     HOME_CONFIG_FROM_JNI.store(true, Ordering::Release);
-    if enabled != 0 {
-        if !HOME_HIDE_WORLD_CIRCULATE.swap(true, Ordering::AcqRel) {
-            log("home: setHideWorldCirculate=true");
-        }
+    let desired = enabled != 0;
+    HOME_HIDE_WORLD_CIRCULATE.store(desired, Ordering::Release);
+    let status = if desired {
         apply_home_aot()
     } else {
-        if HOME_HIDE_WORLD_CIRCULATE.swap(false, Ordering::AcqRel) {
-            log("home: setHideWorldCirculate=false");
-        }
         restore_home_aot()
-    }
+    };
+    log(&format!(
+        "home: JNI setHideWorldCirculate={desired} -> status={} ({status})",
+        home_status_name(status)
+    ));
+    status
 }
 
 /// JNI：查询当前桌面补丁真实状态（供 Java 侧有界重试与状态上报）。
@@ -1239,29 +2894,40 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
 #[no_mangle]
 pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<NativeOnModuleLoaded> {
     if entries.is_null() {
+        log("native_init: null entries; ignored");
         return None;
     }
+    // SAFETY: 已检查非空；框架保证 `entries` 在本次调用期间有效。
     let entries = unsafe { &*entries };
     if let Some(hook) = entries.hook_func {
         HOOK.store(hook as *mut c_void, Ordering::Release);
     }
-    if is_process(WEATHER_PROCESS) {
-        IS_WEATHER_PROCESS.store(true, Ordering::Release);
-        log(&format!("native_init called (weather), api version={}", entries.version));
-        // 目标 Rust 库可能已先于本模块加载，这里先尝试一次 AOT 补丁。
-        apply_weather_aot();
-        return Some(on_module_loaded);
+    if let Some(unhook) = entries.unhook_func {
+        UNHOOK.store(unhook as *mut c_void, Ordering::Release);
     }
-    if is_process(HOME_PROCESS) {
-        IS_HOME_PROCESS.store(true, Ordering::Release);
-        log(&format!("native_init called (home), api version={}", entries.version));
-        // 纯原生桌面（无 classes.dex）不会运行 Java 入口：这里直接读取 App 写入的配置文件。
-        // 有 Java 入口时之后仍可通过 JNI 显式覆盖并触发恢复。
-        let enabled = if HOME_CONFIG_FROM_JNI.load(Ordering::Acquire) {
-            HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire)
+    if !is_process(HOME_PROCESS) {
+        let name = process_name().unwrap_or_else(|| "<unreadable>".to_string());
+        log(&format!("native_init: ignored process={name}"));
+        return None;
+    }
+    IS_HOME_PROCESS.store(true, Ordering::Release);
+    log(&format!(
+        "native_init called (home), api version={} hook={} unhook={}",
+        entries.version,
+        entries.hook_func.is_some(),
+        entries.unhook_func.is_some()
+    ));
+    install_madvise_hook();
+    // 纯原生桌面（无 classes.dex）不会运行 Java 入口：这里直接读取 App 写入的配置文件。
+    // 有 Java 入口时之后仍可通过 JNI 显式覆盖并触发恢复。
+    {
+        let _guard = lock_home_sync();
+        let (enabled, source) = if HOME_CONFIG_FROM_JNI.load(Ordering::Acquire) {
+            (HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire), "jni")
         } else {
-            reload_home_native_config("native_init")
+            (reload_home_native_config("native_init"), "native_config")
         };
+        log(&format!("home: native_init config source={source} enabled={enabled}"));
         if enabled {
             let status = apply_home_aot();
             log(&format!(
@@ -1273,9 +2939,10 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
             HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
             log("home: native_init config disabled; no patch attempted");
         }
-        return Some(on_module_loaded);
     }
-    None
+    start_home_config_watcher();
+    start_home_watchdog();
+    Some(on_module_loaded)
 }
 
 #[cfg(test)]
@@ -1389,8 +3056,32 @@ mod tests {
             0
         }
 
-        fn read_u32(&self, addr: usize) -> u32 {
-            unsafe { core::ptr::read_volatile(addr as *const u32) }
+        fn read_u32(&self, addr: usize) -> Option<u32> {
+            let st = self.state.lock().unwrap();
+            if addr < st.region_start || addr >= st.region_end || addr & 3 != 0 {
+                return None;
+            }
+            let end = addr.checked_add(4)?;
+            if end > st.region_end {
+                return None;
+            }
+            let page_start = addr & !(self.page_size - 1);
+            let page_end = page_start.checked_add(self.page_size)?;
+            if end > page_end {
+                return None;
+            }
+            let prot = st.page_prot.get(&page_start).copied().unwrap_or(RX);
+            if prot & PROT_READ == 0 {
+                return None;
+            }
+            drop(st);
+            // SAFETY: 已确认地址落在测试内存区域内且页面可读对齐。
+            Some(unsafe { core::ptr::read_volatile(addr as *const u32) })
+        }
+
+        fn read_byte(&self, addr: usize) -> u8 {
+            // SAFETY: 调用方（扫描器）已确认地址位于可读映射范围内。
+            unsafe { core::ptr::read_volatile(addr as *const u8) }
         }
 
         fn write_u32(&self, addr: usize, value: u32) {
@@ -1404,6 +3095,7 @@ mod tests {
                 );
                 st.write_calls.push((addr, value));
             }
+            // SAFETY: 已确认目标页临时可写，地址在测试内存区域内。
             unsafe { core::ptr::write_volatile(addr as *mut u32, value) };
         }
 
@@ -1417,18 +3109,19 @@ mod tests {
     }
 
     fn write_word(addr: usize, value: u32) {
+        // SAFETY: 仅用于写入测试分配的页对齐内存缓冲区。
         unsafe { core::ptr::write_volatile(addr as *mut u32, value) };
     }
 
     fn read_word(addr: usize) -> u32 {
+        // SAFETY: 仅用于读取测试分配的页对齐内存缓冲区。
         unsafe { core::ptr::read_volatile(addr as *const u32) }
     }
 
-    fn new_local_state() -> (Mutex<()>, [AtomicBool; 4]) {
+    fn new_local_state() -> (Mutex<()>, [AtomicBool; 3]) {
         (
             Mutex::new(()),
             [
-                AtomicBool::new(false),
                 AtomicBool::new(false),
                 AtomicBool::new(false),
                 AtomicBool::new(false),
@@ -1928,7 +3621,7 @@ mod tests {
 
     #[test]
     fn home_signatures_are_registered() {
-        assert_eq!(AOT_SIGNATURES.len(), 4);
+        assert_eq!(AOT_SIGNATURES.len(), 3);
         assert_eq!(AOT_APPLIED.len(), AOT_SIGNATURES.len());
         assert_eq!(
             HOME_AOT_INDICES,
@@ -2093,4 +3786,688 @@ mod tests {
             HomeConfigRead::Missing
         ));
     }
+
+    #[test]
+    fn home_native_config_prioritizes_device_protected_path() {
+        assert_eq!(
+            HOME_DE_CONFIG_PATH,
+            "/data/user_de/0/com.miui.home/files/hyperrefine-native.conf"
+        );
+        assert_eq!(HOME_CONFIG_PATHS.first().copied(), Some(HOME_DE_CONFIG_PATH));
+        assert_eq!(
+            HOME_CONFIG_PATHS
+                .iter()
+                .filter(|path| path.starts_with("/storage/emulated/0/Android/media/"))
+                .count(),
+            1
+        );
+        assert!(!HOME_CONFIG_PATHS.iter().any(|path| path.contains("/data/adb/lspd/")));
+    }
+
+    #[test]
+    fn patch_word_classification_covers_applied_reverted_mixed_unknown() {
+        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        assert_eq!(sig.patches.len(), 2);
+        assert_eq!(
+            classify_patch_words(
+                sig.patches,
+                &[sig.patches[0].replacement, sig.patches[1].replacement]
+            ),
+            PatchWordState::Applied
+        );
+        assert_eq!(
+            classify_patch_words(
+                sig.patches,
+                &[sig.patches[0].expected, sig.patches[1].expected]
+            ),
+            PatchWordState::Reverted
+        );
+        assert_eq!(
+            classify_patch_words(
+                sig.patches,
+                &[sig.patches[0].replacement, sig.patches[1].expected]
+            ),
+            PatchWordState::Mixed
+        );
+        assert_eq!(
+            classify_patch_words(sig.patches, &[sig.patches[0].replacement, 0xdead_beef]),
+            PatchWordState::Unknown
+        );
+        assert_eq!(classify_patch_words(sig.patches, &[]), PatchWordState::Unknown);
+
+        let pad = &AOT_SIGNATURES[HOME_AOT_1036_INDEX];
+        assert_eq!(pad.patches.len(), 1);
+        assert_eq!(
+            classify_patch_words(pad.patches, &[pad.patches[0].expected]),
+            PatchWordState::Reverted
+        );
+        assert_eq!(
+            classify_patch_words(pad.patches, &[pad.patches[0].replacement]),
+            PatchWordState::Applied
+        );
+        assert_eq!(
+            classify_patch_words(pad.patches, &[0xdead_beef]),
+            PatchWordState::Unknown
+        );
+    }
+
+    #[test]
+    fn log_message_is_bounded_and_nul_safe() {
+        assert_eq!(prepare_log_message("a\0b"), "a b");
+        let long = "x".repeat(1000);
+        let bounded = prepare_log_message(&long);
+        assert!(bounded.len() <= LOG_MAX_BYTES);
+        assert!(bounded.ends_with(LOG_TRUNCATED_SUFFIX));
+        let unicode = "中".repeat(300);
+        let bounded = prepare_log_message(&unicode);
+        assert!(bounded.len() <= LOG_MAX_BYTES);
+        assert!(bounded.ends_with(LOG_TRUNCATED_SUFFIX));
+        assert!(bounded.is_char_boundary(bounded.len()));
+    }
+
+    #[test]
+    fn probe_outcome_reports_detailed_failure_reasons() {
+        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        let mem = AlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        write_word(base, sig.patches[0].expected);
+        write_word(base + 4, sig.patches[1].expected);
+        let backend = FakeBackend::new(PAGE, base, 24, vec![]);
+        assert_eq!(
+            probe_signature_outcome(sig, base, base, 24, &backend),
+            Ok(ProbeOutcome::Reverted)
+        );
+        assert!(matches!(
+            probe_signature_outcome(sig, base, base, 4, &backend),
+            Err(ProbeFailure::OutsideExec { .. })
+        ));
+        write_word(base, 0xdead_beef);
+        assert!(matches!(
+            probe_signature_outcome(sig, base, base, 24, &backend),
+            Ok(ProbeOutcome::Unknown {
+                addr,
+                expected: 0xa9bf79fd,
+                replacement: 0x9100c2c0,
+                actual: 0xdead_beef,
+            }) if addr == base
+        ));
+        backend
+            .state
+            .lock()
+            .unwrap()
+            .page_prot
+            .insert(base, PROT_EXEC);
+        assert!(matches!(
+            probe_signature_outcome(sig, base, base, 24, &backend),
+            Err(ProbeFailure::MappingNotReadable { .. })
+        ));
+    }
+
+    #[test]
+    fn probe_signature_state_is_read_only_and_rejects_unsafe_reads() {
+        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        let mem = AlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        write_word(base, sig.patches[0].expected);
+        write_word(base + 4, sig.patches[1].expected);
+        let backend = FakeBackend::new(PAGE, base, 24, vec![]);
+
+        assert_eq!(
+            probe_signature_state(sig, base, base, 24, &backend),
+            Some(PatchWordState::Reverted)
+        );
+        backend.with_state(|st| {
+            assert!(st.mprotect_calls.is_empty());
+            assert!(st.write_calls.is_empty());
+            assert!(st.flush_calls.is_empty());
+        });
+
+        write_word(base, sig.patches[0].replacement);
+        write_word(base + 4, sig.patches[1].replacement);
+        assert_eq!(
+            probe_signature_state(sig, base, base, 24, &backend),
+            Some(PatchWordState::Applied)
+        );
+
+        write_word(base + 4, sig.patches[1].expected);
+        assert_eq!(
+            probe_signature_state(sig, base, base, 24, &backend),
+            Some(PatchWordState::Mixed)
+        );
+
+        write_word(base, 0xdead_beef);
+        assert_eq!(
+            probe_signature_state(sig, base, base, 24, &backend),
+            Some(PatchWordState::Unknown)
+        );
+
+        assert_eq!(probe_signature_state(sig, base, base, 4, &backend), None);
+        assert_eq!(
+            probe_signature_state(sig, base + PAGE, base, PAGE * 2, &backend),
+            None
+        );
+
+        backend
+            .state
+            .lock()
+            .unwrap()
+            .page_prot
+            .insert(base, PROT_EXEC);
+        assert_eq!(probe_signature_state(sig, base, base, 24, &backend), None);
+        backend.with_state(|st| {
+            assert!(st.write_calls.is_empty());
+            assert!(st.flush_calls.is_empty());
+        });
+    }
+
+    #[test]
+    fn home_repair_budget_backs_off_failures_and_throttles_bursts() {
+        assert_eq!(home_repair_backoff_ticks(0), 0);
+        assert_eq!(home_repair_backoff_ticks(1), 2);
+        assert_eq!(home_repair_backoff_ticks(2), 4);
+        assert_eq!(home_repair_backoff_ticks(3), 8);
+        assert_eq!(home_repair_backoff_ticks(6), 60);
+        assert_eq!(home_repair_backoff_ticks(10), 60);
+
+        let mut burst = HomeRepairBudget::new();
+        assert!(burst.allows_write());
+        burst.advance_tick();
+        burst.record_repair();
+        assert_eq!(burst.repairs(), 1);
+        assert!(!burst.allows_write());
+        burst.advance_tick();
+        assert!(burst.allows_write());
+        burst.record_repair();
+        burst.advance_tick();
+        burst.record_repair();
+        assert_eq!(burst.repairs(), 3);
+        assert!(!burst.allows_write());
+        assert_eq!(burst.wait_ticks(), HOME_REPAIR_COOLDOWN_TICKS);
+        for _ in 0..HOME_REPAIR_COOLDOWN_TICKS {
+            burst.advance_tick();
+        }
+        assert!(burst.allows_write());
+
+        let mut failures = HomeRepairBudget::new();
+        failures.advance_tick();
+        failures.record_failure();
+        assert_eq!(failures.failures(), 1);
+        assert_eq!(failures.wait_ticks(), 2);
+        assert!(!failures.allows_write());
+        failures.advance_tick();
+        assert!(!failures.allows_write());
+        failures.advance_tick();
+        assert!(failures.allows_write());
+        failures.record_failure();
+        assert_eq!(failures.failures(), 2);
+        assert_eq!(failures.wait_ticks(), 4);
+        for _ in 0..HOME_REPAIR_STABLE_TICKS {
+            failures.advance_tick();
+        }
+        assert_eq!(failures.failures(), 0);
+        assert!(failures.allows_write());
+    }
+    static GLOBAL_STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
+    static MADVISE_TEST_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    static SCAN_A_BYTES: &[u8] = &[0x78, 0x56, 0x34, 0x12];
+    static SCAN_A_MASK: &[u8] = &[0xff, 0xff, 0xff, 0xff];
+    static SCAN_WILDCARD_MASK: &[u8] = &[0xff, 0xff, 0xff, 0x00];
+    static SCAN_A_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x1234_5678,
+        replacement: 0x0000_0001,
+    }];
+    static SCAN_B_BYTES: &[u8] = &[0x21, 0x43, 0x65, 0x87];
+    static SCAN_B_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x8765_4321,
+        replacement: 0x0000_0002,
+    }];
+    static SCAN_BYTES3: &[u8] = &[1, 2, 3];
+    static SCAN_MASK3: &[u8] = &[0xff, 0xff, 0xff];
+    static SCAN_EMPTY_PATCHES: &[AotPatch] = &[];
+    static SCAN_SAME_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x1234_5678,
+        replacement: 0x1234_5678,
+    }];
+    static SCAN_UNALIGNED_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 1,
+        expected: 0x1234_5678,
+        replacement: 0x0000_0001,
+    }];
+    static SCAN_OOB_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 4,
+        expected: 0x1234_5678,
+        replacement: 0x0000_0001,
+    }];
+    static SCAN_OVERLAP_BYTES: &[u8] = &[1, 2, 3, 4, 5, 6, 7, 8];
+    static SCAN_OVERLAP_MASK: &[u8] = &[0xff; 8];
+    static SCAN_OVERLAP_PATCHES: &[AotPatch] = &[
+        AotPatch {
+            offset: 0,
+            expected: 0x0403_0201,
+            replacement: 0x0000_0001,
+        },
+        AotPatch {
+            offset: 0,
+            expected: 0x0403_0201,
+            replacement: 0x0000_0002,
+        },
+    ];
+
+    fn test_sig(
+        bytes: &'static [u8],
+        mask: &'static [u8],
+        patches: &'static [AotPatch],
+    ) -> AotSignature {
+        AotSignature {
+            name: "test-signature",
+            module: HOME_APP_LIB,
+            bytes,
+            mask,
+            patches,
+        }
+    }
+
+    unsafe extern "C" fn fake_madvise(
+        _addr: *mut c_void,
+        _len: usize,
+        _advice: c_int,
+    ) -> c_int {
+        MADVISE_TEST_CALLS.fetch_add(1, Ordering::SeqCst);
+        77
+    }
+
+    fn temp_config_path(tag: &str) -> std::path::PathBuf {
+        let unique = format!(
+            "hyperrefine-native-{}-{}-{}.conf",
+            tag,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("test-tmp");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(unique)
+    }
+
+    #[test]
+    fn validate_signature_rejects_invalid_definitions() {
+        assert_eq!(
+            validate_signature(&test_sig(SCAN_A_BYTES, SCAN_A_MASK, SCAN_A_PATCHES)),
+            Ok(())
+        );
+        assert_eq!(
+            validate_signature(&test_sig(&[], &[], SCAN_A_PATCHES)),
+            Err("empty signature bytes")
+        );
+        let wrong_module = AotSignature {
+            name: "wrong-module",
+            module: "libother.so",
+            bytes: SCAN_A_BYTES,
+            mask: SCAN_A_MASK,
+            patches: SCAN_A_PATCHES,
+        };
+        assert_eq!(
+            validate_signature(&wrong_module),
+            Err("signature module mismatch")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(SCAN_BYTES3, SCAN_MASK3, SCAN_A_PATCHES)),
+            Err("signature length not 4-byte aligned")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(SCAN_A_BYTES, SCAN_MASK3, SCAN_A_PATCHES)),
+            Err("signature mask length mismatch")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(SCAN_A_BYTES, SCAN_A_MASK, SCAN_EMPTY_PATCHES)),
+            Err("empty patch set")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(SCAN_A_BYTES, SCAN_A_MASK, SCAN_SAME_PATCHES)),
+            Err("patch replacement equals expected")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_UNALIGNED_PATCHES
+            )),
+            Err("unaligned patch offset")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(SCAN_A_BYTES, SCAN_A_MASK, SCAN_OOB_PATCHES)),
+            Err("patch offset outside signature")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_OVERLAP_BYTES,
+                SCAN_OVERLAP_MASK,
+                SCAN_OVERLAP_PATCHES
+            )),
+            Err("overlapping patches")
+        );
+        for sig in AOT_SIGNATURES {
+            assert_eq!(validate_signature(sig), Ok(()), "sig={}", sig.name);
+        }
+    }
+
+    #[test]
+    fn signature_scanner_enforces_mask_uniqueness_and_conflicts() {
+        let mem = AlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let backend = FakeBackend::new(PAGE, base, 128, vec![]);
+        let sig_a = test_sig(SCAN_A_BYTES, SCAN_A_MASK, SCAN_A_PATCHES);
+        let sig_wild = test_sig(SCAN_A_BYTES, SCAN_WILDCARD_MASK, SCAN_A_PATCHES);
+
+        assert_eq!(
+            scan_signature_with(&sig_a, base, 128, &backend),
+            ScanOutcome::NotFound
+        );
+        write_word(base, 0xab34_5678);
+        assert_eq!(
+            scan_signature_with(&sig_a, base, 128, &backend),
+            ScanOutcome::NotFound
+        );
+        assert_eq!(
+            scan_signature_with(&sig_wild, base, 128, &backend),
+            ScanOutcome::Found(base)
+        );
+        write_word(base, 0x1234_5678);
+        assert_eq!(
+            scan_signature_with(&sig_a, base, 128, &backend),
+            ScanOutcome::Found(base)
+        );
+        write_word(base + 32, 0x1234_5678);
+        assert_eq!(
+            scan_signature_with(&sig_a, base, 128, &backend),
+            ScanOutcome::Multiple {
+                first: base,
+                second: base + 32
+            }
+        );
+
+        let mem2 = AlignedMemory::new();
+        let base2 = mem2.0.as_ptr() as usize;
+        let backend2 = FakeBackend::new(PAGE, base2, 128, vec![]);
+        write_word(base2, 0x1234_5678);
+        write_word(base2 + 4, 0x8765_4321);
+        let sig_b = test_sig(SCAN_B_BYTES, SCAN_A_MASK, SCAN_B_PATCHES);
+        let sigs = [sig_a, sig_b];
+        assert_eq!(
+            select_unique_signature(&[0, 1], &sigs, base2, 128, &backend2),
+            SignatureChoice::Conflict
+        );
+        backend2.with_state(|st| {
+            assert!(st.mprotect_calls.is_empty());
+            assert!(st.write_calls.is_empty());
+            assert!(st.logs.iter().any(|l| l.contains("conflict")));
+        });
+
+        let mem3 = AlignedMemory::new();
+        let base3 = mem3.0.as_ptr() as usize;
+        let backend3 = FakeBackend::new(PAGE, base3, 128, vec![]);
+        assert_eq!(
+            select_unique_signature(&[0, 1], &sigs, base3, 128, &backend3),
+            SignatureChoice::None
+        );
+        backend3.with_state(|st| {
+            assert!(st.mprotect_calls.is_empty());
+            assert!(st.write_calls.is_empty());
+        });
+        write_word(base3 + 4, 0x8765_4321);
+        assert_eq!(
+            select_unique_signature(&[0, 1], &sigs, base3, 128, &backend3),
+            SignatureChoice::One {
+                idx: 1,
+                hit: base3 + 4
+            }
+        );
+    }
+
+    #[test]
+    fn library_matching_requires_exact_basename() {
+        assert!(library_path_matches("/data/app/lib/arm64/libapp.so", "libapp.so"));
+        assert!(library_path_matches("libapp.so", "libapp.so"));
+        assert!(!library_path_matches("/data/app/notlibapp.so", "libapp.so"));
+        assert!(!library_path_matches("/data/app/libapp.so.bak", "libapp.so"));
+        assert!(!library_path_matches("/data/app/libapp.sox", "libapp.so"));
+        assert!(library_name_matches(b"libapp.so", b"libapp.so"));
+        assert!(library_name_matches(b"/system/lib64/libapp.so", b"libapp.so"));
+        assert!(!library_name_matches(b"fakelibapp.so", b"libapp.so"));
+    }
+
+    #[test]
+    fn home_native_config_reader_rejects_oversize_non_utf8_and_no_fallback_after_first_open() {
+        let oversized = temp_config_path("oversize");
+        std::fs::write(&oversized, vec![b'a'; HOME_CONFIG_MAX_BYTES + 1]).unwrap();
+        let oversized_str = oversized.to_string_lossy().into_owned();
+        match read_home_native_config(&[oversized_str.as_str()]) {
+            HomeConfigRead::Invalid(found, reason) => {
+                assert_eq!(found, oversized_str);
+                assert!(reason.contains("exceeds"), "reason={reason}");
+            }
+            _ => panic!("expected oversized config to be invalid"),
+        }
+        let _ = std::fs::remove_file(&oversized);
+
+        let non_utf8 = temp_config_path("non-utf8");
+        std::fs::write(&non_utf8, [0xffu8, 0xfe, 0xfd]).unwrap();
+        let non_utf8_str = non_utf8.to_string_lossy().into_owned();
+        match read_home_native_config(&[non_utf8_str.as_str()]) {
+            HomeConfigRead::Invalid(found, reason) => {
+                assert_eq!(found, non_utf8_str);
+                assert_eq!(reason, "invalid utf-8");
+            }
+            _ => panic!("expected non-utf8 config to be invalid"),
+        }
+
+        let valid = temp_config_path("fallback-valid");
+        std::fs::write(&valid, "home_hide_recents_world_circulate=1\n").unwrap();
+        let valid_str = valid.to_string_lossy().into_owned();
+        match read_home_native_config(&[non_utf8_str.as_str(), valid_str.as_str()]) {
+            HomeConfigRead::Invalid(found, reason) => {
+                assert_eq!(found, non_utf8_str);
+                assert_eq!(reason, "invalid utf-8");
+            }
+            _ => panic!("first opened file must decide and never merge/fallback"),
+        }
+        let _ = std::fs::remove_file(&non_utf8);
+
+        let missing_key = temp_config_path("missing-key");
+        std::fs::write(&missing_key, "other_key=1\n").unwrap();
+        let missing_key_str = missing_key.to_string_lossy().into_owned();
+        match read_home_native_config(&[missing_key_str.as_str()]) {
+            HomeConfigRead::Invalid(found, reason) => {
+                assert_eq!(found, missing_key_str);
+                assert_eq!(reason, "key missing");
+            }
+            _ => panic!("missing key must be invalid"),
+        }
+        let _ = std::fs::remove_file(&missing_key);
+
+        let duplicate = temp_config_path("duplicate");
+        std::fs::write(
+            &duplicate,
+            "home_hide_recents_world_circulate=1\nhome_hide_recents_world_circulate=0\n",
+        )
+        .unwrap();
+        let duplicate_str = duplicate.to_string_lossy().into_owned();
+        match read_home_native_config(&[duplicate_str.as_str()]) {
+            HomeConfigRead::Invalid(found, reason) => {
+                assert_eq!(found, duplicate_str);
+                assert_eq!(reason, "duplicate key");
+            }
+            _ => panic!("duplicate key must be invalid"),
+        }
+        let _ = std::fs::remove_file(&duplicate);
+        let _ = std::fs::remove_file(&valid);
+    }
+
+    #[test]
+    fn restore_disposition_covers_all_states() {
+        assert_eq!(
+            restore_disposition(Some(PatchWordState::Applied), false),
+            RestoreDisposition::Restore
+        );
+        assert_eq!(
+            restore_disposition(Some(PatchWordState::Applied), true),
+            RestoreDisposition::ClearDisabled
+        );
+        assert_eq!(
+            restore_disposition(Some(PatchWordState::Reverted), false),
+            RestoreDisposition::ClearDisabled
+        );
+        assert_eq!(
+            restore_disposition(Some(PatchWordState::Mixed), false),
+            RestoreDisposition::RefuseFailClosed
+        );
+        assert_eq!(
+            restore_disposition(Some(PatchWordState::Unknown), false),
+            RestoreDisposition::RefuseFailClosed
+        );
+        assert_eq!(
+            restore_disposition(None, true),
+            RestoreDisposition::ClearDisabled
+        );
+        assert_eq!(
+            restore_disposition(None, false),
+            RestoreDisposition::RefuseFailClosed
+        );
+    }
+
+    #[test]
+    fn fail_closed_latch_blocks_restore_and_clears_protected_ranges() {
+        let _guard = GLOBAL_STATE_TEST_LOCK.lock().unwrap();
+        HOME_FAILED_CLOSED.store(false, Ordering::Release);
+        HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+        replace_protected_ranges(vec![ProtectedRange {
+            start: 0x1000,
+            end: 0x2000,
+        }]);
+        mark_home_failed_closed("test mixed target instruction", None);
+        assert!(HOME_FAILED_CLOSED.load(Ordering::Acquire));
+        assert_eq!(
+            HOME_STATUS.load(Ordering::Acquire) as i32,
+            HOME_STATUS_PATCH_FAILED
+        );
+        let ranges = HOME_PROTECTED_RANGES.lock().unwrap();
+        assert!(ranges.is_empty());
+        drop(ranges);
+        assert_eq!(restore_home_aot_locked(), HOME_STATUS_PATCH_FAILED);
+        assert_eq!(
+            HOME_STATUS.load(Ordering::Acquire) as i32,
+            HOME_STATUS_PATCH_FAILED
+        );
+        HOME_FAILED_CLOSED.store(false, Ordering::Release);
+        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+    }
+
+    #[test]
+    fn unsupported_identity_helpers_match_only_exact_triple() {
+        let _guard = GLOBAL_STATE_TEST_LOCK.lock().unwrap();
+        clear_home_unsupported_mapping();
+        assert!(!home_unsupported_matches(0x1000, 0x2000, 0x3000));
+        set_home_unsupported_mapping(0x1000, 0x2000, 0x3000);
+        assert!(home_unsupported_matches(0x1000, 0x2000, 0x3000));
+        assert!(!home_unsupported_matches(0x1001, 0x2000, 0x3000));
+        assert!(!home_unsupported_matches(0x1000, 0x2001, 0x3000));
+        assert!(!home_unsupported_matches(0x1000, 0x2000, 0x3001));
+        clear_home_unsupported_mapping();
+        assert!(!home_unsupported_matches(0x1000, 0x2000, 0x3000));
+    }
+
+    #[test]
+    fn madvise_interception_only_swallows_overlapping_dontneed() {
+        let _guard = GLOBAL_STATE_TEST_LOCK.lock().unwrap();
+        clear_protected_ranges();
+        MADVISE_TEST_CALLS.store(0, Ordering::SeqCst);
+        MADVISE_ORIGINAL.store(core::ptr::null_mut(), Ordering::Release);
+        // SAFETY: 仅调用纯检查函数，原函数为空时直接返回 -1。
+        assert_eq!(
+            unsafe { hook_madvise(0x4000 as *mut c_void, 0x100, MADV_DONTNEED) },
+            -1
+        );
+
+        MADVISE_ORIGINAL.store(fake_madvise as *mut c_void, Ordering::Release);
+        let ranges = build_protected_ranges(&AOT_SIGNATURES[HOME_AOT_INDEX], 0x4000, 4096);
+        assert_eq!(
+            ranges,
+            vec![ProtectedRange {
+                start: 0x4000,
+                end: 0x5000
+            }]
+        );
+        let pad_ranges =
+            build_protected_ranges(&AOT_SIGNATURES[HOME_AOT_1036_INDEX], 0x1ffc, 4096);
+        assert_eq!(
+            pad_ranges,
+            vec![ProtectedRange {
+                start: 0x2000,
+                end: 0x3000
+            }]
+        );
+        replace_protected_ranges(ranges);
+
+        // SAFETY: 使用测试伪造的 ABI 兼容原函数指针；参数边界由被测函数检查。
+        assert_eq!(
+            unsafe { hook_madvise(0x4800 as *mut c_void, 0x100, MADV_DONTNEED) },
+            0
+        );
+        assert_eq!(MADVISE_TEST_CALLS.load(Ordering::SeqCst), 0);
+        // SAFETY: 同上，测试部分重叠区间。
+        assert_eq!(
+            unsafe { hook_madvise(0x3f00 as *mut c_void, 0x200, MADV_DONTNEED) },
+            0
+        );
+        assert_eq!(MADVISE_TEST_CALLS.load(Ordering::SeqCst), 0);
+        // SAFETY: 同上，不重叠调用必须转发原函数。
+        assert_eq!(
+            unsafe { hook_madvise(0x5000 as *mut c_void, 0x100, MADV_DONTNEED) },
+            77
+        );
+        assert_eq!(MADVISE_TEST_CALLS.load(Ordering::SeqCst), 1);
+        // SAFETY: 非 MADV_DONTNEED 不得拦截。
+        assert_eq!(
+            unsafe { hook_madvise(0x4800 as *mut c_void, 0x100, 3) },
+            77
+        );
+        assert_eq!(MADVISE_TEST_CALLS.load(Ordering::SeqCst), 2);
+        // SAFETY: NULL / 零长度 / 溢出参数必须原样转发。
+        assert_eq!(
+            unsafe { hook_madvise(core::ptr::null_mut(), 0x100, MADV_DONTNEED) },
+            77
+        );
+        assert_eq!(
+            unsafe { hook_madvise(0x4800 as *mut c_void, 0, MADV_DONTNEED) },
+            77
+        );
+        assert_eq!(
+            unsafe { hook_madvise(usize::MAX as *mut c_void, 8, MADV_DONTNEED) },
+            77
+        );
+        assert_eq!(MADVISE_TEST_CALLS.load(Ordering::SeqCst), 5);
+        clear_protected_ranges();
+        // SAFETY: 清空受保护区间后重叠地址也应转发。
+        assert_eq!(
+            unsafe { hook_madvise(0x4800 as *mut c_void, 0x100, MADV_DONTNEED) },
+            77
+        );
+        assert_eq!(MADVISE_TEST_CALLS.load(Ordering::SeqCst), 6);
+        MADVISE_ORIGINAL.store(core::ptr::null_mut(), Ordering::Release);
+    }
+
+    #[test]
+    fn native_init_rejects_null_entries_without_panicking() {
+        assert!(native_init(core::ptr::null()).is_none());
+    }
+
 }

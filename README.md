@@ -7,7 +7,7 @@
 
 ### 基于 Miuix 的 LSPosed 模块
 
-**开发先读：[开发文档索引](AGENTS.md)** | [工程结构与规范](docs/STRUCTURE.md) | [接口文档](docs/API.md) | [原生 Hook 指南](docs/NATIVE_HOOK.md) | [二次开发指南](docs/CUSTOMIZE.md) | [模块开发工作流](docs/WORKFLOW.md) | [更新日志](changelog.md) | [Telegram 群组](https://t.me/HyperRefine)
+**开发先读：[开发文档索引](AGENTS.md)** | [工程结构与规范](docs/STRUCTURE.md) | [接口文档](docs/API.md) | [原生 Hook 指南](docs/NATIVE_HOOK.md) | [NativeHook 实现规范](docs/NATIVE_HOOK_SPEC.md) | [二次开发指南](docs/CUSTOMIZE.md) | [模块开发工作流](docs/WORKFLOW.md) | [更新日志](changelog.md) | [Telegram 群组](https://t.me/HyperRefine)
 
 > **文档定位**：本文只负责安装、构建、发布、CI 与签名。开发任务路由从 [`AGENTS.md`](AGENTS.md) 开始；接口、仓库地图、合规分别见 API / STRUCTURE / WORKFLOW。
 

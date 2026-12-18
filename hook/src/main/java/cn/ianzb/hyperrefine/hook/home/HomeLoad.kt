@@ -83,6 +83,7 @@ private object HomeWorldCirculateRuntime {
         retryAttempt = 0
         lastStatus = null
         HookStatusReporter.markEvaluated(key)
+        HookHelper.log("HomeWorldCirculate: apply requested trigger=$trigger")
         if (!NativeHookHelper.load(HomeWorldCirculateHook().spec())) {
             HookHelper.log("HomeWorldCirculate: native library failed to load ($trigger)")
             publish(false)

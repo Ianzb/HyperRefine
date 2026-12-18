@@ -11,8 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.experimental.packageinstaller.InstallerExperiment
-import cn.ianzb.hyperrefine.hook.weather.WeatherKeys
-import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
 import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
@@ -31,16 +29,10 @@ class ExperimentalActivity : BaseSubPageActivity() {
 
     override val titleRes: Int = R.string.section_experimental
 
-    override val topBarActions: @Composable () -> Unit = ExperimentalActions
-
     @Composable
     override fun SubPageContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
         ExperimentalContent(isBlurEnabled, contentPadding)
     }
-}
-
-internal val ExperimentalActions: @Composable () -> Unit = {
-    QuickActionsAction(listOf(WeatherKeys.TARGET_PACKAGE))
 }
 
 @Composable
@@ -51,12 +43,6 @@ internal fun ExperimentalContent(isBlurEnabled: Boolean, contentPadding: Padding
     val sections = listOf(
         HookSection(
             specs = listOf(featureSpec(KEY_ASSISTANT)),
-        ),
-        HookSection(
-            titleRes = R.string.section_weather,
-            specs = listOf(
-                featureSpec(KEY_WEATHER),
-            ),
         ),
     )
     val listState = rememberLazyListState()
@@ -87,7 +73,6 @@ internal fun ExperimentalContent(isBlurEnabled: Boolean, contentPadding: Padding
                             onArrowClick = {
                                 when (spec.key) {
                                     KEY_ASSISTANT -> openAppSubPage(context, openInHost, AppSubPage.Assistant, null)
-                                    KEY_WEATHER -> openAppSubPage(context, openInHost, AppSubPage.Weather, null)
                                 }
                             },
                         )

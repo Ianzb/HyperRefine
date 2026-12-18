@@ -19,7 +19,6 @@ import cn.ianzb.hyperrefine.hook.systemserver.SystemServerLoad
 import cn.ianzb.hyperrefine.hook.systemui.SystemUiLoad
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeLoad
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistLoad
-import cn.ianzb.hyperrefine.hook.weather.WeatherLoad
 
 /**
  * 目标 Load 注册表。
@@ -45,7 +44,6 @@ object HookEntryRegistry {
         XiaomiMirrorLoad(),
         MiSoundLoad(),
         MiuixAppLoad(),
-        WeatherLoad(),
         PasskeyLoad(),
         BrowserLoad(),
         PhraseLoad(),

@@ -13,7 +13,7 @@ HyperRefine 是基于 MiuixGuiTemplate 的 LSPosed 模块（libxposed API 102 + 
 | 新增配置项 / 改功能页 UI | [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §5.2–5.3 + [`docs/API.md`](docs/API.md) §3、§5 | `API.md` §5.7（可见性谓词） | `WORKFLOW` |
 | 新增 / 调整二级页 | [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §5.3 + [`docs/API.md`](docs/API.md) §6 | 父页 `HookSubPage` 登记处 | `NATIVE_HOOK` |
 | DexKit / 混淆成员定位 | [`docs/API.md`](docs/API.md) §2 | `STRUCTURE.md` §7.2 搜索对照 | `CUSTOMIZE` |
-| Rust 原生 Hook | [`docs/NATIVE_HOOK.md`](docs/NATIVE_HOOK.md) | `API.md` §1（共享 Hook 封装） | 通用接入章节 |
+| Rust 原生 Hook | [`docs/NATIVE_HOOK_SPEC.md`](docs/NATIVE_HOOK_SPEC.md)（行为规范）+ [`docs/NATIVE_HOOK.md`](docs/NATIVE_HOOK.md)（契约 / 构建 / 接入） | `API.md` §1（共享 Hook 封装） | 通用接入章节 |
 | 包名 / 图标 / 链接 / 模块元数据 | [`docs/CUSTOMIZE.md`](docs/CUSTOMIZE.md) §0–5 | `WORKFLOW.md` §6（公开仓库隐私） | `API.md` 全文 |
 | 真机 adb / 逆向产物 / 第三方复用 | [`docs/WORKFLOW.md`](docs/WORKFLOW.md) | `STRUCTURE.md` §1.2（上下文边界） | `CUSTOMIZE` |
 | 某个具体功能的实现或验证 | [`docs/features/README.md`](docs/features/README.md) 选一篇 | 对应代码文件 | 其他功能档案 |
@@ -31,6 +31,7 @@ HyperRefine 是基于 MiuixGuiTemplate 的 LSPosed 模块（libxposed API 102 + 
 | [`docs/WORKFLOW.md`](docs/WORKFLOW.md) | 真机 adb 授权、逆向产物、公开仓库隐私、第三方许可证 | Hook 怎么写、UI 怎么接 |
 | [`docs/CUSTOMIZE.md`](docs/CUSTOMIZE.md) | 二次开发的标识 / 图标 / 链接 / 元数据清单 | 通用 Hook 教程、配置组件 API |
 | [`docs/NATIVE_HOOK.md`](docs/NATIVE_HOOK.md) | Rust NativeHook 的契约、构建、加载与排查 | JavaHook 接入、UI、合规全文 |
+| [`docs/NATIVE_HOOK_SPEC.md`](docs/NATIVE_HOOK_SPEC.md) | 所有 NativeHook 的强制行为规范、安全红线、验收门槛 | 契约签名、构建命令、Kotlin 接入教程 |
 | [`docs/features/`](docs/features/README.md) | 单个功能的行为、实现位置、验证记录 | 跨功能规范、发布说明 |
 | [`README.md`](README.md) | 安装、构建、发布、CI、签名、第三方库 | 开发教程、接口契约 |
 | [`changelog.md`](changelog.md) | 各版本用户可见变更 | 设计说明、迁移指南 |
@@ -39,7 +40,7 @@ HyperRefine 是基于 MiuixGuiTemplate 的 LSPosed 模块（libxposed API 102 + 
 
 1. **第一次改一个普通功能**：本页 → `STRUCTURE.md` §1–4 定位文件 → `API.md` §7.1 照链路接线 → 对应 `docs/features/` 档案。
 2. **只改标题 / 默认值 / 显隐**：`STRUCTURE.md` §5.2 → `API.md` §3、§5；不要重读 Hook 章节。
-3. **复刻其他模块 / 实现指定应用**：`WORKFLOW.md` §1 → `API.md` §2、§7；需要原生时再开 `NATIVE_HOOK.md`。
+3. **复刻其他模块 / 实现指定应用**：`WORKFLOW.md` §1 → `API.md` §2、§7；需要原生时再开 `NATIVE_HOOK_SPEC.md` 与 `NATIVE_HOOK.md`。
 4. **发版**：`README.md`「构建」→ `changelog.md` 未发布段 → `README.md`「发布与 CI」。
 
 ## 硬约束（细节见 STRUCTURE / API / WORKFLOW）
@@ -48,6 +49,7 @@ HyperRefine 是基于 MiuixGuiTemplate 的 LSPosed 模块（libxposed API 102 + 
 - **作用域三处同步**：`scope.list` + `BaseLoad.targetPackages`；原生库名写入 `native_init.list`。
 - **可见性**：依赖 / 设备不满足时灰显，不隐藏；显隐动画统一用 `MiuixExpandSpec`。
 - **视觉类 Hook**：优先改官方状态谓词与渲染入口，禁止自建悬浮窗 / `RenderEffect` / 输入注入；解析失败必须 fail-closed。
+- **NativeHook 红线**：新增 / 修改原生库必须遵守 [`docs/NATIVE_HOOK_SPEC.md`](docs/NATIVE_HOOK_SPEC.md)：先验证后写入、未知即停写、事务写入、有预算看护、默认关闭。
 - **合规**：任何 adb 操作逐次取得用户同意；逆向产物永不提交；第三方代码先查许可证并保留声明。
 - **构建**：JDK 25；命令与产物见 [`README.md`](README.md)「构建」；只做文档任务时不构建。
 

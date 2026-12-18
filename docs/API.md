@@ -196,7 +196,7 @@ class PackageTarget(
 
 ### 1.10 原生 Hook 封装
 
-包名：`cn.ianzb.hyperrefine.hook.nativehook`。与 [1.1 `HookHelper`](#11-hookhelper) 对称，负责把原生库「声明 / 加载 / 开关 / 状态」接进模板链路；真正的 hook 由原生库导出的 `native_init` 完成。完整原理与工作流见 [原生 Hook 指南](NATIVE_HOOK.md)。
+包名：`cn.ianzb.hyperrefine.hook.nativehook`。与 [1.1 `HookHelper`](#11-hookhelper) 对称，负责把原生库「声明 / 加载 / 开关 / 状态」接进模板链路；真正的 hook 由原生库导出的 `native_init` 完成。完整原理与工作流见 [原生 Hook 指南](NATIVE_HOOK.md)，行为与安全红线见 [NativeHook 实现规范](NATIVE_HOOK_SPEC.md)。
 
 ```kotlin
 data class NativeLibrarySpec(
@@ -240,7 +240,7 @@ class MyLoad : BaseLoad() {
 }
 ```
 
-原生侧入口契约（Rust，导出 C ABI）见 `hook/src/main/rust/nativehook/src/lib.rs`；`.so` 文件名需写入 `META-INF/xposed/native_init.list`；用 `cargo-ndk` 构建，Gradle 不参与 Rust 编译。完整流程见 [原生 Hook 指南](NATIVE_HOOK.md)。
+原生侧入口契约（Rust，导出 C ABI）见 `hook/src/main/rust/nativehook/src/lib.rs`；`.so` 文件名需写入 `META-INF/xposed/native_init.list`；用 `cargo-ndk` 构建，Gradle 不参与 Rust 编译。完整流程见 [原生 Hook 指南](NATIVE_HOOK.md)，行为与安全红线见 [NativeHook 实现规范](NATIVE_HOOK_SPEC.md)。
 
 ### 1.11 版本筛选（`HookVersionGate`）
 

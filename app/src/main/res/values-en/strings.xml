@@ -287,7 +287,7 @@
     <string name="top_bar_advanced_notes">Notes</string>
     <string name="top_bar_advanced_notes_summary">Remove the duplicate gradient scrim from the Notes filter bar</string>
     <string name="top_bar_advanced_sound_recorder">Recorder</string>
-    <string name="top_bar_advanced_sound_recorder_summary">Remove duplicate gradient scrims from the Recorder list and playback category bars, and extend the playback transcript behind the mark bar</string>
+    <string name="top_bar_advanced_sound_recorder_summary">Remove duplicate gradient scrims, extend the playback transcript behind the mark bar, and enable advanced material for the tip banner</string>
  <string name="top_bar_advanced_calculator">Calculator</string>
  <string name="top_bar_advanced_calculator_summary">Adapt the Calculator top bar and restore top spacing</string>
  <string name="top_bar_advanced_file_explorer">File Manager</string>

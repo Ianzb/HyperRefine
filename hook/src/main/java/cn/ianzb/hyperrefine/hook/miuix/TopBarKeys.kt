@@ -24,7 +24,7 @@ object TopBarKeys {
     /** 笔记专属适配：屏蔽笔记「筛选 / 分类标签」栏内置的重复渐变遮罩。 */
     const val ADVANCED_NOTES = "top_bar_gradient_advanced_notes"
 
-    /** 录音机专属适配：屏蔽分类栏重复遮罩，并优化播放页标记栏布局。 */
+    /** 录音机专属适配：屏蔽分类栏重复遮罩，优化播放页标记栏布局与提示横幅材质。 */
     const val ADVANCED_SOUND_RECORDER = "top_bar_gradient_advanced_sound_recorder"
 
     /** 计算器专属适配：新版 MIUIX 遮罩特征 + 各页滚动区间距。 */

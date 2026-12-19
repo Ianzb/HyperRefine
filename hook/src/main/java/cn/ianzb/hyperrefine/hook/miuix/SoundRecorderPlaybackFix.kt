@@ -8,7 +8,8 @@ import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
 
 /**
- * 录音机播放详情页：保留标记按钮原位，移除标记栏整行底色，让转写区域延伸到进度条上方。
+ * 录音机播放详情页：保留标记按钮原位，移除标记栏整行底色，让转写区域延伸到进度条上方，
+ * 并为提示横幅启用 MIUIX 高级材质。
  */
 class SoundRecorderPlaybackFix : BaseHook() {
 
@@ -26,13 +27,18 @@ class SoundRecorderPlaybackFix : BaseHook() {
             }.getOrNull() ?: return@hookAfter
             apply(root)
         }
-        HookHelper.log("$tag: installed playback layout fix")
+        HookHelper.log("$tag: installed playback layout and banner material fix")
     }
 
     private fun enabled(): Boolean =
         HookPrefs.getBoolean(TopBarKeys.KEY, false) && TopBarKeys.soundRecorderAdvancedEnabled()
 
     private fun apply(root: View) {
+        applyLayout(root)
+        SoundRecorderBannerMaterial.apply(root)
+    }
+
+    private fun applyLayout(root: View) {
         val markRow = findByIdName(root, "page_btn_unit") ?: return
         val transcript = findByIdName(root, "fixed_size_layout") ?: return
         val seekBar = findByIdName(root, "playback_seekbar_unit") ?: return

@@ -8,7 +8,7 @@
 
 1. 将上游 [MOUAJMD/CapsuleBar](https://github.com/MOUAJMD/CapsuleBar)（commit `126828eb62ae2d790998d7edfafb99d06b9943c6`，MIT）的状态栏聚合胶囊移植为 HyperRefine 自有功能，按 HyperRefine 的配置、页面、搜索、备份恢复、作用域与生效状态机制重新接线。
 2. 在状态栏自定义区域提供独立入口：总开关、分组子项、实时效果预览与恢复默认；保留上游的精细控制能力，不简化成固定预设。
-3. 运行逻辑常驻注册在 `SystemUiLoad`，按偏好实时挂载/卸载；不新增悬浮窗、输入注入、常驻服务或独立 `SharedPreferences`。仅在胶囊启用且任一手势配置为快捷磁贴时，注册包名限定的磁贴列表请求/回复广播（发送方 UID/包名校验）供 App 可视化选择器使用；取消快捷磁贴手势或关闭胶囊后注销并清理磁贴缓存；不重复 Hook 现有状态栏功能。
+3. 运行逻辑常驻注册在 `SystemUiLoad`，按偏好实时挂载/卸载；不新增悬浮窗、输入注入、常驻服务或独立 `SharedPreferences`。胶囊启用且任一手势需要活体磁贴（固定开关官方路径或配置为快捷磁贴）时缓存活体磁贴；仅在任一手势配置为快捷磁贴时注册包名限定的磁贴列表请求/回复广播（发送方 UID/包名校验）供 App 可视化选择器使用；取消快捷磁贴手势时注销接收器，不再需要活体磁贴时清理磁贴缓存，关闭胶囊后全部清理；不重复 Hook 现有状态栏功能。
 4. 与现有状态栏图标自定义（时钟、网速、电池/信号/图标隐藏、间距布局）共用同一宿主视图；胶囊作为原生电池的真实子 View 显示，同时接管 `wifi` / `mobile` / `vpn` 槽位。关闭或停用对应宿主时恢复原生电池子视图与槽位，且不覆盖 `StatusBarIconRuntime` 的其他改动。
 5. 严格区分纯 JVM 已验证内容与需真机验证的系统行为；对 HyperOS 4 的混淆/实现差异采用“四个已反编译验证的宿主精确接线，其余宿主 fail-closed 不接管”的策略。
 
@@ -19,11 +19,11 @@
 | 视觉形态 | 经典胶囊 / 开放圆环；电池百分比、电量数字随背景反色、充电动画、低电外框、省电模式强调色、VPN 着色、填充层 | `CircularStatusView` 自绘两种形态与全部状态元素；`CapsuleBarMath` 负责信号点阵/网络制式换算 | **完整支持**。关闭“强调色”模式时退回状态栏 tint |
 | 信号与网络 | 单卡单行、双卡双行（SIM1 上 / SIM2 下）、无卡保留 4 个暗点；5G 5 点、4G 及其他 4 点；Wi-Fi 亮/暗、流量双箭头、Wi-Fi 与移动数据槽位选择 | `CapsuleBarMath.resolveActiveCellularGen`、`litDotCount`、`resolveNetGen`；`CapsuleState` 读取 Telephony/Wi-Fi/Connectivity 回调与广播 | **完整支持**。无 SIM 时保留暗点；当前数据卡取自系统 data slot |
 | 蜂窝显示 | 信号点阵样式 `icon` / 制式文字 `gen` | `statusbar_capsule_cell_display` 下拉 | **完整支持** |
-| 布局 | 整体缩放 60%–150%；水平偏移、垂直偏移、内部间距；填充开关/颜色/透明度 0–100 | `SCALE`、`OFFSET_X`、`OFFSET_Y`、`INNER_GAP`、`FILL_ENABLED`、`FILL_COLOR`、`FILL_ALPHA` | **完整支持**。X 实际范围按上游源码 `-24..24` dp（上游 README 的 ±36dp 与源码/滑条不一致，以源码为准）；Y `-12..12` dp；内部间距 `-8..8` dp |
+| 布局 | 整体缩放 60%–150%；水平偏移、垂直偏移、内部间距；填充开关/颜色/透明度 0–100 | `SCALE`、`OFFSET_X`、`OFFSET_Y`、`INNER_GAP`、`FILL_ENABLED`、`FILL_COLOR`、`FILL_ALPHA` | **完整支持**。X 实际范围按上游源码 `-24..24` dp（上游 README 的 ±36dp 与源码/滑条不一致，以源码为准）；Y `-12..12` dp；内部间距设置值 `-12..8` dp，渲染统一偏移 −2 dp（设置 0 dp 等同旧版 −2 dp 的视觉间距），按网络图标与电量数字实际宽度、描边内边距与最小安全间隙计算，负值可收紧到互不重叠 |
 | 颜色 | 配色模式 莫奈 `monet` / 自定义 `custom` / 关闭强调色 `off`；自定义充电、低电量、省电模式、VPN 四色；默认使用自定义配色 | `COLOR_MODE`、`CUSTOM_*_COLOR`；取色对话框支持十六进制、10 个预设与 HSV 滑条 | **完整支持**。莫奈取色读取 `system_accent1_*` 资源；关闭强调色时退回状态栏 tint |
 | 显示场景 | 首页状态栏常驻；锁屏状态栏独立开关；通知栏/控制中心顶栏独立开关 | `SHOW_LOCKSCREEN`、`SHOW_QS_HEADER`；按四个已反编译验证的宿主（HOME / KEYGUARD / QS / QS_FAKE）分别建立会话，胶囊作为各宿主 `MiuiBatteryMeterView` 的真实子 View 显示，不创建额外叠层（`FrameLayout`）、Spacer、固定偏移或屏幕坐标钳制 | **完整支持**。任一宿主结构校验失败时跳过该宿主，不隐藏原生电池与图标 |
-| 手势动作 | 单击与长按分别绑定 15 种动作：无动作、移动数据、省电模式、Wi-Fi、蓝牙、手电筒、自动旋转、勿扰、响铃/震动/静音、飞行模式、锁屏、截屏、展开通知栏、展开快捷设置面板、指定快捷磁贴 | `CapsuleGestureExecutor` 逐一映射；默认单击 `mobile_data`、长按 `power_save`；`haptic` / `toast` 开关控制反馈 | **部分支持**：截屏仅调用 `ScreenshotHelper` 截屏；上游失败时用 `InputManager.injectInputEvent(KEYCODE_SYSRQ)` 兜底，本模块按“禁止输入注入”硬约束移除该兜底。其余 14 种动作完整 |
-| 快捷磁贴选择 | 设置页通过广播 IPC 向 SystemUI 请求实时磁贴列表，弹窗选择或手填 Spec/类名；运行期点击活体磁贴 | 胶囊启用且配置快捷磁贴手势时，SystemUI 侧注册包名限定的请求/回复广播：合并弱引用捕获的活体磁贴与 `sysui_qs_tiles` 兜底列表回复 App。App 选择器用 Miuix 列表展示、搜索（名称/Spec/类名）与选中态，支持刷新、超时提示与手动输入高级选项；`CapsuleTileBridge.matchTile` 精确 Spec → 忽略大小写精确 Spec/名称/类名 → 子串模糊，任一层多候选返回歧义并拒绝执行；点击结果按真实反射调用结果反馈 | **完整支持并增强**。仍需先下拉一次控制中心捕获活体磁贴；选择器仅在 SystemUI 可达时返回列表，超时可重试或手动输入。`TAP_TILE_LABEL` / `LONG_PRESS_TILE_LABEL` 为隐藏兼容键，Spec 为空时回退 |
+| 手势动作 | 单击与长按分别绑定 15 种动作：无动作、移动数据、省电模式、Wi-Fi、蓝牙、手电筒、自动旋转、勿扰、响铃/震动/静音、飞行模式、锁屏、截屏、展开通知栏、展开快捷设置面板、指定快捷磁贴 | `CapsuleGestureExecutor` 逐一映射；8 个固定开关动作与 `qs_tile` 优先经 `CapsuleTileBridge` 调用控制中心对应活体磁贴的官方点击路径，未捕获对应磁贴时固定动作回退直接系统 API；默认单击与长按均为 `none`（无动作）；固定开关动作成功后 Toast 沿用「移动数据已开启/已关闭」等按动作结果文案；`haptic` / `toast` 开关控制反馈 | **部分支持**：截屏仅调用 `ScreenshotHelper` 截屏；上游失败时用 `InputManager.injectInputEvent(KEYCODE_SYSRQ)` 兜底，本模块按“禁止输入注入”硬约束移除该兜底。其余 14 种动作完整 |
+| 快捷磁贴选择 | 设置页通过广播 IPC 向 SystemUI 请求实时磁贴列表，弹窗选择或手填 Spec/类名；运行期点击活体磁贴 | 胶囊启用且任一手势需要活体磁贴时，SystemUI 侧弱引用捕获活体磁贴；仅在配置快捷磁贴手势时注册包名限定的请求/回复广播：合并活体磁贴与 `sysui_qs_tiles` 兜底列表回复 App。App 选择器用 Miuix 列表展示、搜索（名称/Spec/类名）与选中态，支持刷新、超时提示与手动输入高级选项；`CapsuleTileBridge.matchTile` 精确 Spec → 忽略大小写精确 Spec/名称/类名 → 子串模糊，任一层多候选返回歧义并拒绝执行；点击结果按真实反射调用结果反馈 | **完整支持并增强**。仍需先下拉一次控制中心捕获活体磁贴；选择器仅在 SystemUI 可达时返回列表，超时可重试或手动输入。`TAP_TILE_LABEL` / `LONG_PRESS_TILE_LABEL` 为隐藏兼容键，Spec 为空时回退 |
 | 重启 SystemUI | 设置页右上角通过 `su` 执行命令重启 SystemUI | 沿用 HyperRefine 现有顶栏 `QuickActionsAction(listOf(CapsuleBarKeys.TARGET))` 重启系统界面入口 | **完整支持（机制替换）**：不引入 root 命令或新的进程管理逻辑 |
 | 设置页与预览 | 上游为原生 View 设置页，无实时效果预览 | Miuix Compose 二级页，按基础/效果预览/外观与布局/颜色/显示场景/手势动作/反馈与提醒分组；6 个预览场景（日常、移动数据、充电、低电、省电、VPN）+ 深浅背景切换 | **完整支持并增强**。预览直接使用真实 `CircularStatusView`，读取 `ConfigState` 实时刷新 |
 | 恢复默认 | 重置全部配置 | 恢复默认写入 `CapsuleBarKeys.ALL` 的默认值，不改变总开关、不影响其他功能；隐藏兼容键清空为 `""` | **完整支持** |
@@ -43,7 +43,7 @@
 | `scale` | Int | 100 | 60..150（%） | 外观与布局：整体缩放 |
 | `offset_x` | Int | 0 | -24..24（dp） | 外观与布局：水平偏移 |
 | `offset_y` | Int | 0 | -12..12（dp） | 外观与布局：垂直偏移 |
-| `inner_gap` | Int | 0 | -8..8（dp） | 外观与布局：内部元素间距 |
+| `inner_gap` | Int | 0 | -12..8（dp） | 外观与布局：电量与网络图标间距；渲染时统一偏移 −2 dp，设置 0 等同旧版 −2 的视觉间距；负值收紧，按实际元素宽度防止重叠与越出描边 |
 | `cell_display` | String | `icon` | `icon` 信号点阵 / `gen` 制式文字 | 外观与布局：蜂窝网络显示 |
 | `fill_enabled` | Boolean | false | — | 外观与布局：胶囊内部填充 |
 | `fill_color` | String | `#55000000` | 6/8 位十六进制 | 外观与布局：填充色；依赖 `fill_enabled` |
@@ -55,10 +55,10 @@
 | `custom_vpn_color` | String | `#4285F4` | 6/8 位十六进制 | 颜色：VPN 强调色；依赖 `color_mode=custom` |
 | `show_lockscreen` | Boolean | true | — | 显示场景：锁屏状态栏 |
 | `show_qs_header` | Boolean | true | — | 显示场景：通知栏 / 控制中心顶栏 |
-| `tap_action` | String | `mobile_data` | 15 个动作值之一 | 手势动作：单击动作 |
+| `tap_action` | String | `none` | 15 个动作值之一 | 手势动作：单击动作 |
 | `tap_tile_spec` | String | `""` | 任意文本 | 手势动作：单击目标快捷磁贴；依赖 `tap_action=qs_tile` |
 | `tap_tile_label` | String | `""` | 隐藏兼容键 | 单击磁贴 Spec 为空时的回退匹配值；页面不显示，重置时清空 |
-| `long_press_action` | String | `power_save` | 15 个动作值之一 | 手势动作：长按动作 |
+| `long_press_action` | String | `none` | 15 个动作值之一 | 手势动作：长按动作 |
 | `long_press_tile_spec` | String | `""` | 任意文本 | 手势动作：长按目标快捷磁贴；依赖 `long_press_action=qs_tile` |
 | `long_press_tile_label` | String | `""` | 隐藏兼容键 | 长按磁贴 Spec 为空时的回退匹配值；页面不显示，重置时清空 |
 | `haptic_enabled` | Boolean | true | — | 反馈与提醒：触感反馈 |
@@ -91,19 +91,19 @@
 | 文件 | 职责 |
 |---|---|
 | `CapsuleBarKeys.kt` | 键、默认值、取值范围、枚举与 clamp；App/Hook 共用 |
-| `CapsuleConfig.kt` | `CapsuleConfig` 模型、`CapsulePrefsSource` 抽象、`CapsuleConfigReader`（HookPrefs / 任意来源）与派生标志 `hasTapAction` / `hasLongPressAction` / `needsTileBridge` |
+| `CapsuleConfig.kt` | `CapsuleConfig` 模型、`CapsulePrefsSource` 抽象、`CapsuleConfigReader`（HookPrefs / 任意来源）与派生标志 `hasTapAction` / `hasLongPressAction` / `needsTileBridge` / `needsTilePicker` |
 | `CapsuleConfigReaderTest.kt`（test） | 配置读取、clamp、非法枚举/颜色回退、完整 round-trip、派生标志 |
 | `CapsuleColorUtils.kt` | 6/8 位十六进制解析/格式化/通道/clamp/深浅判断/预设色；上游调色逻辑 |
 | `CapsuleBarMath.kt` | 信号格、制式、双卡、点阵数量、圆环间距等纯计算 |
 | `CapsuleBarSlots.kt` | 四类宿主（HOME / KEYGUARD / QS / QS_FAKE）精确类名映射、沿 superclass 与祖先链定位、`wifi` / `mobile` / `vpn` 及网络制式槽位判定、胶囊 tag 与电池/图标容器识别 |
 | `CapsuleState.kt` | 电池、省电、Wi-Fi、移动网络、双卡、VPN 等事件订阅与快照推送；关闭时解绑 |
-| `CircularStatusView.kt` | 胶囊/圆环自绘、状态元素、配色/填充/缩放/偏移；按动作与触感开关统一触发触感，抑制系统默认长按震动避免重复或关闭后仍震动；预览与运行时共用 |
+| `CircularStatusView.kt` | 胶囊/圆环自绘、状态元素、配色/填充/缩放/偏移；按动作与触感开关统一触发触感，抑制系统默认长按震动避免重复或关闭后仍震动；胶囊内部间距按图标/电量实际宽度与安全间隙计算，电量数字统一字号并按字形实际墨迹边界垂直居中；Wi-Fi 图标底部圆点较弧线中心略上移；预览与运行时共用 |
 | `CapsuleHaptics.kt` | 手势处理与触感触发/系统长按震动抑制的纯决策逻辑 |
-| `CapsuleGestureExecutor.kt` | 15 种手势动作执行；`CapsuleTileBridge` 触发快捷磁贴 |
-| `CapsuleTileContract.kt` | 选择器广播动作/extra 常量、活体+系统设置列表合并、广播数组解析、搜索过滤与发送方 UID/包名校验纯逻辑 |
+| `CapsuleGestureExecutor.kt` | 15 种手势动作执行；固定开关动作与指定快捷磁贴优先调用 `CapsuleTileBridge` 的官方活体磁贴点击路径，固定动作未命中或失败时回退直接系统 API |
+| `CapsuleTileContract.kt` | 选择器广播动作/extra 常量、固定动作到官方磁贴 Spec 映射与 `needsTileBridge` / `needsTilePicker` 纯谓词、活体+系统设置列表合并、广播数组解析、搜索过滤与发送方 UID/包名校验纯逻辑 |
 | `CapsuleTileCapture.kt` | 活体磁贴弱引用缓存：按对象身份去重、门控跳过、仅新磁贴或显式刷新读取 Spec，清理死引用 |
 | `CapsuleTileInvoker.kt` | 快捷磁贴点击反射执行器：主线程同步调用并返回真实结果，后台线程有限等待主线程结果，异常/超时/无方法返回失败 |
-| `CapsuleTileBridge.kt` | 通过宿主 Hook 捕获活体快捷磁贴；包名限定的磁贴列表请求/回复广播与生命周期；`TileMatchResult` 分层匹配（歧义拒绝执行）及提示文案 |
+| `CapsuleTileBridge.kt` | 通过宿主 Hook 捕获活体快捷磁贴；固定开关动作与 `qs_tile` 的官方点击路由；包名限定的磁贴列表请求/回复广播与生命周期；`TileMatchResult` 分层匹配（歧义拒绝执行）及提示文案 |
 | `CapsuleHostSession.kt` | 单个已验证宿主的会话：校验三个原生电池子 View 的父级后添加胶囊、保存并归零原生子 View `LayoutParams`（全部使用 `ViewGroup.MarginLayoutParams`，避免原生 `measureChildWithMargins` 强转崩溃）、仅在直接父级 `battery` 原生开启裁剪时关闭其 `clipChildren` / `clipToPadding`（不再触碰任何祖先容器）；after-measure 测量胶囊并反射覆盖电池 measured 尺寸；after-layout 在电池内容区居中胶囊；从原生电池 tint 字段同步颜色；具体事务状态与回滚委托 `CapsuleTakeoverEngine` |
 | `CapsuleTakeoverEngine.kt` | 胶囊接管事务状态机（INACTIVE / ACTIVE / FAILED）与按容器身份引用计数的 `CapsuleClipChain`：测量/布局/激活任一异常立即移除胶囊、恢复原生子 View `LayoutParams`、释放裁剪链并只请求一次电池重排，进入 FAILED 后忽略后续 measure/layout 回调避免布局循环；measure / layout / activation 日志通道彼此独立，同一通道只记一次 |
 | `CapsuleResidualPolicy.kt` | 胶囊残留网络制式修复的纯策略函数：直接父级裁剪判定、`ModernStatusBarView` 层级根判断、仅目标隐藏槽位可抑制（供 JVM 单测） |
@@ -111,7 +111,7 @@
 | `CapsuleTint.kt` | 原生电池 tint 决策纯函数：`useTint` 区域 tint 与 `darkIntensity > 0` 深色规则，区域未命中/透明色回退白色；`isInArea` 过半宽度覆盖判定 |
 | `CapsuleBatteryGeometry.kt` | 电池 measured 尺寸取原生/胶囊较大值与内容区居中纯计算 |
 | `CapsuleBarCoordinator.kt` | `IconManager.mBlockList` 与 `MiuiStatusIconContainer.ignoredSlots` 的原生基线/胶囊新增项分离追踪，按会话激活状态合并与恢复；`MiuiStatusIconContainer.onLayout` 后对已激活会话的目标槽位现代根（`ModernStatusBarView` 层级）强制 `GONE` 并按 View 记录原可见性，停用/回滚/卸载/运行时恢复/清理记录时按原生 `isIconVisible` 恢复；`onViewRemoved` 移除原生动效临时副本并恢复子 View 可见性；显式停用恢复路径不依赖已被移除的会话索引；`QS_FAKE` 与真实宿主同样协调；胶囊槽位不再由 `StatusBarIconRuntime` 重复处理 |
-| `CapsuleBarRuntime.kt` | 常驻运行时：偏好防抖、会话挂载/卸载、场景开关、tint/状态分发、手势入口；按活动会话掩码通知 `StatusBarIconRuntime`；维护 `tileBridgeNeeded` 门控与磁贴广播接收器注册/清理 |
+| `CapsuleBarRuntime.kt` | 常驻运行时：偏好防抖、会话挂载/卸载、场景开关、tint/状态分发、手势入口；按活动会话掩码通知 `StatusBarIconRuntime`；维护 `tileBridgeNeeded` / `tilePickerNeeded` 门控与磁贴广播接收器注册/清理 |
 | `CapsuleBarHook.kt` | Hook 安装：四类宿主的 `onFinishInflate` / `onAttachedToWindow` / `onDetachedFromWindow`；`MiuiBatteryMeterView` 的 `onMeasure` / `onLayout` / 原生 tint 回调；`IconManager.setBlockList`、`StatusBarIconControllerImpl.addIconGroup`、`MiuiStatusIconContainer` 的 `setIgnoredSlots` / `addIgnoredSlots` / `onViewAdded` / `onAttachedToWindow` / `onLayout` / `onViewRemoved`；快捷磁贴桥与偏好监听 |
 | `CapsuleTintTest.kt`、`CapsuleBatteryGeometryTest.kt`（test） | tint 原生语义、区域判定、电池尺寸与居中计算回归测试 |
 | `CapsuleResidualPolicyTest.kt`（test） | 残留策略回归：仅直接父级 battery 裁剪需要处理、仅含 `ModernStatusBarView` 的层级可抑制、仅 `mobile`/`wifi`/`mobile_type` 目标槽位抑制且不触碰网速/时钟/普通 TextView/ImageView |
@@ -144,23 +144,25 @@
    - 取消裁剪范围收窄为仅直接父级 `battery`，且只有 `battery.clipChildren || battery.clipToPadding` 原生为 true 时才关闭并登记；不再沿祖先链关闭 `system_icons`、QS 中间容器或宿主的裁剪，避免原本依靠裁剪隐藏的零尺寸网络制式视图越界绘制。裁剪链仍由 `CapsuleClipChain` 按容器身份（`WeakHashMap`，值不反向强引用键）引用计数与回滚，保证充电动画等电池内绘制不被裁切且多宿主/回滚安全。
    - 缩放、水平/垂直偏移、填充、圆环间距仍由 `CircularStatusView` 内部绘制与 `translationX/Y` 表达，只影响胶囊自身，不作为宿主布局锚点；不再使用屏幕坐标、右侧屏幕钳制、动态 Spacer 或延迟刷新掩盖布局问题。
 4. **电池与图标恢复**：胶囊不隐藏电池根视图，也不 Hook 原生电池显隐方法；停用或宿主 detached 时移除胶囊、恢复三个原生电池子 View 的原 `LayoutParams` 与裁剪链，电池继续由原生逻辑显示。激活初始化、`afterMeasure`（含反射 `setMeasuredDimension` 失败）或 `afterLayout` 抛出异常时，`CapsuleTakeoverEngine` 立即执行完整回滚：移除胶囊、恢复原生子 View `LayoutParams`、释放裁剪链、通知协调器恢复图标槽位与 `blockList` 基线、只请求一次电池重排，并将会话置为 FAILED，后续 measure/layout 回调直接返回，避免确定性异常导致布局循环；measure / layout / activation 失败日志使用独立标记，不会互相吞掉。tint 只在原生 `updateLightDarkTint` / `onDarkChanged` / `onLightDarkTintChanged` 回调后从宿主电池字段重新读取，颜色不变时不下发。
-5. **快捷磁贴与选择器 IPC**：仅在胶囊启用且单击/长按动作配置为 `qs_tile`（`CapsuleConfig.needsTileBridge`）时启用磁贴桥与列表接收器；SystemUI 侧接收器以 `Context.RECEIVER_EXPORTED` 动态注册并只响应 `cn.ianzb.hyperrefine.action.CAPSULE_REQUEST_TILES`，校验发送方 UID 包名（不可用时回退显式 `source_package` extra）为 `cn.ianzb.hyperrefine`；回复使用 `setPackage("cn.ianzb.hyperrefine")` 的 `ACTION_TILES_RESULT`，内容为活体磁贴 + `Settings.Secure.sysui_qs_tiles` 兜底并按 Spec 去重、限制长度。App 选择器动态注册回复接收器并同样校验发送方为 `com.android.systemui`，1400ms 超时后提示可重试/手动输入，弹窗关闭即注销。取消快捷磁贴手势时仅清磁贴缓存，关闭总开关时注销接收器并清空全部记录。SystemUI 侧仍在宿主创建磁贴时记录，需开启胶囊后至少展开一次控制中心捕获活体磁贴；点击优先调用公共 `click`，回退 `handleClick`，按真实反射结果返回成功/失败；匹配任一层出现多个候选时拒绝执行并提示重新选择，不执行输入注入。
+5. **快捷磁贴官方路径与选择器 IPC**：胶囊启用且任一手势为固定开关动作或 `qs_tile`（`CapsuleConfig.needsTileBridge`）时启用活体磁贴捕获；仅任一手势为 `qs_tile`（`CapsuleConfig.needsTilePicker`）时注册列表接收器。SystemUI 侧接收器以 `Context.RECEIVER_EXPORTED` 动态注册并只响应 `cn.ianzb.hyperrefine.action.CAPSULE_REQUEST_TILES`，校验发送方 UID 包名（不可用时回退显式 `source_package` extra）为 `cn.ianzb.hyperrefine`；回复使用 `setPackage("cn.ianzb.hyperrefine")` 的 `ACTION_TILES_RESULT`，内容为活体磁贴 + `Settings.Secure.sysui_qs_tiles` 兜底并按 Spec 去重、限制长度。App 选择器动态注册回复接收器并同样校验发送方为 `com.android.systemui`，1400ms 超时后提示可重试/手动输入，弹窗关闭即注销。取消快捷磁贴手势时仅注销接收器，仍有固定开关动作时保留磁贴缓存；不再需要任何活体磁贴时清空磁贴缓存；关闭总开关时注销接收器并清空全部记录。固定开关动作按官方 Spec 映射（移动数据→`cell`、省电→`batterysaver`、Wi-Fi→`wifi`、蓝牙→`bt`、手电筒→`flashlight`、自动旋转→`rotation`、勿扰→`quietmode`、飞行→`airplane`），与 `qs_tile` 一致优先调用活体磁贴公共 `click`、回退 `handleClick`，按真实反射结果返回成功/失败；固定动作成功后 Toast 按点击前状态与动作生成原有「移动数据已开启/已关闭」等文案，不再直接使用磁贴名称文案；固定动作未捕获对应磁贴或调用失败时回退直接系统 API。SystemUI 侧仍在宿主创建磁贴时记录，需开启胶囊后至少展开一次控制中心捕获活体磁贴；`qs_tile` 匹配任一层出现多个候选时拒绝执行并提示重新选择，不执行输入注入。
 6. **截屏**：仅使用 `ScreenshotHelper` 的公开/隐藏 API 路径；不注入 `KEYCODE_SYSRQ`。部分系统版本若 `ScreenshotHelper` 签名不匹配会提示失败，属于已知限制。
-7. **手势权限与系统限制**：移动数据、省电模式、勿扰、响铃模式、飞行模式、锁屏、自动旋转等动作优先调用系统服务 API，不可用时按实现回退 `Settings.Global/System` 或发送系统广播；受系统权限/厂商策略限制时 Toast 提示失败，不崩溃。
-8. **性能与资源**：状态由系统广播/回调驱动，无定时轮询；偏好变更 80ms 防抖合并；`CircularStatusView` 自绘，未重复创建 Drawable；宿主、电池与会话均使用 `WeakHashMap`，宿主 detached 即销毁会话。布局完全由电池 after-measure / after-layout 驱动，不再注册全局布局监听、屏幕定位回调或右边缘钳制 Runnable；tint 字段值不变时不下发。关闭总开关时移除胶囊、恢复原生子视图与裁剪链、注销磁贴列表接收器并清空磁贴捕获。`CapsuleTileBridge` 通过 `CapsuleConfig.needsTileBridge` 门控，未配置快捷磁贴手势时 `recordTile` 在入口直接返回（零反射、零弱引用分配）；`CapsuleTileCapture` 按对象身份去重，`getState` / `refreshState` / `handleStateUpdate` 等高频回调不重复反射读取 Spec 也不新建 `WeakReference`，仅新磁贴或 `setTileSpec` 刷新规格时读取；`mainHandler` 延迟初始化便于纯 JVM 测试。触感方面：未配置单击/长按动作时不处理事件也不震动；长按期间抑制 `super.performLongClick()` 内部的系统 `performHapticFeedback`，有动作且触感开启时由视图统一触发一次，关闭触感不震动。
+7. **手势权限与系统限制**：固定开关动作（移动数据、省电模式、Wi-Fi、蓝牙、手电筒、自动旋转、勿扰、飞行模式）与指定快捷磁贴优先调用控制中心活体磁贴的官方点击路径；未捕获对应磁贴或调用失败时，固定开关动作回退直接系统服务 API（不可用时按实现回退 `Settings.Global/System` 或发送系统广播）。响铃模式、锁屏、截屏、展开面板使用直接系统路径；受系统权限/厂商策略限制时 Toast 提示失败，不崩溃。
+8. **性能与资源**：状态由系统广播/回调驱动，无定时轮询；偏好变更 80ms 防抖合并；`CircularStatusView` 自绘，未重复创建 Drawable；宿主、电池与会话均使用 `WeakHashMap`，宿主 detached 即销毁会话。布局完全由电池 after-measure / after-layout 驱动，不再注册全局布局监听、屏幕定位回调或右边缘钳制 Runnable；tint 字段值不变时不下发。关闭总开关时移除胶囊、恢复原生子视图与裁剪链、注销磁贴列表接收器并清空磁贴捕获。`CapsuleTileBridge` 通过 `CapsuleConfig.needsTileBridge` 门控，胶囊关闭或两个手势都不需要活体磁贴时 `recordTile` 在入口直接返回（零反射、零弱引用分配）；选择器广播接收器另由 `CapsuleConfig.needsTilePicker` 门控；`CapsuleTileCapture` 按对象身份去重，`getState` / `refreshState` 等高频回调不重复反射读取 Spec 也不新建 `WeakReference`，仅新磁贴或 `setTileSpec` 刷新规格时读取；`mainHandler` 延迟初始化便于纯 JVM 测试。触感方面：未配置单击/长按动作时不处理事件也不震动；长按期间抑制 `super.performLongClick()` 内部的系统 `performHapticFeedback`，有动作且触感开启时由视图统一触发一次，关闭触感不震动。
 9. **未知环境**：四个宿主、`MiuiBatteryMeterView` 的三个原生子字段、`updateLightDarkTint` 的 6 参签名与 `onMeasure` / `onLayout` 的 final 行为均来自设备 `device-MiuiSystemUI.apk`（versionName `17.03.260226.r`）的反编译核对；`ModernStatusBarMobileView` 的 binder、`MiuiStatusIconContainer` 的 `ignoredSlots` / `onLayout` / `onViewRemoved` 临时视图路径、`MobileTypeDrawable.draw` 不检查 bounds 与 `MiuiStatusBarFolmeViewState.applyToView` 的 `gone` 分支来自同版本反编译核对。手机与平板共用同一 SystemUI 包名，但横屏 QS 与过渡层仍需实机确认。折叠屏、主题切换、SystemUI 重建、多用户、控制中心完全展开时的动画同步尚未真机验证。
 
 ## 7. 验证状态
 
-### 已实际执行（本地，2026-12-17 第四轮：残留 5G 定向修复后最新结果）
+### 已实际执行（本地，2026-12-19：胶囊交互收尾、对话框修复与默认值调整后最新结果）
 
 
-- Debug APK 构建通过。
-- `:app:testDebugUnitTest`：6 个测试类、26 个用例全部通过（`CapsuleOptionsTest` 9、`CapsuleTilePickerTest` 4，其余既有 13）。
-- `:hook:testDebugUnitTest` 胶囊定向：13 个测试类、71 个用例全部通过（在既有 12 类 68 个基础上新增 `CapsuleResidualPolicyTest` 3 个：`CapsuleBarKeysTest` 5、`CapsuleBarMathTest` 8、`CapsuleBarSlotsTest` 13、`CapsuleBatteryGeometryTest` 3、`CapsuleColorUtilsTest` 7、`CapsuleConfigReaderTest` 5、`CapsuleHapticsTest` 3、`CapsuleHookContractTest` 1、`CapsuleResidualPolicyTest` 3、`CapsuleTakeoverEngineTest` 5、`CapsuleTileCaptureTest` 6、`CapsuleTileInvokerTest` 7、`CapsuleTintTest` 5）。
+- Debug APK 构建通过（`./gradlew :hook:testDebugUnitTest :app:testDebugUnitTest assembleDebug --console=plain`）。
+- `:hook:testDebugUnitTest`：40 个测试类、397 个用例全部通过；胶囊定向 13 个测试类、77 个用例全部通过（`CapsuleBarSlotsTest` 覆盖官方动作 Spec 映射与磁贴桥/选择器门控谓词测试，`CapsuleConfigReaderTest` 覆盖默认无动作、`needsTileBridge` / `needsTilePicker` 分离，`CapsuleBarMathTest` 覆盖按实际元素宽度收紧间距/防裁切与字形墨迹垂直居中测试，`CapsuleBarKeysTest` 覆盖默认无动作、间距默认 0、clamp 与 −2 dp 渲染偏移等价：`CapsuleBarKeysTest` 6、`CapsuleBarMathTest` 11、`CapsuleBarSlotsTest` 15、`CapsuleBatteryGeometryTest` 3、`CapsuleColorUtilsTest` 7、`CapsuleConfigReaderTest` 5、`CapsuleHapticsTest` 3、`CapsuleHookContractTest` 1、`CapsuleResidualPolicyTest` 3、`CapsuleTakeoverEngineTest` 5、`CapsuleTileCaptureTest` 6、`CapsuleTileInvokerTest` 7、`CapsuleTintTest` 5）。
+- `:app:testDebugUnitTest`：7 个测试类、28 个用例全部通过（`CapsuleOptionsTest` 9、`CapsuleTilePickerTest` 4，其余既有 15）。
 - 通知图标数量回归：`NotificationLimitPolicyTest` 3 个、`NotificationCompatibilityTest` 9 个全部通过，验证三字段同时校验与原生基线捕获。
-- JDK 25 全量复测通过。Hook 372 项、App 26 项，共 398 项，无失败、错误或跳过。Debug APK 构建通过。
-- 只读核对：反编译设备 `device-MiuiSystemUI.apk` 核对四类宿主的 `battery` / `statusIcons` 资源 id、`MiuiBatteryMeterView` 的 `mBatteryDigitalView` / `mBatteryChargingView` / `mBatteryPercentContainer` 字段、`onMeasure` / `onLayout` final 行为、`updateLightDarkTint` 6 参签名、`mUseTint` / `mTintAreas` / `mDarkIntensity` / `mTintColor` / `mLightColor` / `mDarkColor` 字段，以及 `ControlCenterFakeStatusIcons` 过渡宿主；本轮补充核对 `ModernStatusBarMobileView` / `ModernStatusBarView`、`MiuiStatusIconContainer.onLayout` / `onViewRemoved` 临时视图与 `MobileTypeDrawable.draw` 越界绘制路径。证据详见 `reverse_report/t02_evidence.md` §7、§8、§10。
+- JDK 25 全量复测通过。Hook 397 项、App 28 项，共 425 项，无失败、错误或跳过。
+- 只读核对：反编译设备 `device-MiuiSystemUI.apk` 核对四类宿主的 `battery` / `statusIcons` 资源 id、`MiuiBatteryMeterView` 的 `mBatteryDigitalView` / `mBatteryChargingView` / `mBatteryPercentContainer` 字段、`onMeasure` / `onLayout` final 行为、`updateLightDarkTint` 6 参签名、`mUseTint` / `mTintAreas` / `mDarkIntensity` / `mTintColor` / `mLightColor` / `mDarkColor` 字段，以及 `ControlCenterFakeStatusIcons` 过渡宿主；本轮补充核对 `QSTile` / `QSTileImpl` 的 `click(Expandable)` / `handleClick` 官方点击链路、`MiuiQSHostAdapter.getTiles`、设备 `sysui_qs_tiles` 配置与 `MiuiCellularTile` / `MiuiWifiTile` / `MiuiBluetoothTile` / `MiuiFlashlightTile` / `MiuiAirplaneModeTile` / `MiuiRotationLockTile` / `QuietModeTile` / `PowerSaverTile` 的点击行为及官方 Spec 映射。其余布局证据详见 `reverse_report/t02_evidence.md` §7、§8、§10。
+- 真机安装与只读核对（平板 `b6af3237`）：最终 Debug APK 安装成功（`lastUpdateTime=2026-12-19 16:49:11`），SystemUI 进程于 `16:49:24` 重载，已加载包含 −2 dp 渲染偏移与 Wi‑Fi 圆点微调的最终 Hook 代码。设备偏好核对：单击 / 长按动作均为 `none`；间距旧值 `-2.0` 已由 `PrefsMigrations` 迁移为 `0.0`，迁移标记 `prefs_key_migration_capsule_inner_gap_default=true`。
+- 本轮未用 UI 自动化操作屏幕；间距偏移与 Wi‑Fi 圆点位置已经设备人工确认，胶囊颜色选择对话框三按钮排版与自然 Toast 文案仍需在设备上人工点按确认。
 
 ### DexKit 2.3.0 测试兼容性
 
@@ -181,5 +183,6 @@
 8. 控制中心原生移动图标被隐藏且无空槽位。
 9. 胶囊动画、透明度与同排原生图标一致。
 10. 关闭胶囊后 logcat 出现 `restored modern root ... reason=session-inactive` 与 `restored native ignoredSlots ...`，原生网络图标、用户原有独立网络类型隐藏设置与双排信号/网速均完整恢复；胶囊内部蜂窝代际仍按本身逻辑正常显示。
+11. 展开一次控制中心后，单击/长按胶囊触发移动数据、省电模式等开关时，控制中心对应图标状态同步变化；未捕获磁贴时回退系统服务仍可切换。
 
 折叠屏、多用户及其他系统版本仍需单独验证。

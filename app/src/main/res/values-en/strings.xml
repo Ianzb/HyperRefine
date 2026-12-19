@@ -909,7 +909,7 @@
     <string name="capsule_offset_y">Vertical offset</string>
     <string name="capsule_offset_y_summary">Positive moves down, negative moves up (±12 dp)</string>
     <string name="capsule_inner_gap">Battery &amp; network spacing</string>
-    <string name="capsule_inner_gap_summary">Adjust spacing between the network icon and battery text (−8 to 8 dp)</string>
+    <string name="capsule_inner_gap_summary">Adjust spacing between the network icon and battery text (−12 to 8 dp)</string>
     <string name="capsule_unit_percent">%</string>
     <string name="capsule_cell_display">Cellular data display</string>
     <string name="capsule_cell_display_summary">How cellular data is shown when Wi-Fi is not connected</string>
@@ -981,7 +981,7 @@
     <string name="capsule_preview_monet_hint">The follow-Monet preview uses system accent colors readable by this app; actual on-device colors follow the live System UI theme.</string>
     <string name="capsule_reset_title">Restore default settings</string>
     <string name="capsule_reset_summary">Reset all capsule settings except the master switch to defaults. Other features are not affected.</string>
-    <string name="capsule_footer_hint">Preference changes sync to System UI live; if the capsule does not appear after first enabling, restart System UI with the refresh button at the top right. The quick tile picker requires the capsule to be enabled in System UI; open Control Center once before tapping a tile so it can be captured.</string>
+    <string name="capsule_footer_hint">Preference changes sync to System UI live; if the capsule does not appear after first enabling, restart System UI with the refresh button at the top right. The quick tile picker requires the capsule to be enabled in System UI; toggle gestures prefer the official path of the live Control Center tile to keep icons in sync, so open Control Center once before first use to capture live tiles (falls back to system services if none are captured).</string>
     <string name="capsule_tile_not_selected">Not selected (tap to choose)</string>
     <string name="capsule_tile_picker_title">Choose quick tile</string>
     <string name="capsule_tile_search_hint">Search name, spec, or class</string>

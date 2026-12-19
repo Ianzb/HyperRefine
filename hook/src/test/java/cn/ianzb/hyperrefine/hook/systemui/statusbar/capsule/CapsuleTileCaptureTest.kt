@@ -39,7 +39,7 @@ class CapsuleTileCaptureTest {
 
         assertTrue(capture.recordTile(tile, needed = true))
         assertEquals(1, reader.calls)
-        // getState / refreshState / handleStateUpdate 等高频路径重复记录同一对象：
+        // getState / refreshState 等高频路径重复记录同一对象：
         // 不再反射读取 Spec，也不创建新的弱引用。
         repeat(50) {
             assertFalse(capture.recordTile(tile, needed = true))

@@ -3,6 +3,7 @@ package cn.ianzb.hyperrefine.prefs
 import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleBarKeys
 import cn.ianzb.hyperrefine.hook.systemui.wallpaper.WallpaperDimKeys
 
 /**
@@ -19,6 +20,9 @@ object PrefsMigrations {
     /** 新版本默认值。 */
     private const val NEW_DEFAULT_POSITION = 90f
 
+    /** 胶囊间距旧默认值 -2 dp，新默认值由 CapsuleBarKeys.DEFAULT_INNER_GAP 提供。 */
+    private const val OLD_DEFAULT_CAPSULE_INNER_GAP = -2f
+
     private const val MARKER_POSITION_90 = "migration_position_default_90"
     private const val MARKER_HORIZONTAL_CLOCK = "migration_horizontal_clock_empty"
     private const val MARKER_CLOCK_CUSTOM = "migration_clock_custom_switches"
@@ -29,6 +33,7 @@ object PrefsMigrations {
     private const val MARKER_VOLUME_ENTRY_VISIBILITY = "migration_volume_entry_visibility"
     private const val MARKER_PERCENT_FONT_WEIGHT = "migration_percent_font_weight_numeric"
     private const val MARKER_SIDE_VOLUME_MODE = "migration_side_volume_mode"
+    private const val MARKER_CAPSULE_INNER_GAP = "migration_capsule_inner_gap_default"
 
     /** 执行所有迁移。 */
     fun run() {
@@ -42,6 +47,7 @@ object PrefsMigrations {
         migrateVolumeEntryVisibility()
         migratePercentFontWeight()
         migrateSideVolumeMode()
+        migrateCapsuleInnerGapDefault()
     }
 
     /**
@@ -238,5 +244,17 @@ object PrefsMigrations {
             )
         }
         PrefsStore.put(MARKER_SIDE_VOLUME_MODE, true)
+    }
+
+    /**
+     * 胶囊间距渲染统一偏移 -2 dp 后，0 dp 设置值对应旧版 -2 dp 的视觉间距。
+     * 把仍等于旧默认值 -2 dp 的存量配置改为 0 dp，保持升级后的实际间距不变。
+     */
+    private fun migrateCapsuleInnerGapDefault() {
+        if (PrefsStore.getBoolean(MARKER_CAPSULE_INNER_GAP, false)) return
+        if (PrefsStore.getFloat(CapsuleBarKeys.INNER_GAP, Float.NaN) == OLD_DEFAULT_CAPSULE_INNER_GAP) {
+            PrefsStore.put(CapsuleBarKeys.INNER_GAP, CapsuleBarKeys.DEFAULT_INNER_GAP.toFloat())
+        }
+        PrefsStore.put(MARKER_CAPSULE_INNER_GAP, true)
     }
 }

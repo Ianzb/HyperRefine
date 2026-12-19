@@ -3,6 +3,7 @@ package cn.ianzb.hyperrefine.ui.component
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,6 +84,7 @@ fun AppDialogButtonRow(content: @Composable RowScope.() -> Unit) {
  * 按钮所在的行是等分宽度的，三按钮并列时「恢复默认」这类较长文案在窄屏/大字体的
  * 手机上会被折成两行（“恢复默 / 认”）。这里固定单行并允许自动缩字号：
  * 放得下时仍是原字号，放不下才按 TextAutoSize 逐级缩小，英文 “Restore Default” 同样不会折行。
+ * 同时收窄按钮默认的 24.dp 水平内边距，避免三按钮平分后正文可用宽度过小、文字被挤扁。
  *
  * @param primary 主要动作（蓝色实底），同一对话框最多一个
  * @param destructive 破坏性动作（如重启系统），优先级低于 [primary]
@@ -109,13 +111,14 @@ fun AppDialogButton(
             destructive -> GlassDialogButtonRole.Destructive
             else -> GlassDialogButtonRole.Normal
         },
+        insideMargin = PaddingValues(horizontal = 6.dp),
     ) {
         MiuixText(
             text = text,
             style = textStyle,
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(
-                minFontSize = 11.sp,
+                minFontSize = 9.sp,
                 maxFontSize = maxFontSize,
             ),
         )

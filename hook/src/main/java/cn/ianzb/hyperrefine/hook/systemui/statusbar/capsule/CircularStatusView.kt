@@ -643,8 +643,11 @@ class CircularStatusView(context: Context) : View(context) {
         )
 
         val batText = batteryLevel.toString()
+        val batTextSize = h * 0.49f
+        textPaint.style = Paint.Style.FILL
+        textPaint.strokeWidth = 0f
         textPaint.textAlign = Paint.Align.LEFT
-        textPaint.textSize = if (batteryLevel >= 100) h * 0.43f else h * 0.49f
+        textPaint.textSize = batTextSize
         inkRect.set(0, 0, 0, 0)
         try {
             textPaint.getTextBounds(batText, 0, batText.length, inkRect)
@@ -657,20 +660,29 @@ class CircularStatusView(context: Context) : View(context) {
         val useGenText = !wifiConnected && cellularDataActive &&
             cellDisplayMode == CapsuleBarKeys.CELL_DISPLAY_GEN
         val genText = if (useGenText) resolveActiveCellularGen() else null
+        val genTextSize = h * 0.46f
         val iconHalfW: Float
         if (useGenText && genText != null) {
-            textPaint.textSize = h * 0.46f
-            iconHalfW = textPaint.measureText(genText) * 0.5f
+            textPaint.textSize = genTextSize
+            val genStroke = maxOf(0.8f, genTextSize * 0.045f)
+            iconHalfW = textPaint.measureText(genText) * 0.5f + genStroke * 0.5f
         } else {
-            iconHalfW = h * 0.24f
+            iconHalfW = capsuleIconHalfWidth(h, wifiConnected || !cellularDataActive)
         }
 
         val baseHalfDist = (right - left) * 0.235f
-        val deltaHalf = dp2px(innerGapDp * (scalePercent / 100f)) * 0.5f
-        val maxElemHalf = maxOf(iconHalfW, batHalfW)
-        val minHalfDist = maxElemHalf + dp2px(0.6f)
-        val maxHalfDist = maxOf(minHalfDist, (right - left) * 0.5f - maxElemHalf - strokeW * 1.15f)
-        val halfDist = CapsuleBarMath.halfDistance(baseHalfDist, deltaHalf, minHalfDist, maxHalfDist)
+        val effectiveGapDp = CapsuleBarKeys.effectiveInnerGapDp(innerGapDp)
+        val deltaHalf = dp2px(effectiveGapDp * (scalePercent / 100f)) * 0.5f
+        val innerHalfSpan = (right - left) * 0.5f - strokeW * 0.5f
+        val halfDist = CapsuleBarMath.capsuleHalfDistance(
+            baseHalfDist = baseHalfDist,
+            deltaHalf = deltaHalf,
+            iconHalfWidth = iconHalfW,
+            batteryHalfWidth = batHalfW,
+            innerHalfSpan = innerHalfSpan,
+            edgeMargin = strokeW * 0.5f,
+            minGap = dp2px(0.75f),
+        )
 
         val netIconCx = cx - halfDist
         val batCenterX = cx + halfDist
@@ -681,7 +693,7 @@ class CircularStatusView(context: Context) : View(context) {
             val vpnOnData = vpnCellularSlot >= 0 && !vpnOnWifi
             val cellCol = if (vpnOnData) vpnAccentColor else tintColor
             if (useGenText && genText != null) {
-                drawCellularGenText(canvas, netIconCx, cy, h * 0.46f, genText, cellCol)
+                drawCellularGenText(canvas, netIconCx, cy, genTextSize, genText, cellCol)
             } else {
                 drawCellularDataIcon(canvas, netIconCx, cy, h * 0.44f, cellCol, strokeW)
             }
@@ -691,16 +703,31 @@ class CircularStatusView(context: Context) : View(context) {
 
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.color = tintColor
-        textPaint.textSize = if (batteryLevel >= 100) h * 0.43f else h * 0.49f
+        textPaint.textSize = batTextSize
         val batX = if (inkRect.width() > 0) {
             batCenterX - (inkRect.left + inkRect.right) * 0.5f
         } else {
             batCenterX - batW * 0.5f
         }
 
-        textPaint.getFontMetrics(fontMetrics)
-        val textBaseline = cy - (fontMetrics.ascent + fontMetrics.descent) / 2f
+        val textBaseline = if (inkRect.height() > 0) {
+            CapsuleBarMath.centeredGlyphBaseline(cy, inkRect.top, inkRect.bottom)
+        } else {
+            textPaint.getFontMetrics(fontMetrics)
+            cy - (fontMetrics.ascent + fontMetrics.descent) / 2f
+        }
         canvas.drawText(batText, batX, textBaseline, textPaint)
+    }
+
+    /** capsule 样式内网络图标的实际水平半宽（含描边圆帽），用于收紧内部间距且不重叠。 */
+    private fun capsuleIconHalfWidth(h: Float, wifiStyle: Boolean): Float {
+        val size = h * if (wifiStyle) 0.48f else 0.44f
+        val stroke = maxOf(1.8f, size * 0.165f)
+        return if (wifiStyle) {
+            size * 0.74f * 0.70710678f + stroke * 0.70710678f
+        } else {
+            size * 0.28f + size * 0.22f + stroke * 0.5f
+        }
     }
 
     private fun resolveActiveCellularGen(): String = CapsuleBarMath.resolveActiveCellularGen(
@@ -743,17 +770,18 @@ class CircularStatusView(context: Context) : View(context) {
         val activeCol = if (connected) (if (vpnOnWifi) vpnAccentColor else tintColor) else CapsuleColorUtils.adjustAlpha(tintColor, 0.38f)
         val dimCol = CapsuleColorUtils.adjustAlpha(tintColor, 0.38f)
 
-        val dotY = cy + size * 0.34f
+        val arcCenterY = cy + size * 0.34f
+        val dotY = arcCenterY - size * 0.04f
         fillPaint.color = if (connected && level >= 1) activeCol else dimCol
         canvas.drawCircle(cx, dotY, size * 0.145f, fillPaint)
 
         strokePaint.strokeWidth = maxOf(1.8f, size * 0.165f)
         val r0 = size * 0.43f
         val r1 = size * 0.74f
-        wifiArcRect.set(cx - r0, dotY - r0, cx + r0, dotY + r0)
+        wifiArcRect.set(cx - r0, arcCenterY - r0, cx + r0, arcCenterY + r0)
         strokePaint.color = if (connected && level >= 2) activeCol else dimCol
         canvas.drawArc(wifiArcRect, -135f, 90f, false, strokePaint)
-        wifiArcRect.set(cx - r1, dotY - r1, cx + r1, dotY + r1)
+        wifiArcRect.set(cx - r1, arcCenterY - r1, cx + r1, arcCenterY + r1)
         strokePaint.color = if (connected && level >= 4) activeCol else dimCol
         canvas.drawArc(wifiArcRect, -135f, 90f, false, strokePaint)
         strokePaint.strokeWidth = restoreStrokeW

@@ -96,4 +96,23 @@ object CapsuleBarMath {
         val upper = maxOf(minHalfDist, maxHalfDist)
         return (baseHalfDist + deltaHalf).coerceIn(minHalfDist, upper)
     }
+
+    /** capsule 样式内按图标/电量实际宽度、内边距与最小间隙计算对称半间距。 */
+    fun capsuleHalfDistance(
+        baseHalfDist: Float,
+        deltaHalf: Float,
+        iconHalfWidth: Float,
+        batteryHalfWidth: Float,
+        innerHalfSpan: Float,
+        edgeMargin: Float,
+        minGap: Float,
+    ): Float {
+        val minHalfDist = (iconHalfWidth + batteryHalfWidth + minGap) * 0.5f
+        val maxHalfDist = innerHalfSpan - edgeMargin - maxOf(iconHalfWidth, batteryHalfWidth)
+        return halfDistance(baseHalfDist, deltaHalf, minHalfDist, maxHalfDist)
+    }
+
+    /** 使字形实际墨迹在 [centerY] 处垂直居中时 drawText 所需的基线。 */
+    fun centeredGlyphBaseline(centerY: Float, inkTop: Int, inkBottom: Int): Float =
+        centerY - (inkTop + inkBottom) * 0.5f
 }

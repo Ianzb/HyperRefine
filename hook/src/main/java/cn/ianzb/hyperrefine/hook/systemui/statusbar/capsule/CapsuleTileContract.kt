@@ -25,6 +25,35 @@ object CapsuleTileContract {
 
     private const val MAX_TILE_SPEC_LENGTH = 256
 
+    private val OFFICIAL_TILE_SPECS: Map<String, String> = mapOf(
+        CapsuleBarKeys.ACTION_MOBILE_DATA to "cell",
+        CapsuleBarKeys.ACTION_POWER_SAVE to "batterysaver",
+        CapsuleBarKeys.ACTION_WIFI to "wifi",
+        CapsuleBarKeys.ACTION_BLUETOOTH to "bt",
+        CapsuleBarKeys.ACTION_FLASHLIGHT to "flashlight",
+        CapsuleBarKeys.ACTION_AUTO_ROTATE to "rotation",
+        CapsuleBarKeys.ACTION_DND to "quietmode",
+        CapsuleBarKeys.ACTION_AIRPLANE to "airplane",
+    )
+
+    /** 固定开关动作对应的官方控制中心磁贴 Spec；无对应磁贴时返回 null。 */
+    fun officialTileSpec(action: String?): String? = OFFICIAL_TILE_SPECS[action]
+
+    /** 该动作是否应优先走控制中心活体磁贴的官方点击路径。 */
+    fun usesOfficialTile(action: String?): Boolean =
+        action == CapsuleBarKeys.ACTION_QS_TILE || OFFICIAL_TILE_SPECS.containsKey(action)
+
+    /** 启用胶囊且任一手势需要活体磁贴（固定开关官方路径或指定快捷磁贴）时缓存磁贴。 */
+    fun needsTileBridge(enabled: Boolean, tapAction: String?, longPressAction: String?): Boolean =
+        enabled && (usesOfficialTile(tapAction) || usesOfficialTile(longPressAction))
+
+    /** 只有配置了用户指定快捷磁贴手势时才需要列表选择器广播接收器。 */
+    fun needsTilePicker(enabled: Boolean, tapAction: String?, longPressAction: String?): Boolean =
+        enabled && (
+            tapAction == CapsuleBarKeys.ACTION_QS_TILE ||
+                longPressAction == CapsuleBarKeys.ACTION_QS_TILE
+            )
+
     /** `custom(pkg/.Class)` 形态的规格生成占位文案；其他形态原样返回。 */
     fun fallbackLabel(spec: String): String {
         if (spec.startsWith("custom(") && spec.endsWith(")")) {

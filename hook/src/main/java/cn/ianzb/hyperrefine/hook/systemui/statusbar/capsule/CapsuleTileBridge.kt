@@ -2,8 +2,9 @@
  * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 126828eb62ae2d790998d7edfafb99d06b9943c6.
  * Copyright (c) 2026 MOUAJMD, MIT License (see LICENSES/MIT-CapsuleBar.txt).
  * Modified for HyperRefine: tile capture is gated by the enabled flag and the quick-tile gesture config with
- * identity-deduplicated weak references; tile picking uses a package-restricted broadcast only for listing live
- * tiles; matching is exact-first and refuses ambiguous queries; click feedback follows the real invocation result.
+ * identity-deduplicated weak references; fixed toggle actions and qs_tile gestures both invoke the official live tile
+ * click path; tile picking uses a package-restricted broadcast only for listing live tiles; matching is exact-first
+ * and refuses ambiguous queries; click feedback follows the real invocation result.
  */
 package cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule
 
@@ -66,7 +67,7 @@ object CapsuleTileBridge {
         "com.android.systemui.qs.pipeline.domain.interactor.CurrentTilesInteractorImpl",
     )
 
-    private val TILE_METHODS = arrayOf("setTileSpec", "refreshState", "handleStateUpdate", "getState")
+    private val TILE_METHODS = arrayOf("setTileSpec", "refreshState", "getState")
     private val HOST_METHODS = arrayOf(
         "getTiles", "onTuningChanged", "recreateTiles", "getCurrentTiles", "getCurrentQSTiles", "setTiles", "addTile"
     )
@@ -74,6 +75,8 @@ object CapsuleTileBridge {
     private fun isEnabledForRecording(): Boolean = CapsuleBarRuntime.isEnabledFast()
 
     private fun isNeededForTileRecording(): Boolean = CapsuleBarRuntime.isTileBridgeNeededFast()
+
+    private fun isNeededForTilePicker(): Boolean = CapsuleBarRuntime.isTilePickerNeededFast()
 
     fun installHooks(cl: ClassLoader) {
         if (hooksInstalled) return
@@ -305,6 +308,19 @@ object CapsuleTileBridge {
         }
     }
 
+    /**
+     * 固定开关动作优先走控制中心活体磁贴的官方点击路径，使胶囊操作与控制中心图标状态同步。
+     * 返回是否已实际触发活体磁贴点击；未捕获对应磁贴或反射调用失败时返回 false，由调用方回退直接系统 API。
+     */
+    fun invokeOfficialAction(action: String?): Boolean {
+        val spec = CapsuleTileContract.officialTileSpec(action) ?: return false
+        return runCatching {
+            val tile = collectLiveTileMap()[spec] ?: return@runCatching false
+            invokeTileClick(tile)
+        }.onFailure { HookHelper.log("$TAG official tile action failed spec=$spec", it) }
+            .getOrDefault(false)
+    }
+
     /** 真实反射执行点击；只有调用实际成功才返回 true。 */
     private fun invokeTileClick(tile: Any): Boolean = invoker.invoke(tile)
 
@@ -313,13 +329,13 @@ object CapsuleTileBridge {
     /** 仅在胶囊启用且配置了快捷磁贴手势时动态注册选择器请求接收器。 */
     @Synchronized
     fun ensureTileReceiver(context: Context?) {
-        if (context == null || !isNeededForTileRecording()) return
+        if (context == null || !isNeededForTilePicker()) return
         if (tileReceiver != null) return
         val app = context.applicationContext ?: context
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 if (intent?.action != CapsuleTileContract.ACTION_REQUEST_TILES) return
-                if (!isNeededForTileRecording()) return
+                if (!isNeededForTilePicker()) return
                 val contextForReply = ctx ?: app
                 val uid = runCatching { sentFromUid }.getOrDefault(-1)
                 if (!isTrustedRequest(contextForReply, uid, intent)) return

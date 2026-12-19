@@ -41,6 +41,9 @@ class CapsuleBarKeysTest {
     }
 
     @Test fun enumFallbacksMatchDefaults() {
+        assertEquals(CapsuleBarKeys.ACTION_NONE, CapsuleBarKeys.DEFAULT_TAP_ACTION)
+        assertEquals(CapsuleBarKeys.ACTION_NONE, CapsuleBarKeys.DEFAULT_LONG_PRESS_ACTION)
+        assertEquals(0, CapsuleBarKeys.DEFAULT_INNER_GAP)
         assertEquals(CapsuleBarKeys.STYLE_RING, CapsuleBarKeys.styleOf("ring"))
         assertEquals(CapsuleBarKeys.DEFAULT_STYLE, CapsuleBarKeys.styleOf("pill"))
         assertEquals(CapsuleBarKeys.DEFAULT_STYLE, CapsuleBarKeys.styleOf(null))
@@ -49,6 +52,15 @@ class CapsuleBarKeysTest {
         assertEquals(CapsuleBarKeys.COLOR_MODE_OFF, CapsuleBarKeys.colorModeOf("off"))
         assertEquals(CapsuleBarKeys.DEFAULT_COLOR_MODE, CapsuleBarKeys.colorModeOf("dynamic"))
         assertEquals(CapsuleBarKeys.COLOR_MODE_VALUES.size, CapsuleBarKeys.COLOR_MODE_VALUES.toSet().size)
+    }
+
+    @Test fun innerGapRenderOffsetMatchesPreviousMinusTwoBaseline() {
+        assertEquals(CapsuleBarKeys.INNER_GAP_RENDER_OFFSET_DP, CapsuleBarKeys.effectiveInnerGapDp(0))
+        assertEquals(-2, CapsuleBarKeys.effectiveInnerGapDp(0))
+        assertEquals(-4, CapsuleBarKeys.effectiveInnerGapDp(-2))
+        assertEquals(-14, CapsuleBarKeys.effectiveInnerGapDp(-12))
+        assertEquals(6, CapsuleBarKeys.effectiveInnerGapDp(8))
+        assertEquals(6, CapsuleBarKeys.effectiveInnerGapDp(100))
     }
 
     @Test fun clampsKeepValuesInsideDeclaredRanges() {
@@ -66,6 +78,8 @@ class CapsuleBarKeysTest {
 
         assertEquals(CapsuleBarKeys.MIN_INNER_GAP, CapsuleBarKeys.clampInnerGap(-100))
         assertEquals(CapsuleBarKeys.MAX_INNER_GAP, CapsuleBarKeys.clampInnerGap(100))
+        assertTrue(CapsuleBarKeys.MIN_INNER_GAP <= -12)
+        assertEquals(-11, CapsuleBarKeys.clampInnerGap(-11))
         assertEquals(3, CapsuleBarKeys.clampInnerGap(3))
 
         assertEquals(CapsuleBarKeys.MIN_FILL_ALPHA, CapsuleBarKeys.clampFillAlpha(-1))

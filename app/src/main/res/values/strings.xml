@@ -910,7 +910,7 @@
     <string name="capsule_offset_y">垂直偏移</string>
     <string name="capsule_offset_y_summary">向下为正、向上为负（±12 dp）</string>
     <string name="capsule_inner_gap">电量与网络图标间距</string>
-    <string name="capsule_inner_gap_summary">调整网络图标与电量数字的间距（−8 至 8 dp）</string>
+    <string name="capsule_inner_gap_summary">调整网络图标与电量数字的间距（−12 至 8 dp）</string>
     <string name="capsule_unit_percent">%</string>
     <string name="capsule_cell_display">蜂窝数据图标</string>
     <string name="capsule_cell_display_summary">使用移动数据且未连接 Wi-Fi 时的显示方式</string>
@@ -982,7 +982,7 @@
     <string name="capsule_preview_monet_hint">「跟随莫奈取色」的预览使用本应用可读取的系统强调色，设备上的实际颜色以系统界面实时主题为准。</string>
     <string name="capsule_reset_title">恢复默认配置</string>
     <string name="capsule_reset_summary">将除总开关外的全部胶囊设置恢复为默认值，不影响其他功能。</string>
-    <string name="capsule_footer_hint">偏好会实时同步到系统界面；首次启用未生效时，可点击右上角刷新按钮重启系统界面。快捷磁贴选择器需要系统界面已开启胶囊；点击磁贴前请先展开一次控制中心以捕获活体磁贴。</string>
+    <string name="capsule_footer_hint">偏好会实时同步到系统界面；首次启用未生效时，可点击右上角刷新按钮重启系统界面。快捷磁贴选择器需要系统界面已开启胶囊；开关类手势优先通过控制中心活体磁贴的官方路径切换并同步图标，首次使用前请先展开一次控制中心以捕获活体磁贴（未捕获时回退系统服务）。</string>
     <string name="capsule_tile_not_selected">未选择（点击选择）</string>
     <string name="capsule_tile_picker_title">选择快捷磁贴</string>
     <string name="capsule_tile_search_hint">搜索名称、Spec 或类名</string>

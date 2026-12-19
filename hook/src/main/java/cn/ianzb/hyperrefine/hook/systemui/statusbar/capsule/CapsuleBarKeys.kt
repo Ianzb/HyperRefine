@@ -66,10 +66,10 @@ object CapsuleBarKeys {
     const val DEFAULT_FILL_ENABLED = false
     const val DEFAULT_FILL_COLOR = "#55000000"
     const val DEFAULT_FILL_ALPHA = 30
-    const val DEFAULT_TAP_ACTION = "mobile_data"
+    const val DEFAULT_TAP_ACTION = "none"
     const val DEFAULT_TAP_TILE_SPEC = ""
     const val DEFAULT_TAP_TILE_LABEL = ""
-    const val DEFAULT_LONG_PRESS_ACTION = "power_save"
+    const val DEFAULT_LONG_PRESS_ACTION = "none"
     const val DEFAULT_LONG_PRESS_TILE_SPEC = ""
     const val DEFAULT_LONG_PRESS_TILE_LABEL = ""
     const val DEFAULT_HAPTIC_ENABLED = true
@@ -82,8 +82,10 @@ object CapsuleBarKeys {
     const val MAX_OFFSET_X = 24
     const val MIN_OFFSET_Y = -12
     const val MAX_OFFSET_Y = 12
-    const val MIN_INNER_GAP = -8
+    const val MIN_INNER_GAP = -12
     const val MAX_INNER_GAP = 8
+    /** 间距渲染偏移：设置值 0 dp 对应旧版 −2 dp 的实际视觉间距。 */
+    const val INNER_GAP_RENDER_OFFSET_DP = -2
     const val MIN_FILL_ALPHA = 0
     const val MAX_FILL_ALPHA = 100
     const val MIN_LOW_BATT_THRESHOLD = 0
@@ -179,6 +181,8 @@ object CapsuleBarKeys {
     fun clampScale(value: Int): Int = value.coerceIn(MIN_SCALE, MAX_SCALE)
 
     fun clampInnerGap(value: Int): Int = value.coerceIn(MIN_INNER_GAP, MAX_INNER_GAP)
+
+    fun effectiveInnerGapDp(value: Int): Int = clampInnerGap(value) + INNER_GAP_RENDER_OFFSET_DP
 
     fun clampFillAlpha(value: Int): Int = value.coerceIn(MIN_FILL_ALPHA, MAX_FILL_ALPHA)
 }

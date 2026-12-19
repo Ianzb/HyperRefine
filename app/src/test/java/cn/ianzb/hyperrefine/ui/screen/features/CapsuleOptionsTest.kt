@@ -215,8 +215,8 @@ class CapsuleOptionsTest {
             assertEquals(key, CapsuleBarKeys.ENABLED, spec.dependsOn)
         }
         assertEquals(15, byKey.getValue(CapsuleBarKeys.TAP_ACTION).entryValues.size)
-        assertEquals("mobile_data", CapsuleBarKeys.DEFAULT_TAP_ACTION)
-        assertEquals("power_save", CapsuleBarKeys.DEFAULT_LONG_PRESS_ACTION)
+        assertEquals("none", CapsuleBarKeys.DEFAULT_TAP_ACTION)
+        assertEquals("none", CapsuleBarKeys.DEFAULT_LONG_PRESS_ACTION)
     }
 
     @Test fun colorOptionsValidateDefaultsAndVisibilityDependencies() {

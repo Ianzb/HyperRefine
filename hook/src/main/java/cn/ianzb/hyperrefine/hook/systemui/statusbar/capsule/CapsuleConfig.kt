@@ -60,12 +60,13 @@ data class CapsuleConfig(
     val hasLongPressAction: Boolean
         get() = longPressAction != CapsuleBarKeys.ACTION_NONE
 
-    /** 只有启用胶囊且至少一个手势配置为快捷磁贴时才需要缓存活体磁贴。 */
+    /** 启用胶囊且任一手势需要活体磁贴（固定开关官方路径或指定快捷磁贴）时缓存磁贴。 */
     val needsTileBridge: Boolean
-        get() = enabled && (
-            tapAction == CapsuleBarKeys.ACTION_QS_TILE ||
-                longPressAction == CapsuleBarKeys.ACTION_QS_TILE
-            )
+        get() = CapsuleTileContract.needsTileBridge(enabled, tapAction, longPressAction)
+
+    /** 只有配置了用户指定快捷磁贴手势时才需要列表选择器广播接收器。 */
+    val needsTilePicker: Boolean
+        get() = CapsuleTileContract.needsTilePicker(enabled, tapAction, longPressAction)
 
     val isRing: Boolean get() = style == CapsuleBarKeys.STYLE_RING
 

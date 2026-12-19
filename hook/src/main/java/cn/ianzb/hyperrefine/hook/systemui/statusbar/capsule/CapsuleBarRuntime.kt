@@ -38,6 +38,9 @@ object CapsuleBarRuntime {
     @Volatile
     private var tileBridgeNeeded: Boolean = false
 
+    @Volatile
+    private var tilePickerNeeded: Boolean = false
+
     private val prefsRunnable = Runnable {
         runCatching { onPrefsChangedOnMain() }
             .onFailure { HookHelper.log("$TAG apply preferences failed", it) }
@@ -46,6 +49,8 @@ object CapsuleBarRuntime {
     fun isEnabledFast(): Boolean = enabled
 
     fun isTileBridgeNeededFast(): Boolean = tileBridgeNeeded
+
+    fun isTilePickerNeededFast(): Boolean = tilePickerNeeded
 
     // ---------------- lifecycle ----------------
 
@@ -79,6 +84,7 @@ object CapsuleBarRuntime {
         enabled = newConfig.enabled
         config = newConfig
         tileBridgeNeeded = newConfig.needsTileBridge
+        tilePickerNeeded = newConfig.needsTilePicker
         if (!newConfig.enabled) {
             CapsuleHostManager.sessionsSnapshot().forEach { session ->
                 runCatching { session.deactivate() }
@@ -92,6 +98,8 @@ object CapsuleBarRuntime {
         }
         if (!tileBridgeNeeded) {
             CapsuleTileBridge.clearTileRecords()
+            CapsuleTileBridge.unregisterTileReceiver()
+        } else if (!tilePickerNeeded) {
             CapsuleTileBridge.unregisterTileReceiver()
         }
         ensureStateBound()

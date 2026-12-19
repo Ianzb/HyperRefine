@@ -153,4 +153,35 @@ class CapsuleBarMathTest {
         assertEquals(6.75f, CapsuleBarMath.halfDistance(5.5f, 1.25f, 4f, 10f), 0.001f)
         assertEquals(8f, CapsuleBarMath.halfDistance(10f, 0f, 8f, 2f), 0.001f)
     }
+
+    @Test fun capsuleHalfDistancePacksElementsAndAvoidsClipping() {
+        val iconW = 6.9f
+        val twoDigitW = 6.1f
+        val threeDigitW = 9.1f
+        val innerHalfSpan = 22.55f
+        val edge = 0.95f
+        val minGap = 0.75f
+
+        assertEquals(
+            11.05f,
+            CapsuleBarMath.capsuleHalfDistance(11.05f, 0f, iconW, twoDigitW, innerHalfSpan, edge, minGap),
+            0.001f,
+        )
+        val tightTwo = CapsuleBarMath.capsuleHalfDistance(11.05f, -6f, iconW, twoDigitW, innerHalfSpan, edge, minGap)
+        val tightThree = CapsuleBarMath.capsuleHalfDistance(11.05f, -6f, iconW, threeDigitW, innerHalfSpan, edge, minGap)
+        assertEquals((iconW + twoDigitW + minGap) * 0.5f, tightTwo, 0.001f)
+        assertEquals((iconW + threeDigitW + minGap) * 0.5f, tightThree, 0.001f)
+        assertTrue(2f * tightTwo - (iconW + twoDigitW) >= minGap - 0.001f)
+        assertTrue(2f * tightThree - (iconW + threeDigitW) >= minGap - 0.001f)
+
+        val wideThree = CapsuleBarMath.capsuleHalfDistance(11.05f, 6f, iconW, threeDigitW, innerHalfSpan, edge, minGap)
+        assertEquals(innerHalfSpan - edge - threeDigitW, wideThree, 0.001f)
+        assertTrue(wideThree + threeDigitW <= innerHalfSpan - edge + 0.001f)
+    }
+
+    @Test fun centeredGlyphBaselineCentersInkBoundsVertically() {
+        val baseline = CapsuleBarMath.centeredGlyphBaseline(50f, -20, 2)
+        assertEquals(59f, baseline, 0.001f)
+        assertEquals(50f, ((baseline - 20f) + (baseline + 2f)) * 0.5f, 0.001f)
+    }
 }

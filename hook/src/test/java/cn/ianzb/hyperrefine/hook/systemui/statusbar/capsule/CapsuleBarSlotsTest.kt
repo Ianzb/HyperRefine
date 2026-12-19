@@ -259,6 +259,58 @@ class CapsuleBarSlotsTest {
         )
     }
 
+    @Test fun officialTileRouteMapsFixedToggleActionsAndRejectsOthers() {
+        val expected = mapOf(
+            CapsuleBarKeys.ACTION_MOBILE_DATA to "cell",
+            CapsuleBarKeys.ACTION_POWER_SAVE to "batterysaver",
+            CapsuleBarKeys.ACTION_WIFI to "wifi",
+            CapsuleBarKeys.ACTION_BLUETOOTH to "bt",
+            CapsuleBarKeys.ACTION_FLASHLIGHT to "flashlight",
+            CapsuleBarKeys.ACTION_AUTO_ROTATE to "rotation",
+            CapsuleBarKeys.ACTION_DND to "quietmode",
+            CapsuleBarKeys.ACTION_AIRPLANE to "airplane",
+        )
+        assertEquals(8, expected.size)
+        for ((action, spec) in expected) {
+            assertEquals(spec, CapsuleTileContract.officialTileSpec(action))
+            assertTrue(CapsuleTileContract.usesOfficialTile(action))
+        }
+        // qs_tile 使用用户配置的 Spec，不走固定映射。
+        assertNull(CapsuleTileContract.officialTileSpec(CapsuleBarKeys.ACTION_QS_TILE))
+        assertTrue(CapsuleTileContract.usesOfficialTile(CapsuleBarKeys.ACTION_QS_TILE))
+
+        for (action in listOf(
+            null,
+            CapsuleBarKeys.ACTION_NONE,
+            CapsuleBarKeys.ACTION_RINGER_MODE,
+            CapsuleBarKeys.ACTION_LOCK_SCREEN,
+            CapsuleBarKeys.ACTION_SCREENSHOT,
+            CapsuleBarKeys.ACTION_EXPAND_NOTIF,
+            CapsuleBarKeys.ACTION_EXPAND_QS,
+            "unknown",
+        )) {
+            assertNull(CapsuleTileContract.officialTileSpec(action))
+            assertFalse(CapsuleTileContract.usesOfficialTile(action))
+        }
+    }
+
+    @Test fun tileBridgeAndPickerPredicatesFollowGestureActions() {
+        assertFalse(CapsuleTileContract.needsTileBridge(false, CapsuleBarKeys.ACTION_MOBILE_DATA, CapsuleBarKeys.ACTION_POWER_SAVE))
+        assertFalse(CapsuleTileContract.needsTilePicker(false, CapsuleBarKeys.ACTION_QS_TILE, CapsuleBarKeys.ACTION_QS_TILE))
+
+        assertTrue(CapsuleTileContract.needsTileBridge(true, CapsuleBarKeys.ACTION_MOBILE_DATA, CapsuleBarKeys.ACTION_SCREENSHOT))
+        assertFalse(CapsuleTileContract.needsTilePicker(true, CapsuleBarKeys.ACTION_MOBILE_DATA, CapsuleBarKeys.ACTION_SCREENSHOT))
+
+        assertTrue(CapsuleTileContract.needsTileBridge(true, CapsuleBarKeys.ACTION_NONE, CapsuleBarKeys.ACTION_QS_TILE))
+        assertTrue(CapsuleTileContract.needsTilePicker(true, CapsuleBarKeys.ACTION_NONE, CapsuleBarKeys.ACTION_QS_TILE))
+        assertTrue(CapsuleTileContract.needsTilePicker(true, CapsuleBarKeys.ACTION_QS_TILE, CapsuleBarKeys.ACTION_NONE))
+        assertFalse(CapsuleTileContract.needsTilePicker(true, CapsuleBarKeys.ACTION_WIFI, CapsuleBarKeys.ACTION_DND))
+
+        assertFalse(CapsuleTileContract.needsTileBridge(true, CapsuleBarKeys.ACTION_NONE, CapsuleBarKeys.ACTION_RINGER_MODE))
+        assertFalse(CapsuleTileContract.needsTileBridge(true, CapsuleBarKeys.ACTION_SCREENSHOT, CapsuleBarKeys.ACTION_LOCK_SCREEN))
+        assertFalse(CapsuleTileContract.needsTilePicker(true, CapsuleBarKeys.ACTION_NONE, CapsuleBarKeys.ACTION_RINGER_MODE))
+    }
+
     @Test fun toggleQsTileValidatesQueryBeforeTouchingAndroidRuntime() {
         assertEquals("尚未设置目标快捷磁贴", CapsuleTileBridge.toggleQsTile(null, null))
         assertEquals("尚未设置目标快捷磁贴", CapsuleTileBridge.toggleQsTile(null, ""))

@@ -37,10 +37,10 @@ class CapsuleConfigReaderTest {
         assertFalse(config.fillEnabled)
         assertEquals(CapsuleColorUtils.parse("#55000000"), config.fillColor)
         assertEquals(30, config.fillAlpha)
-        assertEquals("mobile_data", config.tapAction)
+        assertEquals("none", config.tapAction)
         assertEquals("", config.tapTileSpec)
         assertEquals("", config.tapTileLabel)
-        assertEquals("power_save", config.longPressAction)
+        assertEquals("none", config.longPressAction)
         assertEquals("", config.longPressTileSpec)
         assertEquals("", config.longPressTileLabel)
         assertTrue(config.hapticEnabled)
@@ -188,7 +188,9 @@ class CapsuleConfigReaderTest {
 
     @Test fun derivedFlagsTrackConfigFields() {
         val defaults = CapsuleConfig.DEFAULT
-        assertTrue(defaults.hasAnyGesture)
+        assertFalse(defaults.hasAnyGesture)
+        assertFalse(defaults.hasTapAction)
+        assertFalse(defaults.hasLongPressAction)
         assertFalse(defaults.isRing)
         assertTrue(defaults.isCustomColorMode)
         assertFalse(defaults.isAccentDisabled)
@@ -210,9 +212,11 @@ class CapsuleConfigReaderTest {
             longPressAction = CapsuleBarKeys.ACTION_NONE,
         )
         assertTrue(tileTap.needsTileBridge)
+        assertTrue(tileTap.needsTilePicker)
         assertTrue(tileTap.hasTapAction)
         assertFalse(tileTap.hasLongPressAction)
         assertFalse(tileTap.copy(enabled = false).needsTileBridge)
+        assertFalse(tileTap.copy(enabled = false).needsTilePicker)
 
         val tileLongPress = defaults.copy(
             enabled = true,
@@ -220,16 +224,35 @@ class CapsuleConfigReaderTest {
             longPressAction = CapsuleBarKeys.ACTION_QS_TILE,
         )
         assertTrue(tileLongPress.needsTileBridge)
+        assertTrue(tileLongPress.needsTilePicker)
 
-        // 默认配置（移动数据 / 省电）不需要磁贴桥。
+        // 默认配置关闭时不需要磁贴桥；启用但两个手势均为无动作时同样不需要。
         assertFalse(defaults.needsTileBridge)
-        assertFalse(
-            defaults.copy(
-                enabled = true,
-                tapAction = CapsuleBarKeys.ACTION_WIFI,
-                longPressAction = CapsuleBarKeys.ACTION_SCREENSHOT,
-            ).needsTileBridge,
+        assertFalse(defaults.needsTilePicker)
+        val enabledDefaults = defaults.copy(enabled = true)
+        assertFalse(enabledDefaults.needsTileBridge)
+        assertFalse(enabledDefaults.needsTilePicker)
+
+        val wifiTap = enabledDefaults.copy(
+            tapAction = CapsuleBarKeys.ACTION_WIFI,
+            longPressAction = CapsuleBarKeys.ACTION_SCREENSHOT,
         )
+        assertTrue(wifiTap.needsTileBridge)
+        assertFalse(wifiTap.needsTilePicker)
+
+        val screenshotOnly = enabledDefaults.copy(
+            tapAction = CapsuleBarKeys.ACTION_NONE,
+            longPressAction = CapsuleBarKeys.ACTION_SCREENSHOT,
+        )
+        assertFalse(screenshotOnly.needsTileBridge)
+        assertFalse(screenshotOnly.needsTilePicker)
+
+        val ringerOnly = enabledDefaults.copy(
+            tapAction = CapsuleBarKeys.ACTION_NONE,
+            longPressAction = CapsuleBarKeys.ACTION_RINGER_MODE,
+        )
+        assertFalse(ringerOnly.needsTileBridge)
+        assertFalse(ringerOnly.needsTilePicker)
 
         assertEquals(
             CapsuleConfig.DEFAULT.copy(style = CapsuleBarKeys.STYLE_RING).isRing,

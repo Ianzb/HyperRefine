@@ -46,6 +46,8 @@ import kotlin.math.roundToInt
  *   可见/激活就会持续参与渲染（实测「冻结帧」保持可见同样会卡死，无法真正暂停）。
  *   恢复由 MIUIX 顶栏的嵌套滚动信号驱动：`onStopNestedScroll`（滚动含惯性真正结束）
  *   即瞬间恢复被让位节点；没有该信号的页面退回 ~1 秒无绘制帧的兜底判断。
+ * - 录音机部分 Activity 切换时旧顶栏仍处于 Attached，且其 `ActionBarContainer` 未声明
+ *   嵌套滚动回调；新窗口获得焦点时由窗口焦点事件重新申领 owner，避免设置页持续被让位。
  *
  * 目标：设置 / 短信 / 联系人等 MIUIX 应用。
  */
@@ -223,6 +225,19 @@ open class TopBarGradientHook : BaseHook() {
                 }
             }
             result
+        }
+
+        if (target.packageName == SOUND_RECORDER_PACKAGE && TopBarKeys.soundRecorderAdvancedEnabled()) {
+            Reflect.findMethodIfExists(barClass, "onWindowFocusChanged", java.lang.Boolean.TYPE)?.let { focus ->
+                HookHelper.hookAfter(focus) { param ->
+                    if (!enabled() || !TopBarKeys.soundRecorderAdvancedEnabled()) return@hookAfter
+                    if (param.args.getOrNull(0) != true) return@hookAfter
+                    val bar = param.thisObject as? ViewGroup ?: return@hookAfter
+                    if (!bar.isAttachedToWindow || bar.height <= 0 || isGhostBar(bar)) return@hookAfter
+                    transferBlurOwnership(bar)
+                }
+                HookHelper.log("$tag: installed focus ownership transfer for sound recorder")
+            } ?: HookHelper.log("$tag: sound recorder focus transfer skipped: onWindowFocusChanged not found")
         }
 
         // 嵌套滚动 = 滚动会话（含惯性）的真正起止信号：
@@ -496,6 +511,7 @@ open class TopBarGradientHook : BaseHook() {
         // 双栏/三栏共进程时只允许一个活跃 blur 节点；第一个真正有 alpha 的栏成为 owner，
         // 其它栏立即让位（下一帧释放，避免在 RenderThread 提交期间销毁节点）。
         if (!claimOwner(bar)) {
+            if (!state.demotedForContention) logContention(bar)
             state.demotedForContention = true
             applyFallback(bar, state)
             bar.post {
@@ -699,6 +715,7 @@ open class TopBarGradientHook : BaseHook() {
         // 双栏/三栏启动时只允许 owner 预热，否则多个 blur 节点会在首帧同时创建，
         // Adreno Vulkan 驱动会在 RenderThread 提交阶段崩溃。
         if (!claimOwner(bar)) {
+            if (!state.demotedForContention) logContention(bar)
             state.warmedUp = true
             state.demotedForContention = true
             state.blur.visibility = View.INVISIBLE
@@ -757,6 +774,57 @@ open class TopBarGradientHook : BaseHook() {
     @Synchronized
     private fun forceOwner(bar: ViewGroup) {
         ownerRef = WeakReference(bar)
+    }
+
+    /**
+     * 录音机 Activity 切换时，旧窗口顶栏可能仍 Attached 且没有嵌套滚动回调。
+     * 新窗口获得焦点后显式转移 owner，清理当前栏的让位状态并刷新一次模糊层。
+     */
+    private fun transferBlurOwnership(bar: ViewGroup) {
+        if (!enabled()) return
+        val state = states[bar] ?: return
+        val current = ownerRef?.get()
+        if (current === bar && !state.demotedForContention && !state.useOriginalMask) return
+        val setType = mSetType ?: return
+        val setMode = mSetMode ?: return
+        val setViewMode = mSetViewMode ?: return
+
+        forceOwner(bar)
+        state.demotedForContention = false
+        state.useOriginalMask = false
+        hideNativeMask(bar)
+        demoteOtherActiveBars(bar, setType, setMode, setViewMode)
+        HookHelper.log(
+            "TopBarGradient: focus owner -> ${activityName(bar)} (hash=${bar.hashCode()}, previous=${current?.hashCode()})",
+        )
+
+        bar.post {
+            if (!enabled() || !bar.isAttachedToWindow) return@post
+            val alpha = fAlpha ?: return@post
+            val type = mSetType ?: return@post
+            val mode = mSetMode ?: return@post
+            val viewMode = mSetViewMode ?: return@post
+            val gradient = mSetGradient ?: return@post
+            runCatching {
+                update(
+                    bar,
+                    alpha,
+                    type,
+                    mode,
+                    viewMode,
+                    gradient,
+                    mSetScaleRatio,
+                    mGetPrimary,
+                    mSetPrimary,
+                )
+            }.onFailure { HookHelper.log("TopBarGradient: focus refresh failed", it) }
+        }
+    }
+
+    private fun logContention(bar: ViewGroup) {
+        HookHelper.log(
+            "TopBarGradient: blur contention on ${activityName(bar)} (bar=${bar.hashCode()}, owner=${ownerRef?.get()?.hashCode()})",
+        )
     }
 
     /**
@@ -929,6 +997,9 @@ open class TopBarGradientHook : BaseHook() {
 
         /** 笔记使用 NestedHeaderLayout 的原生渐变遮罩作为降级样式。 */
         const val NOTES_PACKAGE = "com.miui.notes"
+
+        /** 录音机进程内部分 Activity 共享顶栏进程与 owner 状态。 */
+        const val SOUND_RECORDER_PACKAGE = "com.android.soundrecorder"
 
         /**
          * 实验开关：用 AOSP BackgroundBlurDrawable 替代 MIUI RenderNode blur。

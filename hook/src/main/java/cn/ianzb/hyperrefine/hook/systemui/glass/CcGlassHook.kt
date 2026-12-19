@@ -14,6 +14,8 @@ import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.systemui.PluginLoader
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
+import java.lang.reflect.Field
+import java.lang.reflect.Method
 
 /**
  * 控制中心「柔光玻璃」：把二级面板的按钮 / 卡片接入系统同款柔光玻璃。
@@ -43,22 +45,47 @@ class CcGlassHook : BaseHook() {
     private val detailRows = java.util.WeakHashMap<View, java.lang.ref.WeakReference<Any>>()
     private var ringerResources: Class<*>? = null
 
-    /**
-     * 侧边音量已套玻璃的视图及其状态签名。
-     *
-     * 音量按键 / 拖动会高频触发 `updateVolumeColumnSliderH`，而每次都对全部音量列
-     * 反射套用模糊玻璃（`setMiViewBlurModeCompat` + `setMiBackgroundStyle`）代价极高，
-     * 会造成调整音量时明显卡顿。此处记录每个视图最近一次套用的签名，仅在
-     * 「面板重新展示」或「展开态变化」导致签名变化时重套，其余调用直接跳过。
-     */
+    /** 侧边音量已套玻璃的视图及其状态签名。 */
     private val sideVolumeApplied = java.util.WeakHashMap<View, Long>()
+
+    /** 侧边音量控制器已套玻璃的状态签名，跳过高频滑条更新时的重复遍历。 */
+    private val sideControllerSignatures = java.util.WeakHashMap<Any, Long>()
 
     /** 侧边音量玻璃状态代次：每次面板重新展示 / 初始化时自增，强制重套一次。 */
     private var sideVolumeGeneration = 0L
 
-    /** 最近一次已套玻璃的状态签名；仅音量值变化（签名不变）时跳过整轮遍历。 */
-    @Volatile
-    private var lastSideSignature = Long.MIN_VALUE
+    private val activeVolumeControllers: MutableSet<Any> =
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap<Any, Boolean>())
+    private val mappedVolumeControllers: MutableSet<Any> =
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap<Any, Boolean>())
+    private val volumeControllersByView =
+        java.util.WeakHashMap<View, java.lang.ref.WeakReference<Any>>()
+    private val volumeMotionControllers =
+        java.util.WeakHashMap<Any, java.lang.ref.WeakReference<Any>>()
+    private val volumeColumnControllers =
+        java.util.WeakHashMap<Any, java.lang.ref.WeakReference<Any>>()
+
+    /** `VolumeColumn.setSliderBlendColor` 调用前的 (是否有流状态, lastMuteState)。 */
+    private class MuteSnapshot {
+        var active = false
+        var hadSs = false
+        var lastMute: Boolean? = null
+    }
+    private val volumeMuteSnapshot = object : ThreadLocal<MuteSnapshot>() {
+        override fun initialValue(): MuteSnapshot = MuteSnapshot()
+    }
+    private fun muteSnapshot(): MuteSnapshot =
+        volumeMuteSnapshot.get() ?: MuteSnapshot().also { volumeMuteSnapshot.set(it) }
+
+    /** 音量列 / 动画器反射成员缓存，避免高频回调里反复查找。 */
+    private var volumeColumnGetView: Method? = null
+    private var volumeColumnGetSlider: Method? = null
+    private var volumeColumnGetSs: Method? = null
+    private var volumeColumnIsExpanded: Method? = null
+    private var volumeColumnIsAppVolume: Method? = null
+    private var volumeColumnLastMuteField: Field? = null
+    private val streamMuteFields = java.util.concurrent.ConcurrentHashMap<Class<*>, Field>()
+    private val volumeAnimatorColumnsFields = java.util.concurrent.ConcurrentHashMap<Class<*>, Field>()
 
     /** 视图 id 资源名缓存：`getResourceEntryName` 较慢，高频遍历中复用。 */
     private val idNameCache = java.util.WeakHashMap<View, String>()
@@ -79,8 +106,12 @@ class CcGlassHook : BaseHook() {
             hookDetailResources(pluginCl)
             hookDetailItems(systemCl)
             hookToggleItems(systemCl)
+            hookCcVolumeCallbacks(pluginCl)
             hookRingerButtons(pluginCl)
+            hookTimerItems(pluginCl)
+            hookVolumeColumnStyles(pluginCl)
             hookSideVolume(pluginCl)
+            hookSideVolumeMotion(pluginCl)
             hookDeviceCenterGlass(pluginCl)
         }
     }
@@ -274,6 +305,7 @@ class CcGlassHook : BaseHook() {
                 detailRows[view] = java.lang.ref.WeakReference(content)
                 applyBeforeGlassDraw(view, CcGlassKeys.NETWORK) {
                     detailRows[view]?.get()?.let { applyDetailMaterial(view, it) }
+                    true
                 }
             } else {
                 applyDetailTopGap(view, 0)
@@ -364,27 +396,37 @@ class CcGlassHook : BaseHook() {
             it.name == "volumeBar" && SeekBar::class.java.isAssignableFrom(it.type)
         }?.apply { isAccessible = true } ?: return
         val applyMaterial = header.getDeclaredMethod("applyMaterialBackground")
+        val refreshSlider: (Any?) -> Unit = { obj ->
+            val slider = obj?.let { runCatching { volumeBar.get(it) as? SeekBar }.getOrNull() }
+            if (slider != null && usesVolumeGlass(slider)) scheduleMediaVolumeSlider(slider)
+        }
         HookHelper.hookAfter(applyMaterial) { param ->
             if (!CcGlassKeys.isEnabled(CcGlassKeys.MEDIA) &&
                 !CcGlassKeys.isEnabled(CcGlassKeys.NOTIFICATION_MEDIA)
             ) return@hookAfter
-            val slider = volumeBar.get(param.thisObject) as? SeekBar ?: return@hookAfter
+            val slider = runCatching { volumeBar.get(param.thisObject) as? SeekBar }.getOrNull()
+                ?: return@hookAfter
             // Resolve the host after attachment and wait for the track's own layout.
             scheduleMediaVolumeSlider(slider)
         }
-        // The notification host can refresh native mix colors independently of the initial bind.
+        // The host can refresh native mix colors independently of the initial bind.
         Reflect.findMethodIfExists(header, "updateSeekBarBlur")?.let { refresh ->
-            HookHelper.hookAfter(refresh) { param ->
-                val slider = volumeBar.get(param.thisObject) as? SeekBar ?: return@hookAfter
-                if (usesNotificationVolumeGlass(slider)) scheduleMediaVolumeSlider(slider)
-            }
+            HookHelper.hookAfter(refresh) { param -> refreshSlider(param.thisObject) }
+        }
+        header.declaredMethods.filter {
+            it.name == "onMaterialChanged" && it.parameterCount == 1
+        }.forEach { method ->
+            method.isAccessible = true
+            runCatching {
+                HookHelper.hookAfter(method) { param -> refreshSlider(param.thisObject) }
+            }.onFailure { HookHelper.log("$tag: hook onMaterialChanged failed", it) }
         }
         Reflect.findMethodIfExists(android.widget.ProgressBar::class.java, "setProgressDrawable", Drawable::class.java)
             ?.let { refresh ->
                 HookHelper.intercept(refresh) { chain ->
                     val result = chain.proceed()
                     val slider = chain.thisObject as? SeekBar
-                    if (slider != null && volumeBar.type.isInstance(slider) && usesNotificationVolumeGlass(slider)) {
+                    if (slider != null && volumeBar.type.isInstance(slider) && usesVolumeGlass(slider)) {
                         scheduleMediaVolumeSlider(slider)
                     }
                     result
@@ -396,12 +438,12 @@ class CcGlassHook : BaseHook() {
                 HookHelper.intercept(stateChanged) { chain ->
                     val result = chain.proceed()
                     val slider = chain.thisObject as? SeekBar
-                    if (slider != null && volumeBar.type.isInstance(slider) &&
-                        styledMediaVolumeSliders[slider] == true && usesNotificationVolumeGlass(slider)
-                    ) {
-                        // Miuix resets alpha on the whole LayerDrawable during drawable state updates.
-                        val track = mediaVolumeTrack(slider)
-                        if (track != null && track.alpha != 0) track.alpha = 0
+                    if (slider != null && volumeBar.type.isInstance(slider) && usesVolumeGlass(slider)) {
+                        if (styledMediaVolumeSliders[slider] == true) {
+                            // Miuix resets alpha on the whole LayerDrawable during drawable state updates.
+                            val track = mediaVolumeTrack(slider)
+                            if (track != null && track.alpha != 0) track.alpha = 0
+                        }
                     }
                     result
                 }
@@ -412,40 +454,38 @@ class CcGlassHook : BaseHook() {
                 val slider = param.thisObject as? SeekBar ?: return@hookAfter
                 val event = param.args.firstOrNull() as? android.view.MotionEvent ?: return@hookAfter
                 if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE) return@hookAfter
-                val scene = mediaScene(slider)
-                if (CcGlassKeys.isEnabled(scene)) scheduleMediaVolumeSlider(slider)
+                if (usesVolumeGlass(slider)) scheduleMediaVolumeSlider(slider)
             }
         }
     }
 
-    private fun usesNotificationVolumeGlass(slider: SeekBar): Boolean =
-        slider.isAttachedToWindow && CcGlassKeys.isEnabled(CcGlassKeys.NOTIFICATION_MEDIA) &&
-            mediaScene(slider) == CcGlassKeys.NOTIFICATION_MEDIA
+    private fun usesVolumeGlass(slider: SeekBar): Boolean =
+        slider.isAttachedToWindow && CcGlassKeys.isEnabled(mediaScene(slider))
 
     private fun scheduleMediaVolumeSlider(slider: SeekBar) {
         applyBeforeGlassDraw(
             slider,
             scene = { mediaScene(slider) },
             ready = { mediaVolumeTrack(slider)?.bounds?.isEmpty == false },
-            applyOnLayout = false,
+            applyOnLayout = true,
         ) { applyMediaVolumeSlider(slider) }
     }
 
     private fun mediaVolumeTrack(slider: SeekBar) =
         (slider.progressDrawable as? LayerDrawable)?.findDrawableByLayerId(android.R.id.background)
 
-    private fun applyMediaVolumeSlider(slider: SeekBar) {
-        val layers = slider.progressDrawable as? LayerDrawable ?: return
-        val track = mediaVolumeTrack(slider) ?: return
-        if (track.bounds.isEmpty) return
-        if (!CcGlassApi.canApplyDetailBionicsStyle()) return
-        val token = CcGlassApi.bionics(TOKEN_DEFAULT) ?: return
+    private fun applyMediaVolumeSlider(slider: SeekBar): Boolean {
+        val layers = slider.progressDrawable as? LayerDrawable ?: return false
+        val track = mediaVolumeTrack(slider) ?: return false
+        if (track.bounds.isEmpty) return false
+        if (!CcGlassApi.canApplyDetailBionicsStyle()) return false
+        val token = CcGlassApi.bionics(TOKEN_DEFAULT) ?: return false
         val originalOutline = slider.outlineProvider
         slider.outlineProvider = MEDIA_VOLUME_TRACK_OUTLINE
         CcGlassApi.setSdfSize(slider, track.bounds.width(), track.bounds.height())
         if (!CcGlassApi.applyStyle(slider, token, mediaGlassScene(slider))) {
             slider.outlineProvider = originalOutline
-            return
+            return false
         }
         // The native SeekBar refreshes its colors after binding. Alpha is separate from
         // that color state, so only the inactive drawable stays hidden across refreshes.
@@ -453,6 +493,7 @@ class CcGlassHook : BaseHook() {
         layers.mutate()
         layers.findDrawableByLayerId(android.R.id.background)?.alpha = 0
         slider.invalidateOutline()
+        return true
     }
 
     private fun glassMedia(root: View?) {
@@ -495,6 +536,7 @@ class CcGlassHook : BaseHook() {
         if (child.width == 0 || child.height == 0) {
             applyBeforeGlassDraw(child, scene = { mediaScene(child) }) {
                 if (child.parent is ViewGroup && child.isClickable) applyDeviceCard(child)
+                true
             }
             return
         }
@@ -513,96 +555,560 @@ class CcGlassHook : BaseHook() {
     // ---------------- 音量（控制中心 + 侧边） ----------------
 
     private fun glassCcVolume(controller: Any, root: View?) {
-        val columns = call(controller, "getDelegate")?.let { call(it, "getContentColumns") } as? View
-        if (columns is ViewGroup) {
-            forEachChild(columns) { column ->
-                glass(column)
-                clearSliderDarkBg(column)
-            }
-        } else if (columns != null) {
-            glass(columns)
-            clearSliderDarkBg(columns)
+        refreshCcVolume(controller, root)
+    }
+
+    private fun refreshCcVolume(source: Any, root: View? = null) {
+        if (!CcGlassKeys.isEnabled(CcGlassKeys.CC_VOLUME)) return
+        val vvc = volumePanelVvc(source)
+        val delegate = volumePanelDelegate(source)
+        volumePanelColumns(source).forEach {
+            styleVolumeColumn(it, HyperLightGlass.Scene.DEFAULT, signature = null, force = true)
         }
-        glassRinger(root, expanded = true, needDialog = false, scene = HyperLightGlass.Scene.DEFAULT)
-        glassTimerSlider(root, HyperLightGlass.Scene.DEFAULT)
+        val expanded = (vvc?.let {
+            runCatching { Reflect.getObjectField(it, "mExpanded") }.getOrNull()
+        } as? Boolean) ?: true
+        val ringer = runCatching {
+            (delegate?.let { call(it, "getRingModeLayout") } as? View)
+                ?: (delegate?.let { call(it, "getRingerModeLayout") } as? View)
+                ?: (vvc?.let { call(it, "getVolumeRingerModeLayout") } as? View)
+        }.getOrNull() ?: root
+        if (ringer != null) {
+            glassRinger(
+                ringer, expanded, needDialog = false,
+                scene = HyperLightGlass.Scene.DEFAULT, signature = null, force = true,
+            )
+        }
+        glassTimerSlider(ringer ?: root, HyperLightGlass.Scene.DEFAULT, signature = null, force = true)
+    }
+
+    private fun hookCcVolumeCallbacks(pluginCl: ClassLoader) {
+        Reflect.findClassIfExists(CC_VOLUME_DELEGATE, pluginCl)?.let { cls ->
+            cls.declaredMethods.filter {
+                (it.name == "onMaterialModeChanged" && it.parameterCount == 0) ||
+                    (it.name == "prepareShow" && it.parameterCount == 1) ||
+                    (it.name == "initView" && it.parameterCount == 0)
+            }.forEach { method ->
+                method.isAccessible = true
+                runCatching {
+                    HookHelper.hookAfter(method) { param ->
+                        if (!CcGlassKeys.isEnabled(CcGlassKeys.CC_VOLUME)) return@hookAfter
+                        val delegate = param.thisObject ?: return@hookAfter
+                        val root = delegateRoot(delegate)
+                        val apply = {
+                            runCatching { refreshCcVolume(delegate, root) }
+                                .onFailure { HookHelper.log("$tag: refresh cc volume failed", it) }
+                        }
+                        apply()
+                        root?.post { if (CcGlassKeys.isEnabled(CcGlassKeys.CC_VOLUME)) apply() }
+                    }
+                }.onFailure { HookHelper.log("$tag: hook VolumePanelDelegate.${method.name} failed", it) }
+            }
+        }
+        Reflect.findClassIfExists(CC_VOLUME_ANIMATOR, pluginCl)?.let { cls ->
+            cls.declaredMethods.filter { it.name == "frameCallback" && it.parameterCount == 0 }
+                .forEach { method ->
+                    method.isAccessible = true
+                    runCatching {
+                        HookHelper.hookAfter(method) { param ->
+                            if (!CcGlassKeys.isEnabled(CcGlassKeys.CC_VOLUME)) return@hookAfter
+                            val animator = param.thisObject ?: return@hookAfter
+                            animatorColumns(animator).forEach { column ->
+                                val view = column?.let(::columnViewOf) ?: return@forEach
+                                // 官方动画每帧重写玻璃底层 alpha / 轮廓；只清层，不清材质避免逐帧反射。
+                                VolumeColumnGlass.clearNativeLayers(view, clearMaterial = false)
+                            }
+                        }
+                    }.onFailure { HookHelper.log("$tag: hook VolumePanelAnimator.frameCallback failed", it) }
+                }
+            cls.declaredMethods.filter { it.name == "onAnimComplete" && it.parameterCount == 0 }
+                .forEach { method ->
+                    method.isAccessible = true
+                    runCatching {
+                        HookHelper.hookAfter(method) { param ->
+                            if (!CcGlassKeys.isEnabled(CcGlassKeys.CC_VOLUME)) return@hookAfter
+                            val animator = param.thisObject ?: return@hookAfter
+                            animatorColumns(animator).forEach { column ->
+                                val view = column?.let(::columnViewOf) ?: return@forEach
+                                VolumeColumnGlass.clearNativeLayers(view, clearMaterial = true)
+                            }
+                            val controller = resolveAnimatorController(animator) ?: return@hookAfter
+                            val root = call(controller, "getSecondaryPanelContainer") as? View
+                                ?: call(controller, "getView") as? View
+                            runCatching { refreshCcVolume(controller, root) }
+                                .onFailure { HookHelper.log("$tag: refresh cc volume after anim failed", it) }
+                        }
+                    }.onFailure { HookHelper.log("$tag: hook VolumePanelAnimator.onAnimComplete failed", it) }
+                }
+        }
+    }
+
+    private fun delegateRoot(delegate: Any): View? {
+        val binding = runCatching { Reflect.getObjectField(delegate, "binding") }.getOrNull() ?: return null
+        return runCatching { Reflect.getObjectField(binding, "volumeContainer") as? View }.getOrNull()
+    }
+
+    private fun volumePanelVvc(source: Any?): Any? {
+        val obj = source ?: return null
+        if (runCatching { Reflect.getObjectField(obj, "mColumns") }.isSuccess &&
+            runCatching { Reflect.getObjectField(obj, "mVolumeView") }.isSuccess
+        ) return obj
+        runCatching { Reflect.getObjectField(obj, "volumePanelViewController") as? Any }
+            .getOrNull()?.let { return it }
+        val delegate = call(obj, "getDelegate") ?: return null
+        runCatching { Reflect.getObjectField(delegate, "volumePanelViewController") as? Any }
+            .getOrNull()?.let { return it }
+        if (runCatching { Reflect.getObjectField(delegate, "mColumns") }.isSuccess) return delegate
+        return null
+    }
+
+    private fun volumePanelDelegate(source: Any?): Any? {
+        val obj = source ?: return null
+        if (runCatching { Reflect.getObjectField(obj, "volumePanelViewController") }.isSuccess) return obj
+        return call(obj, "getDelegate")
+    }
+
+    private fun volumePanelColumns(source: Any): List<Any> {
+        val vvc = volumePanelVvc(source)
+        val delegate = volumePanelDelegate(source)
+        val result = ArrayList<Any>()
+        fun addAll(value: Any?) {
+            (value as? List<*>)?.forEach { item ->
+                if (item != null && result.none { it === item }) result.add(item)
+            }
+        }
+        addAll(vvc?.let { call(it, "getColumns") })
+        addAll(delegate?.let { call(it, "getVisibleColumns") })
+        return result
+    }
+
+    private fun resolveAnimatorController(animator: Any): Any? {
+        for (field in listOf("volumePanelController", "contentController")) {
+            val holder = runCatching { Reflect.getObjectField(animator, field) }.getOrNull() ?: continue
+            val value = runCatching { Reflect.callMethod(holder, "get") }.getOrNull() ?: holder
+            if (volumePanelVvc(value) != null) return value
+        }
+        return null
     }
 
     private fun hookSideVolume(pluginCl: ClassLoader) {
         val cls = Reflect.findClassIfExists(SIDE_VOLUME_CONTROLLER, pluginCl) ?: return
         cls.declaredMethods.filter { it.name in SIDE_VOLUME_METHODS }.forEach { method ->
             method.isAccessible = true
-            // 面板重新展示 / 初始化属于低频结构事件，此时强制重套一次（覆盖主题 / 配置变化）。
-            val structural = method.name == "showVolumePanelH" || method.name == "initPanelView"
+            val hot = method.name in SIDE_HOT_METHODS
             runCatching {
                 HookHelper.hookAfter(method) { param ->
                     val controller = param.thisObject ?: return@hookAfter
-                    if (structural) sideVolumeGeneration++
-                    applySideVolume(controller)
+                    rememberVolumeController(controller, rescan = !hot)
+                    if (isCcVolumeController(controller)) {
+                        if (method.name == "initColumn") {
+                            param.args.getOrNull(0)?.let { column ->
+                                registerVolumeColumn(column, controller)
+                                if (CcGlassKeys.isEnabled(CcGlassKeys.CC_VOLUME)) {
+                                    styleVolumeColumn(column, HyperLightGlass.Scene.DEFAULT, signature = null, force = true)
+                                }
+                            }
+                        }
+                        if (CcGlassKeys.isEnabled(CcGlassKeys.CC_VOLUME) && method.name in CC_VVC_REFRESH_METHODS) {
+                            val root = call(controller, "getVolumeContentBg") as? View
+                            runCatching { refreshCcVolume(controller, root) }
+                                .onFailure { HookHelper.log("$tag: refresh cc volume failed", it) }
+                        }
+                        return@hookAfter
+                    }
+                    if (!CcGlassKeys.isEnabled(CcGlassKeys.SIDE_VOLUME)) {
+                        sideControllerSignatures.remove(controller)
+                        return@hookAfter
+                    }
+                    // 面板重新展示 / 初始化 / 材质变化属于低频结构事件，强制整轮重套一次。
+                    if (method.name in SIDE_STRUCTURAL_METHODS) sideVolumeGeneration++
+                    if (method.name == "initColumn") {
+                        param.args.getOrNull(0)?.let { column ->
+                            registerVolumeColumn(column, controller)
+                            styleVolumeColumn(
+                                column, HyperLightGlass.Scene.VOLUME,
+                                signature = currentSideSignature(controller), force = true,
+                            )
+                        }
+                    }
+                    applySideVolume(controller, allowSkip = hot)
                 }
             }.onFailure { HookHelper.log("$tag: hook side volume ${method.name} failed", it) }
         }
     }
 
-    private fun applySideVolume(controller: Any) {
-        if (!CcGlassKeys.isEnabled(CcGlassKeys.SIDE_VOLUME)) return
-        val expanded = runCatching { Reflect.getObjectField(controller, "mExpanded") }.getOrNull() as? Boolean ?: false
-        val signature = (sideVolumeGeneration shl 1) or (if (expanded) 1L else 0L)
-        // 仅音量值变化时签名不变：跳过本轮遍历（调音量不再重复套玻璃 / 清底），消除卡顿。
-        if (signature == lastSideSignature) return
-        lastSideSignature = signature
-        // 侧边二级菜单的**整体面板**背景：清掉系统兜底色后套柔光玻璃（与滑条同样的做法）。
-        (call(controller, "getVolumeContentBg") as? View)?.let { v ->
-            v.background = null
-            applySideVolumeStyle(v, signature)
+    private fun hookSideVolumeMotion(pluginCl: ClassLoader) {
+        val cls = Reflect.findClassIfExists(VOLUME_DIALOG_MOTION, pluginCl) ?: return
+        cls.declaredMethods.filter { it.name == "updateExpandBgState" && it.parameterCount == 0 }
+            .forEach { method ->
+                method.isAccessible = true
+                runCatching {
+                    HookHelper.hookAfter(method) { param ->
+                        val motion = param.thisObject ?: return@hookAfter
+                        val expanded = runCatching { Reflect.getObjectField(motion, "mExpanded") }
+                            .getOrNull() as? Boolean ?: false
+                        if (!expanded) return@hookAfter
+                        val controller = runCatching {
+                            resolveControllerByVolumeView(Reflect.getObjectField(motion, "mVolumeView"))
+                        }.getOrNull()
+                            ?: synchronized(volumeMotionControllers) { volumeMotionControllers[motion]?.get() }
+                            ?: return@hookAfter
+                        if (isCcVolumeController(controller) ||
+                            !CcGlassKeys.isEnabled(CcGlassKeys.SIDE_VOLUME)
+                        ) return@hookAfter
+                        val root = call(controller, "getVolumeContentBg") as? View ?: return@hookAfter
+                        styleSidePanelBg(root, currentSideSignature(controller), force = true)
+                    }
+                }.onFailure { HookHelper.log("$tag: hook motion updateExpandBgState failed", it) }
+            }
+    }
+
+    private fun hookVolumeColumnStyles(pluginCl: ClassLoader) {
+        val cls = Reflect.findClassIfExists(VOLUME_COLUMN_CLASS, pluginCl) ?: return
+        volumeColumnGetView = findZeroArgMethod(cls, "getView")
+        volumeColumnGetSlider = findZeroArgMethod(cls, "getSlider")
+        volumeColumnGetSs = findZeroArgMethod(cls, "getSs")
+        volumeColumnIsExpanded = findZeroArgMethod(cls, "isExpanded")
+        volumeColumnIsAppVolume = findZeroArgMethod(cls, "isAppVolume")
+        volumeColumnLastMuteField = findField(cls, "lastMuteState")
+        cls.declaredMethods.filter {
+            it.name == "setSliderBlendColor" && it.parameterCount == 1 ||
+                it.name == "initSliderStyle" && it.parameterCount == 0 ||
+                it.name == "onMaterialModeChanged" && it.parameterCount == 0
+        }.forEach { method ->
+            method.isAccessible = true
+            runCatching {
+                if (method.name == "setSliderBlendColor") {
+                    HookHelper.hookBefore(method) { param ->
+                        val column = param.thisObject ?: return@hookBefore
+                        val snapshot = muteSnapshot()
+                        snapshot.active = true
+                        snapshot.hadSs = columnSs(column) != null
+                        snapshot.lastMute = columnLastMute(column)
+                    }
+                    HookHelper.hookAfter(method) { param ->
+                        val column = param.thisObject ?: return@hookAfter
+                        val snapshot = muteSnapshot()
+                        val hadSnapshot = snapshot.active
+                        snapshot.active = false
+                        val targetExpanded = param.args.getOrNull(0) as? Boolean ?: return@hookAfter
+                        val expanded = columnExpanded(column) ?: return@hookAfter
+                        val appVolume = columnAppVolume(column) ?: false
+                        val ss = columnSs(column)
+                        val muted = ss?.let(::streamMuted)
+                        val ssWasMissing = hadSnapshot && !snapshot.hadSs
+                        val muteChanged = hadSnapshot && muted != null && snapshot.lastMute != muted
+                        if (expanded == targetExpanded && !appVolume && !ssWasMissing && ss != null && !muteChanged) {
+                            return@hookAfter
+                        }
+                        reapplyOwnedColumn(column)
+                    }
+                } else {
+                    HookHelper.hookAfter(method) { param ->
+                        param.thisObject?.let { reapplyOwnedColumn(it) }
+                    }
+                }
+            }.onFailure { HookHelper.log("$tag: hook VolumeColumn.${method.name} failed", it) }
         }
-        glassVolumeColumns(controller, signature)
+    }
+
+    private fun findZeroArgMethod(type: Class<*>, name: String): Method? {
+        var current: Class<*>? = type
+        while (current != null) {
+            runCatching { current.getDeclaredMethod(name) }.getOrNull()?.let {
+                it.isAccessible = true
+                return it
+            }
+            current = current.superclass
+        }
+        return null
+    }
+
+    private fun findField(type: Class<*>, name: String): Field? {
+        var current: Class<*>? = type
+        while (current != null) {
+            runCatching { current.getDeclaredField(name) }.getOrNull()?.let {
+                it.isAccessible = true
+                return it
+            }
+            current = current.superclass
+        }
+        return null
+    }
+
+    private fun invokeColumn(method: Method?, column: Any, name: String): Any? =
+        if (method != null) runCatching { method.invoke(column) }.getOrNull()
+        else call(column, name)
+
+    private fun columnViewOf(column: Any): View? =
+        invokeColumn(volumeColumnGetView, column, "getView") as? View
+
+    private fun columnSliderOf(column: Any): View? =
+        invokeColumn(volumeColumnGetSlider, column, "getSlider") as? View
+
+    private fun columnSs(column: Any): Any? =
+        invokeColumn(volumeColumnGetSs, column, "getSs")
+
+    private fun columnExpanded(column: Any): Boolean? =
+        invokeColumn(volumeColumnIsExpanded, column, "isExpanded") as? Boolean
+
+    private fun columnAppVolume(column: Any): Boolean? =
+        invokeColumn(volumeColumnIsAppVolume, column, "isAppVolume") as? Boolean
+
+    private fun columnLastMute(column: Any): Boolean? {
+        val field = volumeColumnLastMuteField
+        return if (field != null) runCatching { field.get(column) }.getOrNull() as? Boolean
+        else runCatching { Reflect.getObjectField(column, "lastMuteState") }.getOrNull() as? Boolean
+    }
+
+    private fun streamMuted(streamState: Any): Boolean? {
+        val type = streamState.javaClass
+        val field = streamMuteFields[type] ?: findField(type, "muted")?.also { streamMuteFields[type] = it }
+        return if (field != null) runCatching { field.get(streamState) }.getOrNull() as? Boolean
+        else runCatching { Reflect.getObjectField(streamState, "muted") }.getOrNull() as? Boolean
+    }
+
+    private fun animatorColumns(animator: Any): List<*> {
+        val type = animator.javaClass
+        val field = volumeAnimatorColumnsFields[type]
+            ?: findField(type, "volumeColumnList")?.also { volumeAnimatorColumnsFields[type] = it }
+        val value = if (field != null) runCatching { field.get(animator) }.getOrNull()
+        else runCatching { Reflect.getObjectField(animator, "volumeColumnList") }.getOrNull()
+        return (value as? List<*>).orEmpty()
+    }
+
+    private fun rememberVolumeController(controller: Any, rescan: Boolean = true) {
+        synchronized(activeVolumeControllers) { activeVolumeControllers.add(controller) }
+        val firstMapping = synchronized(mappedVolumeControllers) { mappedVolumeControllers.add(controller) }
+        if (firstMapping) {
+            val volumeView = runCatching { Reflect.getObjectField(controller, "mVolumeView") }
+                .getOrNull() as? View ?: call(controller, "getVolumeContent") as? View
+            if (volumeView != null) {
+                synchronized(volumeControllersByView) {
+                    volumeControllersByView[volumeView] = java.lang.ref.WeakReference(controller)
+                }
+                val motion = runCatching { Reflect.getObjectField(volumeView, "mMotion") }.getOrNull()
+                if (motion != null) {
+                    synchronized(volumeMotionControllers) {
+                        volumeMotionControllers[motion] = java.lang.ref.WeakReference(controller)
+                    }
+                }
+            }
+        }
+        if (!rescan && !firstMapping) return
+        val columns = ArrayList<Any>()
+        (call(controller, "getColumns") as? List<*>)?.forEach { if (it != null) columns.add(it) }
+        runCatching { Reflect.getObjectField(controller, "mTempColumn") }.getOrNull()?.let { columns.add(it) }
+        columns.forEach { registerVolumeColumn(it, controller) }
+    }
+
+    private fun registerVolumeColumn(column: Any, controller: Any) {
+        synchronized(volumeColumnControllers) {
+            if (volumeColumnControllers[column]?.get() === controller) return
+            volumeColumnControllers[column] = java.lang.ref.WeakReference(controller)
+        }
+    }
+
+    private fun controllerForColumn(column: Any): Any? {
+        synchronized(volumeColumnControllers) { volumeColumnControllers[column]?.get() }?.let { return it }
+        val controllers = synchronized(activeVolumeControllers) { activeVolumeControllers.toList() }
+        for (controller in controllers) {
+            val columns = call(controller, "getColumns") as? List<*>
+            val temp = runCatching { Reflect.getObjectField(controller, "mTempColumn") }.getOrNull()
+            if (columns?.any { it === column } == true || temp === column) {
+                registerVolumeColumn(column, controller)
+                return controller
+            }
+        }
+        return null
+    }
+
+    private fun resolveControllerByVolumeView(view: Any?): Any? {
+        val v = view as? View ?: return null
+        return synchronized(volumeControllersByView) { volumeControllersByView[v]?.get() }
+    }
+
+    private fun isCcVolumeController(controller: Any): Boolean {
+        val cc = runCatching { Reflect.getObjectField(controller, "isControlCenterPanel") }
+            .getOrNull() as? Boolean
+        if (cc == true) return true
+        val needDialog = runCatching { Reflect.getObjectField(controller, "mNeedShowDialog") }
+            .getOrNull() as? Boolean
+        return needDialog == false
+    }
+
+    private fun currentSideSignature(controller: Any): Long {
+        val expanded = runCatching { Reflect.getObjectField(controller, "mExpanded") }
+            .getOrNull() as? Boolean ?: false
+        return (sideVolumeGeneration shl 1) or (if (expanded) 1L else 0L)
+    }
+
+    private fun applySideVolume(controller: Any, allowSkip: Boolean = false, force: Boolean = false) {
+        if (!CcGlassKeys.isEnabled(CcGlassKeys.SIDE_VOLUME)) {
+            sideControllerSignatures.remove(controller)
+            return
+        }
+        if (isCcVolumeController(controller)) return
+        val expanded = runCatching { Reflect.getObjectField(controller, "mExpanded") }
+            .getOrNull() as? Boolean ?: false
+        val signature = currentSideSignature(controller)
+        if (!force && allowSkip && sideControllerSignatures[controller] == signature) return
+        sideControllerSignatures[controller] = signature
+        // 侧边二级菜单的**整体面板**背景：清掉系统兜底色后套柔光玻璃（与滑条同样的做法）。
+        (call(controller, "getVolumeContentBg") as? View)?.let {
+            styleSidePanelBg(it, signature, force)
+        }
+        glassVolumeColumnsSide(controller, signature, force)
         val ringer = call(controller, "getVolumeRingerModeLayout") as? View
-        val needDialog = runCatching { Reflect.getObjectField(controller, "mNeedShowDialog") }.getOrNull() as? Boolean
-            ?: return
-        glassRinger(ringer, expanded, needDialog, HyperLightGlass.Scene.VOLUME, signature)
-        glassTimerSlider(ringer, HyperLightGlass.Scene.VOLUME, signature)
+        val needDialog = runCatching { Reflect.getObjectField(controller, "mNeedShowDialog") }
+            .getOrNull() as? Boolean ?: true
+        glassRinger(
+            ringer, expanded, needDialog, HyperLightGlass.Scene.VOLUME, signature, force,
+        )
+        glassTimerSlider(ringer, HyperLightGlass.Scene.VOLUME, signature, force)
+    }
+
+    private fun styleSidePanelBg(view: View, signature: Long, force: Boolean) {
+        if (!force && sideVolumeApplied[view] == signature) return
+        view.background = null
+        applyOnce(view, signature, force) {
+            CcGlassApi.applyStyle(it, CcGlassApi.bionics(TOKEN_DEFAULT), HyperLightGlass.Scene.VOLUME)
+        }
     }
 
     /** 对音量控制器的所有音量列（含收起态使用的临时列 `mTempColumn`）套玻璃并清除深色底。 */
-    private fun glassVolumeColumns(controller: Any, signature: Long) {
+    private fun glassVolumeColumnsSide(controller: Any, signature: Long, force: Boolean) {
         val applyColumn: (Any?) -> Unit = { column ->
-            val columnView = column?.let { call(it, "getView") as? View }
-            if (columnView != null) {
-                // 与多应用音量面板共用同一套列玻璃处理，保证两者完全一致。
-                VolumeColumnGlass.apply(
-                    columnView,
-                    styleRoot = { v ->
-                        applyOnce(v, signature) { CcGlassApi.apply(it, VolumeColumnGlass.COLUMN_TOKEN, HyperLightGlass.Scene.VOLUME) }
-                    },
-                    styleSlider = { v -> applySideVolumeStyle(v, signature) },
-                )
-            }
+            if (column != null) styleVolumeColumn(column, HyperLightGlass.Scene.VOLUME, signature, force)
         }
         (call(controller, "getColumns") as? List<*>)?.forEach(applyColumn)
         runCatching { Reflect.getObjectField(controller, "mTempColumn") }.getOrNull()?.let(applyColumn)
     }
 
-    /**
-     * 静音 / 勿扰圆按钮：清除禁用时的深色底并套玻璃。状态更新后系统会重新铺深色底，
-     * 故在其 `updateState` 之后再次清除，保证圆形按钮不带深色背景。
-     */
+    private fun styleVolumeColumn(
+        column: Any,
+        scene: HyperLightGlass.Scene,
+        signature: Long?,
+        force: Boolean,
+    ) {
+        val columnView = columnViewOf(column) ?: return
+        if (!force && signature != null && sideVolumeApplied[columnView] == signature) {
+            val slider = columnSliderOf(column)
+            if (slider == null || sideVolumeApplied[slider] == signature) return
+        }
+        VolumeColumnGlass.apply(
+            columnView,
+            styleRoot = { v ->
+                applyOnce(v, signature, force) {
+                    CcGlassApi.apply(it, VolumeColumnGlass.COLUMN_TOKEN, scene)
+                }
+            },
+            styleSlider = { v ->
+                applyOnce(v, signature, force) {
+                    CcGlassApi.applyStyle(it, CcGlassApi.bionics(TOKEN_DEFAULT), scene)
+                }
+            },
+        )
+    }
+
+    private fun reapplyOwnedColumn(column: Any) {
+        val controller = controllerForColumn(column) ?: return
+        if (isCcVolumeController(controller)) {
+            if (CcGlassKeys.isEnabled(CcGlassKeys.CC_VOLUME)) {
+                styleVolumeColumn(column, HyperLightGlass.Scene.DEFAULT, signature = null, force = true)
+            }
+        } else if (CcGlassKeys.isEnabled(CcGlassKeys.SIDE_VOLUME)) {
+            styleVolumeColumn(column, HyperLightGlass.Scene.VOLUME, currentSideSignature(controller), force = true)
+        }
+    }
+
+    /** 静音 / 勿扰圆按钮：清除禁用时的深色底并套玻璃。系统重写材质后再次清除并重套。 */
     private fun hookRingerButtons(pluginCl: ClassLoader) {
         val cls = Reflect.findClassIfExists(RINGER_HELPER_CLASS, pluginCl) ?: return
-        val method = cls.declaredMethods.firstOrNull {
-            it.name == "updateState" && it.parameterCount == 0
-        } ?: return
-        method.isAccessible = true
-        runCatching {
-            HookHelper.hookAfter(method) { param ->
-                val helper = param.thisObject ?: return@hookAfter
-                val layout = runCatching { Reflect.getObjectField(helper, "this\$0") }.getOrNull() ?: return@hookAfter
-                val side = runCatching { Reflect.getObjectField(layout, "mNeedShowDialog") as? Boolean }
-                    .getOrNull() ?: return@hookAfter
-                if (!CcGlassKeys.isEnabled(if (side) CcGlassKeys.SIDE_VOLUME else CcGlassKeys.CC_VOLUME)) return@hookAfter
-                val standard = Reflect.getObjectField(helper, "mStandardView") as? View ?: return@hookAfter
-                if (!standard.isSelected && standard.background != null) standard.background = null
-            }
-        }.onFailure { HookHelper.log("$tag: hook ringer buttons failed", it) }
+        val methods = cls.declaredMethods.filter {
+            (it.name == "applyButtonState" && it.parameterCount == 0) ||
+                (it.name == "applyAdvancedMaterialForced" && it.parameterCount == 0) ||
+                (it.name == "onExpanded" && it.parameterCount == 2)
+        }
+        if (methods.isEmpty()) {
+            HookHelper.log("$tag: RingerButtonHelper material methods not found")
+            return
+        }
+        methods.forEach { method ->
+            method.isAccessible = true
+            runCatching {
+                HookHelper.hookAfter(method) { param ->
+                    val helper = param.thisObject ?: return@hookAfter
+                    val layout = runCatching { Reflect.getObjectField(helper, "this\$0") }
+                        .getOrNull() ?: return@hookAfter
+                    val side = runCatching { Reflect.getObjectField(layout, "mNeedShowDialog") as? Boolean }
+                        .getOrNull() ?: return@hookAfter
+                    if (!CcGlassKeys.isEnabled(if (side) CcGlassKeys.SIDE_VOLUME else CcGlassKeys.CC_VOLUME)) {
+                        return@hookAfter
+                    }
+                    val expanded = runCatching { Reflect.getObjectField(helper, "mExpanded") as? Boolean }
+                        .getOrNull()
+                        ?: if (method.name == "onExpanded") param.args.getOrNull(0) as? Boolean ?: false else false
+                    val standard = runCatching {
+                        Reflect.getObjectField(helper, "mStandardView") as? View
+                    }.getOrNull()
+                    if (standard != null && !standard.isSelected && standard.background != null) {
+                        standard.background = null
+                    }
+                    val root = layout as? View ?: return@hookAfter
+                    glassRinger(
+                        root,
+                        expanded,
+                        needDialog = side,
+                        scene = if (side) HyperLightGlass.Scene.VOLUME else HyperLightGlass.Scene.DEFAULT,
+                        signature = null,
+                        force = true,
+                    )
+                }
+            }.onFailure { HookHelper.log("$tag: hook RingerButtonHelper.${method.name} failed", it) }
+        }
+    }
+
+    /** 定时滑块：官方在绑定 / 展开 / 材质切换时重写背景，写入后恢复模块玻璃。 */
+    private fun hookTimerItems(pluginCl: ClassLoader) {
+        val cls = Reflect.findClassIfExists(TIMER_ITEM_CLASS, pluginCl) ?: return
+        cls.declaredMethods.filter { it.name == "updateTimerSeekbar" }.forEach { method ->
+            method.isAccessible = true
+            runCatching {
+                HookHelper.hookAfter(method) { param ->
+                    val item = param.thisObject ?: return@hookAfter
+                    val timer = runCatching {
+                        Reflect.getObjectField(item, "mTimer") as? View
+                    }.getOrNull() ?: return@hookAfter
+                    val needDialog = runCatching {
+                        Reflect.getObjectField(item, "mNeedShowDialog") as? Boolean
+                    }.getOrNull() ?: true
+                    val scene = if (needDialog) {
+                        HyperLightGlass.Scene.VOLUME
+                    } else {
+                        HyperLightGlass.Scene.DEFAULT
+                    }
+                    val pref = if (needDialog) {
+                        CcGlassKeys.SIDE_VOLUME
+                    } else {
+                        CcGlassKeys.CC_VOLUME
+                    }
+                    if (!CcGlassKeys.isEnabled(pref)) return@hookAfter
+                    applyTimerStyle(timer, scene, signature = null, force = true)
+                }
+            }.onFailure { HookHelper.log("$tag: hook TimerItem.${method.name} failed", it) }
+        }
+    }
+
+    private fun applyTimerStyle(
+        view: View,
+        scene: HyperLightGlass.Scene,
+        signature: Long?,
+        force: Boolean,
+    ) {
+        if (!force && signature != null && sideVolumeApplied[view] == signature) return
+        if (view.background != null) view.background = null
+        glass(view, scene, signature, force)
     }
 
     private fun glassRinger(
@@ -611,11 +1117,13 @@ class CcGlassHook : BaseHook() {
         needDialog: Boolean,
         scene: HyperLightGlass.Scene,
         signature: Long? = null,
+        force: Boolean = false,
     ) {
         val view = root ?: return
         val resources = ringerResources ?: return
         traverse(view) { child ->
             if (idName(child) != "bg_blur") return@traverse
+            if (!force && signature != null && sideVolumeApplied[child] == signature) return@traverse
             val radius = runCatching {
                 Reflect.callStaticMethod(resources, "getButtonRadius", child.context, expanded, needDialog) as? Int
             }.getOrNull() ?: return@traverse
@@ -635,7 +1143,7 @@ class CcGlassHook : BaseHook() {
                 }
             }
             if (child.background != null) child.background = null
-            glass(child, scene, signature)
+            glass(child, scene, signature, force)
         }
     }
 
@@ -645,16 +1153,6 @@ class CcGlassHook : BaseHook() {
         view.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(v: View, outline: android.graphics.Outline) {
                 outline.setRoundRect(0, 0, v.width, v.height, minOf(v.width, v.height) / 2f)
-            }
-        }
-    }
-
-    /** 删除开启玻璃前的深色背景（`volume_column_view` 等带不透明背景的子视图）。 */
-    private fun clearSliderDarkBg(column: View) {
-        traverse(column) { v ->
-            val name = idName(v)
-            if (name == "volume_column_view" || name == "volume_column_slider_bg_blend") {
-                v.background = null
             }
         }
     }
@@ -684,8 +1182,7 @@ class CcGlassHook : BaseHook() {
                     val container = deviceContainer(param.thisObject) ?: return@hookAfter
                     applyBeforeGlassDraw(container, CcGlassKeys.DEVICE_CENTER) {
                         styleDeviceItemGlass(container)
-                    }
-                }
+                    }                }
             }.onFailure { HookHelper.log("$tag: hook $className#updateMaterialStyle failed", it) }
         }
     }
@@ -701,7 +1198,7 @@ class CcGlassHook : BaseHook() {
     private fun applyBeforeGlassDraw(
         view: View,
         scene: String,
-        apply: () -> Unit,
+        apply: () -> Boolean,
     ) = applyBeforeGlassDraw(view, { scene }, apply = apply)
 
     private fun applyBeforeGlassDraw(
@@ -709,12 +1206,15 @@ class CcGlassHook : BaseHook() {
         scene: () -> String,
         ready: () -> Boolean = { true },
         applyOnLayout: Boolean = true,
-        apply: () -> Unit,
+        apply: () -> Boolean,
     ) {
         if (pendingGlassDraws.put(view, true) == true) return
         val listener = object : ViewTreeObserver.OnPreDrawListener,
             View.OnAttachStateChangeListener, View.OnLayoutChangeListener {
             private var observer: ViewTreeObserver? = null
+            private var attempts = 0
+            private var retryScheduled = false
+            private var removed = false
 
             override fun onViewAttachedToWindow(v: View) {
                 observer = v.viewTreeObserver.also { it.addOnPreDrawListener(this) }
@@ -730,13 +1230,25 @@ class CcGlassHook : BaseHook() {
             ) = applyIfReady(fromLayout = true)
 
             private fun remove() {
+                if (removed) return
+                removed = true
                 observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
                 view.removeOnAttachStateChangeListener(this)
                 if (applyOnLayout) view.removeOnLayoutChangeListener(this)
                 pendingGlassDraws.remove(view)
             }
 
+            private fun scheduleRetry() {
+                if (retryScheduled || removed) return
+                retryScheduled = true
+                view.postDelayed({
+                    retryScheduled = false
+                    if (!removed && view.isAttachedToWindow) applyIfReady() else remove()
+                }, GLASS_RETRY_DELAY_MS)
+            }
+
             private fun applyIfReady(fromLayout: Boolean = false) {
+                if (removed) return
                 if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return
                 if (!fromLayout && (!view.isLaidOut || view.isLayoutRequested)) return
                 val key = scene()
@@ -744,9 +1256,25 @@ class CcGlassHook : BaseHook() {
                     remove()
                     return
                 }
-                if (!ready()) return
-                remove()
-                runCatching(apply).onFailure { HookHelper.log("$tag: initialize $key glass failed", it) }
+                if (!ready()) {
+                    attempts++
+                    if (attempts >= MAX_GLASS_RETRIES) remove() else scheduleRetry()
+                    return
+                }
+                attempts++
+                val applied = runCatching(apply).getOrElse {
+                    HookHelper.log("$tag: initialize $key glass failed", it)
+                    false
+                }
+                if (applied) {
+                    remove()
+                    return
+                }
+                if (attempts >= MAX_GLASS_RETRIES) {
+                    remove()
+                    return
+                }
+                scheduleRetry()
             }
 
             override fun onPreDraw(): Boolean {
@@ -759,14 +1287,14 @@ class CcGlassHook : BaseHook() {
         if (view.isAttachedToWindow) listener.onViewAttachedToWindow(view)
     }
 
-    private fun styleDeviceItemGlass(container: View) {
+    private fun styleDeviceItemGlass(container: View): Boolean {
         if (outlined[container] != true) {
             outlined[container] = true
             makeCircular(container)
         }
         if (container.background != null) container.background = null
         CcGlassApi.setSdfSize(container)
-        CcGlassApi.apply(container, TOKEN_DEVICE_ITEM)
+        return CcGlassApi.apply(container, TOKEN_DEVICE_ITEM)
     }
 
     // ---------------- 「更多设置」按钮 ----------------
@@ -814,25 +1342,26 @@ class CcGlassHook : BaseHook() {
         view: View,
         scene: HyperLightGlass.Scene = HyperLightGlass.Scene.DEFAULT,
         signature: Long? = null,
-    ) {
-        applyOnce(view, signature) { CcGlassApi.apply(it, TOKEN_GLASS, scene) }
-    }
-
-    /** 与 [glass] 相同，但使用一级界面同款 SDF 玻璃（`DEFAULT_GLASS_TOKEN`）。 */
-    private fun applySideVolumeStyle(view: View, signature: Long) {
-        applyOnce(view, signature) {
-            CcGlassApi.applyStyle(it, CcGlassApi.bionics(TOKEN_DEFAULT), HyperLightGlass.Scene.VOLUME)
-        }
-    }
+        force: Boolean = false,
+    ): Boolean = applyOnce(view, signature, force) { CcGlassApi.apply(it, TOKEN_GLASS, scene) }
 
     /**
      * 仅在状态签名变化时执行 [apply]；[signature] 为 null 表示不缓存（低频路径）。
-     * 只有套用成功才记录，避免失败后永久跳过。
+     * 只有套用成功才记录，避免失败后永久跳过；强制重套失败时清掉旧缓存，留待下次重试。
      */
-    private fun applyOnce(view: View, signature: Long?, apply: (View) -> Boolean): Boolean {
-        if (signature != null && sideVolumeApplied[view] == signature) return false
+    private fun applyOnce(
+        view: View,
+        signature: Long?,
+        force: Boolean = false,
+        apply: (View) -> Boolean,
+    ): Boolean {
+        if (!force && signature != null && sideVolumeApplied[view] == signature) return false
         val applied = apply(view)
-        if (applied && signature != null) sideVolumeApplied[view] = signature
+        if (applied) {
+            if (signature != null) sideVolumeApplied[view] = signature
+        } else if (force) {
+            sideVolumeApplied.remove(view)
+        }
         return applied
     }
 
@@ -841,10 +1370,17 @@ class CcGlassHook : BaseHook() {
         traverse(view) { child -> if (idName(child) in ids) glass(child) }
     }
 
-    private fun glassTimerSlider(root: View?, scene: HyperLightGlass.Scene, signature: Long? = null) {
+    private fun glassTimerSlider(
+        root: View?,
+        scene: HyperLightGlass.Scene,
+        signature: Long? = null,
+        force: Boolean = false,
+    ) {
         val view = root ?: return
         traverse(view) { child ->
-            if (child.javaClass.simpleName == TIMER_SEEK_BAR_NAME) glass(child, scene, signature)
+            if (child.javaClass.simpleName == TIMER_SEEK_BAR_NAME) {
+                applyTimerStyle(child, scene, signature, force)
+            }
         }
     }
 
@@ -919,8 +1455,21 @@ class CcGlassHook : BaseHook() {
             "miui.systemui.controlcenter.panel.secondary.detail.DetailPanelDelegate"
         private const val SIDE_VOLUME_CONTROLLER =
             "com.android.systemui.miui.volume.VolumePanelViewController"
+        private const val VOLUME_DIALOG_MOTION =
+            "com.android.systemui.miui.volume.MiuiVolumeDialogMotion"
+        private const val VOLUME_COLUMN_CLASS =
+            "com.android.systemui.miui.volume.VolumeColumn"
+        private const val TIMER_ITEM_CLASS =
+            "com.android.systemui.miui.volume.TimerItem"
+        private const val CC_VOLUME_DELEGATE =
+            "miui.systemui.controlcenter.panel.secondary.volume.VolumePanelDelegate"
+        private const val CC_VOLUME_ANIMATOR =
+            "miui.systemui.controlcenter.panel.secondary.volume.VolumePanelAnimator"
         private const val RINGER_RES_CLASS =
             "com.android.systemui.miui.volume.RingerButtonRes"
+
+        private const val MAX_GLASS_RETRIES = 40
+        private const val GLASS_RETRY_DELAY_MS = 32L
 
         /** 融合设备中心的圆形组件：每个设备 + 末尾「融合设备中心」入口。 */
         private val DEVICE_HOLDER_CLASSES = listOf(
@@ -929,7 +1478,21 @@ class CcGlassHook : BaseHook() {
         )
 
         private val SLIDER_IDS = setOf("bionics_progress_bg", "progress_bg")
-        private val SIDE_VOLUME_METHODS =
-            setOf("showVolumePanelH", "initPanelView", "updateExpandedH", "updateVolumeColumnSliderH")
+        private val SIDE_VOLUME_METHODS = setOf(
+            "showVolumePanelH", "initPanelView", "reInit", "updateExpandedH",
+            "updateVolumeColumnSliderH", "updateColumnH", "updateTempColumnH",
+            "bindExpandedColumns", "bindCollapsedColumns", "setAppVolumeColumns",
+            "updatePaging", "initColumn", "onMaterialModeChanged", "onAppVolumePrefetchReady",
+            "updateVolumePanelSize", "showH", "setControlCenterPanel", "updateSuperVolumeView",
+        )
+        private val SIDE_STRUCTURAL_METHODS =
+            setOf("showVolumePanelH", "initPanelView", "reInit", "onMaterialModeChanged")
+        private val SIDE_HOT_METHODS = setOf(
+            "updateVolumeColumnSliderH", "updateSuperVolumeView", "updateColumnH", "updateTempColumnH",
+        )
+        private val CC_VVC_REFRESH_METHODS = setOf(
+            "initPanelView", "updateExpandedH", "onMaterialModeChanged",
+            "bindExpandedColumns", "bindCollapsedColumns", "setAppVolumeColumns", "updatePaging",
+        )
     }
 }

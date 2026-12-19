@@ -43,20 +43,11 @@ LSPosed 的对应作用域为 **系统界面** `com.android.systemui`、**系统
 ./gradlew :app:assembleDebug :hook:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug
 ```
 
-新增 12 项 Hook 单元测试覆盖继承字段、方法签名与桥接方法定位、重要程度输入、后端失败回滚、用户锁定位保留、图标过滤分支和作用域范围。原有 App 测试为 3 项。
+Hook 单元测试共 12 项，覆盖继承字段、方法签名与桥接方法定位、重要程度输入、后端失败回滚、用户锁定位保留、图标过滤分支和作用域范围；App 侧现有单元测试随工程一并执行。
 
-## 真机验证记录
+## 真机验证环境
 
-贡献者反馈：基于 1.12.0 的 `1.12.0-notifications.1` 测试包整机测试效果正常。已安装包的 versionName/versionCode 经只读 ADB 确认为 `1.12.0-notifications.1` / `21`；未额外执行功能交互或逐项验收。
-
-| 环境项 | 测试环境信息 |
-| --- | --- |
-| 产品名称 / 型号 | Xiaomi 18 Fold / 2608BPX34C |
-| Android / API | 17 / 37 |
-| HyperOS | OS4.0.22.0.XPNCNXM |
-| LSPosed 版本 / API | 2.2.1-7912 / 102（贡献者提供） |
-
-此反馈与本地自动验证分别记录。PR 基于当前 master 的构建尚未获得新的真机测试反馈；上述结果不代表所有设备和 ROM 均已覆盖。
+贡献者在 Xiaomi 18 Fold / 2608BPX34C（Android 17 / API 37，HyperOS OS4.0.22.0.XPNCNXM，LSPosed 2.2.1-7912 / API 102）上反馈通知功能整体正常。该反馈未覆盖逐项交互验收，其他设备和 ROM 需单独验证。
 
 ## 验收步骤
 

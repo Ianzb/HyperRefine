@@ -43,7 +43,7 @@
 - **可切换侧栏** — 宽屏可用 `GlassNavigationRail` 取代底栏，形态可选「顶部胶囊」与「左侧面板」；页面内容按侧栏宽度让位，侧栏玻璃可连续采样页面内容
 - **宽屏全局搜索** — 搜索时可操作顶部胶囊或左侧面板，搜索框和结果随导航栏形变调整位置
 - **默认外观** — 悬浮底栏、宽屏左侧面板、开启背景模糊
-- **渐变模糊统一走 miuix** — 顶栏 / 底栏 / 侧栏的模糊全部由 `drawBackdrop`、`textureBlur`、`progressiveTextureBlur` 与 `BlurDefaults.blurColors` 提供，不再依赖 haze
+- **渐变模糊统一走 miuix** — 顶栏 / 底栏 / 侧栏的模糊全部由 `drawBackdrop`、`textureBlur`、`progressiveTextureBlur` 与 `BlurDefaults.blurColors` 提供，不使用 haze
 
 <br>
 
@@ -83,7 +83,7 @@ OS4 玻璃组件（`miuix-glass`、`miuix-material`、`miuix-icons-symbol`）随
 miuix = "0.9.5-rc05"
 ```
 
-`settings.gradle.kts` 只保留 `google()` 与 `mavenCentral()`（已移除 `mavenLocal()`），因此任意机器 / CI 上 `./gradlew assembleDebug` 都能直接解析依赖。
+`settings.gradle.kts` 只保留 `google()` 与 `mavenCentral()`（不配置 `mavenLocal()`），因此任意机器 / CI 上 `./gradlew assembleDebug` 都能直接解析依赖。
 
 > 二次开发若需要跟随 miuix 主干尚未发版的提交，可以自行在本地 `publishToMavenLocal` 并把 `miuix` 改成对应快照版本号、临时加回 `mavenLocal()`；本项目默认不这样做。
 
@@ -168,7 +168,7 @@ $env:KEY_PASSWORD="你的密钥密码"
 
 # 参考与致谢
 
-HyperRefine 基于个人 Android 模块开发脚手架 MiuixGuiTemplate 创建，开发过程中参考了若干开源项目与其他模块项目，谨向相关作者与贡献者致谢。具体致谢清单统一维护在应用内「关于 → 第三方许可证与致谢」页面，文档不再逐一展开；参考或复刻第三方项目时的合规流程见 [模块开发工作流](docs/WORKFLOW.md)。
+HyperRefine 基于个人 Android 模块开发脚手架 MiuixGuiTemplate 创建，开发过程中参考了若干开源项目与其他模块项目，谨向相关作者与贡献者致谢。具体致谢清单统一维护在应用内「关于 → 第三方许可证与致谢」页面，文档不逐一展开；参考或复刻第三方项目时的合规流程见 [模块开发工作流](docs/WORKFLOW.md)。
 
 通知功能独立实现，未引入参考模块的代码、资源或原生库；参考项目的来源与许可证已登记到应用内参考项目分组。
 

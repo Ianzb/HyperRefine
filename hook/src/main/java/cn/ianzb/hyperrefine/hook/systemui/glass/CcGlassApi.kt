@@ -77,6 +77,7 @@ object CcGlassApi {
                     ?.also { it.isAccessible = true }
             }
         }.onFailure { HookHelper.log("CcGlass: init failed", it) }
+        cacheOutlineMethods(pluginCl)
     }
 
     /** 初始化主 APK（systemui）里的 `com.miui.systemui.util.MiBlurCompat`（供详情项玻璃使用）。 */
@@ -207,6 +208,54 @@ object CcGlassApi {
         HyperLightGlass.release(view)
         val style = setBackgroundStyleMethod ?: return
         Reflect.callStaticMethod(style.declaringClass, "clearBionicsMaterial", view)
+    }
+
+    /** 清掉插件写入的模糊 / 玻璃材质，保留视图自身 drawable 结构由调用方处理。 */
+    fun clearMaterial(view: View) {
+        runCatching { setViewBlurModeMethod?.invoke(null, view, 0) }
+        val style = setBackgroundStyleMethod
+        if (style != null) {
+            runCatching { Reflect.callStaticMethod(style.declaringClass, "clearBionicsMaterial", view) }
+        }
+        HyperLightGlass.release(view)
+    }
+
+    fun setBlurOutline(view: View, radius: Float): Boolean {
+        val method = blurOutlineMethod ?: return false
+        return runCatching {
+            method.invoke(null, view, radius)
+            true
+        }.getOrElse {
+            HookHelper.log("CcGlass: setBlurOutline failed", it)
+            false
+        }
+    }
+
+    fun setOutline(view: View, radius: Float, advanced: Boolean): Boolean {
+        val method = outlineMethod ?: return false
+        return runCatching {
+            method.invoke(null, view, radius, advanced)
+            true
+        }.getOrElse {
+            HookHelper.log("CcGlass: setOutline failed", it)
+            false
+        }
+    }
+
+    private var blurOutlineMethod: Method? = null
+    private var outlineMethod: Method? = null
+
+    private fun cacheOutlineMethods(pluginCl: ClassLoader) {
+        if (blurOutlineMethod != null) return
+        runCatching {
+            val cls = Reflect.findClassIfExists(BLUR_COMPAT_CLASS, pluginCl) ?: return@runCatching
+            blurOutlineMethod = cls.declaredMethods
+                .firstOrNull { it.name == "setBlurOutlineRoundRect" && it.parameterCount == 2 }
+                ?.also { it.isAccessible = true }
+            outlineMethod = cls.declaredMethods
+                .firstOrNull { it.name == "setOutlineRoundRect" && it.parameterCount == 3 }
+                ?.also { it.isAccessible = true }
+        }.onFailure { HookHelper.log("CcGlass: outline method init failed", it) }
     }
 
     private fun defaultTint(scene: HyperLightGlass.Scene) = when (scene) {

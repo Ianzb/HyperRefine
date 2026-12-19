@@ -12,6 +12,181 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
+ * 串行配置同步的请求合并与异常收尾：异常不会卡住 `syncRunning`，异常期间排队的
+ * 新请求会继续被处理而不是丢失。
+ */
+internal class MirrorSyncCoordinator {
+
+    private val lock = Any()
+    private var running = false
+    private var requestedGeneration = 0L
+
+    /** 递增请求代次；仅当没有 drain 运行时返回 true，由调用方负责调度。 */
+    fun request(): Boolean = synchronized(lock) {
+        requestedGeneration++
+        if (running) {
+            false
+        } else {
+            running = true
+            true
+        }
+    }
+
+    fun onScheduleFailed() {
+        synchronized(lock) { running = false }
+    }
+
+    fun drain(
+        readValue: () -> Boolean,
+        sync: (Boolean) -> Unit,
+        onError: (Throwable) -> Unit,
+    ) {
+        try {
+            while (true) {
+                val generation = synchronized(lock) { requestedGeneration }
+                try {
+                    sync(readValue())
+                } catch (t: Throwable) {
+                    onError(t)
+                }
+                val finished = synchronized(lock) {
+                    if (requestedGeneration == generation) {
+                        running = false
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (finished) return
+            }
+        } catch (t: Throwable) {
+            synchronized(lock) { running = false }
+            throw t
+        }
+    }
+}
+
+/**
+ * 设备保护配置副本的完整性复核策略：内容变化或首次同步立即写入；内容未变时仅在低频
+ * 间隔到期后重新执行幂等 Shell 内容比较，避免每次同步都启动 root 进程。
+ */
+internal object DeviceProtectedSyncPolicy {
+    const val INTEGRITY_CHECK_INTERVAL_MS = 30 * 60 * 1000L
+
+    fun shouldVerify(
+        lastContent: String?,
+        content: String,
+        lastVerifiedAtMs: Long,
+        nowMs: Long,
+    ): Boolean {
+        if (lastContent != content) return true
+        if (lastVerifiedAtMs <= 0L) return true
+        val elapsed = if (nowMs > lastVerifiedAtMs) nowMs - lastVerifiedAtMs else 0L
+        return elapsed >= INTEGRITY_CHECK_INTERVAL_MS
+    }
+}
+
+/**
+ * 本地外部媒体副本的同步与低频完整性检查策略：内容变化或文件缺失立即写入；
+ * 内容未变时仅在低频间隔到期后读盘比对，避免每次同步都读取文件，同时能自动修复被清空或损坏的副本。
+ */
+internal object LocalMirrorSyncPolicy {
+    const val INTEGRITY_CHECK_INTERVAL_MS = 30 * 60 * 1000L
+
+    sealed class Action {
+        data object Skip : Action()
+        data object MarkVerified : Action()
+        data object Write : Action()
+    }
+
+    fun resolveDirectory(provider: () -> Array<File>?): File? = try {
+        provider()?.firstOrNull()
+    } catch (_: Throwable) {
+        null
+    }
+
+    fun decide(
+        lastContent: String?,
+        content: String,
+        lastVerifiedAtMs: Long,
+        nowMs: Long,
+        fileExists: Boolean,
+        readContent: () -> String?,
+    ): Action {
+        if (lastContent != content || !fileExists) return Action.Write
+        if (lastVerifiedAtMs > 0L) {
+            val elapsed = if (nowMs > lastVerifiedAtMs) nowMs - lastVerifiedAtMs else 0L
+            if (elapsed < INTEGRITY_CHECK_INTERVAL_MS) return Action.Skip
+        }
+        val actual = try {
+            readContent()
+        } catch (_: Throwable) {
+            null
+        }
+        return if (actual == content) Action.MarkVerified else Action.Write
+    }
+}
+
+/** 每个同步通道独立隔离异常，避免某一通道失败阻断后续远程与设备保护副本同步。 */
+internal fun runIsolatedSyncChannels(
+    channels: List<Pair<String, () -> Unit>>,
+    onError: (String, Throwable) -> Unit,
+) {
+    for ((name, action) in channels) {
+        try {
+            action()
+        } catch (t: Throwable) {
+            onError(name, t)
+        }
+    }
+}
+
+private const val ROOT_COMMAND_TIMEOUT_MS = 10_000L
+
+internal sealed class RootProcessResult {
+    data class Finished(val exitCode: Int, val output: String) : RootProcessResult()
+    object TimedOut : RootProcessResult()
+}
+
+internal object RootProcessRunner {
+    fun run(process: Process, timeoutMs: Long): RootProcessResult {
+        return try {
+            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                // 先终止卡死进程并关闭流，避免读取输出时无限阻塞超时处理。
+                process.destroyForcibly()
+                closeStreams(process)
+                RootProcessResult.TimedOut
+            } else {
+                val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+                val result = RootProcessResult.Finished(process.exitValue(), output)
+                closeStreams(process)
+                result
+            }
+        } catch (t: Throwable) {
+            process.destroyForcibly()
+            closeStreams(process)
+            throw t
+        }
+    }
+
+    private fun closeStreams(process: Process) {
+        try {
+            process.outputStream.close()
+        } catch (_: Throwable) {
+        }
+        try {
+            process.inputStream.close()
+        } catch (_: Throwable) {
+        }
+        try {
+            process.errorStream.close()
+        } catch (_: Throwable) {
+        }
+    }
+}
+
+/**
  * 把纯原生桌面进程无法通过 Java 偏好读取的开关镜像到原生可读文件。
  *
  * 纯原生桌面（无 classes.dex）只会加载 `libnativehook.so`，不会运行 Java Xposed 入口。
@@ -29,8 +204,65 @@ object HomeNativeConfigMirror {
         "/data/user_de/0/com.miui.home/files/$FILE_NAME"
     private const val TAG = "HyperRefineNativeConfig"
     private const val KEY = HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE
+    private const val VERSION_PREFS_NAME = "hyperrefine_native_config"
+    private const val VERSION_PREFS_KEY = "updated_at"
+    private const val VERSION_ENABLED_KEY = "enabled"
+    private const val MAX_EXISTING_CONFIG_BYTES = 4096
+
+    internal data class MirrorVersion(val updatedAt: Long, val enabled: Boolean)
+
+    internal data class MirrorSyncPlan(
+        val updatedAt: Long,
+        val enabled: Boolean,
+        val content: String,
+        val reusedVersion: Boolean,
+        val persistVersion: Boolean,
+        val localWriteNeeded: Boolean,
+    )
+
+    /**
+     * 区分逻辑上最新的配置版本与实际成功持久化的版本：
+     * 版本 `commit` 失败时保留旧持久化状态，后续相同配置仍会重新生成 `persistVersion=true` 并重试；
+     * 当前逻辑版本始终计入版本下限，即使持久化与本地写盘同时失败、时钟回拨，后续版本也不会回退。
+     */
+    internal class MirrorVersionState(
+        persistedVersion: MirrorVersion?,
+        persistedUpdatedAt: Long,
+    ) {
+        private var persistedVersion: MirrorVersion? = persistedVersion
+        private var persistedUpdatedAt: Long = persistedUpdatedAt.coerceAtLeast(0L)
+        private var currentVersion: MirrorVersion? = null
+
+        fun plan(
+            desiredEnabled: Boolean,
+            nowMs: Long,
+            existingLocalContent: String?,
+        ): MirrorSyncPlan {
+            val floor = maxOf(persistedUpdatedAt, currentVersion?.updatedAt ?: 0L)
+            val plan = HomeNativeConfigMirror.planSync(
+                desiredEnabled = desiredEnabled,
+                nowMs = nowMs,
+                persisted = persistedVersion,
+                existingLocalContent = existingLocalContent,
+                storedUpdatedAt = floor,
+            )
+            currentVersion = MirrorVersion(plan.updatedAt, plan.enabled)
+            return plan
+        }
+
+        fun markPersisted(plan: MirrorSyncPlan, committed: Boolean) {
+            if (!committed) return
+            persistedVersion = MirrorVersion(plan.updatedAt, plan.enabled)
+            persistedUpdatedAt = plan.updatedAt
+        }
+    }
+
+    private data class StoredVersion(val version: MirrorVersion?, val updatedAt: Long)
 
     private val lock = Any()
+    private val syncExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "HyperRefineConfigSync").apply { isDaemon = true }
+    }
     private val deviceExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "HyperRefineHomeConfig").apply { isDaemon = true }
     }
@@ -42,20 +274,30 @@ object HomeNativeConfigMirror {
     private var service: XposedService? = null
 
     private var lastLocalContent: String? = null
+    private var lastLocalVerifiedAtMs: Long = 0L
     private var lastRemoteContent: String? = null
     private var lastDeviceContent: String? = null
+    private var lastDeviceVerifiedAtMs: Long = 0L
+    private var deviceSyncPending = false
+    private var latestVersion: Long = 0L
+    private val coordinator = MirrorSyncCoordinator()
+    private val monotonicOriginNs = System.nanoTime()
+
+    // 仅在单线程 syncExecutor 上访问。
+    private var workerInitialized = false
+    private var versionState = MirrorVersionState(null, 0L)
 
     fun init(context: Context) {
         appContext = context.applicationContext
-        Log.i(TAG, "init key=$KEY enabled=${PrefsStore.getBoolean(KEY, false)}")
-        onPrefsChanged()
+        Log.i(TAG, "init key=$KEY")
+        requestSync()
     }
 
     fun onServiceBound(service: XposedService) {
         this.service = service
         synchronized(lock) { lastRemoteContent = null }
         Log.i(TAG, "xposed service bound; remote config channel active file=$FILE_NAME")
-        onPrefsChanged()
+        requestSync()
     }
 
     fun onServiceDied() {
@@ -64,21 +306,219 @@ object HomeNativeConfigMirror {
         Log.w(TAG, "xposed service died; remote config channel unavailable until rebound")
     }
 
-    /** 偏好变更后调用；内容未变化且文件仍存在时不重复写盘。 */
+    /** 偏好变更后调用；重活全部投递到后台单线程串行执行。 */
     fun onPrefsChanged(storageKey: String? = null) {
         // 仅批量同步或桌面开关变更时访问文件，避免滑块拖动触发外部存储查询。
         if (storageKey != null && storageKey != PrefsStore.key(KEY)) return
-        val enabled = PrefsStore.getBoolean(KEY, false)
-        val content = render(enabled)
-        syncLocal(content, enabled)
-        syncRemote(content, enabled)
-        syncDeviceProtected(content, enabled)
+        requestSync()
     }
 
-    internal fun render(enabled: Boolean): String =
+    private fun requestSync() {
+        if (!coordinator.request()) return
+        try {
+            syncExecutor.execute { drainSyncRequests() }
+        } catch (t: Throwable) {
+            coordinator.onScheduleFailed()
+            Log.w(TAG, "config sync schedule failed", t)
+        }
+    }
+
+    private fun drainSyncRequests() {
+        coordinator.drain(
+            readValue = { PrefsStore.getBoolean(KEY, false) },
+            sync = { enabled -> syncToAllCopies(enabled) },
+            onError = { t -> Log.w(TAG, "config sync failed", t) },
+        )
+    }
+
+    private fun syncToAllCopies(desiredEnabled: Boolean) {
+        val now = System.currentTimeMillis()
+        val plan = if (!workerInitialized) {
+            workerInitialized = true
+            val existing = readExistingLocalContent()
+            val stored = readPersistedVersion()
+            versionState = MirrorVersionState(stored.version, stored.updatedAt)
+            versionState.plan(desiredEnabled, now, existing)
+        } else {
+            val existingLocal = synchronized(lock) { lastLocalContent }
+            versionState.plan(desiredEnabled, now, existingLocal)
+        }
+        synchronized(lock) {
+            if (plan.updatedAt > latestVersion) latestVersion = plan.updatedAt
+            if (!plan.localWriteNeeded) lastLocalContent = plan.content
+        }
+        runIsolatedSyncChannels(
+            channels = listOf(
+                "version" to {
+                    if (plan.persistVersion) {
+                        val committed = persistVersion(plan.updatedAt, plan.enabled)
+                        versionState.markPersisted(plan, committed)
+                    }
+                },
+                "local" to { syncLocal(plan.content, plan.enabled) },
+                "remote" to { syncRemote(plan.content, plan.enabled) },
+                "device-protected" to { syncDeviceProtected(plan.content, plan.enabled, plan.updatedAt) },
+            ),
+            onError = { channel, t -> Log.w(TAG, "config sync channel=$channel failed", t) },
+        )
+    }
+
+    internal fun render(enabled: Boolean, updatedAt: Long = System.currentTimeMillis()): String =
         "# HyperRefine native config (auto-generated)\n" +
             "version=1\n" +
+            "updated_at=$updatedAt\n" +
             "$KEY=${if (enabled) "1" else "0"}\n"
+
+    internal fun parseUpdatedAt(content: String?): Long {
+        if (content.isNullOrEmpty()) return 0L
+        var found: Long? = null
+        for (raw in content.lineSequence()) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val separator = line.indexOf('=')
+            if (separator <= 0) continue
+            if (line.substring(0, separator).trim() != "updated_at") continue
+            if (found != null) return 0L
+            val value = line.substring(separator + 1).trim().toLongOrNull() ?: return 0L
+            if (value < 0L) return 0L
+            found = value
+        }
+        return found ?: 0L
+    }
+
+    internal fun parseExistingVersion(content: String?): MirrorVersion? {
+        if (content.isNullOrEmpty()) return null
+        var updatedAt: Long? = null
+        var enabled: Boolean? = null
+        for (raw in content.lineSequence()) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val separator = line.indexOf('=')
+            if (separator <= 0) continue
+            val key = line.substring(0, separator).trim()
+            val value = line.substring(separator + 1).trim()
+            when (key) {
+                "updated_at" -> {
+                    if (updatedAt != null) return null
+                    val parsed = value.toLongOrNull() ?: return null
+                    if (parsed <= 0L) return null
+                    updatedAt = parsed
+                }
+                KEY -> {
+                    if (enabled != null) return null
+                    enabled = when (value.lowercase()) {
+                        "1", "true", "on" -> true
+                        "0", "false", "off" -> false
+                        else -> return null
+                    }
+                }
+            }
+        }
+        val at = updatedAt ?: return null
+        val state = enabled ?: return null
+        return MirrorVersion(at, state)
+    }
+
+    internal fun seedUpdatedAt(storedPrefs: Long, existingLocalContent: String?): Long =
+        maxOf(storedPrefs.coerceAtLeast(0L), parseUpdatedAt(existingLocalContent))
+
+    internal fun nextUpdatedAt(previous: Long, now: Long): Long {
+        val base = previous.coerceAtLeast(0L)
+        val incremented = if (base == Long.MAX_VALUE) Long.MAX_VALUE else base + 1
+        return maxOf(now.coerceAtLeast(0L), incremented)
+    }
+
+    internal fun planSync(
+        desiredEnabled: Boolean,
+        nowMs: Long,
+        persisted: MirrorVersion?,
+        existingLocalContent: String?,
+        storedUpdatedAt: Long = persisted?.updatedAt ?: 0L,
+    ): MirrorSyncPlan {
+        val existing = parseExistingVersion(existingLocalContent)
+        val storedFloor = maxOf(
+            storedUpdatedAt.coerceAtLeast(0L),
+            persisted?.updatedAt ?: 0L,
+        )
+        val floor = maxOf(storedFloor, existing?.updatedAt ?: 0L)
+        val persistedReusable = persisted != null &&
+            persisted.updatedAt > 0L &&
+            persisted.updatedAt >= storedFloor &&
+            persisted.enabled == desiredEnabled &&
+            when {
+                existing == null -> true
+                existing.enabled == desiredEnabled -> persisted.updatedAt >= existing.updatedAt
+                else -> persisted.updatedAt > existing.updatedAt
+            }
+        val existingReusable = existing != null &&
+            existing.updatedAt > 0L &&
+            existing.updatedAt >= storedFloor &&
+            existing.enabled == desiredEnabled &&
+            (persisted == null ||
+                existing.updatedAt > persisted.updatedAt ||
+                (existing.updatedAt == persisted.updatedAt && persisted.enabled == existing.enabled))
+        val reusedVersion = when {
+            existingReusable -> existing.updatedAt
+            persistedReusable -> persisted.updatedAt
+            else -> null
+        }
+        val updatedAt = reusedVersion ?: nextUpdatedAt(floor, nowMs)
+        val content = render(desiredEnabled, updatedAt)
+        return MirrorSyncPlan(
+            updatedAt = updatedAt,
+            enabled = desiredEnabled,
+            content = content,
+            reusedVersion = reusedVersion != null,
+            persistVersion = persisted != MirrorVersion(updatedAt, desiredEnabled),
+            localWriteNeeded = existingLocalContent != content,
+        )
+    }
+
+    private fun readPersistedVersion(): StoredVersion {
+        val context = appContext ?: return StoredVersion(null, 0L)
+        return runCatching {
+            val prefs = context.getSharedPreferences(VERSION_PREFS_NAME, Context.MODE_PRIVATE)
+            val updatedAt = prefs.getLong(VERSION_PREFS_KEY, 0L).coerceAtLeast(0L)
+            val version = if (updatedAt > 0L && prefs.contains(VERSION_ENABLED_KEY)) {
+                MirrorVersion(updatedAt, prefs.getBoolean(VERSION_ENABLED_KEY, false))
+            } else {
+                null
+            }
+            StoredVersion(version, updatedAt)
+        }.getOrDefault(StoredVersion(null, 0L))
+    }
+
+    private fun persistVersion(updatedAt: Long, enabled: Boolean): Boolean {
+        val context = appContext ?: return false
+        return try {
+            val committed = context.getSharedPreferences(VERSION_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(VERSION_PREFS_KEY, updatedAt)
+                .putBoolean(VERSION_ENABLED_KEY, enabled)
+                .commit()
+            if (!committed) Log.w(TAG, "config version persist not committed")
+            committed
+        } catch (t: Throwable) {
+            Log.w(TAG, "config version persist failed", t)
+            false
+        }
+    }
+
+    private fun readConfigFile(file: File): String? {
+        if (!file.isFile || file.length() > MAX_EXISTING_CONFIG_BYTES) return null
+        return file.inputStream().use { input ->
+            String(input.readNBytes(MAX_EXISTING_CONFIG_BYTES), Charsets.UTF_8)
+        }
+    }
+
+    private fun readExistingLocalContent(): String? {
+        val context = appContext ?: return null
+        return runCatching {
+            val dir = LocalMirrorSyncPolicy.resolveDirectory { context.getExternalMediaDirs() }
+                ?: return@runCatching null
+            readConfigFile(File(dir, FILE_NAME))
+        }.getOrNull()
+    }
 
     /** 通过 Root 在原生命名空间中原子替换设备保护配置，属主与桌面数据目录一致。 */
     internal fun deviceProtectedCommand(content: String): String {
@@ -94,6 +534,12 @@ object HomeNativeConfigMirror {
               chown "${'$'}owner" files
               restorecon files
             fi
+            if [ -f "files/$FILE_NAME" ]; then
+              existing=${'$'}(base64 < "files/$FILE_NAME" | tr -d '\n')
+              if [ "${'$'}existing" = '$encoded' ]; then
+                exit 0
+              fi
+            fi
             tmp=files/.$FILE_NAME.tmp
             rm -f "${'$'}tmp"
             printf '%s' '$encoded' | base64 -d > "${'$'}tmp"
@@ -104,15 +550,46 @@ object HomeNativeConfigMirror {
         """.trimIndent()
     }
 
-    private fun syncDeviceProtected(content: String, enabled: Boolean) {
-        synchronized(lock) {
-            if (lastDeviceContent == content) return
-            lastDeviceContent = content
+    private fun monotonicNowMs(): Long {
+        val elapsedNs = System.nanoTime() - monotonicOriginNs
+        return (elapsedNs / 1_000_000L).coerceAtLeast(1L)
+    }
+
+    private fun syncDeviceProtected(content: String, enabled: Boolean, version: Long) {
+        val now = monotonicNowMs()
+        val dispatch = synchronized(lock) {
+            val samePending = deviceSyncPending && lastDeviceContent == content
+            if (samePending || !DeviceProtectedSyncPolicy.shouldVerify(
+                    lastContent = lastDeviceContent,
+                    content = content,
+                    lastVerifiedAtMs = lastDeviceVerifiedAtMs,
+                    nowMs = now,
+                )
+            ) {
+                false
+            } else {
+                lastDeviceContent = content
+                deviceSyncPending = true
+                true
+            }
         }
+        if (!dispatch) return
         try {
             deviceExecutor.execute {
+                synchronized(lock) {
+                    if (version < latestVersion) {
+                        if (lastDeviceContent == content) deviceSyncPending = false
+                        return@execute
+                    }
+                }
                 val synced = writeDeviceProtected(content)
                 if (synced) {
+                    synchronized(lock) {
+                        if (lastDeviceContent == content) {
+                            deviceSyncPending = false
+                            lastDeviceVerifiedAtMs = monotonicNowMs()
+                        }
+                    }
                     Log.i(
                         TAG,
                         "device-protected config synced enabled=$enabled path=$DEVICE_PROTECTED_CONFIG_PATH",
@@ -120,13 +597,21 @@ object HomeNativeConfigMirror {
                 } else {
                     Log.w(TAG, "device-protected config sync failed; external media channel remains active")
                     synchronized(lock) {
-                        if (lastDeviceContent == content) lastDeviceContent = null
+                        if (lastDeviceContent == content) {
+                            deviceSyncPending = false
+                            lastDeviceContent = null
+                            lastDeviceVerifiedAtMs = 0L
+                        }
                     }
                 }
             }
         } catch (t: Throwable) {
             synchronized(lock) {
-                if (lastDeviceContent == content) lastDeviceContent = null
+                if (lastDeviceContent == content) {
+                    deviceSyncPending = false
+                    lastDeviceContent = null
+                    lastDeviceVerifiedAtMs = 0L
+                }
             }
             Log.w(TAG, "device-protected config schedule failed", t)
         }
@@ -146,22 +631,26 @@ object HomeNativeConfigMirror {
             return false
         }
         return try {
-            val finished = process.waitFor(10, TimeUnit.SECONDS)
-            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
-            if (!finished) {
-                process.destroyForcibly()
-                if (warnOnFailure) Log.w(TAG, "root config sync timed out")
-                false
-            } else if (process.exitValue() != 0) {
-                if (warnOnFailure) {
-                    Log.w(TAG, "root config sync exit=${process.exitValue()} output=${output.take(200)}")
+            when (val result = RootProcessRunner.run(process, ROOT_COMMAND_TIMEOUT_MS)) {
+                is RootProcessResult.TimedOut -> {
+                    if (warnOnFailure) Log.w(TAG, "root config sync timed out")
+                    false
                 }
-                false
-            } else {
-                true
+                is RootProcessResult.Finished -> {
+                    if (result.exitCode != 0) {
+                        if (warnOnFailure) {
+                            Log.w(
+                                TAG,
+                                "root config sync exit=${result.exitCode} output=${result.output.take(200)}",
+                            )
+                        }
+                        false
+                    } else {
+                        true
+                    }
+                }
             }
         } catch (t: Throwable) {
-            process.destroyForcibly()
             if (warnOnFailure) Log.w(TAG, "root config sync failed", t)
             false
         }
@@ -169,49 +658,75 @@ object HomeNativeConfigMirror {
 
     private fun syncLocal(content: String, enabled: Boolean) {
         val context = appContext ?: return
-        val dir = context.getExternalMediaDirs()?.firstOrNull() ?: return
-        synchronized(lock) {
+        val dir = LocalMirrorSyncPolicy.resolveDirectory { context.getExternalMediaDirs() }
+        if (dir == null) {
+            Log.w(TAG, "local config directory unavailable")
+            return
+        }
+        try {
             val file = File(dir, FILE_NAME)
-            if (lastLocalContent == content && file.exists()) return
-            try {
-                if (!dir.exists() && !dir.mkdirs()) {
-                    Log.w(TAG, "local dir unavailable: ${dir.absolutePath}")
+            val snapshot = synchronized(lock) { lastLocalContent to lastLocalVerifiedAtMs }
+            val action = LocalMirrorSyncPolicy.decide(
+                lastContent = snapshot.first,
+                content = content,
+                lastVerifiedAtMs = snapshot.second,
+                nowMs = monotonicNowMs(),
+                fileExists = file.exists(),
+                readContent = { readConfigFile(file) },
+            )
+            when (action) {
+                LocalMirrorSyncPolicy.Action.Skip -> return
+                LocalMirrorSyncPolicy.Action.MarkVerified -> {
+                    val verifiedAt = monotonicNowMs()
+                    synchronized(lock) {
+                        if (lastLocalContent == content) lastLocalVerifiedAtMs = verifiedAt
+                    }
                     return
                 }
-                val tmp = File(dir, "$FILE_NAME.tmp")
-                FileOutputStream(tmp).use { output ->
-                    output.write(content.toByteArray(Charsets.UTF_8))
-                    output.flush()
-                    output.fd.sync()
-                }
-                if (!tmp.renameTo(file)) {
-                    tmp.delete()
-                    Log.w(TAG, "local config atomic replace failed; existing config preserved")
-                    return
-                }
-                file.setReadable(true, false)
-                lastLocalContent = content
-                Log.i(TAG, "local config synced enabled=$enabled path=${file.absolutePath}")
-            } catch (t: Throwable) {
-                Log.w(TAG, "local config sync failed", t)
+                LocalMirrorSyncPolicy.Action.Write -> Unit
             }
+            if (!dir.exists() && !dir.mkdirs()) {
+                Log.w(TAG, "local dir unavailable: ${dir.absolutePath}")
+                return
+            }
+            val tmp = File(dir, "$FILE_NAME.tmp")
+            FileOutputStream(tmp).use { output ->
+                output.write(content.toByteArray(Charsets.UTF_8))
+                output.flush()
+                output.fd.sync()
+            }
+            if (!tmp.renameTo(file)) {
+                tmp.delete()
+                Log.w(TAG, "local config atomic replace failed; existing config preserved")
+                return
+            }
+            file.setReadable(true, false)
+            val verifiedAt = monotonicNowMs()
+            synchronized(lock) {
+                lastLocalContent = content
+                lastLocalVerifiedAtMs = verifiedAt
+            }
+            Log.i(TAG, "local config synced enabled=$enabled path=${file.absolutePath}")
+        } catch (t: Throwable) {
+            Log.w(TAG, "local config sync failed", t)
         }
     }
 
     private fun syncRemote(content: String, enabled: Boolean) {
         val target = service ?: return
-        synchronized(lock) {
-            if (lastRemoteContent == content) return
-            try {
-                ParcelFileDescriptor.AutoCloseOutputStream(target.openRemoteFile(FILE_NAME)).use { output ->
-                    output.write(content.toByteArray(Charsets.UTF_8))
-                    output.flush()
-                }
-                lastRemoteContent = content
-                Log.i(TAG, "remote config synced enabled=$enabled file=$FILE_NAME")
-            } catch (t: Throwable) {
-                Log.w(TAG, "remote config sync failed (local channel remains active)", t)
+        val alreadySynced = synchronized(lock) { lastRemoteContent == content }
+        if (alreadySynced) return
+        try {
+            ParcelFileDescriptor.AutoCloseOutputStream(target.openRemoteFile(FILE_NAME)).use { output ->
+                output.write(content.toByteArray(Charsets.UTF_8))
+                output.flush()
             }
+            synchronized(lock) {
+                if (service === target) lastRemoteContent = content
+            }
+            Log.i(TAG, "remote config synced enabled=$enabled file=$FILE_NAME")
+        } catch (t: Throwable) {
+            Log.w(TAG, "remote config sync failed (local channel remains active)", t)
         }
     }
 }

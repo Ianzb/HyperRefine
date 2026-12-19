@@ -54,11 +54,12 @@ const HOME_PROCESS: &str = "com.miui.home";
 const HOME_APP_LIB: &str = "libapp.so";
 /// 纯原生桌面进程读取的配置文件与键（App 侧 `HomeNativeConfigMirror` 原子写入）。
 const HOME_CONFIG_KEY: &str = "home_hide_recents_world_circulate";
+const HOME_CONFIG_UPDATED_KEY: &str = "updated_at";
 const HOME_CONFIG_FILE: &str = "hyperrefine-native.conf";
 /// 设备保护存储中的配置：桌面 directBootAware，首次解锁前外部媒体路径不可读但此路径可读。
 const HOME_DE_CONFIG_PATH: &str =
     "/data/user_de/0/com.miui.home/files/hyperrefine-native.conf";
-/// 设备保护路径优先，其余为已解锁后的外部媒体目录兼容回退。
+/// 设备保护路径优先；外部媒体为已解锁后的回退通道，若其 `updated_at` 严格更新则覆盖旧的设备保护副本。
 const HOME_CONFIG_PATHS: &[&str] = &[
     HOME_DE_CONFIG_PATH,
     "/storage/emulated/0/Android/media/cn.ianzb.hyperrefine/hyperrefine-native.conf",
@@ -82,6 +83,72 @@ fn lock_home_sync() -> std::sync::MutexGuard<'static, ()> {
     match HOME_SYNC_LOCK.lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+fn home_watchdog_should_monitor(enabled: bool, has_applied_patch: bool) -> bool {
+    enabled || has_applied_patch
+}
+
+#[cfg(not(test))]
+struct HomeWatchdogWake {
+    generation: Mutex<u64>,
+    condvar: std::sync::Condvar,
+}
+
+#[cfg(not(test))]
+static HOME_WATCHDOG_WAKE: HomeWatchdogWake = HomeWatchdogWake {
+    generation: Mutex::new(0),
+    condvar: std::sync::Condvar::new(),
+};
+
+/// 唤醒处于空闲等待或定时等待中的桌面看护线程；不获取同步锁/补丁锁，可安全在任意状态变更点调用。
+#[cfg(not(test))]
+fn notify_home_watchdog() {
+    let mut generation = match HOME_WATCHDOG_WAKE.generation.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    *generation = generation.wrapping_add(1);
+    HOME_WATCHDOG_WAKE.condvar.notify_all();
+}
+
+#[cfg(test)]
+fn notify_home_watchdog() {}
+
+#[cfg(not(test))]
+fn home_watchdog_generation() -> u64 {
+    match HOME_WATCHDOG_WAKE.generation.lock() {
+        Ok(guard) => *guard,
+        Err(poisoned) => *poisoned.into_inner(),
+    }
+}
+
+/// `timeout = None` 时事件驱动休眠直到状态变更通知；返回是否被通知（而非定时超时）。
+#[cfg(not(test))]
+fn wait_home_watchdog(generation: u64, timeout: Option<std::time::Duration>) -> bool {
+    let guard = match HOME_WATCHDOG_WAKE.generation.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if *guard != generation {
+        return true;
+    }
+    match timeout {
+        Some(timeout) => {
+            let (guard, wait) = match HOME_WATCHDOG_WAKE.condvar.wait_timeout(guard, timeout) {
+                Ok(result) => result,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            *guard != generation || !wait.timed_out()
+        }
+        None => {
+            let _guard = match HOME_WATCHDOG_WAKE.condvar.wait(guard) {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            true
+        }
     }
 }
 
@@ -1616,9 +1683,16 @@ static HOME_MODULE_LOGGED: AtomicBool = AtomicBool::new(false);
 
 const HOME_CONFIG_MAX_BYTES: usize = 64 * 1024;
 
-/// 解析原生配置文件：只认 `home_hide_recents_world_circulate`，无文件/缺键/非法值均按关闭处理。
-fn parse_home_native_config(text: &str) -> Result<Option<bool>, &'static str> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HomeNativeConfig {
+    enabled: bool,
+    updated_at: u64,
+}
+
+/// 解析原生配置文件：只认开关与可选 `updated_at`，无文件/缺键/非法值均按关闭处理。
+fn parse_home_native_config_entry(text: &str) -> Result<Option<HomeNativeConfig>, &'static str> {
     let mut value: Option<bool> = None;
+    let mut updated_at: Option<u64> = None;
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -1627,7 +1701,19 @@ fn parse_home_native_config(text: &str) -> Result<Option<bool>, &'static str> {
         let Some((raw_key, raw_value)) = line.split_once('=') else {
             continue;
         };
-        if raw_key.trim() != HOME_CONFIG_KEY {
+        let key = raw_key.trim();
+        if key == HOME_CONFIG_UPDATED_KEY {
+            if updated_at.is_some() {
+                return Err("duplicate updated_at");
+            }
+            let parsed = raw_value
+                .trim()
+                .parse::<u64>()
+                .map_err(|_| "invalid updated_at value")?;
+            updated_at = Some(parsed);
+            continue;
+        }
+        if key != HOME_CONFIG_KEY {
             continue;
         }
         if value.is_some() {
@@ -1640,7 +1726,15 @@ fn parse_home_native_config(text: &str) -> Result<Option<bool>, &'static str> {
             _ => return Err("invalid boolean value"),
         });
     }
-    Ok(value)
+    Ok(value.map(|enabled| HomeNativeConfig {
+        enabled,
+        updated_at: updated_at.unwrap_or(0),
+    }))
+}
+
+#[cfg(test)]
+fn parse_home_native_config(text: &str) -> Result<Option<bool>, &'static str> {
+    parse_home_native_config_entry(text).map(|config| config.map(|entry| entry.enabled))
 }
 
 enum HomeConfigRead {
@@ -1662,29 +1756,52 @@ fn read_bounded_config_text(mut file: std::fs::File) -> Result<String, &'static 
     String::from_utf8(buf).map_err(|_| "invalid utf-8")
 }
 
+/// 按顺序读取候选文件：第一个可读文件非法时保持 fail-closed；后续有效文件仅在
+/// `updated_at` 严格更新时才可覆盖先前的有效配置，用于 Root 失效后外部媒体副本修复旧设备保护配置。
 fn read_home_native_config(paths: &[&str]) -> HomeConfigRead {
+    let mut selected: Option<(String, HomeNativeConfig)> = None;
     for path in paths {
         let Ok(file) = std::fs::File::open(path) else {
             continue;
         };
-        let text = match read_bounded_config_text(file) {
-            Ok(text) => text,
-            Err(reason) => return HomeConfigRead::Invalid((*path).to_string(), reason),
+        let parsed = match read_bounded_config_text(file) {
+            Ok(text) => parse_home_native_config_entry(&text)
+                .and_then(|config| config.ok_or("key missing")),
+            Err(reason) => Err(reason),
         };
-        return match parse_home_native_config(&text) {
-            Ok(Some(true)) => HomeConfigRead::Enabled((*path).to_string()),
-            Ok(Some(false)) => HomeConfigRead::Disabled((*path).to_string()),
-            Ok(None) => HomeConfigRead::Invalid((*path).to_string(), "key missing"),
-            Err(reason) => HomeConfigRead::Invalid((*path).to_string(), reason),
-        };
+        match parsed {
+            Ok(config) => {
+                let replace = match selected.as_ref() {
+                    None => true,
+                    Some((_, current)) => config.updated_at > current.updated_at,
+                };
+                if replace {
+                    selected = Some(((*path).to_string(), config));
+                }
+            }
+            Err(reason) => {
+                if selected.is_none() {
+                    return HomeConfigRead::Invalid((*path).to_string(), reason);
+                }
+            }
+        }
     }
-    HomeConfigRead::Missing
+    match selected {
+        Some((path, config)) => {
+            if config.enabled {
+                HomeConfigRead::Enabled(path)
+            } else {
+                HomeConfigRead::Disabled(path)
+            }
+        }
+        None => HomeConfigRead::Missing,
+    }
 }
 
 /// 纯原生桌面入口的配置读取：任何失败/缺省均 fail-closed 为关闭，并记录命中的路径与结果。
 fn reload_home_native_config(trigger: &str) -> bool {
     let outcome = read_home_native_config(HOME_CONFIG_PATHS);
-    match outcome {
+    let enabled = match outcome {
         HomeConfigRead::Enabled(path) => {
             log(&format!(
                 "home: native config [{trigger}] path={path} {HOME_CONFIG_KEY}=1"
@@ -1714,7 +1831,9 @@ fn reload_home_native_config(trigger: &str) -> bool {
             HOME_HIDE_WORLD_CIRCULATE.store(false, Ordering::Release);
             false
         }
-    }
+    };
+    notify_home_watchdog();
+    enabled
 }
 
 #[cfg(test)]
@@ -1759,17 +1878,139 @@ fn reconcile_home_config_from_watch() {
     } else {
         HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
     }
+    notify_home_watchdog();
+}
+
+/// 读取配置前先采集元数据时间戳；即使 reconcile 期间配置被更新，记录的仍是读取前旧时间戳，
+/// 下一轮能检测到新时间戳并再次重读，避免读取旧配置后记录新时间戳造成漏更新。
+fn reconcile_with_pre_read_stamp<S>(
+    capture_stamp: impl FnOnce() -> S,
+    reconcile: impl FnOnce(),
+) -> S {
+    let stamp = capture_stamp();
+    reconcile();
+    stamp
+}
+
+fn reconcile_if_stamp_changed<S: PartialEq>(
+    last_stamp: &mut S,
+    capture_stamp: impl FnOnce() -> S,
+    reconcile: impl FnOnce(),
+) -> bool {
+    let stamp = capture_stamp();
+    if stamp == *last_stamp {
+        return false;
+    }
+    reconcile();
+    *last_stamp = stamp;
+    true
+}
+
+const HOME_FALLBACK_POLL_MIN_MS: u64 = 1000;
+const HOME_FALLBACK_POLL_MAX_MS: u64 = 30_000;
+const HOME_CONFIG_REARM_INTERVAL_MS: u64 = 5000;
+
+/// 仅相关目录事件/自身失效，或缺失监听且达到重试间隔时，才重新执行 inotify_add_watch。
+fn home_watch_rearm_due(
+    need_rearm: bool,
+    any_missing: bool,
+    elapsed: std::time::Duration,
+) -> bool {
+    need_rearm
+        || (any_missing
+            && elapsed >= std::time::Duration::from_millis(HOME_CONFIG_REARM_INTERVAL_MS))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct HomeWatchEventOutcome {
+    reconcile: bool,
+    reset_fallback: bool,
+}
+
+/// 监听重建成功后即使事件本身无关，也必须补做一次配置核对，
+/// 避免监听缺失期间的更新被遗漏。
+fn home_watch_event_outcome(
+    relevant: bool,
+    need_rearm: bool,
+    rearmed: bool,
+) -> HomeWatchEventOutcome {
+    let reconcile = relevant || rearmed;
+    HomeWatchEventOutcome {
+        reconcile,
+        reset_fallback: reconcile || need_rearm,
+    }
+}
+
+/// 备用轮询空闲时指数退避到上限，配置变化 / watch 恢复后回到较短间隔。
+fn next_home_fallback_poll_ms(current_ms: u64, changed: bool) -> u64 {
+    if changed {
+        HOME_FALLBACK_POLL_MIN_MS
+    } else {
+        current_ms
+            .max(HOME_FALLBACK_POLL_MIN_MS)
+            .saturating_mul(2)
+            .min(HOME_FALLBACK_POLL_MAX_MS)
+    }
+}
+
+/// 不完整 inotify 监听下的独立 metadata 检查截止时间（单调时钟，不受无关事件影响）。
+struct HomeFallbackSchedule {
+    poll_ms: u64,
+    next_check: std::time::Instant,
+}
+
+impl HomeFallbackSchedule {
+    fn new(now: std::time::Instant) -> Self {
+        let poll_ms = HOME_FALLBACK_POLL_MIN_MS;
+        Self {
+            poll_ms,
+            next_check: now + std::time::Duration::from_millis(poll_ms),
+        }
+    }
+
+    #[cfg(test)]
+    fn poll_ms(&self) -> u64 {
+        self.poll_ms
+    }
+
+    fn is_check_due(&self, now: std::time::Instant) -> bool {
+        now >= self.next_check
+    }
+
+    /// poll 超时不超过下一次 metadata 检查截止时间。
+    fn timeout_ms(&self, now: std::time::Instant) -> u64 {
+        let remaining_ms = self
+            .next_check
+            .saturating_duration_since(now)
+            .as_millis()
+            .min(u64::MAX as u128) as u64;
+        remaining_ms.min(self.poll_ms).max(1)
+    }
+
+    fn after_check(&mut self, now: std::time::Instant, changed: bool) {
+        self.poll_ms = next_home_fallback_poll_ms(self.poll_ms, changed);
+        self.next_check = now + std::time::Duration::from_millis(self.poll_ms);
+    }
+
+    fn reset(&mut self, now: std::time::Instant) {
+        self.after_check(now, true);
+    }
 }
 
 #[cfg(not(test))]
 mod home_watch {
     use super::*;
+    use core::ffi::c_ulong;
     use std::io;
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     const HOME_DE_HOME_DIR: &str = "/data/user_de/0/com.miui.home";
     const HOME_DE_FILES_DIR: &str = "/data/user_de/0/com.miui.home/files";
+    const HOME_EXTERNAL_MEDIA_DIR: &str = "/storage/emulated/0/Android/media";
+    const HOME_EXTERNAL_APP_DIR: &str =
+        "/storage/emulated/0/Android/media/cn.ianzb.hyperrefine";
+    const EXTERNAL_APP_DIR_NAME: &str = "cn.ianzb.hyperrefine";
     const FILES_DIR_NAME: &str = "files";
 
     const IN_ATTRIB: u32 = 0x0000_0004;
@@ -1790,9 +2031,22 @@ mod home_watch {
         | IN_DELETE_SELF
         | IN_MOVE_SELF;
 
+    const POLLIN: i16 = 0x0001;
+    const POLLERR: i16 = 0x0008;
+    const POLLHUP: i16 = 0x0010;
+    const POLLNVAL: i16 = 0x0020;
+
+    #[repr(C)]
+    struct PollFd {
+        fd: c_int,
+        events: i16,
+        revents: i16,
+    }
+
     extern "C" {
         fn inotify_init1(flags: c_int) -> c_int;
         fn inotify_add_watch(fd: c_int, pathname: *const c_char, mask: u32) -> c_int;
+        fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
         fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
         fn close(fd: c_int) -> c_int;
     }
@@ -1802,28 +2056,35 @@ mod home_watch {
         core::str::from_utf8(&bytes[..end]).unwrap_or("")
     }
 
-    const HOME_CONFIG_POLL_INTERVAL_MS: u64 = 1000;
-
-    fn config_stamp() -> Option<(std::time::SystemTime, u64)> {
-        for path in HOME_CONFIG_PATHS {
-            if let Ok(meta) = std::fs::metadata(path) {
-                return Some((meta.modified().ok()?, meta.len()));
-            }
-        }
-        None
+    fn config_stamp() -> [Option<(std::time::SystemTime, u64)>; HOME_CONFIG_PATHS.len()] {
+        core::array::from_fn(|index| {
+            let meta = std::fs::metadata(HOME_CONFIG_PATHS[index]).ok()?;
+            Some((meta.modified().ok()?, meta.len()))
+        })
     }
 
-    /// 低频轮询兜底：仅当配置候选文件元数据变化时重新读取并协调，不产生日志风暴。
+    /// 低频轮询兜底：仅当配置候选文件元数据变化时重新读取并协调；空闲时退避降低唤醒。
     fn poll_config_loop() {
-        let mut last_stamp = config_stamp();
+        let mut last_stamp =
+            reconcile_with_pre_read_stamp(config_stamp, reconcile_home_config_from_watch);
+        let mut poll_ms = HOME_FALLBACK_POLL_MIN_MS;
         loop {
-            thread::sleep(Duration::from_millis(HOME_CONFIG_POLL_INTERVAL_MS));
-            let now_stamp = config_stamp();
-            if now_stamp != last_stamp {
-                last_stamp = now_stamp;
-                reconcile_home_config_from_watch();
+            thread::sleep(Duration::from_millis(poll_ms));
+            if reconcile_if_stamp_changed(
+                &mut last_stamp,
+                config_stamp,
+                reconcile_home_config_from_watch,
+            ) {
+                poll_ms = next_home_fallback_poll_ms(poll_ms, true);
+            } else {
+                poll_ms = next_home_fallback_poll_ms(poll_ms, false);
             }
         }
+    }
+
+    fn add_watch(fd: c_int, path: &CString) -> c_int {
+        // SAFETY: `path` 为有效 NUL 结尾 `CString`，`fd` 为当前线程持有的 inotify 描述符。
+        unsafe { inotify_add_watch(fd, path.as_ptr(), WATCH_MASK) }
     }
 
     pub(super) fn run() {
@@ -1834,26 +2095,140 @@ mod home_watch {
             poll_config_loop();
             return;
         }
-        let parent_path = cstring(HOME_DE_HOME_DIR);
-        let files_path = cstring(HOME_DE_FILES_DIR);
-        // SAFETY: 路径指针来自有效 `CString`，`fd` 为有效 inotify 描述符。
-        let mut wd_parent = unsafe { inotify_add_watch(fd, parent_path.as_ptr(), WATCH_MASK) };
-        // SAFETY: 同上。
-        let mut wd_files = unsafe { inotify_add_watch(fd, files_path.as_ptr(), WATCH_MASK) };
-        if wd_parent < 0 && wd_files < 0 {
-            log("home: config watcher cannot watch launcher data dir; degraded to low-frequency polling");
+        let de_parent_path = cstring(HOME_DE_HOME_DIR);
+        let de_files_path = cstring(HOME_DE_FILES_DIR);
+        let ext_media_path = cstring(HOME_EXTERNAL_MEDIA_DIR);
+        let ext_app_path = cstring(HOME_EXTERNAL_APP_DIR);
+        let mut wd_parent = add_watch(fd, &de_parent_path);
+        let mut wd_files = add_watch(fd, &de_files_path);
+        let mut wd_ext_media = add_watch(fd, &ext_media_path);
+        let mut wd_ext_app = add_watch(fd, &ext_app_path);
+        if wd_parent < 0 && wd_files < 0 && wd_ext_media < 0 && wd_ext_app < 0 {
+            log("home: config watcher cannot watch launcher or external config dirs; degraded to low-frequency polling");
             // SAFETY: `fd >= 0` 为本函数打开的 inotify 描述符。
             unsafe { close(fd) };
             poll_config_loop();
             return;
         }
         log(&format!(
-            "home: config watcher active parent_wd={wd_parent} files_wd={wd_files}"
+            "home: config watcher active parent_wd={wd_parent} files_wd={wd_files} ext_media_wd={wd_ext_media} ext_app_wd={wd_ext_app}"
         ));
-        reconcile_home_config_from_watch();
-
+        let mut last_stamp =
+            reconcile_with_pre_read_stamp(config_stamp, reconcile_home_config_from_watch);
+        let mut last_rearm_attempt = Instant::now();
+        let mut fallback_schedule = HomeFallbackSchedule::new(Instant::now());
         let mut buf = [0u8; 4096];
         loop {
+            let any_missing =
+                wd_parent < 0 || wd_files < 0 || wd_ext_media < 0 || wd_ext_app < 0;
+            let watches_complete = !any_missing;
+            if !watches_complete && fallback_schedule.is_check_due(Instant::now()) {
+                let mut reset_poll = false;
+                if reconcile_if_stamp_changed(
+                    &mut last_stamp,
+                    config_stamp,
+                    reconcile_home_config_from_watch,
+                ) {
+                    reset_poll = true;
+                }
+                if home_watch_rearm_due(false, any_missing, last_rearm_attempt.elapsed()) {
+                    last_rearm_attempt = Instant::now();
+                    let mut rearmed = false;
+                    if wd_parent < 0 {
+                        wd_parent = add_watch(fd, &de_parent_path);
+                        if wd_parent >= 0 {
+                            log(&format!(
+                                "home: config watcher rearmed parent_wd={wd_parent}"
+                            ));
+                            rearmed = true;
+                        }
+                    }
+                    if wd_files < 0 {
+                        let new_wd = add_watch(fd, &de_files_path);
+                        if new_wd >= 0 {
+                            wd_files = new_wd;
+                            log(&format!(
+                                "home: config watcher rearmed files_wd={wd_files}"
+                            ));
+                            rearmed = true;
+                        }
+                    }
+                    if wd_ext_media < 0 {
+                        wd_ext_media = add_watch(fd, &ext_media_path);
+                        if wd_ext_media >= 0 {
+                            log(&format!(
+                                "home: config watcher rearmed ext_media_wd={wd_ext_media}"
+                            ));
+                            rearmed = true;
+                        }
+                    }
+                    if wd_ext_app < 0 {
+                        wd_ext_app = add_watch(fd, &ext_app_path);
+                        if wd_ext_app >= 0 {
+                            log(&format!(
+                                "home: config watcher rearmed ext_app_wd={wd_ext_app}"
+                            ));
+                            rearmed = true;
+                        }
+                    }
+                    if wd_parent < 0
+                        && wd_files < 0
+                        && wd_ext_media < 0
+                        && wd_ext_app < 0
+                    {
+                        log("home: config watcher rearm failed; degraded to low-frequency polling");
+                        break;
+                    }
+                    if rearmed {
+                        reset_poll = true;
+                        let _ = reconcile_if_stamp_changed(
+                            &mut last_stamp,
+                            config_stamp,
+                            reconcile_home_config_from_watch,
+                        );
+                    }
+                }
+                fallback_schedule.after_check(Instant::now(), reset_poll);
+                continue;
+            }
+            if !watches_complete {
+                let mut pfd = PollFd {
+                    fd,
+                    events: POLLIN,
+                    revents: 0,
+                };
+                let timeout_ms = fallback_schedule
+                    .timeout_ms(Instant::now())
+                    .min(HOME_FALLBACK_POLL_MAX_MS);
+                // SAFETY: `pfd` 为有效栈上结构，`fd` 为当前线程持有的 inotify 描述符。
+                let rc = unsafe {
+                    poll(
+                        &mut pfd,
+                        1 as c_ulong,
+                        timeout_ms as c_int,
+                    )
+                };
+                if rc < 0 {
+                    let err = io::Error::last_os_error();
+                    if err.kind() == io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    log(&format!(
+                        "home: config watcher poll failed: {err}; degraded to low-frequency polling"
+                    ));
+                    break;
+                }
+                if rc == 0 {
+                    continue;
+                }
+                if pfd.revents & POLLIN == 0 {
+                    if pfd.revents & (POLLERR | POLLHUP | POLLNVAL) != 0 {
+                        log("home: config watcher poll error; degraded to low-frequency polling");
+                        break;
+                    }
+                    continue;
+                }
+            }
             // SAFETY: `buf` 为 4 KiB 栈缓冲区，`fd` 为本函数持有的有效描述符。
             let n = unsafe { read(fd, buf.as_mut_ptr() as *mut c_void, buf.len()) };
             if n < 0 {
@@ -1911,6 +2286,7 @@ mod home_watch {
                     }
                     if mask & (IN_IGNORED | IN_DELETE_SELF | IN_MOVE_SELF) != 0 {
                         wd_parent = -1;
+                        relevant = true;
                         need_rearm = true;
                     }
                 } else if wd == wd_files && wd_files >= 0 {
@@ -1921,35 +2297,90 @@ mod home_watch {
                     } else if name == HOME_CONFIG_FILE {
                         relevant = true;
                     }
+                } else if wd == wd_ext_media && wd_ext_media >= 0 {
+                    if name == EXTERNAL_APP_DIR_NAME && mask & IN_ISDIR != 0 {
+                        relevant = true;
+                        need_rearm = true;
+                    }
+                    if mask & (IN_IGNORED | IN_DELETE_SELF | IN_MOVE_SELF) != 0 {
+                        wd_ext_media = -1;
+                        relevant = true;
+                        need_rearm = true;
+                    }
+                } else if wd == wd_ext_app && wd_ext_app >= 0 {
+                    if mask & (IN_IGNORED | IN_DELETE_SELF | IN_MOVE_SELF) != 0 {
+                        wd_ext_app = -1;
+                        relevant = true;
+                        need_rearm = true;
+                    } else if name == HOME_CONFIG_FILE {
+                        relevant = true;
+                    }
                 }
             }
-            if need_rearm || wd_files < 0 {
+            let mut rearmed = false;
+            if home_watch_rearm_due(need_rearm, any_missing, last_rearm_attempt.elapsed()) {
+                last_rearm_attempt = Instant::now();
                 if wd_parent < 0 {
-                    // SAFETY: 路径指针来自有效 `CString`，`fd` 有效。
-                    wd_parent = unsafe { inotify_add_watch(fd, parent_path.as_ptr(), WATCH_MASK) };
+                    wd_parent = add_watch(fd, &de_parent_path);
                     if wd_parent >= 0 {
-                        log(&format!("home: config watcher rearmed parent_wd={wd_parent}"));
+                        rearmed = true;
+                        log(&format!(
+                            "home: config watcher rearmed parent_wd={wd_parent}"
+                        ));
                     }
                 }
-                // SAFETY: 同上。
-                let new_files = unsafe { inotify_add_watch(fd, files_path.as_ptr(), WATCH_MASK) };
-                if new_files >= 0 {
-                    if wd_files < 0 {
-                        log(&format!("home: config watcher rearmed files_wd={new_files}"));
+                if wd_files < 0 || need_rearm {
+                    let new_files = add_watch(fd, &de_files_path);
+                    if new_files >= 0 {
+                        if wd_files < 0 {
+                            log(&format!(
+                                "home: config watcher rearmed files_wd={new_files}"
+                            ));
+                        }
+                        wd_files = new_files;
+                        rearmed = true;
+                    } else {
+                        wd_files = -1;
                     }
-                    wd_files = new_files;
-                } else {
-                    wd_files = -1;
                 }
-                if wd_parent < 0 && wd_files < 0 {
+                if wd_ext_media < 0 {
+                    wd_ext_media = add_watch(fd, &ext_media_path);
+                    if wd_ext_media >= 0 {
+                        rearmed = true;
+                        log(&format!(
+                            "home: config watcher rearmed ext_media_wd={wd_ext_media}"
+                        ));
+                    }
+                }
+                if wd_ext_app < 0 || need_rearm {
+                    let new_ext_app = add_watch(fd, &ext_app_path);
+                    if new_ext_app >= 0 {
+                        if wd_ext_app < 0 {
+                            log(&format!(
+                                "home: config watcher rearmed ext_app_wd={new_ext_app}"
+                            ));
+                        }
+                        wd_ext_app = new_ext_app;
+                        rearmed = true;
+                    } else {
+                        wd_ext_app = -1;
+                    }
+                }
+                if wd_parent < 0 && wd_files < 0 && wd_ext_media < 0 && wd_ext_app < 0 {
                     log("home: config watcher rearm failed; degraded to low-frequency polling");
                     break;
                 }
             }
-            if relevant {
-                // 合并同一次原子写入触发的多个事件，避免读到中间状态。
+            let outcome = home_watch_event_outcome(relevant, need_rearm, rearmed);
+            if outcome.reconcile {
+                // 合并同一次原子写入触发的多个事件，避免读到中间状态；
+                // 监听恢复时补读一次缺失期间可能遗漏的配置更新。
                 thread::sleep(Duration::from_millis(20));
-                reconcile_home_config_from_watch();
+                last_stamp =
+                    reconcile_with_pre_read_stamp(config_stamp, reconcile_home_config_from_watch);
+            }
+            if outcome.reset_fallback {
+                fallback_schedule.reset(Instant::now());
             }
         }
         // SAFETY: `fd >= 0` 为本函数打开的 inotify 描述符，退出前仅关闭一次。
@@ -2186,6 +2617,7 @@ fn mark_home_failed_closed(reason: &str, detail: Option<&str>) {
     }
     clear_protected_ranges();
     HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+    notify_home_watchdog();
 }
 
 /// 桌面进程：只有开关开启时才应用最近任务补丁。
@@ -2573,7 +3005,33 @@ fn run_home_watchdog() {
     let mut repair_pending = false;
     let mut budget_logged = false;
     loop {
-        std::thread::sleep(std::time::Duration::from_millis(HOME_TICK_INTERVAL_MS));
+        let generation = home_watchdog_generation();
+        let monitor = {
+            let _sync = lock_home_sync();
+            if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
+                unlock_home_pages();
+                log("home: watchdog exiting after fail-closed");
+                return;
+            }
+            IS_HOME_PROCESS.load(Ordering::Acquire)
+                && home_watchdog_should_monitor(
+                    HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire),
+                    HOME_APPLIED_INDEX.load(Ordering::Acquire) != usize::MAX,
+                )
+        };
+        if !monitor {
+            repair_pending = false;
+            budget_logged = false;
+            budget = HomeRepairBudget::new();
+            wait_home_watchdog(generation, None);
+            continue;
+        }
+        if wait_home_watchdog(
+            generation,
+            Some(std::time::Duration::from_millis(HOME_TICK_INTERVAL_MS)),
+        ) {
+            continue;
+        }
         budget.advance_tick();
         let _sync = lock_home_sync();
         if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
@@ -2585,9 +3043,15 @@ fn run_home_watchdog() {
             continue;
         }
         let enabled = HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire);
+        let applied_idx = HOME_APPLIED_INDEX.load(Ordering::Acquire);
+        if !home_watchdog_should_monitor(enabled, applied_idx != usize::MAX) {
+            repair_pending = false;
+            budget_logged = false;
+            continue;
+        }
         let _home = lock_home_patch();
         if enabled {
-            if HOME_APPLIED_INDEX.load(Ordering::Acquire) == usize::MAX {
+            if applied_idx == usize::MAX {
                 if HOME_STATUS.load(Ordering::Acquire) as i32 == HOME_STATUS_UNSUPPORTED {
                     let (base, exec, exec_len) = find_module(HOME_APP_LIB);
                     if base != 0 && exec != 0 && home_unsupported_matches(base, exec, exec_len) {
@@ -2624,7 +3088,7 @@ fn run_home_watchdog() {
             } else {
                 service_home_active_locked(&mut budget, &mut repair_pending, &mut budget_logged);
             }
-        } else if HOME_APPLIED_INDEX.load(Ordering::Acquire) != usize::MAX {
+        } else if applied_idx != usize::MAX {
             if !budget.allows_write() {
                 if !budget_logged {
                     budget_logged = true;
@@ -2837,6 +3301,7 @@ unsafe extern "C" fn on_module_loaded(name: *const c_char, handle: *mut c_void) 
                 HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
             }
         }
+        notify_home_watchdog();
     }
 }
 
@@ -2875,6 +3340,7 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         "home: JNI setHideWorldCirculate={desired} -> status={} ({status})",
         home_status_name(status)
     ));
+    notify_home_watchdog();
     status
 }
 
@@ -3802,6 +4268,344 @@ mod tests {
             1
         );
         assert!(!HOME_CONFIG_PATHS.iter().any(|path| path.contains("/data/adb/lspd/")));
+    }
+
+    #[test]
+    fn home_native_config_parser_reads_updated_at_and_rejects_malformed_marker() {
+        assert_eq!(
+            parse_home_native_config_entry(
+                "# c\nversion=1\nupdated_at=42\nhome_hide_recents_world_circulate=1\n"
+            ),
+            Ok(Some(HomeNativeConfig {
+                enabled: true,
+                updated_at: 42,
+            }))
+        );
+        assert_eq!(
+            parse_home_native_config_entry("home_hide_recents_world_circulate=0\n"),
+            Ok(Some(HomeNativeConfig {
+                enabled: false,
+                updated_at: 0,
+            }))
+        );
+        assert_eq!(
+            parse_home_native_config_entry(
+                "updated_at=1\nupdated_at=2\nhome_hide_recents_world_circulate=1\n"
+            ),
+            Err("duplicate updated_at")
+        );
+        assert_eq!(
+            parse_home_native_config_entry(
+                "updated_at=nope\nhome_hide_recents_world_circulate=1\n"
+            ),
+            Err("invalid updated_at value")
+        );
+        assert_eq!(
+            parse_home_native_config_entry(
+                "updated_at=-1\nhome_hide_recents_world_circulate=1\n"
+            ),
+            Err("invalid updated_at value")
+        );
+        assert_eq!(
+            parse_home_native_config_entry("updated_at=1\n"),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn home_native_config_newer_external_copy_overrides_stale_device_copy() {
+        let device = temp_config_path("fresh-device");
+        let external = temp_config_path("fresh-external");
+        let device_str = device.to_string_lossy().into_owned();
+        let external_str = external.to_string_lossy().into_owned();
+
+        std::fs::write(
+            &device,
+            "version=1\nupdated_at=100\nhome_hide_recents_world_circulate=1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &external,
+            "version=1\nupdated_at=200\nhome_hide_recents_world_circulate=0\n",
+        )
+        .unwrap();
+        match read_home_native_config(&[device_str.as_str(), external_str.as_str()]) {
+            HomeConfigRead::Disabled(found) => assert_eq!(found, external_str),
+            _ => panic!("newer external copy must override stale device-protected copy"),
+        }
+
+        std::fs::write(
+            &external,
+            "version=1\nupdated_at=100\nhome_hide_recents_world_circulate=0\n",
+        )
+        .unwrap();
+        match read_home_native_config(&[device_str.as_str(), external_str.as_str()]) {
+            HomeConfigRead::Enabled(found) => assert_eq!(found, device_str),
+            _ => panic!("equal timestamp must keep device-protected priority"),
+        }
+
+        std::fs::write(
+            &device,
+            "version=1\nupdated_at=300\nhome_hide_recents_world_circulate=1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &external,
+            "version=1\nupdated_at=200\nhome_hide_recents_world_circulate=0\n",
+        )
+        .unwrap();
+        match read_home_native_config(&[device_str.as_str(), external_str.as_str()]) {
+            HomeConfigRead::Enabled(found) => assert_eq!(found, device_str),
+            _ => panic!("newer device-protected copy must win"),
+        }
+
+        std::fs::write(
+            &external,
+            "version=1\nupdated_at=oops\nhome_hide_recents_world_circulate=0\n",
+        )
+        .unwrap();
+        match read_home_native_config(&[device_str.as_str(), external_str.as_str()]) {
+            HomeConfigRead::Enabled(found) => assert_eq!(found, device_str),
+            _ => panic!("invalid later candidate must not invalidate earlier valid config"),
+        }
+        let _ = std::fs::remove_file(&device);
+        let _ = std::fs::remove_file(&external);
+    }
+
+    #[test]
+    fn home_watchdog_idles_only_when_disabled_and_no_applied_patch() {
+        assert!(!home_watchdog_should_monitor(false, false));
+        assert!(home_watchdog_should_monitor(true, false));
+        assert!(home_watchdog_should_monitor(true, true));
+        assert!(home_watchdog_should_monitor(false, true));
+    }
+
+    #[test]
+    fn home_fallback_poll_backoff_caps_and_resets_after_config_change() {
+        assert_eq!(next_home_fallback_poll_ms(0, false), 2000);
+        let mut interval = HOME_FALLBACK_POLL_MIN_MS;
+        let mut sequence = Vec::new();
+        for _ in 0..8 {
+            interval = next_home_fallback_poll_ms(interval, false);
+            sequence.push(interval);
+        }
+        assert_eq!(
+            sequence,
+            vec![2000, 4000, 8000, 16000, 30000, 30000, 30000, 30000]
+        );
+        assert_eq!(
+            next_home_fallback_poll_ms(HOME_FALLBACK_POLL_MAX_MS, true),
+            HOME_FALLBACK_POLL_MIN_MS
+        );
+        assert_eq!(
+            next_home_fallback_poll_ms(30000, false),
+            HOME_FALLBACK_POLL_MAX_MS
+        );
+        assert_eq!(
+            next_home_fallback_poll_ms(u64::MAX, false),
+            HOME_FALLBACK_POLL_MAX_MS
+        );
+    }
+
+    #[test]
+    fn home_watch_rearm_respects_interval_for_unrelated_events() {
+        use std::time::Duration;
+        // 无缺失且无需要重注册的目录事件：无关文件事件永不触发重注册。
+        assert!(!home_watch_rearm_due(false, false, Duration::ZERO));
+        assert!(!home_watch_rearm_due(false, false, Duration::from_secs(60)));
+        // 部分监听缺失时，未到 5 秒重试间隔不重新注册。
+        assert!(!home_watch_rearm_due(false, true, Duration::ZERO));
+        assert!(!home_watch_rearm_due(
+            false,
+            true,
+            Duration::from_millis(HOME_CONFIG_REARM_INTERVAL_MS - 1)
+        ));
+        assert!(home_watch_rearm_due(
+            false,
+            true,
+            Duration::from_millis(HOME_CONFIG_REARM_INTERVAL_MS)
+        ));
+        // 相关目录事件 / 自身失效：立即允许重注册。
+        assert!(home_watch_rearm_due(true, false, Duration::ZERO));
+        assert!(home_watch_rearm_due(true, true, Duration::from_millis(1)));
+    }
+
+    #[test]
+    fn home_watch_unrelated_event_after_rearm_still_reconciles_config() {
+        use std::time::Duration;
+        // 无关事件在监听缺失且到期时触发重建；重建成功后即使事件无关也须核对配置并重置备用轮询。
+        let due = home_watch_rearm_due(
+            false,
+            true,
+            Duration::from_millis(HOME_CONFIG_REARM_INTERVAL_MS),
+        );
+        assert!(due);
+        assert_eq!(
+            home_watch_event_outcome(false, false, true),
+            HomeWatchEventOutcome {
+                reconcile: true,
+                reset_fallback: true,
+            }
+        );
+        // 重建失败时继续依赖后续独立退避检查。
+        assert_eq!(
+            home_watch_event_outcome(false, false, false),
+            HomeWatchEventOutcome {
+                reconcile: false,
+                reset_fallback: false,
+            }
+        );
+        // 相关事件本身始终核对并重置备用轮询。
+        assert_eq!(
+            home_watch_event_outcome(true, false, false),
+            HomeWatchEventOutcome {
+                reconcile: true,
+                reset_fallback: true,
+            }
+        );
+    }
+
+    #[test]
+    fn home_incomplete_watch_schedule_fires_checks_despite_continuous_unrelated_events() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let mut schedule = HomeFallbackSchedule::new(start);
+        let mut now = start;
+        let mut checks = Vec::new();
+        // 持续无关事件每 10ms 到达，metadata 检查仍只在独立截止时间触发并保持退避。
+        for _ in 0..7000 {
+            now += Duration::from_millis(10);
+            if schedule.is_check_due(now) {
+                checks.push((now - start).as_millis() as u64);
+                schedule.after_check(now, false);
+            }
+        }
+        assert_eq!(checks, vec![1000, 3000, 7000, 15000, 31000, 61000]);
+        assert_eq!(schedule.poll_ms(), HOME_FALLBACK_POLL_MAX_MS);
+    }
+
+    #[test]
+    fn home_incomplete_watch_schedule_timeout_tracks_deadline_and_resets_short() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let mut schedule = HomeFallbackSchedule::new(start);
+        assert_eq!(schedule.timeout_ms(start), HOME_FALLBACK_POLL_MIN_MS);
+        assert_eq!(
+            schedule.timeout_ms(start + Duration::from_millis(900)),
+            100
+        );
+        assert!(!schedule.is_check_due(start + Duration::from_millis(999)));
+        let first_check = start + Duration::from_millis(1000);
+        assert!(schedule.is_check_due(first_check));
+
+        schedule.after_check(first_check, false);
+        assert_eq!(schedule.poll_ms(), 2000);
+        assert_eq!(
+            schedule.timeout_ms(first_check + Duration::from_millis(500)),
+            1500
+        );
+
+        // 配置变化 / watch 恢复后恢复 1 秒短间隔，并设置新的独立截止时间。
+        schedule.after_check(first_check, true);
+        assert_eq!(schedule.poll_ms(), HOME_FALLBACK_POLL_MIN_MS);
+        assert!(!schedule.is_check_due(first_check + Duration::from_millis(999)));
+        assert!(schedule.is_check_due(first_check + Duration::from_millis(1000)));
+
+        schedule.after_check(first_check + Duration::from_millis(1000), false);
+        assert_eq!(schedule.poll_ms(), 2000);
+        schedule.reset(first_check + Duration::from_millis(1500));
+        assert_eq!(schedule.poll_ms(), HOME_FALLBACK_POLL_MIN_MS);
+        assert!(schedule.is_check_due(first_check + Duration::from_millis(2500)));
+    }
+
+    #[test]
+    fn home_config_watch_records_pre_read_stamp_when_writer_updates_during_reconcile() {
+        use std::sync::{mpsc, Arc, Mutex};
+
+        let stamp = Arc::new(Mutex::new(10u64));
+        let content = Arc::new(Mutex::new(1u64));
+        let (read_started_tx, read_started_rx) = mpsc::channel();
+        let (writer_done_tx, writer_done_rx) = mpsc::channel();
+
+        let stamp_for_watcher = Arc::clone(&stamp);
+        let content_for_watcher = Arc::clone(&content);
+        let reconcile = move || {
+            // reconcile 已读取旧配置，但尚未返回；随后写入者才更新文件与时间戳。
+            read_started_tx
+                .send(*content_for_watcher.lock().unwrap())
+                .unwrap();
+            writer_done_rx.recv().unwrap();
+        };
+        let writer_stamp = Arc::clone(&stamp);
+        let writer_content = Arc::clone(&content);
+        let writer = std::thread::spawn(move || {
+            assert_eq!(read_started_rx.recv().unwrap(), 1);
+            *writer_content.lock().unwrap() = 2;
+            *writer_stamp.lock().unwrap() = 20;
+            writer_done_tx.send(()).unwrap();
+        });
+
+        let captured =
+            reconcile_with_pre_read_stamp(|| *stamp_for_watcher.lock().unwrap(), reconcile);
+        writer.join().unwrap();
+
+        // 必须记录读取前的旧时间戳，而不是写入后的新时间戳；否则下一轮会漏掉新配置。
+        assert_eq!(captured, 10);
+        assert_eq!(*stamp.lock().unwrap(), 20);
+        assert_eq!(*content.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn home_config_watch_retries_after_stamp_changes_during_reconcile() {
+        let stamp = std::sync::Mutex::new(10u64);
+        let content = std::sync::Mutex::new(1u64);
+        let mut last_stamp = *stamp.lock().unwrap();
+        let mut reads = Vec::new();
+        let mut reconciled = 0u32;
+
+        // 无变化不触发 reconcile。
+        assert!(!reconcile_if_stamp_changed(
+            &mut last_stamp,
+            || *stamp.lock().unwrap(),
+            || panic!("unchanged stamp must not reconcile"),
+        ));
+
+        // 检测到时间戳 10 -> 20 后读取期间，写入者再次更新到 30。
+        *stamp.lock().unwrap() = 20;
+        let mut updated_during_reconcile = false;
+        assert!(reconcile_if_stamp_changed(
+            &mut last_stamp,
+            || *stamp.lock().unwrap(),
+            || {
+                reads.push(*content.lock().unwrap());
+                reconciled += 1;
+                if !updated_during_reconcile {
+                    updated_during_reconcile = true;
+                    *content.lock().unwrap() = 2;
+                    *stamp.lock().unwrap() = 30;
+                }
+            },
+        ));
+        assert_eq!(last_stamp, 20);
+        assert_eq!(reads, vec![1]);
+
+        // 下一轮以读取前采集的 20 对比当前 30，补读最新配置。
+        assert!(reconcile_if_stamp_changed(
+            &mut last_stamp,
+            || *stamp.lock().unwrap(),
+            || {
+                reads.push(*content.lock().unwrap());
+                reconciled += 1;
+            },
+        ));
+        assert_eq!(last_stamp, 30);
+        assert_eq!(reads, vec![1, 2]);
+        assert_eq!(reconciled, 2);
+        assert!(!reconcile_if_stamp_changed(
+            &mut last_stamp,
+            || *stamp.lock().unwrap(),
+            || panic!("unchanged stamp must not reconcile"),
+        ));
     }
 
     #[test]

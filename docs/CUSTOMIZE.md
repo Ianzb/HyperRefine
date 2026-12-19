@@ -110,7 +110,7 @@ android {
 
 ## 3. 关于页与链接
 
-关于页（`ui/screen/about/AboutPage.kt`）的所有链接现在**均取自字符串资源**，只需修改字符串即可同时更新「显示文本」与「点击跳转」：
+关于页（`ui/screen/about/AboutPage.kt`）的所有链接**均取自字符串资源**，只需修改字符串即可同时更新「显示文本」与「点击跳转」：
 
 `res/values/strings.xml`：
 
@@ -263,7 +263,7 @@ private val loads: List<BaseLoad> = listOf(
 
 - 父页 `HookOptionsPage(sections = ...)` 的分区与入口卡片；
 - 作为二级入口的卡片用总结性名词短语做 `titleRes`，描述性内容放二级页；
-- 子页通过 `HookSubPage(..., subPages = ...)` 逐层登记，子页自身不再放搜索栏。
+- 子页通过 `HookSubPage(..., subPages = ...)` 逐层登记，子页自身不设搜索栏。
 
 **入口卡片文案**：作为二级菜单入口的卡片尽量不写 `summaryRes`，避免一级页出现说明性长句。详见 [`API.md`](API.md) §5.6。
 
@@ -371,7 +371,7 @@ HookOptionsPage(
 
 ### 11.1 参考与致谢
 
-通知功能的参考来源已登记到 `LicensePage.kt` 的参考项目分组，注明 GPL-3.0、仅思路参考、未复用代码或资源。新增七项配置和进程范围见 [通知功能说明](features/NOTIFICATION_PORT.md)。
+通知功能的参考来源登记在 `LicensePage.kt` 的参考项目分组，注明 GPL-3.0、仅思路参考、未复用代码或资源。配置与进程范围见 [通知功能说明](features/NOTIFICATION_PORT.md)。
 
 状态栏功能的参考来源也在该分组登记；仅借鉴思路，未引入参考模块或小米 SystemUI 的代码、图片及原生库。各项开关的配置、目标进程和双排堆叠信号实现见 [状态栏功能说明](features/STATUSBAR_PORT.md)。
 
@@ -381,7 +381,7 @@ HookOptionsPage(
 
 > 文档不展开对具体模块的借鉴说明；复用任何第三方代码前须先核对许可证，无许可证 / 非开源项目只能借鉴思路并致谢，完整流程见 [模块开发工作流](WORKFLOW.md)。
 
-落点：应用内「第三方许可证与致谢」页面（`LicensePage.kt` → `licenses_section_refs` 分组，关于页不再单列「参考项目」入口，统一由此页承载）。
+落点：应用内「第三方许可证与致谢」页面（`LicensePage.kt` → `licenses_section_refs` 分组；「关于」页的「参考项目」入口统一由此页承载）。
 
 ### 11.2 Based on 约定
 

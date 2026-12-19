@@ -16,24 +16,4 @@
     <string name="packageinstaller_block_upload">禁止安装时上传应用信息</string>
     <string name="packageinstaller_block_upload_summary">阻止自动上传待安装应用的信息，同时会影响相应的云风险判定、附加验证和推广。</string>
     <string name="installer_footer_hint">更改开关后请在右上角重启应用包管理组件，再次打开安装界面时生效；状态标签会在组件重新回报后更新。</string>
-    <string name="installer_diag_title">运行状态与诊断</string>
-    <string name="installer_diag_build">模块：%1$s · 构建 %2$s</string>
-    <string name="installer_diag_service">服务已连接：%1$s；偏好已同步：%2$s；已加入作用域：%3$s</string>
-    <string name="installer_diag_settings">已开启开关：%1$d/6；系统 SDK：%2$d</string>
-    <string name="installer_diag_checked_at">检查时间：%1$s；开机序号：%2$d</string>
-    <string name="installer_diag_masks">开关状态位图：本地 %1$s / 远程 %2$s（每位对应一项开关）</string>
-    <string name="installer_diag_installer">应用包管理组件版本：%1$s</string>
-    <string name="installer_diag_identity">应用包管理组件 DEX 校验值（仅用于诊断）：%1$s</string>
-    <string name="installer_diag_view_handlers">打开安装包的处理组件：%1$s</string>
-    <string name="installer_diag_install_handlers">安装应用包的处理组件：%1$s</string>
-    <string name="installer_diag_no_report">当前模块版本与本次开机尚未收到组件回报。应用包管理组件可能尚未启动、注入未生效，或回报发送与校验未通过；不能仅凭此处认定未注入。</string>
-    <string name="installer_diag_latest_report">最近回报：%1$s；进程 PID：%2$d；距今 %3$d 秒</string>
-    <string name="installer_diag_not_live">以上为最近一次回报快照，不代表组件当前仍在运行或所有开关均已生效。</string>
-    <string name="installer_diag_boundary">刷新仅读取组件信息与固定探测 Intent，不启动应用包管理组件，也不读取待安装文件。开关旁的状态表示对应功能已完整加载，不代表所有安装路径都已触发。诊断在功能加载后开始记录，仅保存在模块内；清除记录不会影响应用包管理组件的数据或缓存。</string>
-    <string name="installer_diag_loading">检查中…</string>
-    <string name="installer_diag_refresh">刷新状态</string>
-    <string name="installer_diag_copy">复制诊断</string>
-    <string name="installer_diag_clear">清除记录</string>
-    <string name="installer_diag_copied">诊断已复制</string>
-    <string name="installer_diag_truncated">诊断达到长度上限，后续内容已省略。</string>
 </resources>

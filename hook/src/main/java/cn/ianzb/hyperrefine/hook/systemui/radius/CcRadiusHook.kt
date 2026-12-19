@@ -39,43 +39,16 @@ class CcRadiusHook : BaseHook() {
     @Volatile
     private var inBlurCorner = false
 
-    /** 当前音量上下文状态：所属面板（true=CC，false=侧边，null=非音量）与展开态。 */
-    private class VolumeContext {
-        var cc: Boolean? = null
-        var expanded: Boolean? = null
-        private var stack = IntArray(8)
-        private var depth = 0
+    private val volumeContext = ThreadLocal<VolumeContextStack>()
 
-        fun push(cc: Boolean?, expanded: Boolean?) {
-            if (depth == stack.size) stack = stack.copyOf(depth * 2)
-            stack[depth++] = (encode(this.cc) shl 2) or encode(this.expanded)
-            if (cc != null) this.cc = cc
-            if (expanded != null) this.expanded = expanded
-        }
+    private fun context(): VolumeContextStack =
+        volumeContext.get() ?: VolumeContextStack().also { volumeContext.set(it) }
 
-        fun pop() {
-            if (depth == 0) return
-            val saved = stack[--depth]
-            cc = decode((saved ushr 2) and 3)
-            expanded = decode(saved and 3)
-        }
-
-        private fun encode(v: Boolean?): Int = when (v) { null -> 0; false -> 1; true -> 2 }
-        private fun decode(v: Int): Boolean? = when (v) { 1 -> false; 2 -> true; else -> null }
-    }
-
-    private val volumeContext = ThreadLocal<VolumeContext>()
-
-    private fun context(): VolumeContext =
-        volumeContext.get() ?: VolumeContext().also { volumeContext.set(it) }
-
-    private fun pushVolumeContext(cc: Boolean?, expanded: Boolean? = null) {
-        context().push(cc, expanded)
-    }
-
-    private fun popVolumeContext() {
-        volumeContext.get()?.pop()
-    }
+    private fun <T> withVolumeContext(
+        cc: Boolean?,
+        expanded: Boolean? = null,
+        block: () -> T,
+    ): T = context().withContext(cc, expanded, block)
 
     private val dimenItemCache = HashMap<Long, String?>()
     private val outlineMethods = HashMap<ClassLoader, GlassOutlineMethods>()
@@ -341,15 +314,16 @@ class CcRadiusHook : BaseHook() {
             .forEach { method ->
                 method.isAccessible = true
                 runCatching {
-                    HookHelper.hookBefore(method) { param ->
-                        val column = param.thisObject ?: return@hookBefore
-                        val expanded = Reflect.callMethod(column, "isExpanded") as? Boolean ?: false
+                    HookHelper.intercept(method) { chain ->
+                        val column = chain.thisObject ?: return@intercept chain.proceed()
+                        val expanded = runCatching {
+                            Reflect.callMethod(column, "isExpanded") as? Boolean ?: false
+                        }.getOrDefault(false)
                         val needDialog = runCatching {
                             Reflect.getObjectField(column, "isNeedShowDialog") as? Boolean
                         }.getOrNull() ?: true
-                        pushVolumeContext(cc = !needDialog, expanded = expanded)
+                        withVolumeContext(cc = !needDialog, expanded = expanded) { chain.proceed() }
                     }
-                    HookHelper.hookAfter(method) { popVolumeContext() }
                 }.onFailure { HookHelper.log("$tag: hook VolumeColumn.setRadius context failed", it) }
             }
         HookHelper.log("$tag: hooked VolumeColumn.setRadius context")
@@ -364,8 +338,8 @@ class CcRadiusHook : BaseHook() {
             cls.declaredMethods.filter { it.name in VOLUME_OWNER_METHODS }.forEach { method ->
                 method.isAccessible = true
                 runCatching {
-                    HookHelper.hookBefore(method) { param ->
-                        val controller = param.thisObject ?: return@hookBefore
+                    HookHelper.intercept(method) { chain ->
+                        val controller = chain.thisObject ?: return@intercept chain.proceed()
                         val cc = runCatching {
                             Reflect.getObjectField(controller, "isControlCenterPanel") as? Boolean
                         }.getOrNull() == true
@@ -375,9 +349,8 @@ class CcRadiusHook : BaseHook() {
                         val expanded = runCatching {
                             Reflect.getObjectField(controller, "mExpanded") as? Boolean
                         }.getOrNull() ?: false
-                        pushVolumeContext(cc = cc || needDialog == false, expanded = expanded)
+                        withVolumeContext(cc = cc || needDialog == false, expanded = expanded) { chain.proceed() }
                     }
-                    HookHelper.hookAfter(method) { popVolumeContext() }
                 }.onFailure { HookHelper.log("$tag: hook $method.name owner failed", it) }
             }
         }
@@ -388,8 +361,9 @@ class CcRadiusHook : BaseHook() {
             }.forEach { method ->
                 method.isAccessible = true
                 runCatching {
-                    HookHelper.hookBefore(method) { pushVolumeContext(cc = true, expanded = true) }
-                    HookHelper.hookAfter(method) { popVolumeContext() }
+                    HookHelper.intercept(method) { chain ->
+                        withVolumeContext(cc = true, expanded = true) { chain.proceed() }
+                    }
                 }.onFailure { HookHelper.log("$tag: hook VolumePanelAnimator.${method.name} owner failed", it) }
             }
         }
@@ -404,17 +378,16 @@ class CcRadiusHook : BaseHook() {
             }.forEach { method ->
                 method.isAccessible = true
                 runCatching {
-                    HookHelper.hookBefore(method) { param ->
-                        val motion = param.thisObject ?: return@hookBefore
+                    HookHelper.intercept(method) { chain ->
+                        val motion = chain.thisObject ?: return@intercept chain.proceed()
                         val needDialog = runCatching {
                             Reflect.getObjectField(motion, "mNeedShowDialog") as? Boolean
                         }.getOrNull() ?: true
                         val expanded = runCatching {
                             Reflect.getObjectField(motion, "mExpanded") as? Boolean
                         }.getOrNull() ?: false
-                        pushVolumeContext(cc = !needDialog, expanded = expanded)
+                        withVolumeContext(cc = !needDialog, expanded = expanded) { chain.proceed() }
                     }
-                    HookHelper.hookAfter(method) { popVolumeContext() }
                 }.onFailure { HookHelper.log("$tag: hook motion ${method.name} context failed", it) }
             }
         }
@@ -422,11 +395,10 @@ class CcRadiusHook : BaseHook() {
             cls.declaredConstructors.forEach { ctor ->
                 ctor.isAccessible = true
                 runCatching {
-                    HookHelper.hookBefore(ctor) { param ->
-                        val needDialog = param.args.getOrNull(1) as? Boolean
-                        pushVolumeContext(cc = needDialog?.let { !it })
+                    HookHelper.intercept(ctor) { chain ->
+                        val needDialog = chain.args.getOrNull(1) as? Boolean
+                        withVolumeContext(cc = needDialog?.let { !it }) { chain.proceed() }
                     }
-                    HookHelper.hookAfter(ctor) { popVolumeContext() }
                 }.onFailure { HookHelper.log("$tag: hook VolumeColumnsPager ctor context failed", it) }
             }
         }
@@ -434,8 +406,8 @@ class CcRadiusHook : BaseHook() {
             cls.declaredMethods.filter { it.name == "initView" }.forEach { method ->
                 method.isAccessible = true
                 runCatching {
-                    HookHelper.hookBefore(method) { param ->
-                        val animator = param.thisObject ?: return@hookBefore
+                    HookHelper.intercept(method) { chain ->
+                        val animator = chain.thisObject ?: return@intercept chain.proceed()
                         val motion = runCatching { Reflect.getObjectField(animator, "mMotion") }.getOrNull()
                         val needDialog = motion?.let {
                             runCatching { Reflect.getObjectField(it, "mNeedShowDialog") as? Boolean }.getOrNull()
@@ -443,9 +415,8 @@ class CcRadiusHook : BaseHook() {
                         val expanded = runCatching {
                             Reflect.getObjectField(animator, "mExpanded") as? Boolean
                         }.getOrNull() ?: false
-                        pushVolumeContext(cc = !needDialog, expanded = expanded)
+                        withVolumeContext(cc = !needDialog, expanded = expanded) { chain.proceed() }
                     }
-                    HookHelper.hookAfter(method) { popVolumeContext() }
                 }.onFailure { HookHelper.log("$tag: hook VolumeExpandCollapsedAnimator.initView context failed", it) }
             }
         }

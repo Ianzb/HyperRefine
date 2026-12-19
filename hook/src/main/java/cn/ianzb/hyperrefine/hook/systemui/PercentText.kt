@@ -82,8 +82,37 @@ object PercentText {
     private val pendingVerticalRetry = java.util.Collections.newSetFromMap(java.util.WeakHashMap<TextView, Boolean>())
 
     /** 已安装布局同步监听的文本及其父容器，布局变化后按最新尺寸与 top 重算 translationY。 */
-    private class LayoutSync(var pref: String, var parent: View?, var parentListener: View.OnLayoutChangeListener?)
+    private class LayoutSync(var pref: String) {
+        var parentRef: java.lang.ref.WeakReference<View>? = null
+        var parentListener: View.OnLayoutChangeListener? = null
+    }
     private val layoutSyncs = java.util.WeakHashMap<TextView, LayoutSync>()
+
+    /**
+     * 文本从窗口分离时移除父容器监听，避免父容器（及其视图树）被监听回调或缓存长期持有；
+     * 重新附着后恢复监听并重新对齐。
+     */
+    private val attachStateListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {
+            val text = v as? TextView ?: return
+            val state = layoutSyncs[text] ?: return
+            val parent = text.parent as? View
+            if (parent != null && state.parentListener == null) {
+                attachParentListener(state, text, parent)
+            }
+            applyVerticalPosition(text, state.pref)
+        }
+
+        override fun onViewDetachedFromWindow(v: View) {
+            val text = v as? TextView ?: return
+            val state = layoutSyncs[text] ?: return
+            state.parentRef?.get()?.let { parent ->
+                state.parentListener?.let(parent::removeOnLayoutChangeListener)
+            }
+            state.parentRef = null
+            state.parentListener = null
+        }
+    }
 
     /** StreamState 的 level / levelMax 字段缓存，避免逐帧通过反射门面查找。 */
     private class StreamFields(val level: java.lang.reflect.Field, val levelMax: java.lang.reflect.Field)
@@ -235,38 +264,39 @@ object PercentText {
         val existing = layoutSyncs[tv]
         if (existing != null) {
             existing.pref = pref
-            if (existing.parent === parent) return
-            existing.parent?.let { old -> existing.parentListener?.let(old::removeOnLayoutChangeListener) }
-            existing.parent = parent
-            if (parent != null) {
-                val listener = existing.parentListener ?: run {
-                    val ref = java.lang.ref.WeakReference(tv)
-                    View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                        val text = ref.get() ?: return@OnLayoutChangeListener
-                        if (text.parent !== v) return@OnLayoutChangeListener
-                        layoutSyncs[text]?.let { applyVerticalPosition(text, it.pref) }
-                    }.also { existing.parentListener = it }
+            val boundParent = existing.parentRef?.get()
+            if (boundParent === parent) {
+                if (parent != null && existing.parentListener == null) {
+                    attachParentListener(existing, tv, parent)
                 }
-                parent.addOnLayoutChangeListener(listener)
+                return
             }
+            boundParent?.let { old -> existing.parentListener?.let(old::removeOnLayoutChangeListener) }
+            existing.parentRef = null
+            existing.parentListener = null
+            if (parent != null) attachParentListener(existing, tv, parent)
             return
         }
-        val tvRef = java.lang.ref.WeakReference(tv)
-        val state = LayoutSync(pref, parent, null)
+        val state = LayoutSync(pref)
+        tv.addOnAttachStateChangeListener(attachStateListener)
         tv.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             val text = v as? TextView ?: return@addOnLayoutChangeListener
             layoutSyncs[text]?.let { applyVerticalPosition(text, it.pref) }
         }
-        if (parent != null) {
-            val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                val text = tvRef.get() ?: return@OnLayoutChangeListener
-                if (text.parent !== v) return@OnLayoutChangeListener
-                layoutSyncs[text]?.let { applyVerticalPosition(text, it.pref) }
-            }
-            state.parentListener = listener
-            parent.addOnLayoutChangeListener(listener)
-        }
+        if (parent != null) attachParentListener(state, tv, parent)
         layoutSyncs[tv] = state
+    }
+
+    private fun attachParentListener(state: LayoutSync, tv: TextView, parent: View) {
+        val ref = java.lang.ref.WeakReference(tv)
+        val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val text = ref.get() ?: return@OnLayoutChangeListener
+            if (text.parent !== v) return@OnLayoutChangeListener
+            layoutSyncs[text]?.let { applyVerticalPosition(text, it.pref) }
+        }
+        parent.addOnLayoutChangeListener(listener)
+        state.parentRef = java.lang.ref.WeakReference(parent)
+        state.parentListener = listener
     }
 
     /** 布局未就绪时重试（带上限，避免视图长期不可见时无限循环）。 */

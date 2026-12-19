@@ -4,7 +4,9 @@
  * Modified for HyperRefine: tile capture is gated by the enabled flag and the quick-tile gesture config with
  * identity-deduplicated weak references; fixed toggle actions and qs_tile gestures both invoke the official live tile
  * click path; tile picking uses a package-restricted broadcast only for listing live tiles; matching is exact-first
- * and refuses ambiguous queries; click feedback follows the real invocation result.
+ * and refuses ambiguous queries; official fixed-action clicks require a non-destroyed RESUMED-listening tile so its
+ * cached state is fresh and otherwise fall back to direct system APIs; click invocation success is distinct from
+ * settled state, which the executor verifies by observing the live tile's state before showing outcome feedback.
  */
 package cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule
 
@@ -303,22 +305,41 @@ object CapsuleTileBridge {
                 val target = tileMap[match.spec] ?: return "未找到磁贴：$query"
                 val displayLabel = match.label.ifBlank { readTileLabel(target) }
                 val invoked = invokeTileClick(target)
-                if (invoked) "已切换磁贴：$displayLabel" else "磁贴触发失败：$displayLabel"
+                if (invoked) "已触发磁贴：$displayLabel" else "磁贴触发失败：$displayLabel"
             }
         }
     }
 
+    /** 官方磁贴路径的调用结果：反射调用是否成功、点击前状态以及用于后续状态核验的弱引用。 */
+    internal data class OfficialActionInvocation(
+        val invoked: Boolean,
+        val beforeActive: Boolean?,
+        val tileRef: WeakReference<Any>?,
+    )
+
     /**
      * 固定开关动作优先走控制中心活体磁贴的官方点击路径，使胶囊操作与控制中心图标状态同步。
-     * 返回是否已实际触发活体磁贴点击；未捕获对应磁贴或反射调用失败时返回 false，由调用方回退直接系统 API。
+     * 磁贴必须处于 RESUMED 监听态才能保证点击读取的状态缓存是新鲜的；控制中心收起后磁贴停止监听，
+     * 此时跳过官方点击并返回未触发，让调用方回退直接系统 API，避免第二次点击按旧缓存重复同一目标。
+     * 仅表示点击是否已实际触发；最终状态由调用方观察 [CapsuleTileState] 确认，不能把触发成功当成切换成功。
      */
-    fun invokeOfficialAction(action: String?): Boolean {
-        val spec = CapsuleTileContract.officialTileSpec(action) ?: return false
+    internal fun invokeOfficialAction(action: String?): OfficialActionInvocation {
+        val spec = CapsuleTileContract.officialTileSpec(action) ?: return OfficialActionInvocation(false, null, null)
         return runCatching {
-            val tile = collectLiveTileMap()[spec] ?: return@runCatching false
-            invokeTileClick(tile)
+            val tile = collectLiveTileMap()[spec] ?: return@runCatching OfficialActionInvocation(false, null, null)
+            if (!CapsuleTileState.isListening(tile)) {
+                HookHelper.log("$TAG skip non-listening tile, fallback action=$action spec=$spec")
+                return@runCatching OfficialActionInvocation(false, null, null)
+            }
+            val before = CapsuleTileState.readActive(tile)
+            val invoked = invokeTileClick(tile)
+            if (invoked) {
+                OfficialActionInvocation(true, before, WeakReference(tile))
+            } else {
+                OfficialActionInvocation(false, before, null)
+            }
         }.onFailure { HookHelper.log("$TAG official tile action failed spec=$spec", it) }
-            .getOrDefault(false)
+            .getOrDefault(OfficialActionInvocation(false, null, null))
     }
 
     /** 真实反射执行点击；只有调用实际成功才返回 true。 */

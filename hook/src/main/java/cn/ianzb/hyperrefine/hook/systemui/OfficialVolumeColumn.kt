@@ -58,11 +58,20 @@ object OfficialVolumeColumnFactory {
         private val progressView: View,
         private val releaseMethod: java.lang.reflect.Method,
         private val updateProgressMethod: java.lang.reflect.Method,
+        private val cancelGlass: () -> Unit = {},
     ) {
         /** 释放官方列资源。 */
         fun release() {
-            runCatching { releaseMethod.invoke(instance) }
-                .onFailure { HookHelper.log("OfficialVolumeColumn: release failed", it) }
+            try {
+                cancelGlass()
+            } catch (t: Throwable) {
+                HookHelper.log("OfficialVolumeColumn: cancel glass failed", t)
+            }
+            try {
+                releaseMethod.invoke(instance)
+            } catch (t: Throwable) {
+                HookHelper.log("OfficialVolumeColumn: release failed", t)
+            }
         }
 
         /** 原地更新进度（不重建列）。 */
@@ -174,9 +183,6 @@ object OfficialVolumeColumnFactory {
             applyBarRadius(instance, view, slider, progressViewBg, glassBg, expandBg, barRadiusPx, advanced)
             Unit
         }
-        // 多应用面板音量列的玻璃：与侧边一级音量条使用同一套模块玻璃。
-        applyRadius()
-        if (glass) applyModuleGlass(view, pluginClassLoader, applyRadius)
 
         val setTracking = runCatching { columnClass.getMethod("setTracking", booleanType) }.getOrNull()
         val updateSliderRatio = runCatching { columnClass.getMethod("updateSliderRatio") }.getOrNull()
@@ -184,6 +190,7 @@ object OfficialVolumeColumnFactory {
         val toProgressWithAnim = runCatching {
             progressView.javaClass.getMethod("toProgressWithAnim", booleanType, SeekBar::class.java)
         }.getOrNull() ?: return null
+        val releaseMethod = runCatching { columnClass.getMethod("release") }.getOrNull() ?: return null
 
         slider.max = SLIDER_MAX
         slider.progress = initialPercent.coerceIn(0, 100) * (SLIDER_MAX / 100)
@@ -211,7 +218,24 @@ object OfficialVolumeColumnFactory {
 
         installAnimListener(slider, view, pluginClassLoader)
 
-        return Column(instance, view, slider, progressView, columnClass.getMethod("release"), toProgressWithAnim)
+        // 多应用面板音量列的玻璃：与侧边一级音量条使用同一套模块玻璃。
+        // 开启玻璃时，圆角只在玻璃成功应用后执行，避免后续玻璃覆盖圆角或提前反复套用。
+        var cancelGlass: () -> Unit = {}
+        if (glass) {
+            cancelGlass = applyModuleGlass(view, pluginClassLoader, applyRadius)
+        } else {
+            applyRadius()
+        }
+
+        return Column(
+            instance,
+            view,
+            slider,
+            progressView,
+            releaseMethod,
+            toProgressWithAnim,
+            cancelGlass,
+        )
     }
 
     /**
@@ -263,29 +287,102 @@ object OfficialVolumeColumnFactory {
     /**
      * 多应用面板音量列的玻璃：与侧边一级音量条使用**同一套**模块玻璃（[VolumeColumnGlass]）——列根套内容材质、
      * 清掉各层深色兜底、滑条套 SDF 玻璃。这样面板条与侧边一级条一致。
+     *
+     * 返回取消句柄；零尺寸时使用有上限、可取消、去重的布局等待，只有玻璃成功应用后才执行 [onApplied]。
      */
-    private fun applyModuleGlass(view: View, classLoader: ClassLoader, onApplied: () -> Unit) {
-        runCatching {
-            CcGlassApi.init(classLoader)
-            // 尺寸为 0 时会按 0 尺寸算出无效材质，等布局完成后再套。
-            if (view.width == 0 || view.height == 0) {
-                view.post {
-                    if (view.isAttachedToWindow) {
-                        applyModuleGlass(view, classLoader) {}
-                        onApplied()
-                    }
-                }
-                return
+    private fun applyModuleGlass(view: View, classLoader: ClassLoader, onApplied: () -> Unit): () -> Unit {
+        fun applyGlassNow(): Boolean {
+            var allApplied = true
+            var styledSlider = false
+            val ok = runCatching {
+                CcGlassApi.init(classLoader)
+                VolumeColumnGlass.apply(
+                    view,
+                    styleRoot = { v ->
+                        if (!CcGlassApi.apply(v, VolumeColumnGlass.COLUMN_TOKEN, HyperLightGlass.Scene.VOLUME)) {
+                            allApplied = false
+                        }
+                    },
+                    styleSlider = { v ->
+                        styledSlider = true
+                        if (!CcGlassApi.applyStyle(
+                                v,
+                                CcGlassApi.bionics(VolumeColumnGlass.SLIDER_TOKEN),
+                                HyperLightGlass.Scene.VOLUME,
+                            )
+                        ) {
+                            allApplied = false
+                        }
+                    },
+                )
+            }.onFailure { HookHelper.log("OfficialVolumeColumn: applyModuleGlass failed", it) }.isSuccess
+            if (!ok || !allApplied || !styledSlider) {
+                if (ok) HookHelper.log("OfficialVolumeColumn: applyModuleGlass incomplete")
+                return false
             }
-            VolumeColumnGlass.apply(
-                view,
-                styleRoot = { CcGlassApi.apply(it, VolumeColumnGlass.COLUMN_TOKEN, HyperLightGlass.Scene.VOLUME) },
-                styleSlider = {
-                    CcGlassApi.applyStyle(it, CcGlassApi.bionics(VolumeColumnGlass.SLIDER_TOKEN), HyperLightGlass.Scene.VOLUME)
-                },
-            )
-            onApplied()
-        }.onFailure { HookHelper.log("OfficialVolumeColumn: applyModuleGlass failed", it) }
+            return true
+        }
+
+        if (view.width > 0 && view.height > 0) {
+            if (applyGlassNow()) {
+                runCatching(onApplied).onFailure { HookHelper.log("OfficialVolumeColumn: radius after glass failed", it) }
+            }
+            return {}
+        }
+
+        val waiter = BoundedLayoutWaiter(
+            postDelayed = { runnable, delay -> view.postDelayed(runnable, delay) },
+            removeCallbacks = { view.removeCallbacks(it) },
+        )
+        val attachListener = object : View.OnAttachStateChangeListener {
+            private var attached = view.isAttachedToWindow
+
+            override fun onViewAttachedToWindow(v: View) {
+                attached = true
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                if (attached) {
+                    attached = false
+                    waiter.cancel()
+                }
+            }
+        }
+        var cleanedUp = false
+        fun cleanupListeners() {
+            if (cleanedUp) return
+            cleanedUp = true
+            try {
+                view.removeOnAttachStateChangeListener(attachListener)
+            } catch (_: Throwable) {
+            }
+        }
+        view.addOnAttachStateChangeListener(attachListener)
+        waiter.start(
+            onAttempt = {
+                view.isAttachedToWindow &&
+                    view.width > 0 &&
+                    view.height > 0 &&
+                    applyGlassNow()
+            },
+            onResult = { outcome ->
+                cleanupListeners()
+                when (outcome) {
+                    BoundedLayoutWaiter.Outcome.APPLIED -> {
+                        runCatching(onApplied)
+                            .onFailure { HookHelper.log("OfficialVolumeColumn: radius after glass failed", it) }
+                    }
+                    BoundedLayoutWaiter.Outcome.EXHAUSTED -> {
+                        HookHelper.log("OfficialVolumeColumn: applyModuleGlass gave up waiting for layout")
+                    }
+                    BoundedLayoutWaiter.Outcome.CANCELLED -> Unit
+                }
+            },
+        )
+        return {
+            waiter.cancel()
+            cleanupListeners()
+        }
     }
 
     private fun invokeStyle(label: String, block: () -> Any?) {

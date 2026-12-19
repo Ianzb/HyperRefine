@@ -48,7 +48,19 @@ class SideVolumePercentHook : BaseHook() {
     private var getColumnSsMethod: Method? = null
     private var getColumnSliderMethod: Method? = null
 
-    private class ColumnBinding(val view: View, val text: TextView, var icon: View?)
+    private class ColumnBinding(view: View, text: TextView, icon: View?) {
+        private val viewRef = WeakReference(view)
+        private val textRef = WeakReference(text)
+        private var iconRef = icon?.let(::WeakReference)
+
+        fun view(): View? = viewRef.get()
+        fun text(): TextView? = textRef.get()
+        fun icon(): View? = iconRef?.get()
+        fun updateIcon(value: View?) {
+            iconRef = value?.let(::WeakReference)
+        }
+        fun isAlive(): Boolean = viewRef.get() != null && textRef.get() != null
+    }
     private class AnimatorFields(val expanded: Field?, val columns: Field?)
 
     override fun init() {
@@ -206,9 +218,10 @@ class SideVolumePercentHook : BaseHook() {
             for (item in columnsOf(animator)) {
                 val column = item ?: continue
                 val binding = bindingOf(column) ?: continue
-                if (!showColumnPercent(column, binding)) continue
-                layoutColumnText(binding.view, binding.text)
-                PercentText.applyVerticalPosition(binding.text, PREF)
+                val text = showColumnPercent(column, binding) ?: continue
+                val view = binding.view() ?: continue
+                layoutColumnText(view, text)
+                PercentText.applyVerticalPosition(text, PREF)
             }
         }.onFailure { HookHelper.log("$tag: followExpandAnimation failed", it) }
     }
@@ -253,7 +266,13 @@ class SideVolumePercentHook : BaseHook() {
         else runCatching { Reflect.callMethod(column, name) }.getOrNull()
 
     private fun bindingOf(column: Any): ColumnBinding? {
-        synchronized(columnBindings) { columnBindings[column] }?.let { return it }
+        val cached = synchronized(columnBindings) { columnBindings[column] }
+        if (cached != null && cached.isAlive()) return cached
+        if (cached != null) {
+            synchronized(columnBindings) {
+                if (columnBindings[column] === cached) columnBindings.remove(column)
+            }
+        }
         val view = readColumn(getColumnViewMethod, column, "getView") as? View ?: return null
         val text = readColumn(getColumnSuperVolumeMethod, column, "getSuperVolume") as? TextView ?: return null
         val icon = readColumn(getColumnIconMethod, column, "getIcon") as? View
@@ -296,8 +315,8 @@ class SideVolumePercentHook : BaseHook() {
             for (item in columnsOf(animator)) {
                 val column = item ?: continue
                 val binding = bindingOf(column) ?: continue
-                if (showColumnPercent(column, binding)) {
-                    PercentText.applyVerticalPosition(binding.text, PREF)
+                if (showColumnPercent(column, binding) != null) {
+                    binding.text()?.let { PercentText.applyVerticalPosition(it, PREF) }
                 }
             }
         }.onFailure { HookHelper.log("$tag: resyncAfterExpand failed", it) }
@@ -313,18 +332,19 @@ class SideVolumePercentHook : BaseHook() {
         return (value as? List<*>).orEmpty()
     }
 
-    private fun showColumnPercent(column: Any, binding: ColumnBinding): Boolean {
-        if (binding.view.visibility != View.VISIBLE) {
-            binding.text.setVisible(false)
-            return false
+    private fun showColumnPercent(column: Any, binding: ColumnBinding): TextView? {
+        val view = binding.view() ?: return null
+        val text = binding.text() ?: return null
+        if (view.visibility != View.VISIBLE) {
+            text.setVisible(false)
+            return null
         }
-        val (value, max) = valueOf(column) ?: return false
-        if (binding.icon == null) {
-            binding.icon = readColumn(getColumnIconMethod, column, "getIcon") as? View
-        }
+        val (value, max) = valueOf(column) ?: return null
+        val icon = binding.icon() ?: (readColumn(getColumnIconMethod, column, "getIcon") as? View)
+            ?.also { binding.updateIcon(it) }
         val iconColorRes = readColumn(getColumnIconColorResMethod, column, "getIconColorRes") as? Int
-        PercentText.show(binding.text, value, max, PREF, binding.icon, iconColorRes, HIGHLIGHT_COLOR)
-        return true
+        PercentText.show(text, value, max, PREF, icon, iconColorRes, HIGHLIGHT_COLOR)
+        return text
     }
 
     private fun remember(controller: Any, rescan: Boolean = true) {
@@ -390,12 +410,14 @@ class SideVolumePercentHook : BaseHook() {
             val showColumn = expanded || inside
             fun updateColumn(c: Any) {
                 val binding = bindingOf(c) ?: return
-                if (!showColumn || binding.view.visibility != View.VISIBLE) {
-                    binding.text.setVisible(false)
+                val view = binding.view() ?: return
+                val text = binding.text() ?: return
+                if (!showColumn || view.visibility != View.VISIBLE) {
+                    text.setVisible(false)
                     return
                 }
-                if (!showColumnPercent(c, binding)) return
-                PercentText.applyVerticalPosition(binding.text, PREF)
+                val shown = showColumnPercent(c, binding) ?: return
+                PercentText.applyVerticalPosition(shown, PREF)
             }
             columns.forEach { if (it != null) updateColumn(it) }
             if (temp != null && columns.none { it === temp }) updateColumn(temp)

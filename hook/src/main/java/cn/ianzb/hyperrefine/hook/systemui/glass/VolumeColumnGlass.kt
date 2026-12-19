@@ -2,6 +2,7 @@ package cn.ianzb.hyperrefine.hook.systemui.glass
 
 import android.view.View
 import android.view.ViewGroup
+import java.lang.ref.WeakReference
 
 /**
  * 官方竖向音量列（`VolumeColumn`）的玻璃 / 深色兜底处理。
@@ -33,14 +34,22 @@ object VolumeColumnGlass {
         val selfIsNativeLayer: Boolean,
         val selfIsViewLayer: Boolean,
         val selfIsSlider: Boolean,
-        val nativeLayers: List<View>,
-        val viewLayers: List<View>,
-        val sliders: List<View>,
-        val childCount: Int,
-    )
+        val nativeLayers: List<WeakReference<View>>,
+        val viewLayers: List<WeakReference<View>>,
+        val sliders: List<WeakReference<View>>,
+        val structure: ColumnStructureSnapshot<View>,
+    ) {
+        fun nativeViews(): List<View> = nativeLayers.mapNotNull { it.get() }
+        fun viewLayerViews(): List<View> = viewLayers.mapNotNull { it.get() }
+        fun sliderViews(): List<View> = sliders.mapNotNull { it.get() }
+    }
 
     /** 列内目标图层缓存：展开动画逐帧清理时避免重复遍历整棵树与解析资源 id 名。 */
-    private val nodeCache = java.util.WeakHashMap<View, ColumnNodes>()
+    private val nodeCache = WeakNodeCache<View, ColumnNodes>(
+        isContainer = { it is ViewGroup },
+        childCountOf = { (it as? ViewGroup)?.childCount ?: 0 },
+        childAt = { view, index -> (view as? ViewGroup)?.getChildAt(index) },
+    )
 
     /**
      * 对一根音量列套玻璃。
@@ -57,9 +66,9 @@ object VolumeColumnGlass {
             columnView.background = null
             styleSlider(columnView)
         }
-        nodes.nativeLayers.forEach { hideNativeLayer(it) }
-        nodes.viewLayers.forEach { it.background = null }
-        nodes.sliders.forEach { v ->
+        nodes.nativeViews().forEach { hideNativeLayer(it) }
+        nodes.viewLayerViews().forEach { it.background = null }
+        nodes.sliderViews().forEach { v ->
             v.background = null
             styleSlider(v)
         }
@@ -73,8 +82,8 @@ object VolumeColumnGlass {
         val nodes = nodesOf(columnView)
         if (nodes.selfIsNativeLayer) hideNativeLayer(columnView, clearMaterial)
         if (nodes.selfIsViewLayer) columnView.background = null
-        nodes.nativeLayers.forEach { hideNativeLayer(it, clearMaterial) }
-        nodes.viewLayers.forEach { it.background = null }
+        nodes.nativeViews().forEach { hideNativeLayer(it, clearMaterial) }
+        nodes.viewLayerViews().forEach { it.background = null }
     }
 
     private fun hideNativeLayer(v: View, clearMaterial: Boolean = true) {
@@ -84,8 +93,7 @@ object VolumeColumnGlass {
     }
 
     private fun nodesOf(columnView: View): ColumnNodes {
-        val childCount = (columnView as? ViewGroup)?.childCount ?: 0
-        nodeCache[columnView]?.takeIf { it.childCount == childCount }?.let { return it }
+        nodeCache.get(columnView) { it.structure }?.let { return it }
         var selfView = false
         var selfNative = false
         var selfSlider = false
@@ -106,12 +114,21 @@ object VolumeColumnGlass {
                 for (i in 0 until v.childCount) visit(v.getChildAt(i))
             }
         }
+        val structure = nodeCache.snapshot(columnView)
         classify(columnView, true)
         if (columnView is ViewGroup) {
             for (i in 0 until columnView.childCount) visit(columnView.getChildAt(i))
         }
-        val nodes = ColumnNodes(selfNative, selfView, selfSlider, native, views, sliders, childCount)
-        nodeCache[columnView] = nodes
+        val nodes = ColumnNodes(
+            selfNative,
+            selfView,
+            selfSlider,
+            native.map { WeakReference(it) },
+            views.map { WeakReference(it) },
+            sliders.map { WeakReference(it) },
+            structure,
+        )
+        nodeCache.put(columnView, nodes)
         return nodes
     }
 

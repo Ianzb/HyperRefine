@@ -1,9 +1,16 @@
 package cn.ianzb.hyperrefine.prefs
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 
 class HomeNativeConfigMirrorTest {
 
@@ -11,10 +18,389 @@ class HomeNativeConfigMirrorTest {
     fun renderProducesNativeConfigForEnabledAndDisabled() {
         val enabled = HomeNativeConfigMirror.render(true)
         val disabled = HomeNativeConfigMirror.render(false)
+        assertTrue(enabled.contains("updated_at="))
         assertTrue(enabled.contains("home_hide_recents_world_circulate=1\n"))
         assertTrue(disabled.contains("home_hide_recents_world_circulate=0\n"))
         assertFalse(enabled.contains("home_hide_recents_world_circulate=0"))
         assertFalse(disabled.contains("home_hide_recents_world_circulate=1"))
+    }
+
+    @Test
+    fun renderHonorsExplicitUpdatedAt() {
+        val content = HomeNativeConfigMirror.render(true, 123456789L)
+        assertTrue(content.contains("updated_at=123456789\n"))
+        org.junit.Assert.assertEquals(123456789L, HomeNativeConfigMirror.parseUpdatedAt(content))
+    }
+
+    @Test
+    fun restartedProcessAfterClockRollbackStillProducesNewerTimestamp() {
+        val firstNow = 1_800_000_000_000L
+        val firstSeed = HomeNativeConfigMirror.seedUpdatedAt(0L, null)
+        val firstAt = HomeNativeConfigMirror.nextUpdatedAt(firstSeed, firstNow)
+        val firstContent = HomeNativeConfigMirror.render(true, firstAt)
+
+        // 模拟进程重启：内存状态丢失，只能从持久化偏好与已有外部配置恢复版本基准；
+        // 重启后系统时钟被回拨到更早时间。
+        val restartedSeed = HomeNativeConfigMirror.seedUpdatedAt(firstAt, firstContent)
+        val secondAt = HomeNativeConfigMirror.nextUpdatedAt(restartedSeed, firstNow - 86_400_000L)
+        val secondContent = HomeNativeConfigMirror.render(false, secondAt)
+
+        assertTrue(secondAt > firstAt)
+        assertTrue(HomeNativeConfigMirror.parseUpdatedAt(secondContent) > HomeNativeConfigMirror.parseUpdatedAt(firstContent))
+    }
+
+    @Test
+    fun restartSeedsVersionFromExistingConfigWhenPersistedPrefsAreMissing() {
+        val existing = HomeNativeConfigMirror.render(true, 9_000_000L)
+        val seed = HomeNativeConfigMirror.seedUpdatedAt(0L, existing)
+        val next = HomeNativeConfigMirror.nextUpdatedAt(seed, 1_000L)
+        assertTrue(next > 9_000_000L)
+    }
+
+    @Test
+    fun parseUpdatedAtRejectsMalformedOrDuplicateTimestamp() {
+        org.junit.Assert.assertEquals(0L, HomeNativeConfigMirror.parseUpdatedAt(null))
+        org.junit.Assert.assertEquals(0L, HomeNativeConfigMirror.parseUpdatedAt("version=1\n"))
+        org.junit.Assert.assertEquals(0L, HomeNativeConfigMirror.parseUpdatedAt("updated_at=abc\n"))
+        org.junit.Assert.assertEquals(0L, HomeNativeConfigMirror.parseUpdatedAt("updated_at=-1\n"))
+        org.junit.Assert.assertEquals(
+            0L,
+            HomeNativeConfigMirror.parseUpdatedAt("updated_at=5\nupdated_at=6\n"),
+        )
+    }
+
+    @Test
+    fun unchangedColdStartReusesPersistedVersionWithoutWriteOrCommit() {
+        val existing = HomeNativeConfigMirror.render(true, 5_000_000L)
+        val persisted = HomeNativeConfigMirror.MirrorVersion(5_000_000L, true)
+        val plan = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            persisted = persisted,
+            existingLocalContent = existing,
+            storedUpdatedAt = 5_000_000L,
+        )
+
+        assertEquals(5_000_000L, plan.updatedAt)
+        assertEquals(existing, plan.content)
+        assertTrue(plan.reusedVersion)
+        assertFalse(plan.persistVersion)
+        assertFalse(plan.localWriteNeeded)
+    }
+
+    @Test
+    fun unchangedColdStartReusesExistingConfigWhenPersistedPrefsAreMissing() {
+        val existing = HomeNativeConfigMirror.render(true, 9_000_000L)
+        val plan = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            persisted = null,
+            existingLocalContent = existing,
+            storedUpdatedAt = 0L,
+        )
+
+        assertEquals(9_000_000L, plan.updatedAt)
+        assertTrue(plan.reusedVersion)
+        assertTrue(plan.persistVersion)
+        assertFalse(plan.localWriteNeeded)
+    }
+
+    @Test
+    fun storedTimestampFloorPreventsReusingOlderExistingConfig() {
+        val existing = HomeNativeConfigMirror.render(true, 5_000_000L)
+        val plan = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            persisted = null,
+            existingLocalContent = existing,
+            storedUpdatedAt = 10_000_000L,
+        )
+
+        assertEquals(10_000_001L, plan.updatedAt)
+        assertFalse(plan.reusedVersion)
+        assertTrue(plan.persistVersion)
+        assertTrue(plan.localWriteNeeded)
+    }
+
+    @Test
+    fun missingOrCorruptLocalCopyIsRepairedWithReusedVersion() {
+        val persisted = HomeNativeConfigMirror.MirrorVersion(5_000_000L, true)
+        val expected = HomeNativeConfigMirror.render(true, 5_000_000L)
+        for (existing in listOf(null, "corrupt", HomeNativeConfigMirror.render(false, 4_000_000L))) {
+            val plan = HomeNativeConfigMirror.planSync(
+                desiredEnabled = true,
+                nowMs = 1_000L,
+                persisted = persisted,
+                existingLocalContent = existing,
+                storedUpdatedAt = 5_000_000L,
+            )
+
+            assertEquals(5_000_000L, plan.updatedAt)
+            assertEquals(expected, plan.content)
+            assertTrue(plan.reusedVersion)
+            assertFalse(plan.persistVersion)
+            assertTrue(plan.localWriteNeeded)
+        }
+    }
+
+    @Test
+    fun conflictingLocalCopyAtSameVersionForcesNewerTimestamp() {
+        val persisted = HomeNativeConfigMirror.MirrorVersion(5_000_000L, true)
+        val conflicting = HomeNativeConfigMirror.render(false, 5_000_000L)
+        val plan = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            persisted = persisted,
+            existingLocalContent = conflicting,
+            storedUpdatedAt = 5_000_000L,
+        )
+
+        assertEquals(5_000_001L, plan.updatedAt)
+        assertFalse(plan.reusedVersion)
+        assertTrue(plan.persistVersion)
+        assertTrue(plan.localWriteNeeded)
+    }
+
+    @Test
+    fun localMatchingConfigRejectsOppositePersistedStateAtSameVersion() {
+        val version = 5_000_000L
+        for (desired in listOf(true, false)) {
+            val persisted = HomeNativeConfigMirror.MirrorVersion(version, !desired)
+            val existing = HomeNativeConfigMirror.render(desired, version)
+            val plan = HomeNativeConfigMirror.planSync(
+                desiredEnabled = desired,
+                nowMs = 1_000L,
+                persisted = persisted,
+                existingLocalContent = existing,
+                storedUpdatedAt = version,
+            )
+
+            assertEquals(version + 1, plan.updatedAt)
+            assertFalse(plan.reusedVersion)
+            assertTrue(plan.persistVersion)
+            assertTrue(plan.localWriteNeeded)
+            assertEquals(desired, plan.enabled)
+        }
+    }
+
+    @Test
+    fun consecutiveToggleOperationsKeepMonotonicVersionsAndLatestContent() {
+        var persisted: HomeNativeConfigMirror.MirrorVersion? = null
+        var existing: String? = null
+        var storedUpdatedAt = 0L
+        val now = 1_000_000L
+        var previousAt = 0L
+
+        for (enabled in listOf(true, false, true, false, true)) {
+            val plan = HomeNativeConfigMirror.planSync(
+                desiredEnabled = enabled,
+                nowMs = now,
+                persisted = persisted,
+                existingLocalContent = existing,
+                storedUpdatedAt = storedUpdatedAt,
+            )
+            assertTrue(plan.updatedAt > previousAt)
+            assertEquals(enabled, plan.enabled)
+            assertEquals(HomeNativeConfigMirror.render(enabled, plan.updatedAt), plan.content)
+            assertTrue(plan.localWriteNeeded)
+            assertTrue(plan.persistVersion)
+            persisted = HomeNativeConfigMirror.MirrorVersion(plan.updatedAt, plan.enabled)
+            storedUpdatedAt = plan.updatedAt
+            existing = plan.content
+            previousAt = plan.updatedAt
+        }
+
+        val steady = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = now + 500L,
+            persisted = persisted,
+            existingLocalContent = existing,
+            storedUpdatedAt = storedUpdatedAt,
+        )
+        assertTrue(steady.reusedVersion)
+        assertFalse(steady.persistVersion)
+        assertFalse(steady.localWriteNeeded)
+        assertEquals(previousAt, steady.updatedAt)
+    }
+
+    @Test
+    fun persistedVersionForDifferentEnabledStateIsNotReused() {
+        val persisted = HomeNativeConfigMirror.MirrorVersion(5_000_000L, true)
+        val existing = HomeNativeConfigMirror.render(true, 5_000_000L)
+        val plan = HomeNativeConfigMirror.planSync(
+            desiredEnabled = false,
+            nowMs = 1_000L,
+            persisted = persisted,
+            existingLocalContent = existing,
+            storedUpdatedAt = 5_000_000L,
+        )
+
+        assertEquals(5_000_001L, plan.updatedAt)
+        assertFalse(plan.reusedVersion)
+        assertTrue(plan.persistVersion)
+        assertTrue(plan.localWriteNeeded)
+        assertEquals(false, plan.enabled)
+    }
+
+    @Test
+    fun restartAfterClockRollbackReusesUnchangedVersionButAdvancesChangedState() {
+        val firstNow = 1_800_000_000_000L
+        val first = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = firstNow,
+            persisted = null,
+            existingLocalContent = null,
+            storedUpdatedAt = 0L,
+        )
+        val persisted = HomeNativeConfigMirror.MirrorVersion(first.updatedAt, first.enabled)
+        val rollbackNow = firstNow - 86_400_000L
+
+        val unchanged = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = rollbackNow,
+            persisted = persisted,
+            existingLocalContent = first.content,
+            storedUpdatedAt = persisted.updatedAt,
+        )
+        assertEquals(first.updatedAt, unchanged.updatedAt)
+        assertTrue(unchanged.reusedVersion)
+        assertFalse(unchanged.persistVersion)
+        assertFalse(unchanged.localWriteNeeded)
+
+        val changed = HomeNativeConfigMirror.planSync(
+            desiredEnabled = false,
+            nowMs = rollbackNow,
+            persisted = persisted,
+            existingLocalContent = first.content,
+            storedUpdatedAt = persisted.updatedAt,
+        )
+        assertTrue(changed.updatedAt > first.updatedAt)
+        assertFalse(changed.reusedVersion)
+        assertTrue(changed.persistVersion)
+        assertTrue(changed.localWriteNeeded)
+    }
+
+    @Test
+    fun parseExistingVersionRequiresValidTimestampAndKey() {
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(42L, true),
+            HomeNativeConfigMirror.parseExistingVersion(HomeNativeConfigMirror.render(true, 42L)),
+        )
+        assertNull(HomeNativeConfigMirror.parseExistingVersion("updated_at=42\n"))
+        assertNull(HomeNativeConfigMirror.parseExistingVersion("home_hide_recents_world_circulate=1\n"))
+        assertNull(HomeNativeConfigMirror.parseExistingVersion("updated_at=0\nhome_hide_recents_world_circulate=1\n"))
+        assertNull(
+            HomeNativeConfigMirror.parseExistingVersion(
+                "updated_at=42\nhome_hide_recents_world_circulate=2\n",
+            ),
+        )
+    }
+
+    @Test
+    fun syncDrainExceptionReleasesRunningWhenNoNewRequestQueued() {
+        val coordinator = MirrorSyncCoordinator()
+        assertTrue(coordinator.request())
+        val errors = mutableListOf<Throwable>()
+        val synced = mutableListOf<Boolean>()
+
+        coordinator.drain(
+            readValue = { throw IllegalStateException("read failed") },
+            sync = { synced += it },
+            onError = { errors += it },
+        )
+
+        assertEquals(1, errors.size)
+        assertTrue(errors.single() is IllegalStateException)
+        assertTrue(synced.isEmpty())
+
+        assertTrue(coordinator.request())
+        coordinator.drain(
+            readValue = { true },
+            sync = { synced += it },
+            onError = { errors += it },
+        )
+        assertEquals(listOf(true), synced)
+        assertEquals(1, errors.size)
+    }
+
+    @Test
+    fun syncDrainExceptionDoesNotLoseRequestQueuedWhileFailing() {
+        val coordinator = MirrorSyncCoordinator()
+        assertTrue(coordinator.request())
+        var reads = 0
+        val errors = mutableListOf<Throwable>()
+        val synced = mutableListOf<Boolean>()
+
+        coordinator.drain(
+            readValue = {
+                reads++
+                if (reads == 1) {
+                    assertFalse(coordinator.request())
+                    throw IllegalStateException("read failed")
+                }
+                true
+            },
+            sync = { synced += it },
+            onError = { errors += it },
+        )
+
+        assertEquals(2, reads)
+        assertEquals(1, errors.size)
+        assertEquals(listOf(true), synced)
+        assertTrue(coordinator.request())
+    }
+
+    @Test
+    fun syncRequestsWhileDrainingCoalesceIntoFollowUpPass() {
+        val coordinator = MirrorSyncCoordinator()
+        assertTrue(coordinator.request())
+        var reads = 0
+        val synced = mutableListOf<Boolean>()
+
+        coordinator.drain(
+            readValue = {
+                reads++
+                if (reads == 1) {
+                    assertFalse(coordinator.request())
+                    false
+                } else {
+                    true
+                }
+            },
+            sync = { synced += it },
+            onError = { throw AssertionError("unexpected", it) },
+        )
+
+        assertEquals(2, reads)
+        assertEquals(listOf(false, true), synced)
+        assertTrue(coordinator.request())
+    }
+
+    @Test
+    fun deviceProtectedIntegrityCheckIsLowFrequencyAndContentAware() {
+        val content = HomeNativeConfigMirror.render(true, 1L)
+        val interval = DeviceProtectedSyncPolicy.INTEGRITY_CHECK_INTERVAL_MS
+
+        assertTrue(DeviceProtectedSyncPolicy.shouldVerify(null, content, 0L, 1L))
+        assertTrue(DeviceProtectedSyncPolicy.shouldVerify("old", content, 1_000L, 1_001L))
+        assertTrue(DeviceProtectedSyncPolicy.shouldVerify(content, content, 0L, 1_000L))
+        assertFalse(
+            DeviceProtectedSyncPolicy.shouldVerify(
+                content,
+                content,
+                1_000L,
+                1_000L + interval - 1L,
+            ),
+        )
+        assertTrue(
+            DeviceProtectedSyncPolicy.shouldVerify(
+                content,
+                content,
+                1_000L,
+                1_000L + interval,
+            ),
+        )
+        assertFalse(DeviceProtectedSyncPolicy.shouldVerify(content, content, 5_000L, 1_000L))
     }
 
     @Test
@@ -23,7 +409,7 @@ class HomeNativeConfigMirrorTest {
         val command = HomeNativeConfigMirror.deviceProtectedCommand(content)
         val encoded = Base64.getEncoder().encodeToString(content.toByteArray(Charsets.UTF_8))
 
-        org.junit.Assert.assertEquals(
+        assertEquals(
             "/data/user_de/0/com.miui.home/files/hyperrefine-native.conf",
             HomeNativeConfigMirror.DEVICE_PROTECTED_CONFIG_PATH,
         )
@@ -35,5 +421,313 @@ class HomeNativeConfigMirrorTest {
         assertTrue(command.contains("chmod 600 \"\$tmp\""))
         assertTrue(command.contains("mv -fT \"\$tmp\" files/hyperrefine-native.conf"))
         assertTrue(command.contains("restorecon \"files/hyperrefine-native.conf\""))
+        assertTrue(command.contains("base64 < \"files/hyperrefine-native.conf\" | tr -d '\\n'"))
+        assertTrue(command.contains("exit 0"))
+    }
+
+    @Test
+    fun rootProcessTimeoutDestroysBeforeReadingBlockedOutput() {
+        val events = mutableListOf<String>()
+        val process = FakeRootProcess(
+            exits = false,
+            outputReadDelayMs = 500L,
+            events = events,
+        )
+        val startedAt = System.nanoTime()
+        val result = RootProcessRunner.run(process, timeoutMs = 25L)
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+
+        assertTrue(result is RootProcessResult.TimedOut)
+        assertTrue("timeout handling blocked for ${elapsedMs}ms", elapsedMs < 400L)
+        assertTrue(events.contains("destroyForcibly"))
+        assertFalse(events.contains("read"))
+        val destroyIndex = events.indexOf("destroyForcibly")
+        val streamOpenIndex = events.indexOf("getInputStream")
+        if (streamOpenIndex >= 0) assertTrue(destroyIndex < streamOpenIndex)
+    }
+
+    @Test
+    fun rootProcessSuccessReturnsTrimmedOutputAndExitCode() {
+        val events = mutableListOf<String>()
+        val process = FakeRootProcess(
+            exits = true,
+            exitCode = 7,
+            output = " root denied \n",
+            events = events,
+        )
+        val result = RootProcessRunner.run(process, timeoutMs = 1_000L)
+
+        val finished = result as RootProcessResult.Finished
+        assertEquals(7, finished.exitCode)
+        assertEquals("root denied", finished.output)
+        assertTrue(events.contains("read"))
+        assertFalse(events.contains("destroyForcibly"))
+    }
+
+    @Test
+    fun syncChannelExceptionDoesNotBlockLaterChannels() {
+        val ran = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        runIsolatedSyncChannels(
+            channels = listOf(
+                "local" to {
+                    ran += "local"
+                    throw IllegalStateException("external media unavailable")
+                },
+                "remote" to { ran += "remote" },
+                "device-protected" to {
+                    ran += "device-protected"
+                    throw SecurityException("root wrapper broken")
+                },
+                "after" to { ran += "after" },
+            ),
+            onError = { name, _ -> failed += name },
+        )
+
+        assertEquals(listOf("local", "remote", "device-protected", "after"), ran)
+        assertEquals(listOf("local", "device-protected"), failed)
+    }
+
+    @Test
+    fun externalMediaDirectoryLookupFailureIsIsolated() {
+        assertNull(
+            LocalMirrorSyncPolicy.resolveDirectory {
+                throw IllegalStateException("storage service died")
+            },
+        )
+        assertNull(LocalMirrorSyncPolicy.resolveDirectory { null })
+        val first = java.io.File("first")
+        assertEquals(
+            first,
+            LocalMirrorSyncPolicy.resolveDirectory {
+                arrayOf(first, java.io.File("second"))
+            },
+        )
+    }
+
+    @Test
+    fun localSyncPolicySkipsDiskReadsUntilIntegrityInterval() {
+        val content = HomeNativeConfigMirror.render(true, 1L)
+        val interval = LocalMirrorSyncPolicy.INTEGRITY_CHECK_INTERVAL_MS
+        var reads = 0
+
+        val skipped = LocalMirrorSyncPolicy.decide(
+            lastContent = content,
+            content = content,
+            lastVerifiedAtMs = 1_000L,
+            nowMs = 1_000L + interval - 1L,
+            fileExists = true,
+            readContent = {
+                reads++
+                content
+            },
+        )
+        assertEquals(LocalMirrorSyncPolicy.Action.Skip, skipped)
+        assertEquals(0, reads)
+
+        val verified = LocalMirrorSyncPolicy.decide(
+            lastContent = content,
+            content = content,
+            lastVerifiedAtMs = 1_000L,
+            nowMs = 1_000L + interval,
+            fileExists = true,
+            readContent = {
+                reads++
+                content
+            },
+        )
+        assertEquals(LocalMirrorSyncPolicy.Action.MarkVerified, verified)
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun localSyncPolicyRewritesMissingEmptyCorruptOrChangedFile() {
+        val content = HomeNativeConfigMirror.render(true, 1L)
+        val interval = LocalMirrorSyncPolicy.INTEGRITY_CHECK_INTERVAL_MS
+        val due = 1_000L + interval
+
+        val missing = LocalMirrorSyncPolicy.decide(
+            lastContent = content,
+            content = content,
+            lastVerifiedAtMs = due,
+            nowMs = due,
+            fileExists = false,
+            readContent = { throw AssertionError("missing file should not be read") },
+        )
+        assertEquals(LocalMirrorSyncPolicy.Action.Write, missing)
+
+        for (damaged in listOf("", "corrupt", HomeNativeConfigMirror.render(false, 1L))) {
+            val repaired = LocalMirrorSyncPolicy.decide(
+                lastContent = content,
+                content = content,
+                lastVerifiedAtMs = 1_000L,
+                nowMs = due,
+                fileExists = true,
+                readContent = { damaged },
+            )
+            assertEquals(LocalMirrorSyncPolicy.Action.Write, repaired)
+        }
+
+        val readFailure = LocalMirrorSyncPolicy.decide(
+            lastContent = content,
+            content = content,
+            lastVerifiedAtMs = 1_000L,
+            nowMs = due,
+            fileExists = true,
+            readContent = { throw IllegalStateException("read failed") },
+        )
+        assertEquals(LocalMirrorSyncPolicy.Action.Write, readFailure)
+
+        val unchangedContentChange = LocalMirrorSyncPolicy.decide(
+            lastContent = content,
+            content = HomeNativeConfigMirror.render(false, 2L),
+            lastVerifiedAtMs = 1_000L,
+            nowMs = 1_001L,
+            fileExists = true,
+            readContent = { throw AssertionError("changed content must write immediately") },
+        )
+        assertEquals(LocalMirrorSyncPolicy.Action.Write, unchangedContentChange)
+    }
+
+    @Test
+    fun persistFailureRetriesSameConfigWithoutVersionChurn() {
+        val state = HomeNativeConfigMirror.MirrorVersionState(
+            persistedVersion = HomeNativeConfigMirror.MirrorVersion(5_000_000L, true),
+            persistedUpdatedAt = 5_000_000L,
+        )
+        val first = state.plan(
+            desiredEnabled = false,
+            nowMs = 1_000L,
+            existingLocalContent = HomeNativeConfigMirror.render(true, 5_000_000L),
+        )
+        assertEquals(5_000_001L, first.updatedAt)
+        assertTrue(first.persistVersion)
+        state.markPersisted(first, committed = false)
+
+        val retry = state.plan(
+            desiredEnabled = false,
+            nowMs = 2_000L,
+            existingLocalContent = first.content,
+        )
+        assertEquals(first.updatedAt, retry.updatedAt)
+        assertTrue(retry.reusedVersion)
+        assertTrue(retry.persistVersion)
+        assertFalse(retry.localWriteNeeded)
+        state.markPersisted(retry, committed = true)
+
+        val steady = state.plan(
+            desiredEnabled = false,
+            nowMs = 3_000L,
+            existingLocalContent = first.content,
+        )
+        assertEquals(first.updatedAt, steady.updatedAt)
+        assertFalse(steady.persistVersion)
+        assertFalse(steady.localWriteNeeded)
+    }
+
+    @Test
+    fun persistAndLocalFailureStillAdvanceVersionOnRetryAfterClockRollback() {
+        val state = HomeNativeConfigMirror.MirrorVersionState(
+            persistedVersion = HomeNativeConfigMirror.MirrorVersion(5_000_000L, false),
+            persistedUpdatedAt = 5_000_000L,
+        )
+        val oldLocal = HomeNativeConfigMirror.render(false, 5_000_000L)
+        val first = state.plan(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            existingLocalContent = oldLocal,
+        )
+        assertEquals(5_000_001L, first.updatedAt)
+        state.markPersisted(first, committed = false)
+
+        val retry = state.plan(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            existingLocalContent = oldLocal,
+        )
+        assertEquals(first.updatedAt + 1L, retry.updatedAt)
+        assertTrue(retry.persistVersion)
+        assertFalse(retry.reusedVersion)
+        assertTrue(retry.localWriteNeeded)
+        assertEquals(HomeNativeConfigMirror.render(true, retry.updatedAt), retry.content)
+    }
+
+    @Test
+    fun restartAfterPersistFailureReusesLocalMirrorAndRetriesPersist() {
+        val persisted = HomeNativeConfigMirror.MirrorVersion(5_000_000L, true)
+        val first = HomeNativeConfigMirror.MirrorVersionState(persisted, persisted.updatedAt)
+            .plan(
+                desiredEnabled = false,
+                nowMs = 1_000L,
+                existingLocalContent = HomeNativeConfigMirror.render(true, 5_000_000L),
+            )
+        assertEquals(5_000_001L, first.updatedAt)
+
+        val restarted = HomeNativeConfigMirror.MirrorVersionState(persisted, persisted.updatedAt)
+        val coldStart = restarted.plan(
+            desiredEnabled = false,
+            nowMs = 1_000L,
+            existingLocalContent = first.content,
+        )
+        assertEquals(first.updatedAt, coldStart.updatedAt)
+        assertTrue(coldStart.reusedVersion)
+        assertTrue(coldStart.persistVersion)
+        assertFalse(coldStart.localWriteNeeded)
+    }
+}
+
+private class FakeRootProcess(
+    private val exits: Boolean,
+    private val exitCode: Int = 0,
+    output: String = "",
+    private val outputReadDelayMs: Long = 0L,
+    val events: MutableList<String> = mutableListOf(),
+) : Process() {
+
+    private val stdout = object : InputStream() {
+        private val source = ByteArrayInputStream(output.toByteArray(Charsets.UTF_8))
+
+        override fun read(): Int {
+            events += "read"
+            if (outputReadDelayMs > 0L) Thread.sleep(outputReadDelayMs)
+            return source.read()
+        }
+
+        override fun close() {
+            events += "closeInput"
+        }
+    }
+
+    override fun getOutputStream(): OutputStream = ByteArrayOutputStream()
+
+    override fun getInputStream(): InputStream {
+        events += "getInputStream"
+        return stdout
+    }
+
+    override fun getErrorStream(): InputStream = ByteArrayInputStream(ByteArray(0))
+
+    override fun waitFor(): Int {
+        if (!exits) throw IllegalStateException("process still running")
+        return exitCode
+    }
+
+    override fun waitFor(timeout: Long, unit: TimeUnit): Boolean {
+        events += "waitFor"
+        return exits
+    }
+
+    override fun exitValue(): Int {
+        if (!exits) throw IllegalStateException("process still running")
+        return exitCode
+    }
+
+    override fun destroy() {
+        events += "destroy"
+    }
+
+    override fun destroyForcibly(): Process {
+        events += "destroyForcibly"
+        return this
     }
 }

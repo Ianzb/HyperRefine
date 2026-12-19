@@ -53,12 +53,13 @@ internal fun TopBarBlurContent(isBlurEnabled: Boolean, contentPadding: PaddingVa
             featureSpec(TopBarKeys.MULTI_BLUR_FALLBACK),
         ),
     )
-    // 应用专属适配：统一开关 + 笔记 / 计算器 / 文件管理单独开关。
+    // 应用专属适配：统一开关 + 笔记 / 录音机 / 计算器 / 文件管理单独开关。
     val advancedSection = HookSection(
         titleRes = R.string.section_top_bar_advanced,
         specs = listOf(
             featureSpec(TopBarKeys.ADVANCED),
             featureSpec(TopBarKeys.ADVANCED_NOTES),
+            featureSpec(TopBarKeys.ADVANCED_SOUND_RECORDER),
             featureSpec(TopBarKeys.ADVANCED_CALCULATOR),
             featureSpec(TopBarKeys.ADVANCED_FILE_EXPLORER),
         ),

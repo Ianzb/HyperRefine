@@ -12,7 +12,7 @@ import java.util.Collections
 import java.util.WeakHashMap
 
 /**
- * 关闭与顶栏渐变重复的笔记渐变遮罩：
+ * 关闭与顶栏渐变重复的笔记 / 录音机渐变遮罩：
  *
  * 1. MIUIX `NestedHeaderLayout` 在 `onFinishInflate` 新建的滚动渐变 `View`（`onDraw` 里画 `LinearGradient`，
  *    即主页面标题下方那条渐变透明度栏）；
@@ -43,13 +43,12 @@ class NestedHeaderMaskHook : BaseHook() {
 
         // 笔记专属适配（可单独关闭）。
         Reflect.findClassIfExists(NOTES_OVERLAY_MASK, loader)?.let { cls ->
-            Reflect.findMethodIfExists(cls, "setOverlayMaskEnabled", java.lang.Boolean.TYPE)?.let { method ->
-                HookHelper.hookBefore(method) { if (notesEnabled()) it.setArg(0, false) }
-                HookHelper.log("$tag: disabled notes overlay mask")
-            }
-            Reflect.findMethodIfExists(cls, "setMaskColor", Integer.TYPE)?.let { method ->
-                HookHelper.hookBefore(method) { if (notesEnabled()) it.setArg(0, 0) }
-            }
+            suppressOverlayMask(cls, ::notesEnabled)
+        }
+
+        // 录音机专属适配（可单独关闭）：只处理录音列表的 sticky_view，避免影响播放详情页。
+        Reflect.findClassIfExists(SOUND_RECORDER_OVERLAY_MASK, loader)?.let { cls ->
+            suppressOverlayMask(cls, ::soundRecorderEnabled, ::isSoundRecorderStickyView)
         }
     }
 
@@ -57,6 +56,35 @@ class NestedHeaderMaskHook : BaseHook() {
 
     /** 笔记专属适配需总开关 + 应用专属适配总开关 + 笔记开关同时开启。 */
     private fun notesEnabled(): Boolean = enabled() && TopBarKeys.notesAdvancedEnabled()
+
+    /** 录音机专属适配需总开关 + 应用专属适配总开关 + 录音机开关同时开启。 */
+    private fun soundRecorderEnabled(): Boolean = enabled() && TopBarKeys.soundRecorderAdvancedEnabled()
+
+    private fun suppressOverlayMask(
+        cls: Class<*>,
+        enabled: () -> Boolean,
+        accepts: (View) -> Boolean = { true },
+    ) {
+        Reflect.findMethodIfExists(cls, "setOverlayMaskEnabled", java.lang.Boolean.TYPE)?.let { method ->
+            HookHelper.hookBefore(method) { param ->
+                val view = param.thisObject as? View
+                if (view != null && enabled() && accepts(view)) param.setArg(0, false)
+            }
+        }
+        Reflect.findMethodIfExists(cls, "setMaskColor", Integer.TYPE)?.let { method ->
+            HookHelper.hookBefore(method) { param ->
+                val view = param.thisObject as? View
+                if (view != null && enabled() && accepts(view)) param.setArg(0, 0)
+            }
+        }
+    }
+
+    private fun isSoundRecorderStickyView(view: View): Boolean {
+        if (view.id == View.NO_ID) return false
+        return runCatching {
+            view.resources.getResourceEntryName(view.id) == RECORDER_STICKY_VIEW_ID
+        }.getOrDefault(false)
+    }
 
     /**
      * `NestedHeaderLayout` 在 `onFinishInflate` 里 `addView` 的滚动渐变遮罩：
@@ -181,6 +209,9 @@ class NestedHeaderMaskHook : BaseHook() {
         private const val NESTED_OVERLAY_MASK = "miuix.nestedheader.widget.NestedHeaderOverlayMaskView"
         private const val NOTES_OVERLAY_MASK =
             "com.miui.notes.notesui.feature.note.presentation.list.widget.OverlayMaskFrameLayout"
+        private const val SOUND_RECORDER_OVERLAY_MASK =
+            "com.android.soundrecorder.view.OverlayMaskLinearLayout"
+        private const val RECORDER_STICKY_VIEW_ID = "sticky_view"
 
         /** 非活跃栏恢复原生渐变透明度遮罩。 */
         fun showMaskForBar(bar: View) = MaskRegistry.showForBar(bar)

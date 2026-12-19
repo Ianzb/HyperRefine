@@ -24,6 +24,9 @@ object TopBarKeys {
     /** 笔记专属适配：屏蔽笔记「筛选 / 分类标签」栏内置的重复渐变遮罩。 */
     const val ADVANCED_NOTES = "top_bar_gradient_advanced_notes"
 
+    /** 录音机专属适配：屏蔽录音列表分类栏内置的重复渐变遮罩。 */
+    const val ADVANCED_SOUND_RECORDER = "top_bar_gradient_advanced_sound_recorder"
+
     /** 计算器专属适配：新版 MIUIX 遮罩特征 + 各页滚动区间距。 */
     const val ADVANCED_CALCULATOR = "top_bar_gradient_advanced_calculator"
 
@@ -45,6 +48,10 @@ object TopBarKeys {
     /** 笔记专属适配是否开启。 */
     fun notesAdvancedEnabled(): Boolean =
         advancedEnabled() && HookPrefs.getBoolean(ADVANCED_NOTES, true)
+
+    /** 录音机专属适配是否开启。 */
+    fun soundRecorderAdvancedEnabled(): Boolean =
+        advancedEnabled() && HookPrefs.getBoolean(ADVANCED_SOUND_RECORDER, true)
 
     /** 计算器专属适配是否开启。 */
     fun calculatorAdvancedEnabled(): Boolean =

@@ -496,6 +496,7 @@ fun topBarSpecs(specs: List<OptionSpec>): List<OptionSpec> =
         specByKey(specs, TopBarKeys.MULTI_BLUR_FALLBACK),
         specByKey(specs, TopBarKeys.ADVANCED),
         specByKey(specs, TopBarKeys.ADVANCED_NOTES),
+        specByKey(specs, TopBarKeys.ADVANCED_SOUND_RECORDER),
         specByKey(specs, TopBarKeys.ADVANCED_CALCULATOR),
         specByKey(specs, TopBarKeys.ADVANCED_FILE_EXPLORER),
     )
@@ -1421,6 +1422,15 @@ internal fun featureSpecs(): List<OptionSpec> {
             summaryRes = R.string.top_bar_advanced_notes_summary,
             defaultBoolean = true,
             targetPackages = listOf("com.miui.notes"),
+            dependsOn = TopBarKeys.ADVANCED,
+        ),
+        OptionSpec(
+            key = TopBarKeys.ADVANCED_SOUND_RECORDER,
+            type = OptionType.SWITCH,
+            titleRes = R.string.top_bar_advanced_sound_recorder,
+            summaryRes = R.string.top_bar_advanced_sound_recorder_summary,
+            defaultBoolean = true,
+            targetPackages = listOf("com.android.soundrecorder"),
             dependsOn = TopBarKeys.ADVANCED,
         ),
         OptionSpec(

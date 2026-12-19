@@ -283,9 +283,11 @@
     <string name="top_bar_multi_blur_fallback_mask">透明度渐变</string>
     <string name="section_top_bar_advanced">应用专属适配</string>
     <string name="top_bar_advanced">应用专属适配</string>
-    <string name="top_bar_advanced_summary">针对笔记、计算器的额外美化；关闭后回退为通用效果</string>
+    <string name="top_bar_advanced_summary">针对笔记、计算器、录音机等应用的额外适配；关闭后回退为通用效果</string>
     <string name="top_bar_advanced_notes">笔记</string>
     <string name="top_bar_advanced_notes_summary">去掉笔记筛选栏重复的渐变遮罩</string>
+    <string name="top_bar_advanced_sound_recorder">录音机</string>
+    <string name="top_bar_advanced_sound_recorder_summary">去掉分类栏重复的渐变遮罩，扩展播放页转写区域并为提示横幅启用高级材质</string>
  <string name="top_bar_advanced_calculator">计算器</string>
  <string name="top_bar_advanced_calculator_summary">适配计算器顶栏并恢复顶部间距</string>
  <string name="top_bar_advanced_file_explorer">文件管理</string>

@@ -38,12 +38,20 @@ class MiuixAppLoad : BaseLoad() {
         if (target.packageName == FILE_EXPLORER) {
             initHook(FileExplorerPathBarFix(), TopBarKeys.fileExplorerAdvancedEnabled())
         }
+        // 录音机：保留播放页标记按钮原位，扩展转写区域到标记栏后方。
+        if (target.packageName == SOUND_RECORDER) {
+            initHook(
+                SoundRecorderPlaybackFix(),
+                enabled && TopBarKeys.soundRecorderAdvancedEnabled(),
+            )
+        }
     }
 
     companion object {
         const val BAR_CLASS = "miuix.appcompat.internal.app.widget.ActionBarContainer"
         const val FILE_EXPLORER = "com.android.fileexplorer"
         const val XIAOMI_PHONE = "com.xiaomi.phone"
+        const val SOUND_RECORDER = "com.android.soundrecorder"
 
         /** 自带新版 MIUIX（遮罩由 `Paint` + `Path` 渐变绘制）的应用，需用专用适配。 */
         val NEW_ACTIONBAR_PACKAGES: Set<String> = setOf("com.miui.calculator")

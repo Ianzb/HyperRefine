@@ -287,7 +287,7 @@
     <string name="top_bar_advanced_notes">笔记</string>
     <string name="top_bar_advanced_notes_summary">去掉笔记筛选栏重复的渐变遮罩</string>
     <string name="top_bar_advanced_sound_recorder">录音机</string>
-    <string name="top_bar_advanced_sound_recorder_summary">去掉录音列表分类栏重复的渐变遮罩，播放页不受影响</string>
+    <string name="top_bar_advanced_sound_recorder_summary">去掉录音列表与播放页分类栏重复的渐变遮罩</string>
  <string name="top_bar_advanced_calculator">计算器</string>
  <string name="top_bar_advanced_calculator_summary">适配计算器顶栏并恢复顶部间距</string>
  <string name="top_bar_advanced_file_explorer">文件管理</string>

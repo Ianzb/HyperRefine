@@ -46,9 +46,9 @@ class NestedHeaderMaskHook : BaseHook() {
             suppressOverlayMask(cls, ::notesEnabled)
         }
 
-        // 录音机专属适配（可单独关闭）：只处理录音列表的 sticky_view，避免影响播放详情页。
+        // 录音机专属适配（可单独关闭）：处理录音列表与播放页的分类栏遮罩。
         Reflect.findClassIfExists(SOUND_RECORDER_OVERLAY_MASK, loader)?.let { cls ->
-            suppressOverlayMask(cls, ::soundRecorderEnabled, ::isSoundRecorderStickyView)
+            suppressOverlayMask(cls, ::soundRecorderEnabled, ::isSoundRecorderOverlayView)
         }
     }
 
@@ -79,10 +79,10 @@ class NestedHeaderMaskHook : BaseHook() {
         }
     }
 
-    private fun isSoundRecorderStickyView(view: View): Boolean {
+    private fun isSoundRecorderOverlayView(view: View): Boolean {
         if (view.id == View.NO_ID) return false
         return runCatching {
-            view.resources.getResourceEntryName(view.id) == RECORDER_STICKY_VIEW_ID
+            view.resources.getResourceEntryName(view.id) in RECORDER_OVERLAY_VIEW_IDS
         }.getOrDefault(false)
     }
 
@@ -211,7 +211,7 @@ class NestedHeaderMaskHook : BaseHook() {
             "com.miui.notes.notesui.feature.note.presentation.list.widget.OverlayMaskFrameLayout"
         private const val SOUND_RECORDER_OVERLAY_MASK =
             "com.android.soundrecorder.view.OverlayMaskLinearLayout"
-        private const val RECORDER_STICKY_VIEW_ID = "sticky_view"
+        private val RECORDER_OVERLAY_VIEW_IDS = setOf("sticky_view", "playback_sticky_view")
 
         /** 非活跃栏恢复原生渐变透明度遮罩。 */
         fun showMaskForBar(bar: View) = MaskRegistry.showForBar(bar)

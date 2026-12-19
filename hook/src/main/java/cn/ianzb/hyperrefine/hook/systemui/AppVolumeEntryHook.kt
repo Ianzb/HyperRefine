@@ -18,6 +18,7 @@ import cn.ianzb.hyperrefine.hook.status.HookStatusReporter
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
 import java.lang.ref.WeakReference
+import java.lang.reflect.Method
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
@@ -83,6 +84,9 @@ class AppVolumeEntryHook : BaseHook() {
     private var layoutRingerButton = 0
     private var outerClass: Class<*>? = null
     private var helperClass: Class<*>? = null
+    private var helperOnExpandedMethod: Method? = null
+    private var helperUpdateStateMethod: Method? = null
+    private var helperApplyMaterialForcedMethod: Method? = null
 
     /** 控制中心插件 ClassLoader（用于系统界面模式反射官方 VolumeColumn）。 */
     private var pluginClassLoader: ClassLoader? = null
@@ -98,10 +102,13 @@ class AppVolumeEntryHook : BaseHook() {
             entries.keys.toList().forEach { parent ->
                 parent.post {
                     applyOfficialVisibility(parent, findDndRoot(parent))
-                    lastController?.let { controller ->
-                        if (controllerOwnsView(controller, parent)) {
-                            entryOf(parent)?.let { updateVisibility(controller, it) }
+                    val entry = entryOf(parent) ?: return@post
+                    if (HookPrefs.getBoolean(key, false)) {
+                        lastController?.let { controller ->
+                            if (controllerOwnsView(controller, parent)) updateVisibility(controller, entry)
                         }
+                    } else {
+                        disableEntry(entry)
                     }
                 }
             }
@@ -127,7 +134,19 @@ class AppVolumeEntryHook : BaseHook() {
     private fun loadPlugin(pluginCl: ClassLoader) {
         pluginClassLoader = pluginCl
         outerClass = Reflect.findClassIfExists(OUTER_CLASS, pluginCl)
-        helperClass = Reflect.findClassIfExists(HELPER_CLASS, pluginCl)
+        helperClass = Reflect.findClassIfExists(HELPER_CLASS, pluginCl)?.also { cls ->
+            helperOnExpandedMethod = runCatching {
+                cls.getDeclaredMethod(
+                    "onExpanded",
+                    Boolean::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType,
+                )
+            }.getOrNull()?.apply { isAccessible = true }
+            helperUpdateStateMethod = resolveHelperUpdateState(cls)
+            helperApplyMaterialForcedMethod = cls.declaredMethods.firstOrNull {
+                it.name == "applyAdvancedMaterialForced" && it.parameterCount == 0
+            }?.apply { isAccessible = true }
+        }
     }
 
     /** 插件资源 id 通过运行时资源解析（不同 ROM 版本数值会变，不能写死）。 */
@@ -319,15 +338,11 @@ class AppVolumeEntryHook : BaseHook() {
             ?: findDndRoot(volumeView)
             ?: return
         val parent = dnd.parent as? ViewGroup ?: return
-        if (!HookPrefs.getBoolean(key, false) &&
-            !HookPrefs.getBoolean(AppVolumeKeys.HIDE_RINGER, false) &&
-            !HookPrefs.getBoolean(AppVolumeKeys.HIDE_DND, false)
-        ) {
-            applyOfficialVisibility(parent, dnd)
-            return
-        }
         val existing = entryOf(parent) ?: findEntry(parent)?.also { entries[parent] = it }
-        val alwaysHidden = entryVisibility() == AppVolumeKeys.VISIBILITY_NEVER
+        val keyOn = HookPrefs.getBoolean(key, false)
+        // 总开关关闭时仍静默注入（保持 GONE），这样在模块内重新打开后无需重启系统界面即可显示；
+        // 同时所有显示路径都必须校验总开关，避免残留播放态等回调把它重新显示出来。
+        val alwaysHidden = !keyOn || entryVisibility() == AppVolumeKeys.VISIBILITY_NEVER
         val entry = existing ?: run {
             val dndIndex = parent.indexOfChild(dnd)
             var insertAt = dndIndex + 1
@@ -402,10 +417,12 @@ class AppVolumeEntryHook : BaseHook() {
             val ctor = helperClass?.declaredConstructors?.firstOrNull { it.parameterCount == 4 }
                 ?: return@runCatching
             ctor.isAccessible = true
-            val helper = ctor.newInstance(outer, entry, false, false)
-            helpers[outer] = helper
-            helperUpdateState(helper)
+            helpers[outer] = ctor.newInstance(outer, entry, false, false)
         }.onFailure { HookHelper.log("$tag: create RingerButtonHelper failed", it) }
+        helpers[outer]?.let { helper ->
+            runCatching { helperUpdateState(helper) }
+                .onFailure { HookHelper.log("$tag: initialize entry helper failed", it) }
+        }
 
         // 覆盖为模块图标。
         runCatching {
@@ -464,6 +481,7 @@ class AppVolumeEntryHook : BaseHook() {
             "updateExpandedStateH",
             "updateResources",
             "prepareCollapsedBlurForShowAnimation",
+            "onMaterialModeChanged",
         )
         cls.declaredMethods.filter { it.name in methods }.forEach { method ->
             method.isAccessible = true
@@ -471,8 +489,8 @@ class AppVolumeEntryHook : BaseHook() {
                 HookHelper.hookAfter(method) { param ->
                     val outer = param.thisObject as? View ?: return@hookAfter
                     val helper = helpers[outer]
-                    runCatching {
-                        if (helper != null) {
+                    if (helper != null) {
+                        runCatching {
                             when (method.name) {
                                 "updateExpandedH" -> helperOnExpanded(
                                     helper,
@@ -480,11 +498,13 @@ class AppVolumeEntryHook : BaseHook() {
                                     false,
                                 )
                                 "prepareCollapsedBlurForShowAnimation" -> helperOnExpanded(helper, false, true)
+                                "onMaterialModeChanged" -> helperApplyMaterialForced(helper)
                             }
                             helperUpdateState(helper)
-                        }
-                        applyFooterStyle(outer)
-                    }.onFailure { HookHelper.log("$tag: update entry helper failed", it) }
+                        }.onFailure { HookHelper.log("$tag: update entry helper failed", it) }
+                    }
+                    runCatching { applyFooterStyle(outer) }
+                        .onFailure { HookHelper.log("$tag: apply footer style failed", it) }
                 }
             }.onFailure { HookHelper.log("$tag: hook ${method.name} failed", it) }
         }
@@ -509,9 +529,13 @@ class AppVolumeEntryHook : BaseHook() {
                 param.setResultValue(style.radius.roundToInt())
             }
         }
+        val helperRefreshMethods = setOf(
+            "updateState", "setBlurViewBg",
+            "applyButtonState", "applyAdvancedMaterialForced", "applyAdvancedMaterial",
+            "applyExpandedStyle", "applyCollapsedStyle", "applyDefaultMaterial", "onExpanded",
+        )
         helperClass?.declaredMethods?.filter {
-            (it.name == "updateState" && it.parameterCount == 0) ||
-                (it.name == "setBlurViewBg" && it.parameterCount == 1)
+            it.name in helperRefreshMethods && it.parameterCount <= 2
         }?.forEach { method ->
             runCatching {
                 method.isAccessible = true
@@ -547,17 +571,33 @@ class AppVolumeEntryHook : BaseHook() {
     }
 
     private fun helperOnExpanded(helper: Any, expanded: Boolean, force: Boolean) {
-        helper.javaClass
-            .getDeclaredMethod("onExpanded", Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
-            .apply { isAccessible = true }
-            .invoke(helper, expanded, force)
+        val method = helperOnExpandedMethod ?: runCatching {
+            helper.javaClass.getDeclaredMethod(
+                "onExpanded",
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+            ).apply { isAccessible = true }
+        }.getOrNull()?.also { helperOnExpandedMethod = it } ?: return
+        method.invoke(helper, expanded, force)
     }
 
+    private fun resolveHelperUpdateState(cls: Class<*>): Method? =
+        (cls.declaredMethods.firstOrNull { it.name == "applyButtonState" && it.parameterCount == 0 }
+            ?: cls.declaredMethods.firstOrNull { it.name == "updateState" && it.parameterCount == 0 })
+            ?.apply { isAccessible = true }
+
     private fun helperUpdateState(helper: Any) {
-        helper.javaClass
-            .getDeclaredMethod("updateState")
-            .apply { isAccessible = true }
-            .invoke(helper)
+        val method = helperUpdateStateMethod
+            ?: resolveHelperUpdateState(helper.javaClass)?.also { helperUpdateStateMethod = it }
+            ?: return
+        method.invoke(helper)
+    }
+
+    private fun helperApplyMaterialForced(helper: Any) {
+        val method = helperApplyMaterialForcedMethod ?: helper.javaClass.declaredMethods.firstOrNull {
+            it.name == "applyAdvancedMaterialForced" && it.parameterCount == 0
+        }?.apply { isAccessible = true }?.also { helperApplyMaterialForcedMethod = it } ?: return
+        method.invoke(helper)
     }
 
     // ---------------- 边界（最大/最小继续调整）动画 ----------------
@@ -810,7 +850,7 @@ class AppVolumeEntryHook : BaseHook() {
                 ?: findEntry(parent)?.also { entries[parent] = it }
                 ?: return
             if (!HookPrefs.getBoolean(key, false)) {
-                applyEntryState(entry, false)
+                disableEntry(entry)
                 shiftPanel(entry, false)
                 return
             }
@@ -1280,6 +1320,10 @@ class AppVolumeEntryHook : BaseHook() {
     }
 
     private fun applyEntryState(entry: View, visible: Boolean, dodge: Boolean = false, deferCount: Int = 0) {
+        if (!HookPrefs.getBoolean(key, false)) {
+            disableEntry(entry, dodge)
+            return
+        }
         if (entryVisibility() == AppVolumeKeys.VISIBILITY_NEVER) {
             if (dodge) AppVolumePanel.hideByExpand()
             else if (!HookPrefs.getBoolean(key, false) || !HookPrefs.getBoolean(AppVolumeKeys.AUTO_SHOW, false)) {
@@ -1347,6 +1391,14 @@ class AppVolumeEntryHook : BaseHook() {
         (entry.parent as? ViewGroup)?.let { findTaggedChild(it, TAG_DIVIDER)?.visibility = View.GONE }
     }
 
+    /** 总开关关闭：取消显隐动画与待执行回调，立即收起入口和模块面板。 */
+    private fun disableEntry(entry: View, dodge: Boolean = false) {
+        entry.animate().withEndAction(null).cancel()
+        hideEntryImmediately(entry)
+        userToggled.remove(entry)
+        runCatching { if (dodge) AppVolumePanel.hideByExpand() else AppVolumePanel.hide() }
+    }
+
     /** 官方出现 / 收起动画是否仍在播放（`MiuiVolumeDialogMotion.mShowHideAnimator.isRunning()`）。 */
     private fun panelAnimating(entry: View): Boolean = runCatching {
         val panel = findVolumeDialog(entry) ?: return false
@@ -1366,7 +1418,9 @@ class AppVolumeEntryHook : BaseHook() {
 
     /** 播放入口出现动画；入口在本次显示周期内出现时同样按「自动显示」展开多应用音量面板。 */
     private fun showEntry(entry: View) {
-        if (entryVisibility() == AppVolumeKeys.VISIBILITY_NEVER) {
+        if (!HookPrefs.getBoolean(key, false) ||
+            entryVisibility() == AppVolumeKeys.VISIBILITY_NEVER
+        ) {
             hideEntryImmediately(entry)
             return
         }
@@ -1384,6 +1438,10 @@ class AppVolumeEntryHook : BaseHook() {
     private fun updateVisibility(controller: Any, entry: View) {
         if (isControlCenterController(controller)) {
             hideControlCenterVolume(controller)
+            return
+        }
+        if (!HookPrefs.getBoolean(key, false)) {
+            disableEntry(entry)
             return
         }
         val expanded = panelExpanded(entry, controller) != false
@@ -1442,9 +1500,10 @@ class AppVolumeEntryHook : BaseHook() {
             .onFailure { HookHelper.log("$tag: auto show panel failed", it) }
     }
 
-    /** 是否允许自动展开面板：开关开启，且用户本轮显示期间没有手动操作过入口。 */
+    /** 是否允许自动展开面板：总开关与「自动显示」开启，且用户本轮显示期间没有手动操作过入口。 */
     private fun canAutoShow(entry: View): Boolean =
-        HookPrefs.getBoolean(AppVolumeKeys.AUTO_SHOW, false) &&
+        HookPrefs.getBoolean(key, false) &&
+            HookPrefs.getBoolean(AppVolumeKeys.AUTO_SHOW, false) &&
             userToggled[entry] != true
 
     private fun onEntryClick(entry: View) {

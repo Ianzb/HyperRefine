@@ -32,17 +32,50 @@ class CcRadiusHook : BaseHook() {
 
     override val key: String = CcRadiusKeys.MASTER
 
-    private val appliedLogged = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val appliedLogged = HashMap<String, HashSet<String>>()
+    private val mediaLogged = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** blur SDK 圆角覆盖的递归保护。 */
     @Volatile
     private var inBlurCorner = false
 
-    /** 当前 `VolumeColumn.setRadius` 期间的展开态：true=展开，false=收起，null=非音量列上下文。 */
-    private val volumeColumnIsExpanded = ThreadLocal<Boolean?>()
+    /** 当前音量上下文状态：所属面板（true=CC，false=侧边，null=非音量）与展开态。 */
+    private class VolumeContext {
+        var cc: Boolean? = null
+        var expanded: Boolean? = null
+        private var stack = IntArray(8)
+        private var depth = 0
 
-    /** 当前音量列是否属于控制中心二级音量面板（`isControlCenterPanel`）：true=CC，false/未设置=侧边。 */
-    private val volumeColumnIsCCPanel = ThreadLocal<Boolean?>()
+        fun push(cc: Boolean?, expanded: Boolean?) {
+            if (depth == stack.size) stack = stack.copyOf(depth * 2)
+            stack[depth++] = (encode(this.cc) shl 2) or encode(this.expanded)
+            if (cc != null) this.cc = cc
+            if (expanded != null) this.expanded = expanded
+        }
+
+        fun pop() {
+            if (depth == 0) return
+            val saved = stack[--depth]
+            cc = decode((saved ushr 2) and 3)
+            expanded = decode(saved and 3)
+        }
+
+        private fun encode(v: Boolean?): Int = when (v) { null -> 0; false -> 1; true -> 2 }
+        private fun decode(v: Int): Boolean? = when (v) { 1 -> false; 2 -> true; else -> null }
+    }
+
+    private val volumeContext = ThreadLocal<VolumeContext>()
+
+    private fun context(): VolumeContext =
+        volumeContext.get() ?: VolumeContext().also { volumeContext.set(it) }
+
+    private fun pushVolumeContext(cc: Boolean?, expanded: Boolean? = null) {
+        context().push(cc, expanded)
+    }
+
+    private fun popVolumeContext() {
+        volumeContext.get()?.pop()
+    }
 
     private val dimenItemCache = HashMap<Long, String?>()
     private val outlineMethods = HashMap<ClassLoader, GlassOutlineMethods>()
@@ -119,19 +152,26 @@ class CcRadiusHook : BaseHook() {
         hookVolumeColumnContext(pluginCl)
         hookVolumeColumnOwner(pluginCl)
         hookVolumeColumnRadius(pluginCl)
+        hookVolumeBackgroundContext(pluginCl)
         // 音量二级模糊容器（blur SDK，非 dimen）
         hookVolumeBlurBackground(pluginCl)
-        // blur SDK 的 setCornerRadius 覆盖：任何调用后都用配置值重设（带递归保护）
+        // blur SDK 的 setCornerRadius 覆盖：按当前侧边 / 控制中心上下文重设（带递归保护）
         hookBlurCorner(pluginCl)
         // 侧边音量展开「整体面板」的模糊圆角来源（与音量列共用 getRadius，需单独按背景值返回）
-        hookRadiusProvider(pluginCl, VOLUME_DIALOG_MOTION, "getVolumeRadius", CcRadiusKeys.SIDE_VOLUME_L2_BG)
-        // 侧边音量展开背景 mExpandBgView 的圆角来源（仅此处使用），同时驱动 outline/blur 与展开动画端点
-        hookRadiusProvider(pluginCl, MIUI_VOLUME_DIALOG_RES, "getBgRadius", CcRadiusKeys.SIDE_VOLUME_L2_BG)
-        // 侧边音量二级整体面板背景：展示/展开时强制圆角
+        hookVolumeMotionRadius(pluginCl)
+        // 侧边 / 控制中心音量展开背景 mExpandBgView 的圆角来源（仅此处使用），驱动 outline/blur 与展开动画端点
+        hookVolumeBgRadiusProvider(pluginCl)
+        // 音量二级整体面板背景：展示 / 展开时按所属面板强制圆角
         for (m in listOf("showVolumePanelH", "initPanelView", "updateExpandedH")) {
-            hookMethodAfter(pluginCl, SIDE_VOLUME_CONTROLLER, m, { CcRadiusKeys.SIDE_VOLUME_L2_BG }) { obj, px ->
+            hookMethodAfter(pluginCl, SIDE_VOLUME_CONTROLLER, m, { obj ->
+                val cc = obj?.let {
+                    runCatching { Reflect.getObjectField(it, "isControlCenterPanel") as? Boolean }.getOrNull()
+                } == true
+                if (cc) CcRadiusKeys.CC_VOLUME_L2_BG else CcRadiusKeys.SIDE_VOLUME_L2_BG
+            }) { obj, px ->
                 val bg = Reflect.callMethod(obj, "getVolumeContentBg") as? View ?: return@hookMethodAfter
-                Reflect.callMethod(bg, "setCornerRadius", px)
+                runCatching { Reflect.callMethod(bg, "setCornerRadius", px) }
+                    .onFailure { HookHelper.log("$tag: set volume bg corner failed", it) }
                 applyGlassOutline(bg, px)
             }
         }
@@ -211,12 +251,13 @@ class CcRadiusHook : BaseHook() {
             .filter { it.name in methodNames && it.parameterCount == 0 && it.returnType == Float::class.javaPrimitiveType }
             .forEach { method ->
                 method.isAccessible = true
+                val where = "$className.${method.name}(getter)"
                 runCatching {
                     HookHelper.hookAfter(method) { param ->
                         val item = itemFor(param.thisObject)
                         pxFor(item)?.let {
                             param.setResultValue(it)
-                            logApplied(item, it, "$className.${method.name}(getter)")
+                            logApplied(item, it, where)
                         }
                     }
                     hooked++
@@ -232,6 +273,7 @@ class CcRadiusHook : BaseHook() {
             return
         }
         var hooked = 0
+        val where = "$className.$methodName"
         cls.declaredMethods
             .filter { it.name == methodName && it.returnType == Int::class.javaPrimitiveType }
             .forEach { method ->
@@ -240,7 +282,7 @@ class CcRadiusHook : BaseHook() {
                     HookHelper.hookAfter(method) { param ->
                         pxFor(item)?.let {
                             param.setResultValue(it.toInt())
-                            logApplied(item, it, "$className.$methodName")
+                            logApplied(item, it, where)
                         }
                     }
                     hooked++
@@ -266,7 +308,7 @@ class CcRadiusHook : BaseHook() {
                 runCatching {
                     HookHelper.hookAfter(method) { param ->
                         // 控制中心二级音量面板：单独设置（含面板展开动画）。
-                        if (volumeColumnIsCCPanel.get() == true) {
+                        if (volumeContext.get()?.cc == true) {
                             pxFor(CcRadiusKeys.CC_VOLUME_L2)?.let {
                                 param.setResultValue(it.toInt())
                                 logApplied(CcRadiusKeys.CC_VOLUME_L2, it, "VolumeColumnRes.getRadius(cc)")
@@ -274,7 +316,7 @@ class CcRadiusHook : BaseHook() {
                             return@hookAfter
                         }
                         // 侧边音量：按该列真实展开态区分一级 / 二级。
-                        val expanded = volumeColumnIsExpanded.get() ?: return@hookAfter
+                        val expanded = volumeContext.get()?.expanded ?: return@hookAfter
                         val item = if (expanded) CcRadiusKeys.SIDE_VOLUME_L2 else CcRadiusKeys.SIDE_VOLUME_L1
                         pxFor(item)?.let {
                             param.setResultValue(it.toInt())
@@ -287,7 +329,7 @@ class CcRadiusHook : BaseHook() {
         HookHelper.log("$tag: hooked VolumeColumnRes.getRadius x$hooked")
     }
 
-    /** 标记 `VolumeColumn.setRadius` 期间该列的展开态。 */
+    /** 标记 `VolumeColumn.setRadius` 期间该列的展开态与所属面板（侧边 / 控制中心）。 */
     private fun hookVolumeColumnContext(cl: ClassLoader) {
         val cls = Reflect.findClassIfExists(VOLUME_COLUMN_CLASS, cl) ?: return
         cls.declaredMethods
@@ -300,48 +342,172 @@ class CcRadiusHook : BaseHook() {
                 method.isAccessible = true
                 runCatching {
                     HookHelper.hookBefore(method) { param ->
-                        val expanded = Reflect.callMethod(param.thisObject ?: return@hookBefore, "isExpanded") as? Boolean
-                        volumeColumnIsExpanded.set(expanded ?: false)
+                        val column = param.thisObject ?: return@hookBefore
+                        val expanded = Reflect.callMethod(column, "isExpanded") as? Boolean ?: false
+                        val needDialog = runCatching {
+                            Reflect.getObjectField(column, "isNeedShowDialog") as? Boolean
+                        }.getOrNull() ?: true
+                        pushVolumeContext(cc = !needDialog, expanded = expanded)
                     }
-                    HookHelper.hookAfter(method) { volumeColumnIsExpanded.remove() }
+                    HookHelper.hookAfter(method) { popVolumeContext() }
                 }.onFailure { HookHelper.log("$tag: hook VolumeColumn.setRadius context failed", it) }
             }
         HookHelper.log("$tag: hooked VolumeColumn.setRadius context")
     }
 
     /**
-     * 标记音量列归属：`VolumePanelViewController` 为控制中心二级音量面板（`isControlCenterPanel`）时，
-     * 其音量列路由到 [CcRadiusKeys.CC_VOLUME_L2]；否则为侧边音量。覆盖静态布局（`updateColumnH` /
-     * `updateTempColumnH`）与展开动画（`VolumePanelAnimator.frameCallback`）。
+     * 标记音量面板归属：`VolumePanelViewController` 为控制中心二级音量面板（`isControlCenterPanel`）时，
+     * 其音量列路由到 [CcRadiusKeys.CC_VOLUME_L2]；否则为侧边音量。
      */
     private fun hookVolumeColumnOwner(cl: ClassLoader) {
         Reflect.findClassIfExists(SIDE_VOLUME_CONTROLLER, cl)?.let { cls ->
-            for (name in listOf("updateColumnH", "updateTempColumnH")) {
-                cls.declaredMethods.filter { it.name == name }.forEach { method ->
-                    method.isAccessible = true
-                    runCatching {
-                        HookHelper.hookBefore(method) { param ->
-                            val cc = Reflect.getObjectField(
-                                param.thisObject ?: return@hookBefore,
-                                "isControlCenterPanel",
-                            ) as? Boolean
-                            volumeColumnIsCCPanel.set(cc ?: false)
-                        }
-                        HookHelper.hookAfter(method) { volumeColumnIsCCPanel.remove() }
-                    }.onFailure { HookHelper.log("$tag: hook $name owner failed", it) }
-                }
+            cls.declaredMethods.filter { it.name in VOLUME_OWNER_METHODS }.forEach { method ->
+                method.isAccessible = true
+                runCatching {
+                    HookHelper.hookBefore(method) { param ->
+                        val controller = param.thisObject ?: return@hookBefore
+                        val cc = runCatching {
+                            Reflect.getObjectField(controller, "isControlCenterPanel") as? Boolean
+                        }.getOrNull() == true
+                        val needDialog = runCatching {
+                            Reflect.getObjectField(controller, "mNeedShowDialog") as? Boolean
+                        }.getOrNull()
+                        val expanded = runCatching {
+                            Reflect.getObjectField(controller, "mExpanded") as? Boolean
+                        }.getOrNull() ?: false
+                        pushVolumeContext(cc = cc || needDialog == false, expanded = expanded)
+                    }
+                    HookHelper.hookAfter(method) { popVolumeContext() }
+                }.onFailure { HookHelper.log("$tag: hook $method.name owner failed", it) }
             }
         }
         Reflect.findClassIfExists(VOLUME_PANEL_ANIMATOR, cl)?.let { cls ->
-            cls.declaredMethods.firstOrNull { it.name == "frameCallback" }?.let { method ->
+            cls.declaredMethods.filter {
+                (it.name == "frameCallback" && it.parameterCount == 0) ||
+                    (it.name == "onAnimComplete" && it.parameterCount == 0)
+            }.forEach { method ->
                 method.isAccessible = true
                 runCatching {
-                    HookHelper.hookBefore(method) { volumeColumnIsCCPanel.set(true) }
-                    HookHelper.hookAfter(method) { volumeColumnIsCCPanel.remove() }
-                }.onFailure { HookHelper.log("$tag: hook VolumePanelAnimator.frameCallback owner failed", it) }
+                    HookHelper.hookBefore(method) { pushVolumeContext(cc = true, expanded = true) }
+                    HookHelper.hookAfter(method) { popVolumeContext() }
+                }.onFailure { HookHelper.log("$tag: hook VolumePanelAnimator.${method.name} owner failed", it) }
             }
         }
         HookHelper.log("$tag: hooked volume column owner")
+    }
+
+    /** 非 VVC 直接入口（指示器构造 / 展开动画 / 背景尺寸刷新）同样带上所属面板上下文。 */
+    private fun hookVolumeBackgroundContext(cl: ClassLoader) {
+        Reflect.findClassIfExists(VOLUME_DIALOG_MOTION, cl)?.let { cls ->
+            cls.declaredMethods.filter {
+                it.name == "updateExpandBgState" || it.name == "updateExpandBgSize"
+            }.forEach { method ->
+                method.isAccessible = true
+                runCatching {
+                    HookHelper.hookBefore(method) { param ->
+                        val motion = param.thisObject ?: return@hookBefore
+                        val needDialog = runCatching {
+                            Reflect.getObjectField(motion, "mNeedShowDialog") as? Boolean
+                        }.getOrNull() ?: true
+                        val expanded = runCatching {
+                            Reflect.getObjectField(motion, "mExpanded") as? Boolean
+                        }.getOrNull() ?: false
+                        pushVolumeContext(cc = !needDialog, expanded = expanded)
+                    }
+                    HookHelper.hookAfter(method) { popVolumeContext() }
+                }.onFailure { HookHelper.log("$tag: hook motion ${method.name} context failed", it) }
+            }
+        }
+        Reflect.findClassIfExists(VOLUME_COLUMNS_PAGER, cl)?.let { cls ->
+            cls.declaredConstructors.forEach { ctor ->
+                ctor.isAccessible = true
+                runCatching {
+                    HookHelper.hookBefore(ctor) { param ->
+                        val needDialog = param.args.getOrNull(1) as? Boolean
+                        pushVolumeContext(cc = needDialog?.let { !it })
+                    }
+                    HookHelper.hookAfter(ctor) { popVolumeContext() }
+                }.onFailure { HookHelper.log("$tag: hook VolumeColumnsPager ctor context failed", it) }
+            }
+        }
+        Reflect.findClassIfExists(VOLUME_EXPAND_ANIMATOR, cl)?.let { cls ->
+            cls.declaredMethods.filter { it.name == "initView" }.forEach { method ->
+                method.isAccessible = true
+                runCatching {
+                    HookHelper.hookBefore(method) { param ->
+                        val animator = param.thisObject ?: return@hookBefore
+                        val motion = runCatching { Reflect.getObjectField(animator, "mMotion") }.getOrNull()
+                        val needDialog = motion?.let {
+                            runCatching { Reflect.getObjectField(it, "mNeedShowDialog") as? Boolean }.getOrNull()
+                        } ?: true
+                        val expanded = runCatching {
+                            Reflect.getObjectField(animator, "mExpanded") as? Boolean
+                        }.getOrNull() ?: false
+                        pushVolumeContext(cc = !needDialog, expanded = expanded)
+                    }
+                    HookHelper.hookAfter(method) { popVolumeContext() }
+                }.onFailure { HookHelper.log("$tag: hook VolumeExpandCollapsedAnimator.initView context failed", it) }
+            }
+        }
+    }
+
+    /** 音量展开整体面板半径：侧边走背景项，控制中心走 CC 背景项。 */
+    private fun hookVolumeMotionRadius(cl: ClassLoader) {
+        val cls = Reflect.findClassIfExists(VOLUME_DIALOG_MOTION, cl) ?: return
+        cls.declaredMethods
+            .filter {
+                it.name == "getVolumeRadius" &&
+                    it.returnType == Int::class.javaPrimitiveType &&
+                    it.parameterCount == 0
+            }
+            .forEach { method ->
+                method.isAccessible = true
+                runCatching {
+                    HookHelper.hookAfter(method) { param ->
+                        val motion = param.thisObject ?: return@hookAfter
+                        val needDialog = runCatching {
+                            Reflect.getObjectField(motion, "mNeedShowDialog") as? Boolean
+                        }.getOrNull() ?: true
+                        val item = if (needDialog) {
+                            CcRadiusKeys.SIDE_VOLUME_L2_BG
+                        } else {
+                            CcRadiusKeys.CC_VOLUME_L2_BG
+                        }
+                        pxFor(item)?.let {
+                            param.setResultValue(it.toInt())
+                            logApplied(item, it, "MiuiVolumeDialogMotion.getVolumeRadius")
+                        }
+                    }
+                }.onFailure { HookHelper.log("$tag: hook getVolumeRadius failed", it) }
+            }
+    }
+
+    /** 展开背景 `getBgRadius`：仅在已标记侧边 / CC 上下文时覆写，避免污染模块自建面板。 */
+    private fun hookVolumeBgRadiusProvider(cl: ClassLoader) {
+        val cls = Reflect.findClassIfExists(MIUI_VOLUME_DIALOG_RES, cl) ?: return
+        cls.declaredMethods
+            .filter {
+                it.name == "getBgRadius" &&
+                    it.returnType == Int::class.javaPrimitiveType &&
+                    it.parameterCount == 1
+            }
+            .forEach { method ->
+                method.isAccessible = true
+                runCatching {
+                    HookHelper.hookAfter(method) { param ->
+                        val cc = volumeContext.get()?.cc ?: return@hookAfter
+                        val item = if (cc) {
+                            CcRadiusKeys.CC_VOLUME_L2_BG
+                        } else {
+                            CcRadiusKeys.SIDE_VOLUME_L2_BG
+                        }
+                        pxFor(item)?.let {
+                            param.setResultValue(it.toInt())
+                            logApplied(item, it, "MiuiVolumeDialogRes.getBgRadius")
+                        }
+                    }
+                }.onFailure { HookHelper.log("$tag: hook getBgRadius failed", it) }
+            }
     }
 
     // ---------------- 端点注入 ----------------
@@ -362,12 +528,13 @@ class CcRadiusHook : BaseHook() {
             .filter { it.name in methodNames && it.parameterCount <= 1 }
             .forEach { method ->
                 method.isAccessible = true
+                val where = "$className.${method.name}"
                 runCatching {
                     HookHelper.hookAfter(method) { param ->
                         val obj = param.thisObject ?: return@hookAfter
                         val item = itemFor(obj)
                         val px = pxFor(item) ?: return@hookAfter
-                        logApplied(item, px, "$className.${method.name}")
+                        logApplied(item, px, where)
                         runCatching { force(obj, px) }
                     }
                     hooked++
@@ -448,7 +615,7 @@ class CcRadiusHook : BaseHook() {
         // MediaPlayerPanel.setCornerRadius 会 early-return（值相等时），先复位字段强制重套玻璃轮廓。
         forceFloatField(root, "cornerRadius", -1f)
         Reflect.callMethod(root, "setCornerRadius", px)
-        if (appliedLogged.add("media_dbg")) {
+        if (mediaLogged.compareAndSet(false, true)) {
             val r = (root.background as? android.graphics.drawable.GradientDrawable)?.cornerRadius
             HookHelper.log("$tag: forceMedia px=$px root=${root.javaClass.simpleName} bg=${root.background?.javaClass?.name} bgRadius=$r clip=${root.clipToOutline}")
         }
@@ -600,7 +767,27 @@ class CcRadiusHook : BaseHook() {
         itemView.invalidateOutline()
     }
 
-    /** blur SDK（`com.miui.blur.sdk.backdrop.a`）圆角：调用后以配置值重设（递归保护）。 */
+    /**
+     * blur 背景视图（`ExpandBlurFrameLayout` / `VolumeBlurFrameLayout`）的半径项。
+     * 仅在已标记面板归属时返回；侧边 / 控制中心各走自己的项，未标记的模块自建列保持原生。
+     */
+    private fun blurRadiusItem(className: String): String? {
+        val cc = volumeContext.get()?.cc ?: return null
+        return if (className.endsWith("ExpandBlurFrameLayout")) {
+            if (cc) CcRadiusKeys.CC_VOLUME_L2_BG else CcRadiusKeys.SIDE_VOLUME_L2_BG
+        } else if (className.endsWith("VolumeBlurFrameLayout")) {
+            if (cc) {
+                CcRadiusKeys.CC_VOLUME_L2
+            } else {
+                val expanded = volumeContext.get()?.expanded ?: return null
+                if (expanded) CcRadiusKeys.SIDE_VOLUME_L2 else CcRadiusKeys.SIDE_VOLUME_L1
+            }
+        } else {
+            null
+        }
+    }
+
+    /** blur SDK（`com.miui.blur.sdk.backdrop.a`）圆角：调用后以对应上下文配置值重设（递归保护）。 */
     private fun hookBlurCorner(cl: ClassLoader) {
         val cls = Reflect.findClassIfExists(BLUR_BASE, cl) ?: run {
             HookHelper.log("$tag: $BLUR_BASE not found")
@@ -613,18 +800,15 @@ class CcRadiusHook : BaseHook() {
                 HookHelper.hookAfter(method) { param ->
                     if (inBlurCorner) return@hookAfter
                     val obj = param.thisObject ?: return@hookAfter
-                    val n = obj.javaClass.name
-                    if (!n.endsWith("ExpandBlurFrameLayout") && !n.endsWith("VolumeBlurFrameLayout")) {
-                        return@hookAfter
-                    }
-                    val px = pxFor(CcRadiusKeys.SIDE_VOLUME_L2_BG) ?: return@hookAfter
+                    val item = blurRadiusItem(obj.javaClass.name) ?: return@hookAfter
+                    val px = pxFor(item) ?: return@hookAfter
                     inBlurCorner = true
                     try {
                         Reflect.callMethod(obj, "setCornerRadius", px)
                     } finally {
                         inBlurCorner = false
                     }
-                    logApplied(CcRadiusKeys.SIDE_VOLUME_L2_BG, px, "blurSDK.setCornerRadius")
+                    logApplied(item, px, "blurSDK.setCornerRadius")
                 }
                 hooked++
             }.onFailure { HookHelper.log("$tag: hook blurSDK.setCornerRadius failed", it) }
@@ -635,13 +819,15 @@ class CcRadiusHook : BaseHook() {
     private fun hookVolumeBlurBackground(cl: ClassLoader) {
         for (className in VOLUME_BLUR_VIEWS) {
             val cls = Reflect.findClassIfExists(className, cl) ?: continue
+            val where = "${className.substringAfterLast('.')}.ctor"
             cls.declaredConstructors.forEach { ctor ->
                 ctor.isAccessible = true
                 runCatching {
                     HookHelper.hookAfter(ctor) { param ->
-                        val px = pxFor(CcRadiusKeys.SIDE_VOLUME_L2_BG) ?: return@hookAfter
                         val view = param.thisObject ?: return@hookAfter
-                        logApplied(CcRadiusKeys.SIDE_VOLUME_L2_BG, px, "${className.substringAfterLast('.')}.ctor")
+                        val item = blurRadiusItem(className) ?: return@hookAfter
+                        val px = pxFor(item) ?: return@hookAfter
+                        logApplied(item, px, where)
                         Reflect.callMethod(view, "setCornerRadius", px)
                     }
                 }.onFailure { HookHelper.log("$tag: hook $className ctor failed", it) }
@@ -660,13 +846,14 @@ class CcRadiusHook : BaseHook() {
             }
             .forEach { method ->
                 method.isAccessible = true
+                val where = "Resources.${method.name}"
                 runCatching {
                     HookHelper.hookBefore(method) { param ->
                         val res = param.thisObject as? Resources ?: return@hookBefore
                         val id = param.args.getOrNull(0) as? Int ?: return@hookBefore
                         val item = mappedItem(res, id) ?: return@hookBefore
                         val px = pxFor(item) ?: return@hookBefore
-                        logApplied(item, px, "Resources.${method.name}")
+                        logApplied(item, px, where)
                         param.setResultValue(
                             if (method.returnType == Int::class.javaPrimitiveType) px.toInt() else px
                         )
@@ -737,9 +924,10 @@ class CcRadiusHook : BaseHook() {
     }
 
     private fun logApplied(item: String, px: Float, where: String) {
-        if (appliedLogged.add("${item}_$where")) {
-            HookHelper.log("$tag: apply $item = $px px ($where)")
+        val first = synchronized(appliedLogged) {
+            appliedLogged.getOrPut(item) { HashSet() }.add(where)
         }
+        if (first) HookHelper.log("$tag: apply $item = $px px ($where)")
     }
 
     private fun forceDrawableField(obj: Any, field: String, px: Float) {
@@ -824,6 +1012,19 @@ class CcRadiusHook : BaseHook() {
             "com.android.systemui.miui.volume.MiuiVolumeDialogRes"
         private const val VOLUME_DIALOG_MOTION =
             "com.android.systemui.miui.volume.MiuiVolumeDialogMotion"
+        private const val VOLUME_COLUMNS_PAGER =
+            "com.android.systemui.miui.volume.VolumeColumnsPager"
+        private const val VOLUME_EXPAND_ANIMATOR =
+            "com.android.systemui.miui.volume.VolumeExpandCollapsedAnimator"
+
+        private val VOLUME_OWNER_METHODS = setOf(
+            "showVolumePanelH", "initPanelView", "reInit", "updateExpandedH",
+            "updateVolumeColumnSliderH", "updateColumnH", "updateTempColumnH",
+            "bindExpandedColumns", "bindCollapsedColumns", "setAppVolumeColumns",
+            "updatePaging", "initColumn", "onMaterialModeChanged",
+            "onAppVolumePrefetchReady", "updateVolumePanelSize", "showH",
+            "setControlCenterPanel", "updateSuperVolumeView",
+        )
 
         private const val MI_BLUR_COMPAT = "miui.systemui.util.MiBlurCompat"
 

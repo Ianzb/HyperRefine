@@ -81,6 +81,14 @@ object PercentText {
     private val verticalRetry = java.util.WeakHashMap<TextView, Int>()
     private val pendingVerticalRetry = java.util.Collections.newSetFromMap(java.util.WeakHashMap<TextView, Boolean>())
 
+    /** 已安装布局同步监听的文本及其父容器，布局变化后按最新尺寸与 top 重算 translationY。 */
+    private class LayoutSync(var pref: String, var parent: View?, var parentListener: View.OnLayoutChangeListener?)
+    private val layoutSyncs = java.util.WeakHashMap<TextView, LayoutSync>()
+
+    /** StreamState 的 level / levelMax 字段缓存，避免逐帧通过反射门面查找。 */
+    private class StreamFields(val level: java.lang.reflect.Field, val levelMax: java.lang.reflect.Field)
+    private val streamFieldsCache = ConcurrentHashMap<Class<*>, StreamFields>()
+
     /** 垂直位置最大重试帧数。 */
     private const val MAX_VERTICAL_RETRIES = 30
 
@@ -125,12 +133,30 @@ object PercentText {
     /** StreamState 的 level / levelMax（侧边音量条兜底）。 */
     fun levelOf(streamState: Any?): Pair<Int, Int>? {
         if (streamState == null) return null
-        val level = runCatching { Reflect.getObjectField(streamState, "level") }.getOrNull() as? Int
-            ?: return null
-        val levelMax = runCatching { Reflect.getObjectField(streamState, "levelMax") }.getOrNull() as? Int
-            ?: return null
+        val fields = streamFieldsOf(streamState.javaClass) ?: return null
+        val level = runCatching { fields.level.get(streamState) }.getOrNull() as? Int ?: return null
+        val levelMax = runCatching { fields.levelMax.get(streamState) }.getOrNull() as? Int ?: return null
         if (levelMax <= 0) return null
         return level to levelMax
+    }
+
+    private fun streamFieldsOf(type: Class<*>): StreamFields? {
+        streamFieldsCache[type]?.let { return it }
+        val level = fieldInHierarchy(type, "level") ?: return null
+        val levelMax = fieldInHierarchy(type, "levelMax") ?: return null
+        return StreamFields(level, levelMax).also { streamFieldsCache[type] = it }
+    }
+
+    private fun fieldInHierarchy(type: Class<*>, name: String): java.lang.reflect.Field? {
+        var current: Class<*>? = type
+        while (current != null) {
+            runCatching { current.getDeclaredField(name) }.getOrNull()?.let {
+                it.isAccessible = true
+                return it
+            }
+            current = current.superclass
+        }
+        return null
     }
 
     /**
@@ -178,6 +204,7 @@ object PercentText {
      * @param pref 样式配置键前缀（读取 `${pref}_position`，0–100）
      */
     fun applyVerticalPosition(tv: TextView, pref: String) {
+        ensureLayoutSync(tv, pref)
         val percent = positionFor(pref)
         val parent = tv.parent as? View
         if (parent == null || parent.height <= 0 || tv.height <= 0) {
@@ -196,6 +223,50 @@ object PercentText {
         verticalRetry.remove(tv)
         val ty = (1f - percent.coerceIn(0f, 100f) / 100f) * available - tv.top
         if (abs(tv.translationY - ty) > 0.5f) tv.translationY = ty
+    }
+
+    /**
+     * 安装一次性的布局监听：父容器高度或文本布局位置变化后重新计算 `translationY`。
+     * 展开音量条后直接关闭再重新打开时，父容器会从展开尺寸变回一级尺寸并重新布局文本，
+     * 若不重算会残留展开状态下的位移补偿，把百分比顶到音量条上方。
+     */
+    private fun ensureLayoutSync(tv: TextView, pref: String) {
+        val parent = tv.parent as? View
+        val existing = layoutSyncs[tv]
+        if (existing != null) {
+            existing.pref = pref
+            if (existing.parent === parent) return
+            existing.parent?.let { old -> existing.parentListener?.let(old::removeOnLayoutChangeListener) }
+            existing.parent = parent
+            if (parent != null) {
+                val listener = existing.parentListener ?: run {
+                    val ref = java.lang.ref.WeakReference(tv)
+                    View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                        val text = ref.get() ?: return@OnLayoutChangeListener
+                        if (text.parent !== v) return@OnLayoutChangeListener
+                        layoutSyncs[text]?.let { applyVerticalPosition(text, it.pref) }
+                    }.also { existing.parentListener = it }
+                }
+                parent.addOnLayoutChangeListener(listener)
+            }
+            return
+        }
+        val tvRef = java.lang.ref.WeakReference(tv)
+        val state = LayoutSync(pref, parent, null)
+        tv.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val text = v as? TextView ?: return@addOnLayoutChangeListener
+            layoutSyncs[text]?.let { applyVerticalPosition(text, it.pref) }
+        }
+        if (parent != null) {
+            val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                val text = tvRef.get() ?: return@OnLayoutChangeListener
+                if (text.parent !== v) return@OnLayoutChangeListener
+                layoutSyncs[text]?.let { applyVerticalPosition(text, it.pref) }
+            }
+            state.parentListener = listener
+            parent.addOnLayoutChangeListener(listener)
+        }
+        layoutSyncs[tv] = state
     }
 
     /** 布局未就绪时重试（带上限，避免视图长期不可见时无限循环）。 */

@@ -1,17 +1,17 @@
 # 功能档案索引
 
-> **文档定位**：这里只保存**单个功能**的行为、实现位置与验证记录。跨功能规范、接口签名、仓库地图不写在这里。
+> **文档定位**：这里只保存**单个功能**的行为、实现位置与验证范围。跨功能规范、接口签名、仓库地图不写在这里。
 >
 > 读法：先按功能选一篇，只读该篇；不要通读整个目录。通用开发规则从根目录 [`AGENTS.md`](../../AGENTS.md) 进入。
 
 | 功能 | 档案 | 什么时候读 |
 |---|---|---|
 | 状态栏图标自定义 | [`STATUSBAR_ICON_CUSTOMIZATION.md`](STATUSBAR_ICON_CUSTOMIZATION.md) | 改图标模式、时钟 / 网速 / 电池布局、隐藏或着色 |
-| 状态栏功能 | [`STATUSBAR_PORT.md`](STATUSBAR_PORT.md) | 查状态栏功能清单、移植记录与行为边界 |
-| 状态栏胶囊（CapsuleBar） | [`STATUSBAR_CAPSULE.md`](STATUSBAR_CAPSULE.md) | 改胶囊外观/颜色/填充/显示场景/手势与快捷磁贴，或核对上游对照与验证状态 |
+| 状态栏功能 | [`STATUSBAR_PORT.md`](STATUSBAR_PORT.md) | 查状态栏功能清单、行为边界与验证范围 |
+| 状态栏胶囊（CapsuleBar） | [`STATUSBAR_CAPSULE.md`](STATUSBAR_CAPSULE.md) | 改胶囊外观/颜色/填充/显示场景/手势与快捷磁贴，或核对上游对照与验证范围 |
 | 通知功能 | [`NOTIFICATION_PORT.md`](NOTIFICATION_PORT.md) | 改通知卡片、HUN、滑动裁剪相关行为 |
 | 壁纸压暗 | [`WALLPAPER_DARK_DIM.md`](WALLPAPER_DARK_DIM.md) | 改桌面 / 锁屏分别压暗、玻璃压暗 |
 | HyperLight 柔光玻璃 | [`HYPERLIGHT_SFG.md`](HYPERLIGHT_SFG.md) | 核对场景映射、兼容与验证范围 |
-| 搜狗输入法玻璃材质（实验性，暂停） | [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md) | 只读历史与失败原因；当前不作为可交付功能 |
+| 搜狗输入法玻璃材质（实验性，暂停） | [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md) | 核对暂停功能的实现与配置边界；当前不作为可交付功能 |
 | 应用包管理组件 | [`PACKAGE_INSTALLER.md`](PACKAGE_INSTALLER.md) | 改推广、风险检测、云配置、安全守护提示、频繁安装检查或安装信息上传开关 |
 | 第三方图标资源来源 | [`THIRD_PARTY_ICONS.md`](THIRD_PARTY_ICONS.md) | 核对预览图、主题图标资源与许可证 |

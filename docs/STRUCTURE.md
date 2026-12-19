@@ -213,6 +213,7 @@ HookOptionsPage 渲染              目标进程 BaseHook.init()
 
 - `app/build.gradle.kts`：`versionCode` 自增，`versionName` 与 `changelog.md` 标题一致。
 - `changelog.md`：新内容写在**未发布**版本段，不要写进已发布段。
+- `changelog.md` 条目统一以 `- **功能名**：` 开头，功能名加粗前置；作用域、版本范围或入口写在正文中，不用 `（目标 ...）` 标注作用域。
 - Release Notes 直接取对应版本段落；发布前确认版本段没有空段 / 错位。
 
 ## 6. 工程规范

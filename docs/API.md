@@ -276,7 +276,7 @@ override val variants = listOf(
 - **JavaHook**：`BaseHook.versionGate` / `BaseHook.variants`，由 `BaseLoad` 在安装前判定；跳过时状态留空（UI 视为未应用）。
 - **NativeHook**：`BaseNativeHook.versionGate`，不满足时不会把原生库载入目标进程。
 - 版本值采用宽松比较（数字段按数值、文本段按字典序），可正确处理 `8.01.02.7722-260904-...-R`、`OS4.0.0.33.XPMCNXM`、`35` 等形态。
-- 应用版本通过当前进程的 `PackageManager` 尽力解析；极早期取不到时按空值处理（此时 `app {}` 规则不命中）。
+- 应用版本通过当前进程的 `PackageManager` 解析；解析不到时按空值处理（此时 `app {}` 规则不命中）。
 
 ### 1.12 设备筛选（`DeviceScope`）
 
@@ -429,7 +429,7 @@ object DexKitCacheManager {
 
 - `version` 由 `JsonFileCache.CACHE_VERSION` 控制，当前为 `2`。缓存结构或 finder 匹配语义发生不兼容变化时递增。
 - `pkgVersion` 记录主 APK 和所有 split APK 的路径、大小与修改时间，并在能读取 `ApplicationInfo.longVersionCode` 时纳入完整的 64 位版本号。任一 APK 文件信息不可用时，本次只使用内存缓存。SystemUI 还校验 `osVersion`（`Build.VERSION.INCREMENTAL`）。
-- 版本失配时丢弃旧快照。命中的单个成员或列表任一项反序列化、反射解析失败时，移除该键并重新执行一次 finder。全部成员解析成功后才写回，失败则向调用方传播异常。
+- 版本失配时丢弃过期快照。命中的单个成员或列表任一项反序列化、反射解析失败时，移除该键并重新执行一次 finder。全部成员解析成功后才写回，失败则向调用方传播异常。
 - LSPosed 日志中的 `DexKit cache invalidated` 表示快照失效。`DexKit invalid cache entry` 记录失效键，随后通过 `DexKit refreshed cache entry` 或 `DexKit cache refresh failed` 确认重新查询的结果。
 
 ### 2.4 在 `BaseHook` 中使用
@@ -574,7 +574,7 @@ object ConfigBackup {
 }
 ```
 
-备份文件用 `backupVersion` 标识格式版本。`appSettings` 保存主题、Monet 种子色、语言、导航、背景模糊、启动检查更新和桌面图标设置。`featureSettings` 保存功能偏好与设备类型覆盖，`safeModePackages` 保存已启用安全模式的包名。新版备份恢复这三组配置，旧版平铺 JSON 按原有的合并方式恢复功能偏好。
+备份文件用 `backupVersion` 标识格式版本。`appSettings` 保存主题、Monet 种子色、语言、导航、背景模糊、启动检查更新和桌面图标设置。`featureSettings` 保存功能偏好与设备类型覆盖，`safeModePackages` 保存已启用安全模式的包名。恢复时包含这三组配置；仅含功能偏好的平铺 JSON 按既有合并方式恢复功能偏好。
 
 LSPosed 的授权范围由系统管理。崩溃计数、运行状态、缓存与已下载的 APK 由设备单独维护。
 
@@ -694,7 +694,7 @@ object SafeModeReader {
 | `NOT_APPLIED` | 目标进程已回报，但没有该键的成功记录（安装失败 / 被跳过也归入此类） | 红色「未生效」 |
 | `UNAVAILABLE` | UI 前置条件不满足：作用域未勾选，或设备形态不在 `deviceScope` 白名单内 | 灰色「不可用」 |
 
-「不可用」只由 App 侧的作用域 / 设备形态判断，**不再**依赖目标进程回报。安装失败仍然是「进程已回报但没装上」，应显示红色「未生效」，不能显示灰色。
+「不可用」仅由 App 侧的作用域 / 设备形态判断，不依赖目标进程回报。安装失败仍然是「进程已回报但没装上」，应显示红色「未生效」，不能显示灰色。
 
 **Hook 侧（`:hook`，包 `...hook.status`）**
 
@@ -743,10 +743,10 @@ fun rememberHookStatus(spec: OptionSpec): HookStatus   // 见 5.3
 
 - `HookStatusReceiver` 校验：动作匹配 → 发送者身份可用（`sentFromUid`）→ `getPackagesForUid` 含来源包 → 模块 `versionCode` 一致（0 视为未知放行）→ `evaluated` 非空且上报键均为 App 已声明键。任一不满足即拒绝。
 - `HookStatusStore.statusFor()` 只负责「等待 / 已生效 / 未生效」；「不可用」由 `rememberHookStatus()` 在 UI 层先判断作用域与 `deviceScope`，再决定是否查询存储。`record()` 中的 `failed` 键会从成功集合移除，后续按「未生效」展示。
-- `HookStatusStore` 使用 **device-protected** 偏好，按 `versionCode` + `Settings.Global.BOOT_COUNT` 作用域：旧版本 / 上一次开机的证据自动丢弃。
+- `HookStatusStore` 使用 **device-protected** 偏好，按 `versionCode` + `Settings.Global.BOOT_COUNT` 作用域：来自其他版本或上一次开机的证据自动丢弃。
 - **优化点**：不依赖系统签名级 `INTERACT_ACROSS_USERS` 权限（普通模块即可用），改用发送者 UID → 包集合校验防伪造；上报为 `applied` / `failed` / `evaluated` 键集合而非定长位掩码，天然支持任意数量与多进程功能合并。
-- 开关变更时卡片会 `removeKeys` 清除旧证据并把该键放入 `pending`，因此立即回到「等待启动」，需**重启目标进程**才会再次回报（libxposed 无法热卸载已注册的 hook）；目标进程回报后 `pending` 自动清除。
-- 卡片显示规则：作用域未勾选或 `deviceScope` 不匹配时，无论开关状态都直接显示灰色「不可用」；前置条件满足时，开关打开才显示「等待 / 已生效 / 未生效」，开关关闭不展示历史证据。
+- 开关变更时卡片会 `removeKeys` 清除既有证据并把该键放入 `pending`，因此立即回到「等待启动」，需**重启目标进程**才会再次回报（libxposed 无法热卸载已注册的 hook）；目标进程回报后 `pending` 自动清除。
+- 卡片显示规则：作用域未勾选或 `deviceScope` 不匹配时，无论开关状态都直接显示灰色「不可用」；前置条件满足时，开关打开才显示「等待 / 已生效 / 未生效」，开关关闭不展示状态证据。
 - **多目标限制**：一个选项声明多个 `targetPackages` 时，只要任一目标包回报，键又不在该包 `applied` / `failed` 中，就会显示「未生效」；四态协议目前按键而不是按「键 + 包」存储。
 - 徽标由 `HookSwitchCard` / `HookCheckboxCard` 渲染；滑块、下拉、跳转等值型选项没有独立的「安装成功」语义，不显示生效状态。
 - 全量核对 145 个 `OptionSpec`：没有非开关类型声明 `showStatus`；剩余未声明的开关中，只有具备独立 `BaseHook` / 上报键的功能才能安全接入，子选项若与父 Hook 共用安装点则不应单独声明，否则会永久「未生效」。
@@ -1044,7 +1044,7 @@ AnimatedVisibility(
 
 > **依赖前置规范（强制）**：需要前置选项解锁的功能，必须**始终显示**；前置未满足时以**禁用（灰显）**呈现，**禁止隐藏**——不得使用 `AnimatedVisibility` 或条件渲染根据配置值隐藏组件 / 整个分区。
 >
-> 依赖关系一律用 `OptionSpec.dependsOn`（+ `dependsOnValue`）声明，由 `rememberOptionEnabled(spec)` 统一判定 `enabled`；`HookSliderCard.masterKey` 的开关只控制滑块的**启用 / 禁用**，不再控制显隐。设备独占同理（`deviceScope` 不满足时禁用灰显）。
+> 依赖关系一律用 `OptionSpec.dependsOn`（+ `dependsOnValue`）声明，由 `rememberOptionEnabled(spec)` 统一判定 `enabled`；`HookSliderCard.masterKey` 的开关只控制滑块的**启用 / 禁用**，不控制显隐。设备独占同理（`deviceScope` 不满足时禁用灰显）。
 
 **下拉 / 单选默认项约定：** `entryValues[0]` 为默认值（`defaultString` 应等于它），第一项文本建议形如「默认（中速）」，表示该状态下不 hook；选择非默认项才申请作用域。
 
@@ -1072,7 +1072,7 @@ AnimatedVisibility(
 本项目在 `ui/util/PagerSwipeOverride.kt`（改编自 miuix `PagerGestureUtils.horizontalPagerSwipeOverride`，Apache-2.0）提供放行机制：
 
 - **Pager 侧**：以 `Modifier.pagerSwipeOverride(pagerState = pagerState)` 替代 miuix 的 `pagerGestureOverride`；其余配置（`userScrollEnabled = false`、`pageNestedScrollConnection = PagerGestureNestedScrollConnection`）保持不变。
-- **子组件侧**：`Modifier.claimPagerSwipe()` 在按下时同步「认领」本次手势（只观察、不消费事件），被认领的手势 Pager 不再拦截。`HookSliderCard` 已内置；新增其它横向拖拽子组件时手工挂上即可。
+- **子组件侧**：`Modifier.claimPagerSwipe()` 在按下时同步「认领」本次手势（只观察、不消费事件），被认领的手势 Pager 不拦截。`HookSliderCard` 已内置；新增其它横向拖拽子组件时手工挂上即可。
 - 非拖拽区域的左右滑动切页、惯性分页、触控板滚轮 / Pan 翻页、无障碍翻页均不受影响。
 
 ---
@@ -1200,9 +1200,9 @@ fun SubPageScaffold(
 
 #### miuix 0.9.5 组件用法（rc05）
 
-- rc03 用可变字重的 `miuix-icons-symbol` 替代旧图标模块。模板以 `MiuixIcons.Symbol` 提供导航、顶栏与搜索图标，接受 `ImageVector` 的组件通过 `toImageVector()` 接入。主页、设置和复制使用 `AppOutlineIcons` 中的线框矢量，主页模块状态水印使用独立矢量。
+- 图标使用可变字重的 `miuix-icons-symbol`。模板以 `MiuixIcons.Symbol` 提供导航、顶栏与搜索图标，接受 `ImageVector` 的组件通过 `toImageVector()` 接入。主页、设置和复制使用 `AppOutlineIcons` 中的线框矢量，主页模块状态水印使用独立矢量。
 - 设置分组的标题和卡片行使用稳定的列表键与 `Modifier.animateItem()`。Monet 模式切换时，取色行淡入或淡出，后续项目平滑移动。
-- rc03 的可见区域模糊裁剪、后台恢复时的玻璃资源重建、下拉锚点动画和按钮按压反馈，以及 rc04 的模糊边界修正、主题反馈和 Compose 1.13.0 随库升级生效。
+- 页面与弹层的可见区域模糊裁剪、后台恢复时的玻璃资源重建、下拉锚点动画和按钮按压反馈由 miuix 组件提供。
 
 - 「关于」页的链接分组和批量重启对话框的列表使用 `GlassCard`。该组件提供主题自适应的半透明填充，卡片无需单独录制和模糊背景。「关于」页关闭背景模糊时使用普通卡片配色。
 - 顶栏采用库默认的渐进模糊延伸范围。全局搜索在结果向上滚动时切换输入框材质，滑块沿用 `SliderPreference` 自带的轨道点按和拖动。
@@ -1241,7 +1241,7 @@ override fun SubPageContent(isBlurEnabled: Boolean, contentPadding: PaddingValue
 }
 ```
 
-- `contentState` 会让脚手架知道「页面能不能滚」。内容不足一屏时顶栏不接管上滑手势，改由 `overScrollVertical` 做弹性回弹，回弹位移写入 `TopAppBarState.overscrollOffset`：**上滑回弹过程中玻璃带区与渐变模糊会照常出现**，松手后回弹并恢复大标题，不会卡在折叠态。
+- `contentState` 会让脚手架知道「页面能不能滚」。内容不足一屏时顶栏不接管上滑手势，由 `overScrollVertical` 做弹性回弹，回弹位移写入 `TopAppBarState.overscrollOffset`：**上滑回弹过程中玻璃带区与渐变模糊会照常出现**，松手后回弹并恢复大标题，不会卡在折叠态。
 - 内容可以滚动时就是标准行为：上滑先折叠大标题，滚到边界后弹性回弹，同样带模糊。
 
 ### 6.2 `BaseSubPageActivity`

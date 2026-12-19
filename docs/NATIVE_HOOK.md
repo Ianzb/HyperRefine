@@ -8,7 +8,7 @@
 
 本文档面向使用本模板做**原生 Hook** 的开发者。本项目的 NativeHook **只服务 Rust 应用**（`flutter_rust_bridge` 生成的库、纯 Rust `.so` 等），因此全流程不涉及 C/C++：模块侧与目标侧都以 Rust 为中心。
 
-> **术语约定**：本项目统一使用 **NativeHook**（面向 Rust 应用的原生 Hook）与 **JavaHook**（Java/Kotlin Hook）两个词；早期草稿中的 `rusthook` 已全部更名为 `nativehook`（含目录、Cargo 包名与日志 TAG）。
+> **术语约定**：本项目统一使用 **NativeHook**（面向 Rust 应用的原生 Hook）与 **JavaHook**（Java/Kotlin Hook）两个词；源码目录、Cargo 包名与日志 TAG 统一使用 `nativehook`。
 
 ---
 

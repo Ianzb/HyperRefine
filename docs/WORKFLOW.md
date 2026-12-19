@@ -236,7 +236,7 @@
 | `Xiaomi Smart Hub` | `Fusion Device Center` | 融合设备中心 |
 | `Home screen+` | `Mi Share Desktop` | 妙享桌面（跨设备桌面） |
 | `app handoff` | `cross-device streaming` | 应用流转 |
-| `Xiaomi Share` | `Mi Share` | 小米互传（旧名不再使用） |
+| `Xiaomi Share` | `Mi Share` | 小米互传（官方英文名） |
 | `Mi Browser` | `Xiaomi Browser` | 小米浏览器（官方英文名仍是 `Mi Browser`） |
 | `Xiaomi Hyper XiaoAi` | `Xiao Ai` / `XiaoAI` | 超级小爱 |
 | `App vault` | `Assistant` | 负一屏 |
@@ -266,7 +266,7 @@
 
 1. 改动中文键时**同时**改 `values-en` 里的同名键（键名与数量一一对应）；
 2. 出现新专有名词时，先按 5.1 查到官方英文名、补进 5.2 表格，再写进文案；
-3. 提交前构建一次，确认不再出现 `Multiple substitutions specified in non-positional format` 等资源告警；
+3. 提交前构建一次，确认不出现 `Multiple substitutions specified in non-positional format` 等资源告警；
 4. 纯英文文案修订（如 PR #40）可以不单独写 `changelog.md`；若同时改了中文文案或功能行为，按常规写日志。
 
 ---

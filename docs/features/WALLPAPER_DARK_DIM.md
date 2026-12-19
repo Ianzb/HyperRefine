@@ -10,7 +10,7 @@
 | `wallpaper_dark_dim_amount` | 桌面压暗程度 | `30` |
 | `wallpaper_dark_dim_lock_amount` | 锁屏压暗程度 | `30` |
 
-旧版本只有 `wallpaper_dark_dim_amount`。升级时 `PrefsMigrations.migrateWallpaperDimLockAmount()` 会把当前桌面值补写到锁屏键，保持升级前后的观感一致；用户之后可以单独调整。
+锁屏键 `wallpaper_dark_dim_lock_amount` 与桌面键分别保存；`PrefsMigrations.migrateWallpaperDimLockAmount()` 在缺少锁屏键时以当前桌面值补写初始值，之后两者可独立调整。
 
 ## 为什么需要 system_server hook
 

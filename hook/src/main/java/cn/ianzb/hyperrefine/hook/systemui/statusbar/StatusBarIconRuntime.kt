@@ -175,14 +175,26 @@ internal object StatusBarIconRuntime {
         view ?: return
         if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return
         val display = StatusBarIconConfigReader.display(StatusBarIconRegistry.PRIVACY)
+        val cc = isControlCenterPrivacy(view)
         val hide = when (display) {
             StatusBarIconMode.HIDDEN.value -> true
-            StatusBarIconMode.CC_ONLY_HIDE.value -> isControlCenterPrivacy(view)
+            StatusBarIconMode.CC_ONLY_SHOW.value -> !cc
+            StatusBarIconMode.CC_ONLY_HIDE.value -> cc
             else -> false
         }
         if (hide && view.visibility != View.GONE) {
             view.visibility = View.GONE
         }
+    }
+
+    fun refreshPrivacyArea(root: ViewGroup?) {
+        root ?: return
+        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return
+        val id = idCache.getOrPut("privacy_area") {
+            root.resources.getIdentifier("privacy_area", "id", StatusBarIconKeys.TARGET)
+        }
+        if (id == 0) return
+        refreshPrivacyNow(root.findViewById(id))
     }
 
     private fun isControlCenterPrivacy(view: View): Boolean {
@@ -1543,6 +1555,8 @@ internal object StatusBarIconRuntime {
         private var currentSnapshot: StatusBarIconSnapshot? = null
         private var preDraw: ViewTreeObserver.OnPreDrawListener? = null
         private var refreshPosted = false
+        private var notificationContainerRef: WeakReference<ViewGroup>? = null
+        private var notificationInjectRef: WeakReference<Any>? = null
 
         private val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -1601,13 +1615,11 @@ internal object StatusBarIconRuntime {
                     snapshot.display(component.id) == "condition:${StatusBarIconCondition.ALARM_WITHIN.value}"
             }
             if (privacyOnly) {
-                applyPrivacyOnly(root, snapshot, controlCenterExpanded())
+                applyPrivacyOnly(root, snapshot, cc)
                 return
             }
             val statusIcons = find(root, "statusIcons") as? ViewGroup
-            val notificationContainer = notificationArea(root)?.let {
-                find(it, "notificationIcons") ?: firstChildOfType(it, "NotificationIconContainer")
-            } as? ViewGroup
+            val notificationContainer = resolveNotificationContainer(root)
             val evaluator = StatusBarIconConditionEvaluator(
                 context = context,
                 notificationCount = {
@@ -2374,33 +2386,43 @@ internal object StatusBarIconRuntime {
             val baseline = transformed.getOrPut(view, ::TransformBaseline)
             if (offset != 0f) {
                 val initial = baseline.translationY ?: view.translationY.also { baseline.translationY = it }
-                view.translationY = initial + offset
+                val target = initial + offset
+                if (view.translationY != target) view.translationY = target
             } else {
-                baseline.translationY?.let { view.translationY = it }
+                baseline.translationY?.let { if (view.translationY != it) view.translationY = it }
                 baseline.translationY = null
             }
             if (scale != 1f) {
                 val initial = baseline.scale ?: (view.scaleX to view.scaleY).also { baseline.scale = it }
-                view.scaleX = initial.first * scale
-                view.scaleY = initial.second * scale
+                val targetX = initial.first * scale
+                val targetY = initial.second * scale
+                if (view.scaleX != targetX) view.scaleX = targetX
+                if (view.scaleY != targetY) view.scaleY = targetY
             } else {
-                baseline.scale?.let { (x, y) -> view.scaleX = x; view.scaleY = y }
+                baseline.scale?.let { (x, y) ->
+                    if (view.scaleX != x) view.scaleX = x
+                    if (view.scaleY != y) view.scaleY = y
+                }
                 baseline.scale = null
             }
             if (alpha != 1f) {
                 val initial = baseline.alpha ?: view.alpha.also { baseline.alpha = it }
-                view.alpha = initial * alpha
+                val target = initial * alpha
+                if (view.alpha != target) view.alpha = target
             } else {
-                baseline.alpha?.let { view.alpha = it }
+                baseline.alpha?.let { if (view.alpha != it) view.alpha = it }
                 baseline.alpha = null
             }
         }
 
         private fun restoreTransforms(view: View) {
             val baseline = transformed.remove(view) ?: return
-            baseline.translationY?.let { view.translationY = it }
-            baseline.scale?.let { (x, y) -> view.scaleX = x; view.scaleY = y }
-            baseline.alpha?.let { view.alpha = it }
+            baseline.translationY?.let { if (view.translationY != it) view.translationY = it }
+            baseline.scale?.let { (x, y) ->
+                if (view.scaleX != x) view.scaleX = x
+                if (view.scaleY != y) view.scaleY = y
+            }
+            baseline.alpha?.let { if (view.alpha != it) view.alpha = it }
         }
 
         private fun capture(view: View): BaseView = base.getOrPut(view) {
@@ -2512,15 +2534,12 @@ internal object StatusBarIconRuntime {
 
         private fun reconcileSpecialVisibility() {
             val root = rootRef.get() ?: return
-            if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return
+            if (!dotMasterEnabled) return
             if (!attached.get()) return
             // 只在控制中心状态 / 通知数量变化时做完整刷新；不逐帧重写，避免与原生动画冲突。
-            val area = notificationArea(root)
-            val count = area?.let { outer ->
-                val container = find(outer, "notificationIcons") ?: firstChildOfType(outer, "NotificationIconContainer")
-                (container as? ViewGroup)?.let { inner ->
-                    (0 until inner.childCount).count { inner.getChildAt(it).visibility == View.VISIBLE }
-                }
+            val container = resolveNotificationContainer(root)
+            val count = container?.let { inner ->
+                (0 until inner.childCount).count { inner.getChildAt(it).visibility == View.VISIBLE }
             } ?: 0
             if (count != lastNotificationCount) {
                 lastNotificationCount = count
@@ -2568,8 +2587,12 @@ internal object StatusBarIconRuntime {
                 // translationX；否则重排后它仍停在旧槽位，压到蓝牙/信号上。
                 if (config.align == "system") {
                     speedStyles[view]?.let { state ->
-                        state.numberText.translationX = state.numberTranslationX
-                        state.unitText.translationX = state.unitTranslationX
+                        if (state.numberText.translationX != state.numberTranslationX) {
+                            state.numberText.translationX = state.numberTranslationX
+                        }
+                        if (state.unitText.translationX != state.unitTranslationX) {
+                            state.unitText.translationX = state.unitTranslationX
+                        }
                     }
                     return
                 }
@@ -2581,12 +2604,8 @@ internal object StatusBarIconRuntime {
                 val state = speedStyles[view] ?: return
                 val container = state.container ?: return
                 if (container.width <= 0) return
-                for (text in listOf(state.numberText, state.unitText)) {
-                    if (text.visibility != View.VISIBLE) continue
-                    val spare = (container.width -
-                        text.paint.measureText(text.text.toString())).coerceAtLeast(0f)
-                    text.translationX = sign * spare / 2f
-                }
+                alignSpeedText(state.numberText, sign, container.width)
+                alignSpeedText(state.unitText, sign, container.width)
                 return
             }
             if (config.align == "system") {
@@ -2603,15 +2622,25 @@ internal object StatusBarIconRuntime {
                 else -> 0f
             }
             if (sign == 0f) {
-                view.translationX = baseView.translationX
+                if (view.translationX != baseView.translationX) {
+                    view.translationX = baseView.translationX
+                }
                 return
             }
             if (id == StatusBarIconRegistry.CLOCK || id == StatusBarIconRegistry.PAD_CLOCK) {
                 val text = view as? TextView ?: return
                 val spare = (view.width - text.paint.measureText(text.text.toString())).coerceAtLeast(0f)
-                view.translationX = baseView.translationX + sign * spare / 2f
+                val target = baseView.translationX + sign * spare / 2f
+                if (view.translationX != target) view.translationX = target
                 return
             }
+        }
+
+        private fun alignSpeedText(text: TextView, sign: Float, containerWidth: Int) {
+            if (text.visibility != View.VISIBLE) return
+            val spare = (containerWidth - text.paint.measureText(text.text.toString())).coerceAtLeast(0f)
+            val target = sign * spare / 2f
+            if (text.translationX != target) text.translationX = target
         }
 
         private fun hidden(
@@ -2679,23 +2708,18 @@ internal object StatusBarIconRuntime {
             val root = rootRef.get() ?: return false
             // NotificationIconContainerInject 在 bind/状态回调中维护控制中心展开状态；
             // animatorController.controlPanelExpand 仅作为老版本回退。
-            val area = notificationArea(root)
-            val container = area?.let {
-                find(it, "notificationIcons") ?: firstChildOfType(it, "NotificationIconContainer")
-            }
+            val container = resolveNotificationContainer(root)
             if (container != null) {
-                runCatching {
-                    val inject = Reflect.callMethod(container, "getInject") ?: return@runCatching
-                    val controlCenter = Reflect.getObjectField(
-                        inject,
-                        "controlCenterPanelExpanded",
-                    ) as? Boolean
+                val inject = notificationInject(container)
+                if (inject != null) {
+                    val controlCenter = runCatching {
+                        Reflect.getObjectField(inject, "controlCenterPanelExpanded") as? Boolean
+                    }.getOrNull()
                     if (controlCenter == true) return true
                     // 部分 HyperOS 版本只维护通知面板展开标记；控制中心属于通知面板。
-                    val notificationPanel = Reflect.getObjectField(
-                        inject,
-                        "notificationPanelExpanded",
-                    ) as? Boolean
+                    val notificationPanel = runCatching {
+                        Reflect.getObjectField(inject, "notificationPanelExpanded") as? Boolean
+                    }.getOrNull()
                     if (notificationPanel == true) return true
                     if (controlCenter != null) return false
                 }
@@ -2705,6 +2729,34 @@ internal object StatusBarIconRuntime {
                 val controller = Reflect.getObjectField(group, "animatorController") ?: return false
                 Reflect.getObjectField(controller, "controlPanelExpand") as? Boolean ?: false
             }.getOrDefault(false)
+        }
+
+        private fun resolveNotificationContainer(root: ViewGroup): ViewGroup? {
+            val cached = notificationContainerRef?.get()
+            if (cached != null && isDescendantOf(cached, root)) return cached
+            val area = notificationArea(root)
+            val container = area?.let {
+                find(it, "notificationIcons") ?: firstChildOfType(it, "NotificationIconContainer")
+            } as? ViewGroup
+            notificationContainerRef = container?.let(::WeakReference)
+            notificationInjectRef = null
+            return container
+        }
+
+        private fun notificationInject(container: ViewGroup): Any? {
+            notificationInjectRef?.get()?.let { return it }
+            val inject = runCatching { Reflect.callMethod(container, "getInject") }.getOrNull() ?: return null
+            notificationInjectRef = WeakReference(inject)
+            return inject
+        }
+
+        private fun isDescendantOf(view: View, ancestor: View): Boolean {
+            var current: Any? = view
+            while (current is View) {
+                if (current === ancestor) return true
+                current = current.parent
+            }
+            return false
         }
 
         private fun nativeIgnoredSlots(group: ViewGroup? = null): List<String> {

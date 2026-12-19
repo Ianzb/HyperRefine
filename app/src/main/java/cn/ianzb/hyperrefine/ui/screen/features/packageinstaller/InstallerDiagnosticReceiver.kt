@@ -1,4 +1,4 @@
-package cn.ianzb.hyperrefine.experimental.packageinstaller
+package cn.ianzb.hyperrefine.ui.screen.features.packageinstaller
 
 import android.content.BroadcastReceiver
 import android.content.Context

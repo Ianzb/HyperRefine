@@ -13,6 +13,5 @@
 | 壁纸压暗 | [`WALLPAPER_DARK_DIM.md`](WALLPAPER_DARK_DIM.md) | 改桌面 / 锁屏分别压暗、玻璃压暗 |
 | HyperLight 柔光玻璃 | [`HYPERLIGHT_SFG.md`](HYPERLIGHT_SFG.md) | 核对场景映射、兼容与验证范围 |
 | 搜狗输入法玻璃材质（实验性，暂停） | [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md) | 只读历史与失败原因；当前不作为可交付功能 |
+| 应用包管理组件 | [`PACKAGE_INSTALLER.md`](PACKAGE_INSTALLER.md) | 改推广、风险检测、云配置、安全守护提示、频繁安装检查或安装信息上传开关 |
 | 第三方图标资源来源 | [`THIRD_PARTY_ICONS.md`](THIRD_PARTY_ICONS.md) | 核对预览图、主题图标资源与许可证 |
-
-实验性功能的完整说明在 [`docs/experimental/`](../experimental/) 下，按目录内的 `EXPERIMENT.md` 读取，不在这里重复。

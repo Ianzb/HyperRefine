@@ -176,8 +176,12 @@ fun HookArrowCard(
     onClick: () -> Unit,
 ) {
     val enabled = rememberOptionEnabled(spec)
+    val title = buildString {
+        append(stringResource(spec.titleRes))
+        if (spec.experimental) append(stringResource(R.string.experimental_badge))
+    }
     AppArrowPreference(
-        title = stringResource(spec.titleRes),
+        title = title,
         summary = spec.summaryRes.takeIf { it != 0 }?.let { stringResource(it) },
         onClick = onClick,
         enabled = enabled,

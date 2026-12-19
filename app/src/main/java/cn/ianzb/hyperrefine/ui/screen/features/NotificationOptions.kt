@@ -21,7 +21,7 @@ internal fun notificationFeatureSpecs(): List<OptionSpec> {
     return listOf(OptionSpec(
         key = KEY_NOTIFICATIONS,
         type = OptionType.ARROW,
-        titleRes = R.string.notifications_title,
+        titleRes = R.string.notifications_enhance_title,
     )) + labels.map { (key, title, summary) ->
         OptionSpec(
             key = key,

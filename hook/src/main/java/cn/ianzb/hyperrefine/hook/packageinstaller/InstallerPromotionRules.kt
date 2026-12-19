@@ -64,6 +64,32 @@ internal class InstallerPromotionRules(private val index: InstallerDexIndex) {
         }
     }
 
+    private data class BeforeCallers(val consumers: List<InstallerMethod>, val overrides: List<InstallerMethod>)
+
+    /** Every caller is either a list-factory consumer or a verified subclass override delegating to the gate. */
+    private fun beforeCallers(gate: InstallerMethod, trace: Trace): BeforeCallers? {
+        val callers = index.callers(gate.descriptor).distinctBy { it.descriptor }
+        if (callers.isEmpty()) return null
+        val consumers = mutableListOf<InstallerMethod>()
+        val overrides = mutableListOf<InstallerMethod>()
+        for (call in callers) {
+            val consumer = call.owner == gate.owner && !call.isStatic && listType(call.returnType) &&
+                call.parameterTypes.size == 2 && call.parameterTypes.first() == gate.parameterTypes.single() &&
+                call.writtenFields.isEmpty()
+            if (consumer) {
+                consumers += call
+                continue
+            }
+            val override = call.owner != gate.owner && !call.isStatic && call.writtenFields.isEmpty() &&
+                call.name == gate.name && call.returnType == gate.returnType &&
+                call.parameterTypes == gate.parameterTypes && gate.descriptor in call.invokes &&
+                subclass(call.owner, gate.owner, trace)
+            if (!override) return null
+            overrides += call
+        }
+        return BeforeCallers(consumers, overrides)
+    }
+
     private fun before(): InstallerResolvedPoint {
         val trace = Trace("ads_before.display_gate")
         val query = index.findMethods(InstallerMethodQuery(returnType = "boolean", parameterCount = 1, isStatic = false))
@@ -81,16 +107,16 @@ internal class InstallerPromotionRules(private val index: InstallerDexIndex) {
             gate.writtenFields.isEmpty() && gate.strings.isEmpty() && beforeOperation(gate, trace)
         }
         val consumers = trace.stage("consumer", operation) { gate ->
-            val callers = index.callers(gate.descriptor).distinctBy { it.descriptor }
-            callers.isNotEmpty() && callers.all { call ->
-                call.owner == gate.owner && !call.isStatic && listType(call.returnType) && call.parameterTypes.size == 2 &&
-                    call.parameterTypes.first() == gate.parameterTypes.single() && call.writtenFields.isEmpty()
-            }
+            beforeCallers(gate, trace)?.consumers?.isNotEmpty() == true
         }
         val models = trace.stage("model", consumers) { gate ->
-            index.callers(gate.descriptor).distinctBy { it.descriptor }.all { hasPromotionModels(it, trace) }
+            beforeCallers(gate, trace)?.let { classified ->
+                classified.consumers.all { hasPromotionModels(it, trace) }
+            } == true
         }
-        return InstallerResolvedPoint("ads_before", trace.unique(models), evidence = listOf(
+        val gate = trace.unique(models)
+        val overrides = checkNotNull(beforeCallers(gate, trace)).overrides
+        return InstallerResolvedPoint("ads_before", gate, companions = overrides, evidence = listOf(
             "showAdsBefore field/serialized alias and pure Boolean operation",
             "all consumers build advertisement models; display only, not request/upload blocking",
         ))
@@ -264,22 +290,51 @@ internal class InstallerPromotionRules(private val index: InstallerDexIndex) {
         return queue.isEmpty() && found
     }
 
+    private data class TypedPayloadField(val field: InstallerField, val payload: String)
+
     private fun promotionModel(constructor: InstallerMethod, trace: Trace): Boolean {
         fun reject(reason: String): Boolean { trace.miss(reason); trace.card(constructor); return false }
         val clazz = index.clazz(constructor.owner) ?: return reject("model_class")
         if (clazz.superName == null || clazz.superName == "java.lang.Object") return reject("card_base")
-        val payloads = declaredFields(clazz.name, trace).filter { advertisementPayload(it.type, trace) }
-        if (payloads.isEmpty() || payloads.map { it.type }.distinct().size != 1) return reject("typed_card")
+        val fields = declaredFields(clazz.name, trace)
+        val directPayloads = fields.filter { advertisementPayload(it.type, trace) }
+        val typedPayloads = fields.flatMap { field ->
+            typedListPayloadTypes(field, trace).map { TypedPayloadField(field, it) }
+        }
+        if (typedPayloads.map { it.payload }.distinct().size > 1) return reject("typed_card")
+        val typedType = typedPayloads.map { it.payload }.distinct().singleOrNull()
+        if (typedType != null) {
+            val allowed = buildSet {
+                add(typedType)
+                wrapperPayloadInner(typedType, trace)?.let(::add)
+            }
+            if (directPayloads.any { it.type !in allowed }) return reject("typed_card")
+        } else if (directPayloads.isEmpty() || directPayloads.map { it.type }.distinct().size != 1) {
+            return reject("typed_card")
+        }
         val methods = clazz.methods.distinct().mapNotNull(index::method)
-        val used = payloads.filter { field -> methods.any { field.descriptor in it.readFields } }
-        if (used.isEmpty()) return reject("payload_use")
+        fun read(field: InstallerField) = methods.any { field.descriptor in it.readFields }
+        val used: List<InstallerField>
+        if (typedType != null) {
+            val typedUsed = typedPayloads.map { it.field }.distinctBy { it.descriptor }.filter(::read)
+            if (typedUsed.isEmpty() || directPayloads.any { !read(it) }) return reject("payload_use")
+            used = typedUsed
+        } else {
+            used = directPayloads.filter(::read)
+            if (used.isEmpty()) return reject("payload_use")
+        }
         val seen = mutableSetOf<String>()
         var current = constructor
         repeat(4) {
             if (!seen.add(current.descriptor) || current.isStatic || current.returnType != "void" ||
                 current.parameterTypes.firstOrNull() != "android.content.Context" ||
                 used.none { it.type in current.parameterTypes }) return reject("constructor_role")
-            if (used.any { it.descriptor in current.writtenFields }) return true
+            if (used.any { it.descriptor in current.writtenFields }) {
+                if (typedType != null && typedType !in annotationClassTokens(current.annotationStrings)) {
+                    return reject("constructor_role")
+                }
+                return true
+            }
             val delegated = current.invokes.distinct().mapNotNull(index::method).filter {
                 it.owner == constructor.owner && it.name == "<init>"
             }.singleOrNull() ?: return reject("constructor_store")
@@ -287,6 +342,23 @@ internal class InstallerPromotionRules(private val index: InstallerDexIndex) {
         }
         return reject("constructor_depth")
     }
+
+    private fun typedListPayloadTypes(field: InstallerField, trace: Trace): Set<String> {
+        if (field.isStatic || !listType(field.type)) return emptySet()
+        return annotationClassTokens(field.annotationStrings).filter { type ->
+            type !in PRIMITIVES && !type.startsWith("java.") && !type.startsWith("android.") &&
+                advertisementPayload(type, trace)
+        }.toSet()
+    }
+
+    private fun wrapperPayloadInner(type: String, trace: Trace): String? {
+        val data = declaredFields(type, trace).filter { role(it, "data") }.singleOrNull() ?: return null
+        return data.type.takeIf { advertisementPayload(it, trace, 1) }
+    }
+
+    private fun annotationClassTokens(strings: Set<String>): Set<String> = strings.flatMap { value ->
+        PAYLOAD_CLASS_TOKEN.findAll(value).map { it.groupValues[1].replace('/', '.') }.toList()
+    }.toSet()
 
     private fun declaredFields(type: String, trace: Trace): List<InstallerField> = index.clazz(type)?.fields.orEmpty()
         .distinct().mapNotNull { reference -> index.field(reference) ?: run { trace.fieldMissing(reference); null } }.filterNot { it.isStatic }
@@ -382,5 +454,7 @@ internal class InstallerPromotionRules(private val index: InstallerDexIndex) {
         val BEFORE_OPCODES = setOf(0x00, 0x01, 0x02, 0x03, 0x07, 0x08, 0x09, 0x0a, 0x0f,
             0x12, 0x28, 0x29, 0x2a, 0x32, 0x33, 0x38, 0x39, 0x54, 0x62, 0x6e, 0x71, 0x74, 0x77)
         val PRIMITIVES = setOf("void", "boolean", "byte", "short", "char", "int", "long", "float", "double")
+        // Complete class token only; flattened annotation fragments are never joined.
+        val PAYLOAD_CLASS_TOKEN = Regex("(?<![A-Za-z0-9_$/\\[])L((?:[A-Za-z_$][A-Za-z0-9_$]*/)*[A-Za-z_$][A-Za-z0-9_$]*)(?=[;<])")
     }
 }

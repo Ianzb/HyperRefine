@@ -4,9 +4,9 @@ package cn.ianzb.hyperrefine.hook.packageinstaller
 object InstallerDiagnosticContract {
     const val MODULE_PACKAGE = "cn.ianzb.hyperrefine"
     const val TARGET_PACKAGE = "com.miui.packageinstaller"
-    const val RECEIVER_CLASS = "cn.ianzb.hyperrefine.experimental.packageinstaller.InstallerDiagnosticReceiver"
+    const val RECEIVER_CLASS = "cn.ianzb.hyperrefine.ui.screen.features.packageinstaller.InstallerDiagnosticReceiver"
     const val ACTION = "cn.ianzb.hyperrefine.action.INSTALLER_DIAGNOSTIC"
-    const val BUILD_ID = "installer-r9"
+    const val BUILD_ID = "installer-r10"
     const val EXTRA_BUILD_ID = "build_id"
     const val EXTRA_MODULE_VERSION = "module_version"
     const val EXTRA_BOOT_COUNT = "boot_count"

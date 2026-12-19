@@ -62,12 +62,13 @@ object CapsuleTileBridge {
         "com.android.systemui.qs.QSTileHost",
         "com.android.systemui.qs.QSHostAdapter",
         "com.android.systemui.qs.MiuiQSTileHost",
+        "com.android.systemui.qs.pipeline.domain.adapter.MiuiQSHostAdapter",
         "com.android.systemui.qs.pipeline.domain.interactor.CurrentTilesInteractorImpl",
     )
 
     private val TILE_METHODS = arrayOf("setTileSpec", "refreshState", "handleStateUpdate", "getState")
     private val HOST_METHODS = arrayOf(
-        "getTiles", "onTuningChanged", "recreateTiles", "getCurrentTiles", "setTiles", "addTile"
+        "getTiles", "onTuningChanged", "recreateTiles", "getCurrentTiles", "getCurrentQSTiles", "setTiles", "addTile"
     )
 
     private fun isEnabledForRecording(): Boolean = CapsuleBarRuntime.isEnabledFast()
@@ -145,7 +146,7 @@ object CapsuleTileBridge {
     }
 
     private fun extractTilesFromHost(host: Any, out: MutableMap<String, Any>) {
-        for (mName in arrayOf("getTiles", "getCurrentTiles")) {
+        for (mName in arrayOf("getTiles", "getCurrentTiles", "getCurrentQSTiles")) {
             try {
                 val res = host.javaClass.getMethod(mName).invoke(host)
                 if (res is Collection<*>) {
@@ -168,8 +169,9 @@ object CapsuleTileBridge {
                         f.isAccessible = true
                         val mapObj = f.get(host)
                         if (mapObj is Map<*, *>) {
-                            for (tile in mapObj.values) {
-                                if (tile == null) continue
+                            for (raw in mapObj.values) {
+                                if (raw == null) continue
+                                val tile = unwrapTileModel(raw) ?: continue
                                 val spec = readTileSpec(tile)
                                 if (spec.isNotEmpty()) out[spec] = tile
                             }
@@ -184,12 +186,13 @@ object CapsuleTileBridge {
 
     private fun unwrapTileModel(item: Any?): Any? {
         if (item == null) return null
-        return try {
-            val inner = item.javaClass.getMethod("getTile").invoke(item)
-            inner ?: item
-        } catch (_: Throwable) {
-            item
-        }
+        runCatching {
+            item.javaClass.getMethod("getTile").invoke(item)
+        }.getOrNull()?.let { return it }
+        // 新版 CurrentTilesInteractor 返回 TileOrNotInstalled$Tile 包装对象（只有 tile 字段，无 getter）。
+        return runCatching { Reflect.getObjectField(item, "tile") }.getOrNull()
+            ?.takeIf { it.javaClass.name != item.javaClass.name }
+            ?: item
     }
 
     private fun readTileSpec(tile: Any?): String {

@@ -231,7 +231,8 @@ class CcGlassHook : BaseHook() {
             return
         }
         val methods = cls.declaredMethods.filter {
-            it.name == "onBindViewHolder" && it.parameterCount == 2
+            it.name == "onBindViewHolder" && it.parameterCount == 2 &&
+                it.parameterTypes[0].name.endsWith("\$ItemHolder")
         }
         methods.forEach { method ->
             method.isAccessible = true
@@ -512,12 +513,15 @@ class CcGlassHook : BaseHook() {
     // ---------------- 音量（控制中心 + 侧边） ----------------
 
     private fun glassCcVolume(controller: Any, root: View?) {
-        val columns = call(controller, "getDelegate")?.let { call(it, "getContentColumns") } as? ViewGroup
-        columns?.let {
-            forEachChild(it) { column ->
+        val columns = call(controller, "getDelegate")?.let { call(it, "getContentColumns") } as? View
+        if (columns is ViewGroup) {
+            forEachChild(columns) { column ->
                 glass(column)
                 clearSliderDarkBg(column)
             }
+        } else if (columns != null) {
+            glass(columns)
+            clearSliderDarkBg(columns)
         }
         glassRinger(root, expanded = true, needDialog = false, scene = HyperLightGlass.Scene.DEFAULT)
         glassTimerSlider(root, HyperLightGlass.Scene.DEFAULT)

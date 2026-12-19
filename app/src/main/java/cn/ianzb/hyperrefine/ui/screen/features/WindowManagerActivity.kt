@@ -25,7 +25,7 @@ import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
  */
 class WindowManagerActivity : BaseSubPageActivity() {
 
-    override val titleRes: Int = R.string.feature_window_manager
+    override val titleRes: Int = R.string.section_split_window
 
     override val topBarActions: @Composable () -> Unit = WindowManagerActions
 

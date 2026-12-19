@@ -25,7 +25,7 @@ import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
  */
 class PasskeyActivity : BaseSubPageActivity() {
 
-    override val titleRes: Int = R.string.section_passkey
+    override val titleRes: Int = R.string.feature_passkey
 
     override val topBarActions: @Composable () -> Unit = PasskeyActions
 

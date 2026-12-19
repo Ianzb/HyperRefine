@@ -77,6 +77,9 @@ object AppVolumePanel {
     private var dialogMonitor: Runnable? = null
     private var windowAttrsOriginal: Pair<Float, Int>? = null
     private val officialColumns = mutableListOf<OfficialVolumeColumnFactory.Column>()
+    private var cachedDialogSlider: View? = null
+    private var cachedDialogSliderOwner: View? = null
+    private var cachedDialogSliderColumn: View? = null
 
     /** 面板是否正在显示。 */
     fun isShowing(): Boolean = host != null
@@ -190,6 +193,9 @@ object AppVolumePanel {
         }
         officialColumns.forEach { runCatching { it.release() } }
         officialColumns.clear()
+        cachedDialogSlider = null
+        cachedDialogSliderOwner = null
+        cachedDialogSliderColumn = null
         if (dialogGone) {
             // 窗口正在销毁：只释放列引用，别碰已经分离的 ViewTreeObserver / WindowManager。
             dialogRef = null
@@ -425,8 +431,8 @@ object AppVolumePanel {
         container: View, panel: View, dialog: View, bars: View, density: Float,
     ): Boolean {
         if (container.width <= 0 || panel.width <= 0 || panel.height <= 0) return false
-        val slider = findSideVolumeSlider(dialog)?.takeIf { it.isShown && it.width > 0 } ?: return false
-        val column = columnRoot(slider)?.takeIf { isDescendant(it, dialog) } ?: slider
+        val slider = dialogSlider(dialog) ?: return false
+        val column = dialogSliderColumn(dialog, slider)
         val columnLocation = IntArray(2)
         val containerLocation = IntArray(2)
         column.getLocationInWindow(columnLocation)
@@ -457,7 +463,7 @@ object AppVolumePanel {
     private fun alignToDialogBar(panel: View, dialog: View) {
         runCatching {
             val panelSlider = officialColumns.firstOrNull()?.slider ?: return
-            val dialogSlider = findSideVolumeSlider(dialog) ?: return
+            val dialogSlider = dialogSlider(dialog) ?: return
             if (panelSlider.height <= 0 || dialogSlider.height <= 0) return
             val root = panel.rootView
             val panelTop = layoutTopTo(panelSlider, root) ?: return
@@ -494,6 +500,30 @@ object AppVolumePanel {
         return if (name == SIDE_SLIDER_ID && root.isShown && root.width > 0) root else null
     }
 
+    private fun dialogSlider(dialog: View): View? {
+        val cached = cachedDialogSlider
+        if (cached != null && cachedDialogSliderOwner === dialog &&
+            cached.isShown && cached.width > 0 && isDescendant(cached, dialog)
+        ) {
+            return cached
+        }
+        val found = findSideVolumeSlider(dialog) ?: return null
+        cachedDialogSlider = found
+        cachedDialogSliderOwner = dialog
+        cachedDialogSliderColumn = null
+        return found
+    }
+
+    private fun dialogSliderColumn(dialog: View, slider: View): View {
+        val cached = cachedDialogSliderColumn
+        if (cached != null && cachedDialogSliderOwner === dialog && isDescendant(cached, dialog)) {
+            return cached
+        }
+        val column = columnRoot(slider)?.takeIf { isDescendant(it, dialog) } ?: slider
+        cachedDialogSliderColumn = column
+        return column
+    }
+
     /** 面板原地透明度淡入（跟随侧边音量条出现 / 隐藏，不缩放、不位移）。 */
     private fun startShowAnimation(panel: View) {
         runCatching {
@@ -524,7 +554,7 @@ object AppVolumePanel {
             runCatching {
                 attrs.javaClass.getMethod("setBlurBehindRadius", Int::class.javaPrimitiveType).invoke(attrs, 0)
             }
-            Reflect.callMethod(viewRoot, "setLayoutParams", attrs)
+            setViewRootLayoutParams(viewRoot, attrs)
         }.onFailure { HookHelper.log("$TAG: clearWindowDim failed", it) }
     }
 
@@ -537,8 +567,22 @@ object AppVolumePanel {
                 ?: return@runCatching
             attrs.dimAmount = original.first
             attrs.flags = original.second
-            Reflect.callMethod(viewRoot, "setLayoutParams", attrs)
+            setViewRootLayoutParams(viewRoot, attrs)
         }
+    }
+
+    /** 新版 `ViewRootImpl.setLayoutParams` 为 `(LayoutParams, boolean)`，旧版为单参。 */
+    private fun setViewRootLayoutParams(viewRoot: Any, attrs: WindowManager.LayoutParams) {
+        val methods = viewRoot.javaClass.declaredMethods.filter {
+            it.name == "setLayoutParams" && it.parameterTypes.firstOrNull()?.isInstance(attrs) == true
+        }
+        val method = methods.firstOrNull {
+            it.parameterCount == 2 && it.parameterTypes[1].let { type ->
+                type == Boolean::class.javaPrimitiveType || type == Boolean::class.javaObjectType
+            }
+        } ?: methods.firstOrNull { it.parameterCount == 1 } ?: return
+        method.isAccessible = true
+        if (method.parameterCount == 2) method.invoke(viewRoot, attrs, false) else method.invoke(viewRoot, attrs)
     }
 
     // ---------------- 窗口触摸区域 ----------------

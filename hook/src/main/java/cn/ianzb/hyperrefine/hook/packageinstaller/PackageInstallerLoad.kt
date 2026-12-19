@@ -25,16 +25,16 @@ class PackageInstallerLoad : BaseLoad() {
         val enabled = PackageInstallerKeys.ALL.filter { HookPrefs.getBoolean(it, false) }
         InstallerDiagnosticReporter.record("settings enabled=${enabled.size}/6 mask=${PackageInstallerKeys.ALL.joinToString("") { if (it in enabled) "1" else "0" }}")
         InstallerDiagnosticReporter.record("environment sdk=${Build.VERSION.SDK_INT} process=${target.processName} splits=${target.applicationInfo?.splitSourceDirs?.size ?: 0}")
-        HookHelper.log("PackageInstaller[r9]: entry sdk=${Build.VERSION.SDK_INT} process=${target.processName} enabled=${enabled.size}/6")
+        HookHelper.log("PackageInstaller[r10]: entry sdk=${Build.VERSION.SDK_INT} process=${target.processName} enabled=${enabled.size}/6")
         if (enabled.isEmpty()) {
             InstallerDiagnosticReporter.record("skipped no_enabled_settings")
-            HookHelper.log("PackageInstaller[r9]: no enabled installer settings received; no business hooks requested")
+            HookHelper.log("PackageInstaller[r10]: no enabled installer settings received; no business hooks requested")
             return
         }
         val info = target.applicationInfo
         if (info == null) {
             InstallerDiagnosticReporter.record("skipped no_application_info")
-            HookHelper.log("PackageInstaller[r9]: skipped, ApplicationInfo unavailable")
+            HookHelper.log("PackageInstaller[r10]: skipped, ApplicationInfo unavailable")
             return
         }
         if (!InstallerContract.supports(
@@ -43,7 +43,7 @@ class PackageInstallerLoad : BaseLoad() {
             )
         ) {
             InstallerDiagnosticReporter.record("skipped unsupported_environment")
-            HookHelper.log("PackageInstaller[r9]: skipped, environment sdk=${Build.VERSION.SDK_INT} package=${target.packageName} process=${target.processName} splits=${info.splitSourceDirs?.size ?: 0}")
+            HookHelper.log("PackageInstaller[r10]: skipped, environment sdk=${Build.VERSION.SDK_INT} package=${target.packageName} process=${target.processName} splits=${info.splitSourceDirs?.size ?: 0}")
             return
         }
         // Fingerprints describe the component; each feature's semantics decide compatibility.

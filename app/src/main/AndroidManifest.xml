@@ -68,7 +68,35 @@
             android:label="@string/third_party_licenses_title"
             android:theme="@style/Theme.HyperRefine" />
         <activity
-            android:name=".ui.screen.features.SystemUiActivity"
+            android:name=".ui.screen.features.StatusNotificationsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.HyperRefine" />
+        <activity
+            android:name=".ui.screen.features.ControlCenterActivity"
+            android:exported="false"
+            android:theme="@style/Theme.HyperRefine" />
+        <activity
+            android:name=".ui.screen.features.VolumeSoundActivity"
+            android:exported="false"
+            android:theme="@style/Theme.HyperRefine" />
+        <activity
+            android:name=".ui.screen.features.LockDisplayActivity"
+            android:exported="false"
+            android:theme="@style/Theme.HyperRefine" />
+        <activity
+            android:name=".ui.screen.features.MultitaskHomeActivity"
+            android:exported="false"
+            android:theme="@style/Theme.HyperRefine" />
+        <activity
+            android:name=".ui.screen.features.AppEnhancementsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.HyperRefine" />
+        <activity
+            android:name=".ui.screen.features.CrossDeviceActivity"
+            android:exported="false"
+            android:theme="@style/Theme.HyperRefine" />
+        <activity
+            android:name=".ui.screen.features.MirrorActivity"
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
         <activity
@@ -77,10 +105,6 @@
             android:theme="@style/Theme.HyperRefine" />
         <activity
             android:name=".ui.screen.features.DeviceCenterActivity"
-            android:exported="false"
-            android:theme="@style/Theme.HyperRefine" />
-        <activity
-            android:name=".ui.screen.features.NetworkActivity"
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
         <activity
@@ -102,10 +126,6 @@
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
         <activity
-            android:name=".ui.screen.features.DarkModeActivity"
-            android:exported="false"
-            android:theme="@style/Theme.HyperRefine" />
-        <activity
             android:name=".ui.screen.features.VoiceAssistActivity"
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
@@ -122,10 +142,6 @@
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
         <activity
-            android:name=".ui.screen.features.AppBeautifyActivity"
-            android:exported="false"
-            android:theme="@style/Theme.HyperRefine" />
-        <activity
             android:name=".ui.screen.features.TopBarBlurActivity"
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
@@ -134,19 +150,11 @@
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
         <activity
-            android:name=".ui.screen.features.LauncherActivity"
-            android:exported="false"
-            android:theme="@style/Theme.HyperRefine" />
-        <activity
             android:name=".ui.screen.features.AppFontActivity"
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
         <activity
             android:name=".ui.screen.features.CapsuleActivity"
-            android:exported="false"
-            android:theme="@style/Theme.HyperRefine" />
-        <activity
-            android:name=".ui.screen.features.ExperimentalActivity"
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
         <activity
@@ -166,7 +174,7 @@
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
         <activity
-            android:name=".experimental.packageinstaller.PackageInstallerActivity"
+            android:name=".ui.screen.features.packageinstaller.PackageInstallerActivity"
             android:exported="false"
             android:theme="@style/Theme.HyperRefine" />
         <activity
@@ -191,7 +199,7 @@
             android:theme="@style/Theme.HyperRefine" />
         <!-- 安装器专用诊断：Receiver 严格校验已安装安装器 UID、构建、版本和开机号。 -->
         <receiver
-            android:name=".experimental.packageinstaller.InstallerDiagnosticReceiver"
+            android:name=".ui.screen.features.packageinstaller.InstallerDiagnosticReceiver"
             android:exported="true"
             tools:ignore="ExportedReceiver">
             <intent-filter>

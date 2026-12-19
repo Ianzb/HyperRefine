@@ -11,7 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.ianzb.hyperrefine.R
-import cn.ianzb.hyperrefine.experimental.packageinstaller.InstallerExperiment
+import cn.ianzb.hyperrefine.ui.screen.features.packageinstaller.PackageInstallerFeature
 import cn.ianzb.hyperrefine.hook.assistant.AssistantKeys
 import cn.ianzb.hyperrefine.hook.browser.BrowserKeys
 import cn.ianzb.hyperrefine.hook.home.HomeKeys
@@ -52,9 +52,10 @@ import cn.ianzb.hyperrefine.ui.component.pref.HookSubPage
 import cn.ianzb.hyperrefine.ui.component.pref.FIRST_SEARCH_SECTION
 
 /**
- * 功能页：模块全部功能入口（系统界面 → 控制中心 / 侧边音量条；安全服务 → 快充加速通知）。
+ * 功能页：模块全部功能入口。
  *
- * 页面布局由通用组件 [HookOptionsPage] 提供。
+ * 一级分类：系统界面（状态栏与通知 / 控制中心 / 音量与声音 / 锁屏与显示 / 多任务与桌面）、
+ * 设备与应用（设备互联 / 应用增强）。页面布局由通用组件 [HookOptionsPage] 提供。
  */
 @Composable
 fun FeaturesPageView(
@@ -66,54 +67,41 @@ fun FeaturesPageView(
     val context = LocalContext.current
     val openInHost = LocalOpenAppSubPage.current
     val specs = remember { featureSpecs() }
-    // 一级入口是一个扁平列表（不套小标题）：系统类目标在前，跨应用功能集在后。
     val sections = remember(specs) {
         listOf(
             HookSection(
+                titleRes = R.string.feature_system_ui,
                 specs = listOf(
-                    specByKey(specs, KEY_SYSTEM_UI),
-                    specByKey(specs, KEY_LAUNCHER),
-                    specByKey(specs, KEY_APP_BEAUTIFY),
-                    specByKey(specs, KEY_APP_FONT),
+                    specByKey(specs, KEY_STATUS_NOTIFICATIONS),
+                    specByKey(specs, KEY_CONTROL_CENTER),
+                    specByKey(specs, KEY_VOLUME_SOUND),
+                    specByKey(specs, KEY_LOCK_DISPLAY),
+                    specByKey(specs, KEY_MULTITASK_HOME),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.feature_group_device_apps,
+                specs = listOf(
                     specByKey(specs, KEY_DEVICE_CONNECT),
-                    specByKey(specs, KEY_SECURITY_CENTER),
-                    specByKey(specs, KEY_VOICE_ASSIST),
-                    specByKey(specs, KEY_IME),
-                    specByKey(specs, KEY_PASSKEY),
-                    specByKey(specs, KEY_BROWSER),
-                    specByKey(specs, KEY_EXPERIMENTAL),
+                    specByKey(specs, KEY_APP_ENHANCEMENTS),
                 ),
             ),
         )
     }
-    // 每个一级入口都是二级页；通过嵌套 subPages 让搜索直达多级功能。
+    // 每个一级入口都是分类页；通过嵌套 subPages 让搜索直达多级功能。
     val subPages = remember(specs, context, openInHost) {
         listOf(
             HookSubPage(
-                titleRes = R.string.feature_system_ui,
+                titleRes = R.string.category_status_notifications,
                 specs = listOf(
                     specByKey(specs, KEY_STATUS_BAR),
                     specByKey(specs, KEY_STATUS_BAR_CAPSULE),
-                    specByKey(specs, KEY_GLASS),
-                    specByKey(specs, KEY_CC_RADIUS),
-                    specByKey(specs, CcTileTiltHook.KEY),
-                    specByKey(specs, PercentLocation.entryKey(PercentLocation.CC_BRIGHTNESS)),
-                    specByKey(specs, KEY_DEVICE_CENTER),
-                    specByKey(specs, KEY_NETWORK),
-                    specByKey(specs, PercentLocation.entryKey(PercentLocation.CC_VOLUME)),
-                    specByKey(specs, PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)),
-                    specByKey(specs, KEY_APP_VOLUME),
-                    specByKey(specs, KEY_VOLUME_BAR_LAYOUT),
-                    specByKey(specs, KEY_AOD),
                     specByKey(specs, KEY_NOTIFICATIONS),
-                    specByKey(specs, KEY_WALLPAPER),
-                    specByKey(specs, KEY_DARK_MODE),
-                    specByKey(specs, KEY_WINDOW_MANAGER),
                 ),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.SystemUi, key) },
+                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.StatusNotifications, key) },
                 subPages = listOf(
                     HookSubPage(
-                        titleRes = R.string.sb_title,
+                        titleRes = R.string.sb_icon_title,
                         specs = statusBarSpecs(specs),
                         onOpen = { key ->
                             val component = if (key == StatusBarKeys.WIFI_ACTIVITY) {
@@ -130,10 +118,23 @@ fun FeaturesPageView(
                         onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Capsule, key) },
                     ),
                     HookSubPage(
-                        titleRes = R.string.notifications_title,
+                        titleRes = R.string.notifications_enhance_title,
                         specs = notificationSpecs(specs),
                         onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Notifications, key) },
                     ),
+                ),
+            ),
+            HookSubPage(
+                titleRes = R.string.feature_control_center,
+                specs = listOf(
+                    specByKey(specs, KEY_GLASS),
+                    specByKey(specs, KEY_CC_RADIUS),
+                    specByKey(specs, CcTileTiltHook.KEY),
+                    specByKey(specs, PercentLocation.entryKey(PercentLocation.CC_BRIGHTNESS)),
+                    specByKey(specs, KEY_FIVE_G),
+                ),
+                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.ControlCenter, key) },
+                subPages = listOf(
                     HookSubPage(
                         titleRes = R.string.feature_glass,
                         specs = glassSpecs(specs),
@@ -149,16 +150,19 @@ fun FeaturesPageView(
                         specs = locationSpecs(specs, PercentLocation.CC_BRIGHTNESS),
                         onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.CcBrightness, key) },
                     ),
-                    HookSubPage(
-                        titleRes = R.string.section_device_center,
-                        specs = deviceCenterSpecs(specs),
-                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.DeviceCenter, key) },
-                    ),
-                    HookSubPage(
-                        titleRes = R.string.network_section,
-                        specs = networkSpecs(specs),
-                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Network, key) },
-                    ),
+                ),
+            ),
+            HookSubPage(
+                titleRes = R.string.category_volume_sound,
+                specs = listOf(
+                    specByKey(specs, PercentLocation.entryKey(PercentLocation.CC_VOLUME)),
+                    specByKey(specs, PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)),
+                    specByKey(specs, KEY_APP_VOLUME),
+                    specByKey(specs, KEY_VOLUME_BAR_LAYOUT),
+                    specByKey(specs, BluetoothHighestSampleRateHook.KEY),
+                ),
+                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.VolumeSound, key) },
+                subPages = listOf(
                     HookSubPage(
                         titleRes = R.string.appearance_cc_volume,
                         specs = locationSpecs(specs, PercentLocation.CC_VOLUME),
@@ -179,114 +183,133 @@ fun FeaturesPageView(
                         specs = volumeBarLayoutSpecs(specs),
                         onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.VolumeBarLayout, key) },
                     ),
+                ),
+            ),
+            HookSubPage(
+                titleRes = R.string.category_lock_display,
+                specs = listOf(
+                    specByKey(specs, KEY_AOD),
+                    specByKey(specs, KEY_WALLPAPER),
+                    specByKey(specs, KEY_DARK_MODE_SCHEDULE),
+                ),
+                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.LockDisplay, key) },
+                subPages = listOf(
                     HookSubPage(
-                        titleRes = R.string.aod_section,
+                        titleRes = R.string.aod_page_title,
                         specs = aodSpecs(specs),
                         onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Aod, key) },
                     ),
                     HookSubPage(
-                        titleRes = R.string.section_wallpaper,
+                        titleRes = R.string.wallpaper_dim_title,
                         specs = wallpaperSpecs(specs),
                         onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Wallpaper, key) },
                     ),
-                    HookSubPage(
-                        titleRes = R.string.section_dark_mode,
-                        specs = listOf(specByKey(specs, KEY_DARK_MODE_SCHEDULE)),
-                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.DarkMode, key) },
-                    ),
-                    HookSubPage(
-                        titleRes = R.string.feature_window_manager,
-                        specs = listOf(
-                            specByKey(specs, SplitScreenKeys.UNLOCK_DIRECTION),
-                            specByKey(specs, SplitScreenKeys.MULTIPLE_SPLIT_CUSTOM),
-                            specByKey(specs, SplitScreenKeys.SPLIT_FREE_RATIO_GLOBAL),
-                            specByKey(specs, SplitScreenKeys.MULTIPLE_SPLIT_MAX_STAGES),
-                            specByKey(specs, SplitScreenKeys.SINGLE_SPLIT_FREE_RATIO),
-                            specByKey(specs, SplitScreenKeys.SPLIT_PEEK_TRANSITION),
-                            specByKey(specs, SplitScreenKeys.SPLIT_RATIO_MEMORY),
-                            specByKey(specs, SplitScreenKeys.CAPTION_BOTH_DIRECTIONS),
-                            specByKey(specs, SplitScreenKeys.DISABLE_CORNER_FREEFORM),
-                            specByKey(specs, SplitScreenKeys.FREEFORM_FREE_RATIO),
-                        ),
-                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.WindowManager, key) },
-                    ),
                 ),
             ),
             HookSubPage(
-                titleRes = R.string.feature_launcher,
-                specs = launcherSpecs(specs),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Launcher, key) },
-            ),
-            HookSubPage(
-                titleRes = R.string.feature_app_beautify,
+                titleRes = R.string.category_multitask_home,
                 specs = listOf(
-                    specByKey(specs, KEY_TOP_BAR_BLUR),
-                ),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.AppBeautify, key) },
-                subPages = listOf(
-                    HookSubPage(
-                        titleRes = R.string.feature_top_bar_blur,
-                        specs = topBarSpecs(specs),
-                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.TopBarBlur, key) },
-                    ),
-                ),
-            ),
-            HookSubPage(
-                titleRes = R.string.feature_app_font,
-                specs = listOf(specByKey(specs, KEY_APP_FONT)),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.AppFont, key) },
-            ),
-            HookSubPage(
-                titleRes = R.string.device_connect,
-                specs = deviceConnectSpecs(specs),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.DeviceConnect, key) },
-            ),
-            HookSubPage(
-                titleRes = R.string.section_security_center,
-                specs = securityCenterSpecs(specs),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.SecurityCenter, key) },
-            ),
-            HookSubPage(
-                titleRes = R.string.section_voice_assist,
-                specs = listOf(specByKey(specs, KEY_SR_ANIMATION_RADIUS)),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.VoiceAssist, key) },
-            ),
-            HookSubPage(
-                titleRes = R.string.section_passkey,
-                specs = passkeySpecs(specs),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Passkey, key) },
-            ),
-            HookSubPage(
-                titleRes = R.string.section_browser,
-                specs = browserSpecs(specs),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Browser, key) },
-            ),
-            HookSubPage(
-                titleRes = R.string.ime_title,
-                specs = listOf(
-                    specByKey(specs, KEY_VOICE_ASSIST_IME_GLOBAL_MATERIAL),
-                    specByKey(specs, KEY_VOICE_ASSIST_IME_MATERIAL_OPACITY),
-                    specByKey(specs, KEY_SOGOU_IME_GLASS),
-                    specByKey(specs, KEY_SOGOU_IME_BLUR_RADIUS),
-                    specByKey(specs, KEY_SOGOU_IME_CORNER_RADIUS),
-                    specByKey(specs, KEY_PHRASE_REORDER),
-                ),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Ime, key) },
-            ),
-            HookSubPage(
-                titleRes = R.string.section_experimental,
-                specs = listOf(
+                    specByKey(specs, HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
                     specByKey(specs, KEY_ASSISTANT),
-                    InstallerExperiment.entrySpec(),
+                    specByKey(specs, KEY_WINDOW_MANAGER),
                 ),
-                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Experimental, key) },
+                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.MultitaskHome, key) },
                 subPages = listOf(
                     HookSubPage(
                         titleRes = R.string.feature_assistant,
                         specs = assistantSpecs(specs),
                         onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Assistant, key) },
                     ),
-                    InstallerExperiment.searchPage(context, openInHost),
+                    HookSubPage(
+                        titleRes = R.string.section_split_window,
+                        specs = windowManagerSpecs(specs),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.WindowManager, key) },
+                    ),
+                ),
+            ),
+            HookSubPage(
+                titleRes = R.string.device_connect,
+                specs = listOf(
+                    specByKey(specs, KEY_CROSS_DEVICE),
+                    specByKey(specs, KEY_DEVICE_CENTER),
+                    specByKey(specs, KEY_MIRROR),
+                ),
+                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.DeviceConnect, key) },
+                subPages = listOf(
+                    HookSubPage(
+                        titleRes = R.string.section_connect_features,
+                        specs = crossDeviceSpecs(specs),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.CrossDevice, key) },
+                    ),
+                    HookSubPage(
+                        titleRes = R.string.section_device_center,
+                        specs = deviceCenterSpecs(specs),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.DeviceCenter, key) },
+                    ),
+                    HookSubPage(
+                        titleRes = R.string.mirror_page_title,
+                        specs = mirrorSpecs(specs),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Mirror, key) },
+                    ),
+                ),
+            ),
+            HookSubPage(
+                titleRes = R.string.category_app_enhancements,
+                specs = listOf(
+                    specByKey(specs, KEY_TOP_BAR_BLUR),
+                    specByKey(specs, KEY_APP_FONT),
+                    specByKey(specs, KEY_IME),
+                    specByKey(specs, KEY_VOICE_ASSIST),
+                    specByKey(specs, KEY_BROWSER),
+                    specByKey(specs, KEY_SECURITY_CENTER),
+                    specByKey(specs, KEY_PASSKEY),
+                    specByKey(specs, PackageInstallerFeature.ENTRY_KEY),
+                ),
+                onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.AppEnhancements, key) },
+                subPages = listOf(
+                    HookSubPage(
+                        titleRes = R.string.feature_top_bar_blur,
+                        specs = topBarSpecs(specs),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.TopBarBlur, key) },
+                    ),
+                    HookSubPage(
+                        titleRes = R.string.feature_app_font,
+                        specs = listOf(specByKey(specs, KEY_APP_FONT)),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.AppFont, key) },
+                    ),
+                    HookSubPage(
+                        titleRes = R.string.ime_title,
+                        specs = listOf(
+                            specByKey(specs, KEY_VOICE_ASSIST_IME_GLOBAL_MATERIAL),
+                            specByKey(specs, KEY_VOICE_ASSIST_IME_MATERIAL_OPACITY),
+                            specByKey(specs, KEY_SOGOU_IME_GLASS),
+                            specByKey(specs, KEY_SOGOU_IME_BLUR_RADIUS),
+                            specByKey(specs, KEY_SOGOU_IME_CORNER_RADIUS),
+                            specByKey(specs, KEY_PHRASE_REORDER),
+                        ),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Ime, key) },
+                    ),
+                    HookSubPage(
+                        titleRes = R.string.section_voice_assist,
+                        specs = voiceAssistSpecs(specs),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.VoiceAssist, key) },
+                    ),
+                    HookSubPage(
+                        titleRes = R.string.section_browser,
+                        specs = browserSpecs(specs),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Browser, key) },
+                    ),
+                    HookSubPage(
+                        titleRes = R.string.section_security_center,
+                        specs = securityCenterSpecs(specs),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.SecurityCenter, key) },
+                    ),
+                    HookSubPage(
+                        titleRes = R.string.section_passkey,
+                        specs = passkeySpecs(specs),
+                        onOpen = { key -> openAppSubPage(context, openInHost, AppSubPage.Passkey, key) },
+                    ),
+                    PackageInstallerFeature.searchPage(context, openInHost),
                 ),
             ),
         )
@@ -294,28 +317,20 @@ fun FeaturesPageView(
 
     fun openEntry(spec: OptionSpec, searchTarget: String? = null) {
         when (spec.key) {
-            KEY_SYSTEM_UI ->
-                openAppSubPage(context, openInHost, AppSubPage.SystemUi, searchTarget)
-            KEY_LAUNCHER ->
-                openAppSubPage(context, openInHost, AppSubPage.Launcher, searchTarget)
-            KEY_APP_FONT ->
-                openAppSubPage(context, openInHost, AppSubPage.AppFont, searchTarget)
-            KEY_APP_BEAUTIFY ->
-                openAppSubPage(context, openInHost, AppSubPage.AppBeautify, searchTarget)
-            KEY_SECURITY_CENTER ->
-                openAppSubPage(context, openInHost, AppSubPage.SecurityCenter, searchTarget)
+            KEY_STATUS_NOTIFICATIONS ->
+                openAppSubPage(context, openInHost, AppSubPage.StatusNotifications, searchTarget)
+            KEY_CONTROL_CENTER ->
+                openAppSubPage(context, openInHost, AppSubPage.ControlCenter, searchTarget)
+            KEY_VOLUME_SOUND ->
+                openAppSubPage(context, openInHost, AppSubPage.VolumeSound, searchTarget)
+            KEY_LOCK_DISPLAY ->
+                openAppSubPage(context, openInHost, AppSubPage.LockDisplay, searchTarget)
+            KEY_MULTITASK_HOME ->
+                openAppSubPage(context, openInHost, AppSubPage.MultitaskHome, searchTarget)
             KEY_DEVICE_CONNECT ->
                 openAppSubPage(context, openInHost, AppSubPage.DeviceConnect, searchTarget)
-            KEY_VOICE_ASSIST ->
-                openAppSubPage(context, openInHost, AppSubPage.VoiceAssist, searchTarget)
-            KEY_IME ->
-                openAppSubPage(context, openInHost, AppSubPage.Ime, searchTarget)
-            KEY_PASSKEY ->
-                openAppSubPage(context, openInHost, AppSubPage.Passkey, searchTarget)
-            KEY_BROWSER ->
-                openAppSubPage(context, openInHost, AppSubPage.Browser, searchTarget)
-            KEY_EXPERIMENTAL ->
-                openAppSubPage(context, openInHost, AppSubPage.Experimental, searchTarget)
+            KEY_APP_ENHANCEMENTS ->
+                openAppSubPage(context, openInHost, AppSubPage.AppEnhancements, searchTarget)
         }
     }
 
@@ -352,15 +367,19 @@ fun FeaturesPageView(
     )
 }
 
-const val KEY_SYSTEM_UI = "feature_system_ui"
-const val KEY_LAUNCHER = "feature_launcher"
-const val KEY_APP_BEAUTIFY = "feature_app_beautify"
+const val KEY_STATUS_NOTIFICATIONS = "feature_status_notifications"
+const val KEY_CONTROL_CENTER = "feature_control_center"
+const val KEY_VOLUME_SOUND = "feature_volume_sound"
+const val KEY_LOCK_DISPLAY = "feature_lock_display"
+const val KEY_MULTITASK_HOME = "feature_multitask_home"
+const val KEY_CROSS_DEVICE = "feature_cross_device"
+const val KEY_MIRROR = "feature_mirror"
+const val KEY_APP_ENHANCEMENTS = "feature_app_enhancements"
 const val KEY_APP_FONT = "feature_app_font"
 const val KEY_TOP_BAR_BLUR = "feature_top_bar_blur"
 const val KEY_IME = "feature_ime"
 const val KEY_WINDOW_MANAGER = "feature_window_manager"
 const val KEY_GLASS = "feature_glass"
-const val KEY_EXPERIMENTAL = "feature_experimental"
 const val KEY_VOLUME_BAR_LAYOUT = "feature_volume_bar_layout"
 const val KEY_DEVICE_CENTER = "feature_device_center"
 const val KEY_APP_VOLUME = "feature_app_volume"
@@ -373,10 +392,8 @@ const val KEY_SECURITY_CENTER = "feature_security_center"
 const val KEY_DEVICE_CONNECT = "feature_device_connect"
 const val KEY_PASSKEY = "feature_passkey"
 const val KEY_BROWSER = "feature_browser"
-const val KEY_NETWORK = "feature_network"
 const val KEY_AOD = "feature_aod"
 const val KEY_WALLPAPER = "feature_wallpaper"
-const val KEY_DARK_MODE = "feature_dark_mode"
 const val KEY_DARK_MODE_SCHEDULE = DarkModeScheduleKeys.IMMEDIATE
 const val KEY_FIVE_G = FiveGSwitchHook.KEY
 const val KEY_AOD_BATTERY = AodBatteryStyleHook.KEY
@@ -435,15 +452,8 @@ private fun locationSpecs(specs: List<OptionSpec>, location: String): List<Optio
     if (location == PercentLocation.SIDE_VOLUME) {
         keys += SIDE_INSIDE_KEY
         keys += SIDE_LONGPRESS_KEY
-        keys += AppVolumeKeys.ENTRY
-        keys += AppVolumeKeys.ENTRY_VISIBILITY
         keys += AppVolumeKeys.HIDE_RINGER
         keys += AppVolumeKeys.HIDE_DND
-        keys += AppVolumeKeys.HIDE_FLOAT
-        keys += AppVolumeKeys.AUTO_SHOW
-        keys += AppVolumeKeys.HEIGHT_AUTO
-        keys += AppVolumeKeys.HEIGHT_PERCENT
-        keys += AppVolumeKeys.HIDE_PANEL_BG
     }
     return keys.map { specByKey(specs, it) }
 }
@@ -490,45 +500,48 @@ fun topBarSpecs(specs: List<OptionSpec>): List<OptionSpec> =
         specByKey(specs, TopBarKeys.ADVANCED_FILE_EXPLORER),
     )
 
-/** 系统桌面二级页内的配置项，用于功能页搜索直达。 */
-private fun launcherSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
-    )
-
 /** 融合设备中心二级页内的配置项，用于功能页搜索直达。 */
 private fun deviceCenterSpecs(specs: List<OptionSpec>): List<OptionSpec> =
     listOf(
         specByKey(specs, KEY_DEVICE_CENTER_FAST_LOAD),
         specByKey(specs, KEY_DEVICE_CENTER_HIDE_MORE),
-        specByKey(specs, KEY_DEVICE_CENTER_LANDSCAPE_RIGHT),
         specByKey(specs, KEY_DEVICE_CENTER_SHRINK_HIT_AREA),
         specByKey(specs, KEY_DEVICE_CENTER_CARD_GLASS),
         specByKey(specs, ConnectKeys.SMART_HOME_CARD_ANIMATION),
+        specByKey(specs, KEY_DEVICE_CENTER_LANDSCAPE_RIGHT),
     )
 
-/** 「网络」二级页内的配置项，用于功能页搜索直达。 */
-private fun networkSpecs(specs: List<OptionSpec>): List<OptionSpec> =
+/** 「分屏与窗口」二级页内的配置项，用于功能页搜索直达。 */
+private fun windowManagerSpecs(specs: List<OptionSpec>): List<OptionSpec> =
     listOf(
-        specByKey(specs, KEY_FIVE_G),
-        specByKey(specs, BluetoothHighestSampleRateHook.KEY),
+        specByKey(specs, SplitScreenKeys.UNLOCK_DIRECTION),
+        specByKey(specs, SplitScreenKeys.MULTIPLE_SPLIT_CUSTOM),
+        specByKey(specs, SplitScreenKeys.MULTIPLE_SPLIT_MAX_STAGES),
+        specByKey(specs, SplitScreenKeys.MULTIPLE_SPLIT_FREE_RATIO),
+        specByKey(specs, SplitScreenKeys.SINGLE_SPLIT_FREE_RATIO),
+        specByKey(specs, SplitScreenKeys.SPLIT_FREE_RATIO_GLOBAL),
+        specByKey(specs, SplitScreenKeys.SPLIT_RATIO_MEMORY),
+        specByKey(specs, SplitScreenKeys.SPLIT_PEEK_TRANSITION),
+        specByKey(specs, SplitScreenKeys.CAPTION_BOTH_DIRECTIONS),
+        specByKey(specs, SplitScreenKeys.DISABLE_CORNER_FREEFORM),
+        specByKey(specs, SplitScreenKeys.FREEFORM_FREE_RATIO),
     )
 
-/** 「息屏」二级页内的配置项，用于功能页搜索直达。 */
-private fun aodSpecs(specs: List<OptionSpec>): List<OptionSpec> =
+/** 「息屏显示」二级页内的配置项，用于功能页搜索直达。 */
+internal fun aodSpecs(specs: List<OptionSpec>): List<OptionSpec> =
     listOf(
-        specByKey(specs, KEY_WALLPAPER_DIM_GLASS),
-        specByKey(specs, KEY_AOD_BATTERY),
         specByKey(specs, KEY_AOD_FULL),
+        specByKey(specs, KEY_AOD_BATTERY),
         specByKey(specs, KEY_AOD_BOTTOM_ICONS),
     )
 
-/** 「壁纸」二级页内的配置项，用于功能页搜索直达。 */
+/** 「壁纸压暗」二级页内的配置项，用于功能页搜索直达。 */
 internal fun wallpaperSpecs(specs: List<OptionSpec>): List<OptionSpec> =
     listOf(
         specByKey(specs, KEY_WALLPAPER_DIM),
         specByKey(specs, KEY_WALLPAPER_DIM_AMOUNT),
         specByKey(specs, KEY_WALLPAPER_DIM_LOCK_AMOUNT),
+        specByKey(specs, KEY_WALLPAPER_DIM_GLASS),
     )
 
 /** 多应用音量二级页内的配置项，用于功能页搜索直达。 */
@@ -541,6 +554,8 @@ private fun appVolumeSpecs(specs: List<OptionSpec>): List<OptionSpec> =
         specByKey(specs, AppVolumeKeys.HEIGHT_AUTO),
         specByKey(specs, AppVolumeKeys.HEIGHT_PERCENT),
         specByKey(specs, AppVolumeKeys.HIDE_PANEL_BG),
+        specByKey(specs, VolumeBarKeys.AUTO_BALANCE_PORTRAIT),
+        specByKey(specs, VolumeBarKeys.AUTO_BALANCE_LANDSCAPE),
     )
 
 /** 「音量条布局」二级页内的配置项，用于功能页搜索直达。 */
@@ -567,8 +582,6 @@ private fun volumeBarLayoutSpecs(specs: List<OptionSpec>): List<OptionSpec> =
         specByKey(specs, VolumeBarKeys.L2_POS),
         specByKey(specs, VolumeBarKeys.L2_POS_PORTRAIT),
         specByKey(specs, VolumeBarKeys.L2_POS_LANDSCAPE),
-        specByKey(specs, VolumeBarKeys.AUTO_BALANCE_PORTRAIT),
-        specByKey(specs, VolumeBarKeys.AUTO_BALANCE_LANDSCAPE),
     )
 
 /** 安全服务二级页内的配置项，用于功能页搜索直达。 */
@@ -579,20 +592,33 @@ private fun securityCenterSpecs(specs: List<OptionSpec>): List<OptionSpec> =
         specByKey(specs, KEY_TOOLBOX_SIDEBAR_GLASS),
     )
 
-/** 设备互联二级页内的配置项，用于功能页搜索直达。 */
-fun deviceConnectSpecs(specs: List<OptionSpec>): List<OptionSpec> =
+/** 「跨设备流转」二级页内的配置项，用于功能页搜索直达。 */
+fun crossDeviceSpecs(specs: List<OptionSpec>): List<OptionSpec> =
     listOf(
         specByKey(specs, ConnectKeys.CROSS_DEVICE_NOTIFICATION),
         specByKey(specs, ConnectKeys.PORTRAIT_STREAMING),
         specByKey(specs, ConnectKeys.MILINK_MULTI_CHANNEL),
         specByKey(specs, ConnectKeys.DISCOVERY_FREQUENCY),
         specByKey(specs, ConnectKeys.CLIPBOARD_SYNC_BOOST),
+    )
+
+/** 「妙享桌面」二级页内的配置项，用于功能页搜索直达。 */
+fun mirrorSpecs(specs: List<OptionSpec>): List<OptionSpec> =
+    listOf(
         specByKey(specs, MirrorKeys.FLOATING_WINDOW),
         specByKey(specs, MirrorKeys.FLOATING_RADIUS),
         specByKey(specs, MirrorKeys.HIDE_POLE),
         specByKey(specs, MirrorKeys.MINIMIZE_ON_SHADE),
         specByKey(specs, MirrorKeys.REFRESH_RATE),
         specByKey(specs, MirrorKeys.REFRESH_RATE_VALUE),
+    )
+
+/** 「超级小爱」二级页内的配置项，用于功能页搜索直达。 */
+private fun voiceAssistSpecs(specs: List<OptionSpec>): List<OptionSpec> =
+    listOf(
+        specByKey(specs, KEY_SR_ANIMATION_RADIUS),
+        specByKey(specs, KEY_LONG_PRESS_HOME_INTENT_BALL),
+        specByKey(specs, KEY_DOUBLE_CLICK_CHAT_FULL_EFFECT),
     )
 
 /** 密码二级页内的配置项，用于功能页搜索直达。 */
@@ -615,7 +641,12 @@ fun assistantSpecs(specs: List<OptionSpec>): List<OptionSpec> = listOf(
 )
 
 private fun assistantFeatureSpecs(): List<OptionSpec> = listOf(
-    OptionSpec(key = KEY_ASSISTANT, type = OptionType.ARROW, titleRes = R.string.feature_assistant),
+    OptionSpec(
+        key = KEY_ASSISTANT,
+        type = OptionType.ARROW,
+        titleRes = R.string.feature_assistant,
+        experimental = true,
+    ),
     OptionSpec(
         key = AssistantKeys.MASK_ALPHA_ZERO, type = OptionType.SWITCH,
         titleRes = R.string.assistant_mask_alpha_zero,
@@ -700,14 +731,44 @@ internal fun featureSpecs(): List<OptionSpec> {
     )
     val specs = mutableListOf(
         OptionSpec(
-            key = KEY_SYSTEM_UI,
+            key = KEY_STATUS_NOTIFICATIONS,
             type = OptionType.ARROW,
-            titleRes = R.string.feature_system_ui,
+            titleRes = R.string.category_status_notifications,
         ),
         OptionSpec(
-            key = KEY_LAUNCHER,
+            key = KEY_CONTROL_CENTER,
             type = OptionType.ARROW,
-            titleRes = R.string.feature_launcher,
+            titleRes = R.string.feature_control_center,
+        ),
+        OptionSpec(
+            key = KEY_VOLUME_SOUND,
+            type = OptionType.ARROW,
+            titleRes = R.string.category_volume_sound,
+        ),
+        OptionSpec(
+            key = KEY_LOCK_DISPLAY,
+            type = OptionType.ARROW,
+            titleRes = R.string.category_lock_display,
+        ),
+        OptionSpec(
+            key = KEY_MULTITASK_HOME,
+            type = OptionType.ARROW,
+            titleRes = R.string.category_multitask_home,
+        ),
+        OptionSpec(
+            key = KEY_APP_ENHANCEMENTS,
+            type = OptionType.ARROW,
+            titleRes = R.string.category_app_enhancements,
+        ),
+        OptionSpec(
+            key = KEY_CROSS_DEVICE,
+            type = OptionType.ARROW,
+            titleRes = R.string.section_connect_features,
+        ),
+        OptionSpec(
+            key = KEY_MIRROR,
+            type = OptionType.ARROW,
+            titleRes = R.string.mirror_page_title,
         ),
         OptionSpec(
             key = HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE,
@@ -717,11 +778,6 @@ internal fun featureSpecs(): List<OptionSpec> {
             defaultBoolean = false,
             targetPackages = listOf(HomeKeys.TARGET_PACKAGE),
             showStatus = true,
-        ),
-        OptionSpec(
-            key = KEY_APP_BEAUTIFY,
-            type = OptionType.ARROW,
-            titleRes = R.string.feature_app_beautify,
         ),
         OptionSpec(
             key = KEY_APP_FONT,
@@ -741,17 +797,12 @@ internal fun featureSpecs(): List<OptionSpec> {
         OptionSpec(
             key = KEY_WINDOW_MANAGER,
             type = OptionType.ARROW,
-            titleRes = R.string.feature_window_manager,
+            titleRes = R.string.section_split_window,
         ),
         OptionSpec(
             key = KEY_GLASS,
             type = OptionType.ARROW,
             titleRes = R.string.feature_glass,
-        ),
-        OptionSpec(
-            key = KEY_EXPERIMENTAL,
-            type = OptionType.ARROW,
-            titleRes = R.string.section_experimental,
         ),
         OptionSpec(
             key = KEY_VOLUME_BAR_LAYOUT,
@@ -929,19 +980,14 @@ internal fun featureSpecs(): List<OptionSpec> {
             showStatus = true,
         ),
         OptionSpec(
-            key = KEY_NETWORK,
-            type = OptionType.ARROW,
-            titleRes = R.string.network_section,
-        ),
-        OptionSpec(
             key = KEY_AOD,
             type = OptionType.ARROW,
-            titleRes = R.string.aod_section,
+            titleRes = R.string.aod_page_title,
         ),
         OptionSpec(
             key = KEY_WALLPAPER,
             type = OptionType.ARROW,
-            titleRes = R.string.section_wallpaper,
+            titleRes = R.string.wallpaper_dim_title,
         ),
         OptionSpec(
             key = KEY_WALLPAPER_DIM,
@@ -987,11 +1033,6 @@ internal fun featureSpecs(): List<OptionSpec> {
             targetPackages = systemUi,
             dependsOn = KEY_WALLPAPER_DIM,
             showStatus = true,
-        ),
-        OptionSpec(
-            key = KEY_DARK_MODE,
-            type = OptionType.ARROW,
-            titleRes = R.string.section_dark_mode,
         ),
         OptionSpec(
             key = KEY_DARK_MODE_SCHEDULE,
@@ -1592,7 +1633,7 @@ internal fun featureSpecs(): List<OptionSpec> {
     specs += notificationFeatureSpecs()
     specs += statusBarFeatureSpecs()
     specs += capsuleFeatureSpecs()
-    specs += InstallerExperiment.registrySpecs()
+    specs += PackageInstallerFeature.registrySpecs()
     return specs
 }
 

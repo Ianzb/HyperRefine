@@ -25,7 +25,7 @@ internal fun statusBarFeatureSpecs(): List<OptionSpec> {
         dependsOnValues = setOf(Keys.DUAL_AUTO, Keys.DUAL_ALWAYS),
     )
     return listOf(
-        OptionSpec(key = KEY_STATUS_BAR, type = OptionType.ARROW, titleRes = R.string.sb_title),
+        OptionSpec(key = KEY_STATUS_BAR, type = OptionType.ARROW, titleRes = R.string.sb_icon_title),
         toggle(Keys.WIFI_ACTIVITY, R.string.sb_wifi_hide_activity),
         toggle(Keys.HIDE_TYPE, R.string.sb_mobile_hide_type),
         OptionSpec(key = Keys.DUAL_MODE, type = OptionType.DROPDOWN, titleRes = R.string.sb_dual_rows,

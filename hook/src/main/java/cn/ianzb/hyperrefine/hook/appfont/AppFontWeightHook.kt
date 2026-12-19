@@ -19,22 +19,23 @@ class AppFontWeightHook(private val weight: Int) : BaseHook() {
     override fun init() {
         val delta = weight - AppFontKeys.DEFAULT_WEIGHT
         if (delta == 0) return
-        val baseToDerived = Collections.synchronizedMap(WeakHashMap<Typeface, Typeface>())
-        val derivedTypefaces = Collections.synchronizedMap(WeakHashMap<Typeface, Boolean>())
+        val lock = Any()
+        val baseToDerived = WeakHashMap<Typeface, Typeface>()
+        val derivedTypefaces = Collections.newSetFromMap(WeakHashMap<Typeface, Boolean>())
 
-        fun mapTypeface(base: Typeface): Typeface {
-            if (derivedTypefaces.containsKey(base)) return base
-            baseToDerived[base]?.let { return it }
+        fun mapTypeface(base: Typeface): Typeface = synchronized(lock) {
+            if (base in derivedTypefaces) return@synchronized base
+            baseToDerived[base]?.let { return@synchronized it }
             val originalWeight = runCatching { base.weight }.getOrDefault(AppFontKeys.DEFAULT_WEIGHT)
             val targetWeight = (originalWeight + delta).coerceIn(1, 1000)
-            if (targetWeight == originalWeight) return base
+            if (targetWeight == originalWeight) return@synchronized base
             val derived = runCatching {
                 Typeface.create(base, targetWeight, base.isItalic)
-            }.getOrNull() ?: return base
-            if (derived === base) return base
+            }.getOrNull() ?: return@synchronized base
+            if (derived === base) return@synchronized base
             baseToDerived[base] = derived
-            derivedTypefaces[derived] = true
-            return derived
+            derivedTypefaces.add(derived)
+            derived
         }
 
         val setTypeface = Paint::class.java.getDeclaredMethod("setTypeface", Typeface::class.java)

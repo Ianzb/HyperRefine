@@ -1,4 +1,4 @@
-package cn.ianzb.hyperrefine.experimental.packageinstaller
+package cn.ianzb.hyperrefine.ui.screen.features.packageinstaller
 
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerKeys

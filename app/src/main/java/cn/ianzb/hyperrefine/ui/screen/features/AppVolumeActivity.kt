@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
+import cn.ianzb.hyperrefine.hook.systemui.VolumeBarKeys
 import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
 import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
@@ -51,6 +52,13 @@ internal fun AppVolumeContent(isBlurEnabled: Boolean, contentPadding: PaddingVal
             featureSpec(AppVolumeKeys.HIDE_PANEL_BG),
         ),
     )
+    val autoBalanceSection = HookSection(
+        titleRes = R.string.volume_bar_auto_balance_section,
+        specs = listOf(
+            featureSpec(VolumeBarKeys.AUTO_BALANCE_PORTRAIT),
+            featureSpec(VolumeBarKeys.AUTO_BALANCE_LANDSCAPE),
+        ),
+    )
     val listState = rememberLazyListState()
     SearchLandingLazyColumn(
         scrollBehavior = scrollBehavior,
@@ -73,6 +81,11 @@ internal fun AppVolumeContent(isBlurEnabled: Boolean, contentPadding: PaddingVal
         searchSectionItem(appVolumeSection) {
             HookSectionCard(appVolumeSection) {
                 appVolumeSection.specs.forEach { HookOptionView(it) }
+            }
+        }
+        searchSectionItem(autoBalanceSection) {
+            HookSectionCard(autoBalanceSection) {
+                autoBalanceSection.specs.forEach { HookOptionView(it) }
             }
         }
     }

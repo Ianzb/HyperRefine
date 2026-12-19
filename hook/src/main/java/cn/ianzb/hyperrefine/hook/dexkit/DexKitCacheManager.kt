@@ -42,6 +42,8 @@ object DexKitCacheManager {
     @Volatile private var tag: String = TAG
     @Volatile private var target: PackageTarget? = null
     @Volatile private var bridge: RecyclableBridge? = null
+    @Volatile private var bridgeFactory: (() -> RecyclableBridge)? = null
+    @Volatile private var nativeLoaded = false
     @Volatile private var cache: JsonFileCache? = null
     @Volatile private var cacheInitialized = false
 
@@ -54,7 +56,6 @@ object DexKitCacheManager {
                 ?: throw IllegalStateException("DexKit requires ApplicationInfo: ${target.packageName}")
 
             if (!cacheInitialized) {
-                System.loadLibrary("dexkit")
                 val jsonCache = createJsonFileCache(appInfo, target)
                 try {
                     DexKitCacheBridge.init(jsonCache)
@@ -65,7 +66,13 @@ object DexKitCacheManager {
                 cacheInitialized = true
             }
 
-            bridge = createRecyclableBridge(appInfo, target.classLoader)
+            bridgeFactory = {
+                if (!nativeLoaded) {
+                    System.loadLibrary("dexkit")
+                    nativeLoaded = true
+                }
+                createRecyclableBridge(appInfo, target.classLoader)
+            }
             Log.d(TAG, "$tag: DexKit initialized for ${target.packageName}")
         }
     }
@@ -91,10 +98,19 @@ object DexKitCacheManager {
     }
 
     private fun <Result : Any> query(finder: (DexKitBridge) -> Result): Result {
-        val currentBridge = bridge ?: error("DexKit not initialized")
+        val currentBridge = ensureBridge()
         lateinit var result: Result
         currentBridge.withBridge { result = finder(it) }
         return result
+    }
+
+    private fun ensureBridge(): RecyclableBridge {
+        bridge?.let { return it }
+        synchronized(lock) {
+            bridge?.let { return it }
+            val factory = bridgeFactory ?: error("DexKit not initialized")
+            return factory().also { bridge = it }
+        }
     }
 
     internal fun resolveMember(
@@ -151,6 +167,7 @@ object DexKitCacheManager {
             cache?.flush()
             bridge?.close()
             bridge = null
+            bridgeFactory = null
             target = null
             Log.d(TAG, "$tag: DexKit bridge closed")
         }

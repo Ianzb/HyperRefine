@@ -82,13 +82,13 @@
 | 路径 | 职责 | 关键文件 |
 |---|---|---|
 | `prefs/` | 配置声明、持久化、迁移、导入导出 | `OptionSpec.kt`、`OptionType.kt`、`OptionRegistry.kt`、`ConfigState.kt`、`PrefsStore.kt`、`PrefsMigrations.kt`、`ConfigBackup.kt` |
-| `ui/screen/features/` | 各功能域页面与二级页 | `FeaturesPage.kt`（顶层功能注册）、`SystemUiActivity.kt`、`WindowManagerActivity.kt`、`ImeActivity.kt`、`IconSettingsActivity.kt` 等 |
+| `ui/screen/features/` | 各功能域页面与二级页 | `FeaturesPage.kt`（顶层功能注册）、`CategoryPages.kt`、`packageinstaller/PackageInstallerActivity.kt` 等 |
 | `ui/component/pref/` | 通用配置组件与 `HookOptionsPage` | `HookOptionsPage.kt`、`HookTextCard.kt` 等 |
 | `ui/screen/subpage/` | 二级页基类与脚手架 | `BaseSubPageActivity.kt`、`SubPageScaffold` |
 | `ui/screen/{home,settings,about,scope,safemode}/` | 主页、设置、关于、作用域、安全模式 | 按页面定位 |
 | `ui/theme/`、`ui/icons/`、`ui/util/` | 主题、图标、模糊等 UI 工具 | 只在改视觉基础设施时读 |
 | `xposed/` | 模块服务、Hook 状态、Root、重启、安全模式读取 | `XposedServiceManager.kt`、`HookStatus*.kt`、`AppRestarter.kt`、`RootHelper.kt` |
-| `util/`、`experimental/` | 通用工具、实验性功能 | 按引用定位 |
+| `util/` | 通用工具 | 按引用定位 |
 
 `FeaturesPage.kt` 是顶层功能清单的单一入口：`featureSpecs()` 声明 `OptionSpec`，页面再把 spec 交给 `HookOptionsPage` 渲染。**新增普通开关优先改这里，不要新建一套平行注册表。**
 

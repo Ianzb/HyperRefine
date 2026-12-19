@@ -534,6 +534,91 @@ class InstallerNetworkRulesTest {
         assertThrows(InstallerMatchException::class.java) { InstallerNetworkRules(graph).resolve("avl_upload") }
     }
 
+    @Test fun splitCloudV2ResolvesProducerFreshnessAndForceSyncSibling() {
+        val point = InstallerNetworkRules(splitCloudV2Graph()).resolve("cloud_v2")
+        assertEquals("sample.CloudSync", point.method.owner)
+        assertEquals("refresh", point.method.name)
+        assertEquals(listOf("force"), point.companions.map { it.name })
+    }
+
+    @Test fun splitCloudV2WithoutForceSiblingStillResolvesProducerOnly() {
+        val graph = splitCloudV2Graph()
+        graph.methods.entries.removeAll { it.value.name == "force" }
+        val point = InstallerNetworkRules(graph).resolve("cloud_v2")
+        assertEquals("refresh", point.method.name)
+        assertTrue(point.companions.isEmpty())
+    }
+
+    @Test fun splitCloudV2RejectsUnverifiedBuilderFreshnessAndAmbiguousForce() {
+        val missingBuilderField = splitCloudV2Graph()
+        missingBuilderField.replaceNamed("request") { it.copy(strings = it.strings - "firstboot_time") }
+        assertThrows(InstallerMatchException::class.java) { InstallerNetworkRules(missingBuilderField).resolve("cloud_v2") }
+
+        val missingPutLong = splitCloudV2Graph()
+        missingPutLong.replaceNamed("refresh") { it.copy(invokes = it.invokes - PUT_LONG) }
+        assertThrows(InstallerMatchException::class.java) { InstallerNetworkRules(missingPutLong).resolve("cloud_v2") }
+
+        val missingFreshness = splitCloudV2Graph()
+        missingFreshness.methods.entries.removeAll { it.value.name == "freshness" }
+        assertThrows(InstallerMatchException::class.java) { InstallerNetworkRules(missingFreshness).resolve("cloud_v2") }
+
+        val ambiguousForce = splitCloudV2Graph()
+        val original = ambiguousForce.methods.values.single { it.name == "force" }
+        ambiguousForce.add(original.copy(name = "forceAgain",
+            descriptor = descriptor(original.owner, "forceAgain", original.returnType, original.parameterTypes)))
+        val failure = assertThrows(InstallerMatchException::class.java) { InstallerNetworkRules(ambiguousForce).resolve("cloud_v2") }
+        assertTrue(failure.message.orEmpty().contains("cloud_v2_force"))
+    }
+
+    @Test fun instanceCloudV3ResolvesThroughSameOwnerRunnableHelper() {
+        val graph = instanceCloudV3Graph()
+        val point = InstallerNetworkRules(graph).resolve("cloud_v3")
+        assertEquals("sample.CloudImpl", point.method.owner)
+        assertEquals("syncNow", point.method.name)
+        assertEquals("sample.UnitValue", point.singletonField?.type)
+        graph.replaceNamed("dispatch") { it.copy(invokes = emptyList()) }
+        assertThrows(InstallerMatchException::class.java) { InstallerNetworkRules(graph).resolve("cloud_v3") }
+    }
+
+    @Test fun cloudV3HelperMustBelongToProducerOwner() {
+        val graph = instanceCloudV3Graph()
+        val foreign = method("sample.Other", "dispatch", "void", listOf("java.lang.Runnable"), calls = listOf(RUNNABLE_RUN))
+        graph.add(foreign)
+        val api = graph.methods.values.single { it.name == "apiCloudV3" }
+        graph.replaceNamed("syncNow") { it.copy(invokes = listOf(api.descriptor, foreign.descriptor)) }
+        assertThrows(InstallerMatchException::class.java) { InstallerNetworkRules(graph).resolve("cloud_v3") }
+    }
+
+    private fun splitCloudV2Graph(): Graph = fixture().apply {
+        methods.entries.removeAll { it.value.owner == "sample.CloudV2" }
+        val api = methods.values.single { it.name == "apiCloudV2" }
+        val owner = "sample.CloudSync"
+        val builder = method(owner, "request", "java.util.HashMap",
+            strings = setOf("firstboot_time", "source_auth_reset_v"), calls = listOf(MAP_PUT))
+        val producer = method(owner, "refresh", "void", strings = setOf("cloudConfig", "last_sync_time"),
+            calls = listOf(builder.descriptor, api.descriptor, PUT_LONG))
+        val guard = method(owner, "freshness", "void", static = true,
+            strings = setOf("cloudConfig", "last_sync_time", "skip sync cloud config"),
+            calls = listOf(GET_LONG, producer.descriptor))
+        val force = method(owner, "force", "void", strings = setOf("CloudConfig"),
+            calls = listOf(builder.descriptor, api.descriptor))
+        listOf(builder, producer, guard, force).forEach(::add)
+    }
+
+    private fun instanceCloudV3Graph(): Graph = fixture().apply {
+        methods.entries.removeAll { it.value.owner == "sample.CloudV3" }
+        val api = methods.values.single { it.name == "apiCloudV3" }
+        val unit = fields.values.single { it.name == "INSTANCE" }
+        val helper = method("sample.CloudImpl", "dispatch", "void", listOf("sample.Result", "java.lang.Runnable"),
+            calls = listOf(RUNNABLE_RUN))
+        val suspend = method("sample.CloudImpl", "syncNow", "java.lang.Object",
+            listOf("java.lang.Runnable", "sample.Continuation"),
+            strings = setOf("BlockApkListManager", "V3 config sync failed", "http.agent"),
+            calls = listOf(api.descriptor, helper.descriptor), reads = listOf(unit.descriptor),
+            opcodes = listOf(0x62, 0x11))
+        add(helper); add(suspend)
+    }
+
     private fun fixture(installType: String = "java.lang.Integer", shorterRequest: Boolean = false): Graph = Graph().apply {
         val args = listOf("java.lang.String", "java.lang.String", "java.lang.String", installType, "java.lang.String") +
             if (shorterRequest) emptyList() else listOf("java.lang.String")
@@ -625,6 +710,9 @@ class InstallerNetworkRulesTest {
 
     companion object {
         private const val MAP_PUT = "Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+        private const val GET_LONG = "Landroid/content/SharedPreferences;->getLong(Ljava/lang/String;J)J"
+        private const val PUT_LONG = "Landroid/content/SharedPreferences\$Editor;->putLong(Ljava/lang/String;J)Landroid/content/SharedPreferences\$Editor;"
+        private const val RUNNABLE_RUN = "Ljava/lang/Runnable;->run()V"
         private fun method(owner: String, name: String, result: String, parameters: List<String> = emptyList(), static: Boolean = false, strings: Set<String> = emptySet(), annotations: Set<String> = emptySet(), calls: List<String> = emptyList(), reads: List<String> = emptyList(), writes: List<String> = emptyList(), opcodes: List<Int> = emptyList()) = InstallerMethod(descriptor(owner, name, result, parameters), owner, name, result, parameters, static, strings, annotations, calls, reads, writes, opcodes)
         private fun field(owner: String, name: String, type: String, static: Boolean = false) = InstallerField(dexType(owner) + "->$name:" + dexType(type), owner, name, type, static)
         private fun descriptor(owner: String, name: String, result: String, parameters: List<String>) = dexType(owner) + "->$name(" + parameters.joinToString("") { dexType(it) } + ")" + dexType(result)

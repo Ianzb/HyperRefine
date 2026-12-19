@@ -1,4 +1,4 @@
-package cn.ianzb.hyperrefine.experimental.packageinstaller
+package cn.ianzb.hyperrefine.ui.screen.features.packageinstaller
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,19 +13,19 @@ import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerKeys
 import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
 import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
+import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
-import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
+import cn.ianzb.hyperrefine.ui.screen.features.featureSpec
 import cn.ianzb.hyperrefine.ui.screen.subpage.BaseSubPageActivity
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
 class PackageInstallerActivity : BaseSubPageActivity() {
 
-    override val titleRes: Int = R.string.section_packageinstaller
+    override val titleRes: Int = R.string.package_installer_title
 
     override val topBarActions: @Composable () -> Unit = PackageInstallerActions
 
@@ -40,7 +40,29 @@ internal val PackageInstallerActions: @Composable () -> Unit = { QuickActionsAct
 @Composable
 internal fun PackageInstallerContent(contentPadding: PaddingValues) {
     val scrollBehavior = LocalSubPageScrollBehavior.current
-    val section = HookSection(specs = packageInstallerSpecs())
+    val sections = listOf(
+        HookSection(
+            titleRes = R.string.installer_section_prompts,
+            specs = listOf(
+                featureSpec(PackageInstallerKeys.DISABLE_ADS),
+                featureSpec(PackageInstallerKeys.DISABLE_GUARD),
+            ),
+        ),
+        HookSection(
+            titleRes = R.string.installer_section_checks,
+            specs = listOf(
+                featureSpec(PackageInstallerKeys.DISABLE_RISK),
+                featureSpec(PackageInstallerKeys.DISABLE_FREQUENT_CHECK),
+            ),
+        ),
+        HookSection(
+            titleRes = R.string.installer_section_network,
+            specs = listOf(
+                featureSpec(PackageInstallerKeys.BLOCK_CLOUD),
+                featureSpec(PackageInstallerKeys.BLOCK_UPLOAD),
+            ),
+        ),
+    )
     val listState = rememberLazyListState()
     SearchLandingLazyColumn(
         scrollBehavior = scrollBehavior,
@@ -60,26 +82,21 @@ internal fun PackageInstallerContent(contentPadding: PaddingValues) {
             ),
         contentPadding = contentPadding,
     ) {
-        item {
-            // 声明卡片沿用安全模式页样式：灰色脚注正文，不使用组件标题样式。
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp)
-            ) {
-                MiuixText(
-                    text = stringResource(R.string.installer_experiment_notice),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.footnote2,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                )
+        sections.forEach { section ->
+            searchSectionItem(section) {
+                HookSectionCard(section) {
+                    section.specs.forEach { HookOptionView(it) }
+                }
             }
         }
-        searchSectionItem(section) {
-            HookSectionCard(section) {
-                section.specs.forEach { HookOptionView(it) }
-            }
+        item(key = "installer_status") { InstallerDiagnosticCard() }
+        item(key = "installer_footer_hint") {
+            MiuixText(
+                text = stringResource(R.string.installer_footer_hint),
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = MiuixTheme.textStyles.footnote2,
+                modifier = Modifier.padding(horizontal = 28.dp).padding(bottom = 16.dp),
+            )
         }
-        item { InstallerDiagnosticCard() }
     }
 }

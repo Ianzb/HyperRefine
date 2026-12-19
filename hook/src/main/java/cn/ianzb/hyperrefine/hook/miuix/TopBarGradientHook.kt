@@ -156,12 +156,15 @@ open class TopBarGradientHook : BaseHook() {
      * - **旧版 MIUIX**：`void (Canvas)`，`Canvas.drawPath` + `ActionBarContainer.getCollapsedHeight`；
      * - **新版 MIUIX**（计算器 / 指南针等自带）：遮罩改由 `Paint` + `Path` 绘制，同样是
      *   `void (Canvas)`，但 `Canvas.drawPath` 搭配 `Path.addRect` / `Paint.setAlpha`，不再调用
-     *   `getCollapsedHeight`。
+     *   `getCollapsedHeight`；
+     * - **计算器 17 原生 MIUIX**：改为 `LinearGradient` + `Canvas.drawRect` + `Paint.setAlpha`。
      */
     protected open fun isMaskPainter(method: org.luckypray.dexkit.result.MethodData): Boolean =
         method.returnTypeName == "void" &&
             method.paramTypeNames == listOf(CANVAS) &&
-            method.invokes.any { it.className == CANVAS && it.name == "drawPath" } &&
+            method.invokes.any {
+                it.className == CANVAS && (it.name == "drawPath" || it.name == "drawRect")
+            } &&
             (
                 method.invokes.any { it.className == BAR && it.name == "getCollapsedHeight" } ||
                     method.invokes.any {

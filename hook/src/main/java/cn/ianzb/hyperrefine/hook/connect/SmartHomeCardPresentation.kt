@@ -42,14 +42,19 @@ internal class SmartHomeCardPresentation(private val loader: ClassLoader?) {
                 (param.args.getOrNull(0) as? View)?.let { backdrops[it] = true }
             }
         }
-        val helper = Reflect.findClassIfExists("_m_j.sia", loader) ?: return
+        val helper = Reflect.findClassIfExists("_m_j.n76", loader)
+            ?: Reflect.findClassIfExists("_m_j.sia", loader)
+            ?: return
         val animState = Reflect.findClassIfExists("miuix.animation.controller.AnimState", loader) ?: return
         val property = Reflect.findClassIfExists("miuix.animation.property.ViewProperty", loader) ?: return
         val alpha = Reflect.getStaticObjectField(property, "ALPHA") ?: return
         runCatching {
             val add = animState.getMethod("add", property, Int::class.javaPrimitiveType, LongArray::class.java)
             val addFloat = animState.getMethod("add", property, Float::class.javaPrimitiveType, LongArray::class.java)
-            val show = helper.getDeclaredMethod("OooO00o", View::class.java)
+            val show = helper.declaredMethods.firstOrNull {
+                it.name == "OooO00o" && it.returnType == Void.TYPE && it.parameterCount == 1 &&
+                    it.parameterTypes[0] == View::class.java
+            } ?: return@runCatching
             HookHelper.deoptimize(show)
             HookHelper.intercept(add) { chain ->
                 val start = openingAlpha.get()

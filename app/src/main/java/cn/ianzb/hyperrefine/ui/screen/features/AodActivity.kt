@@ -21,7 +21,7 @@ import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
  */
 class AodActivity : BaseSubPageActivity() {
 
-    override val titleRes: Int = R.string.aod_section
+    override val titleRes: Int = R.string.aod_page_title
 
     override val topBarActions: @Composable () -> Unit = AodActions
 
@@ -37,13 +37,8 @@ internal val AodActions: @Composable () -> Unit = { QuickActionsAction(listOf("c
 internal fun AodContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
     val scrollBehavior = LocalSubPageScrollBehavior.current
     val aodSection = HookSection(
-        titleRes = R.string.aod_section,
-        specs = listOf(
-            featureSpec(KEY_WALLPAPER_DIM_GLASS),
-            featureSpec(KEY_AOD_FULL),
-            featureSpec(KEY_AOD_BATTERY),
-            featureSpec(KEY_AOD_BOTTOM_ICONS),
-        ),
+        titleRes = R.string.aod_page_title,
+        specs = aodSpecs(featureSpecs()),
     )
     val listState = rememberLazyListState()
     SearchLandingLazyColumn(

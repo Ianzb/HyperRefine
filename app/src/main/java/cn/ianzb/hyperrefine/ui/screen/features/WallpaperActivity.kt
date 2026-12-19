@@ -21,7 +21,7 @@ import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
  */
 class WallpaperActivity : BaseSubPageActivity() {
 
-    override val titleRes: Int = R.string.section_wallpaper
+    override val titleRes: Int = R.string.wallpaper_dim_title
 
     override val topBarActions: @Composable () -> Unit = WallpaperActions
 
@@ -37,7 +37,7 @@ internal val WallpaperActions: @Composable () -> Unit = { QuickActionsAction(lis
 internal fun WallpaperContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
     val scrollBehavior = LocalSubPageScrollBehavior.current
     val wallpaperSection = HookSection(
-        titleRes = R.string.section_wallpaper,
+        titleRes = R.string.wallpaper_dim_title,
         specs = wallpaperSpecs(featureSpecs()),
     )
     val listState = rememberLazyListState()

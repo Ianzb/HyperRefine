@@ -23,6 +23,9 @@ class CcBrightnessPercentHook : BaseHook() {
 
     override val key: String = KEY
 
+    private val topTextCache = java.util.WeakHashMap<Any, TextView>()
+    private val toggleCache = java.util.WeakHashMap<Any, View>()
+
     override fun init() {
         val systemCl = target.classLoader ?: return
         PluginLoader.register(key, systemCl) { pluginCl ->
@@ -105,11 +108,20 @@ class CcBrightnessPercentHook : BaseHook() {
     }
 
     private fun secondaryTopText(delegate: Any): TextView? {
+        topTextCache[delegate]?.let { return it }
         val binding = runCatching { Reflect.callMethod(delegate, "getSliderBinding") }.getOrNull()
-        (binding?.let { runCatching { Reflect.getObjectField(it, "topText") }.getOrNull() } as? TextView)
-            ?.let { return it }
-        return (runCatching { Reflect.callMethod(delegate, "getVToggleSliderInner") }.getOrNull() as? View)
+        val direct = binding?.let { runCatching { Reflect.getObjectField(it, "topText") }.getOrNull() } as? TextView
+        val text = direct ?: (runCatching { Reflect.callMethod(delegate, "getVToggleSliderInner") }.getOrNull() as? View)
             ?.let { PercentText.findViewByName(it, "top_text") }
+        if (text != null) topTextCache[delegate] = text
+        return text
+    }
+
+    private fun secondaryToggle(delegate: Any): View? {
+        toggleCache[delegate]?.let { return it }
+        val toggle = runCatching { Reflect.callMethod(delegate, "getVToggleSlider") }.getOrNull() as? View
+        if (toggle != null) toggleCache[delegate] = toggle
+        return toggle
     }
 
     /**
@@ -120,8 +132,7 @@ class CcBrightnessPercentHook : BaseHook() {
      */
     private fun recenterTopText(delegate: Any) {
         runCatching {
-            val toggle = runCatching { Reflect.callMethod(delegate, "getVToggleSlider") }.getOrNull() as? View
-                ?: return@runCatching
+            val toggle = secondaryToggle(delegate) ?: return@runCatching
             val topText = secondaryTopText(delegate) ?: return@runCatching
             val width = toggle.width
             if (width <= 0) return@runCatching

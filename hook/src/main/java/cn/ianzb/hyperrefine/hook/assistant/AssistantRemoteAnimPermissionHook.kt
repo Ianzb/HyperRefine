@@ -57,9 +57,14 @@ class AssistantRemoteAnimPermissionHook : BaseHook() {
             return
         }
         methods.forEach { method ->
+            val uidIndex = uidArgIndex(method)
+            if (uidIndex < 0) {
+                HookHelper.log("$tag: skip unknown signature $className.$methodName${method.parameterTypes.joinToString("")}")
+                return@forEach
+            }
             runCatching {
                 HookHelper.hookBefore(method) { param ->
-                    val uid = param.args.getOrNull(2) as? Int ?: return@hookBefore
+                    val uid = param.args.getOrNull(uidIndex) as? Int ?: return@hookBefore
                     if (!isTargetUid(uid)) return@hookBefore
                     val permission = param.args.getOrNull(0) as? String ?: return@hookBefore
                     if (permission != PERMISSION) return@hookBefore
@@ -71,6 +76,35 @@ class AssistantRemoteAnimPermissionHook : BaseHook() {
             }.onFailure { HookHelper.log("$tag: hook $className.$methodName failed", it) }
         }
         HookHelper.log("$tag: $className.$methodName hooked (${methods.size})")
+    }
+
+    private fun uidArgIndex(method: java.lang.reflect.Method): Int {
+        val types = method.parameterTypes
+        return when {
+            method.name == "checkPermission" &&
+                types.contentEquals(arrayOf(String::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)) -> 2
+            method.name == "checkComponentPermission" &&
+                types.contentEquals(
+                    arrayOf(
+                        String::class.java,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                        Boolean::class.javaPrimitiveType,
+                    ),
+                ) -> 2
+            method.name == "checkComponentPermission" &&
+                types.contentEquals(
+                    arrayOf(
+                        String::class.java,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                        Boolean::class.javaPrimitiveType,
+                    ),
+                ) -> 1
+            else -> -1
+        }
     }
 
     /** 负一屏 appId（多用户 uid % 100000）；解析成功前按固定值兜底并低频重试。 */

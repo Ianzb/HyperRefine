@@ -60,6 +60,18 @@ internal object UnsafeField {
         return runCatching { putBoolean?.invoke(u, receiver, offset, value); true }.getOrDefault(false)
     }
 
+    fun setInt(field: Field, target: Any?, value: Int): Boolean {
+        if (!isStaticFinal(field)) {
+            if (runCatching { field.isAccessible = true; field.setInt(target, value); true }.getOrDefault(false)) {
+                return true
+            }
+        }
+        val u = unsafe ?: return false
+        val offset = fieldOffset(field) ?: return false
+        val receiver = if ((field.modifiers and Modifier.STATIC) != 0) field.declaringClass else target
+        return runCatching { putInt?.invoke(u, receiver, offset, value); true }.getOrDefault(false)
+    }
+
     fun setObject(field: Field, target: Any?, value: Any?): Boolean {
         if (!isStaticFinal(field)) {
             if (runCatching { field.isAccessible = true; field.set(target, value); true }.getOrDefault(false)) {
@@ -84,14 +96,19 @@ internal object UnsafeField {
         val u = unsafe ?: return null
         val offsetOf = objectFieldOffset ?: return null
 
-        runCatching {
+        try {
             val f = Field::class.java.getDeclaredField("offset")
-            runCatching { f.isAccessible = true; f.getInt(f) }
-            return (offsetOf.invoke(u, f) as Long)
+            try {
+                f.isAccessible = true
+                f.getInt(f)
+            } catch (_: Throwable) {
+            }
+            return offsetOf.invoke(u, f) as Long
+        } catch (_: Throwable) {
         }
 
         // ART 兜底：用一个已知字段的偏移值去探测 Field.offset 字段的位置。
-        runCatching {
+        try {
             val pointClass = Class.forName("android.graphics.Point")
             val probe = pointClass.getDeclaredField("x")
             probe.isAccessible = true
@@ -106,6 +123,7 @@ internal object UnsafeField {
                 putInt?.invoke(u, probe, slotOffset, probeOffset)
                 if (after == modified) return slotOffset
             }
+        } catch (_: Throwable) {
         }
         return null
     }

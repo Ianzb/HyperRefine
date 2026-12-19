@@ -2,35 +2,23 @@ package cn.ianzb.hyperrefine.ui.screen.features
 
 import android.content.Intent
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.connect.ConnectKeys
-import cn.ianzb.hyperrefine.hook.connect.MirrorKeys
 import cn.ianzb.hyperrefine.ui.component.AppTopAppBarIconAction
 import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
-import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
-import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
-import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
-import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
-import cn.ianzb.hyperrefine.ui.screen.subpage.BaseSubPageActivity
-import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
-import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
-import top.yukonga.miuix.kmp.basic.Icon
 import cn.ianzb.hyperrefine.ui.icons.SettingsOutlineIcon
+import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPage
+import cn.ianzb.hyperrefine.ui.screen.subpage.BaseSubPageActivity
+import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
+import cn.ianzb.hyperrefine.ui.screen.subpage.openAppSubPage
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 设备互联子页：跨设备通知流转 / 平板竖屏流转应用 / 多设备流转。
- *
- * 三项在非平板设备上禁用灰显；顶栏提供对 MiLink 与小米互联的重启入口。
- */
+/** 「设备互联」分类页。 */
 class DeviceConnectActivity : BaseSubPageActivity() {
 
     override val titleRes: Int = R.string.device_connect
@@ -44,69 +32,87 @@ class DeviceConnectActivity : BaseSubPageActivity() {
 }
 
 internal val DeviceConnectActions: @Composable () -> Unit = {
-        OpenCrossDeviceSettingsAction()
-        QuickActionsAction(listOf("com.milink.service", "com.xiaomi.mirror"))
-    }
+    QuickActionsAction(
+        listOf(
+            "com.android.systemui",
+            "com.milink.service",
+            "com.xiaomi.mirror",
+            "com.xiaomi.smarthome",
+        )
+    )
+}
 
 @Composable
 internal fun DeviceConnectContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
-    val scrollBehavior = LocalSubPageScrollBehavior.current
-    val featureSection = remember {
+    val context = LocalContext.current
+    val openInHost = LocalOpenAppSubPage.current
+    val sections = listOf(
         HookSection(
-            titleRes = R.string.section_connect_features,
             specs = listOf(
-                featureSpec(ConnectKeys.CROSS_DEVICE_NOTIFICATION),
-                featureSpec(ConnectKeys.PORTRAIT_STREAMING),
-                featureSpec(ConnectKeys.MILINK_MULTI_CHANNEL),
-                featureSpec(ConnectKeys.DISCOVERY_FREQUENCY),
-                featureSpec(ConnectKeys.CLIPBOARD_SYNC_BOOST),
+                featureSpec(KEY_CROSS_DEVICE),
+                featureSpec(KEY_DEVICE_CENTER),
+                featureSpec(KEY_MIRROR),
+                featureSpec(KEY_FIVE_G),
             ),
-        )
+        ),
+    )
+    FeatureSectionsPage(contentPadding, sections) { key ->
+        when (key) {
+            KEY_CROSS_DEVICE -> openAppSubPage(context, openInHost, AppSubPage.CrossDevice)
+            KEY_DEVICE_CENTER -> openAppSubPage(context, openInHost, AppSubPage.DeviceCenter)
+            KEY_MIRROR -> openAppSubPage(context, openInHost, AppSubPage.Mirror)
+        }
     }
-    val mirrorSection = remember {
-        HookSection(
-            titleRes = R.string.section_mirror,
-            specs = listOf(
-                featureSpec(MirrorKeys.FLOATING_WINDOW),
-                featureSpec(MirrorKeys.FLOATING_RADIUS),
-                featureSpec(MirrorKeys.HIDE_POLE),
-                featureSpec(MirrorKeys.MINIMIZE_ON_SHADE),
-                featureSpec(MirrorKeys.REFRESH_RATE),
-                featureSpec(MirrorKeys.REFRESH_RATE_VALUE),
-            ),
-        )
-    }
+}
 
-    val listState = rememberLazyListState()
-    SearchLandingLazyColumn(
-        scrollBehavior = scrollBehavior,
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .then(
-                if (scrollBehavior != null) {
-                    Modifier.pageScrollModifiers(
-                        showTopAppBar = true,
-                        topAppBarScrollBehavior = scrollBehavior,
-                        contentState = listState,
-                    )
-                } else {
-                    Modifier
-                }
-            ),
-        contentPadding = contentPadding,
-    ) {
-        searchSectionItem(featureSection) {
-            HookSectionCard(featureSection) {
-                featureSection.specs.forEach { HookOptionView(it) }
-            }
-        }
-        searchSectionItem(mirrorSection) {
-            HookSectionCard(mirrorSection) {
-                mirrorSection.specs.forEach { HookOptionView(it) }
-            }
-        }
+/** 「跨设备流转」二级页。 */
+class CrossDeviceActivity : BaseSubPageActivity() {
+
+    override val titleRes: Int = R.string.section_connect_features
+
+    override val topBarActions: @Composable () -> Unit = CrossDeviceActions
+
+    @Composable
+    override fun SubPageContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
+        CrossDeviceContent(isBlurEnabled, contentPadding)
     }
+}
+
+internal val CrossDeviceActions: @Composable () -> Unit = {
+    OpenCrossDeviceSettingsAction()
+    QuickActionsAction(listOf("com.milink.service", "com.xiaomi.mirror"))
+}
+
+@Composable
+internal fun CrossDeviceContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
+    val sections = listOf(
+        HookSection(specs = crossDeviceSpecs(featureSpecs())),
+    )
+    FeatureSectionsPage(contentPadding, sections)
+}
+
+/** 「妙享桌面」二级页。 */
+class MirrorActivity : BaseSubPageActivity() {
+
+    override val titleRes: Int = R.string.mirror_page_title
+
+    override val topBarActions: @Composable () -> Unit = MirrorActions
+
+    @Composable
+    override fun SubPageContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
+        MirrorContent(isBlurEnabled, contentPadding)
+    }
+}
+
+internal val MirrorActions: @Composable () -> Unit =
+    { QuickActionsAction(listOf("com.xiaomi.mirror")) }
+
+@Composable
+internal fun MirrorContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
+    val sections = listOf(
+        HookSection(specs = mirrorSpecs(featureSpecs())),
+    )
+    FeatureSectionsPage(contentPadding, sections)
 }
 
 /**

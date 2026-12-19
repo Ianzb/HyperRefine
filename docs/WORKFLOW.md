@@ -210,7 +210,7 @@
 
 ## 5. 英文文案与专有名词（`values-en`）
 
-界面英文文案集中在 `app/src/main/res/values-en/strings.xml`，与 `values/strings.xml` 同名键一一对应（主文件当前各 463 条；实验性功能的独立资源文件同样成对维护，如 `installer_experiment.xml` 各 34 条）。**专有名词一律使用官方英文名：不直译、不臆造**，中文侧继续按小米中文名书写；同一条文案里只允许一种写法。本节规则由 PR #40（HyperOS 4 英文界面文案修订）归纳。
+界面英文文案集中在 `app/src/main/res/values-en/strings.xml`，与 `values/strings.xml` 同名键成对维护；功能独立资源文件同样成对维护，如 `installer.xml` 各 36 条。**专有名词一律使用官方英文名：不直译、不臆造**，中文侧继续按小米中文名书写；同一条文案里只允许一种写法。本节规则由 PR #40（HyperOS 4 英文界面文案修订）归纳。
 
 ### 5.1 官方英文名的取值来源（按顺序）
 

@@ -73,7 +73,7 @@ class Version private constructor(val raw: String) : Comparable<Version> {
                         Token.Num(digits.toLongOrNull() ?: 0L)
                     } else {
                         val text = match.groups[2]?.value?.trim(*SEPARATORS).orEmpty()
-                        if (text.isEmpty()) null else Token.Text(text)
+                        if (text.isEmpty()) null else Token.Text(text.lowercase())
                     }
                 }
                 .toList()

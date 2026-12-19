@@ -8,6 +8,7 @@ import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -38,6 +39,13 @@ class VoiceAssistImeMaterialHook : BaseHook() {
 
     override fun init() {
         HookHelper.log("$tag: init, pref=${isEnabled()}, pkg=${target.packageName}")
+        val latestHelper = resolveLatestHelper()
+        if (latestHelper != null && installLatestPolicy(latestHelper)) {
+            installPreferenceHook("mf2")
+            installOpacityHook("gk3", "b0")
+            HookHelper.log("$tag: installed 0.2.1788 material policy")
+            return
+        }
         val modernHelper = Reflect.findClassIfExists("fb.h0", target.classLoader)
         if (modernHelper != null && installModernPolicy(modernHelper)) {
             installPreferenceHook("j9.e")
@@ -76,6 +84,86 @@ class VoiceAssistImeMaterialHook : BaseHook() {
                 "(h=${members.materialActive != null}, " +
                 "g=${members.roundedActive != null}, fields=true)"
         )
+    }
+
+    private fun resolveLatestHelper(): Class<*>? {
+        val loader = target.classLoader ?: return null
+        val fromAccessor = Reflect.findClassIfExists(SERVICE_CLASS, loader)
+            ?.declaredMethods
+            ?.firstOrNull {
+                it.name == SERVICE_HELPER_ACCESSOR && it.parameterCount == 0 &&
+                    it.returnType != Any::class.java
+            }
+            ?.returnType
+        val candidates = listOfNotNull(fromAccessor, Reflect.findClassIfExists(LATEST_HELPER_CLASS, loader))
+        return candidates.firstOrNull { clazz ->
+            fieldOrNull(clazz, LATEST_FIELD_CURRENT_PACKAGE)?.type == String::class.java &&
+                fieldOrNull(clazz, LATEST_FIELD_ALLOWED_PACKAGES)?.type == Map::class.java &&
+                fieldOrNull(clazz, LATEST_FIELD_DENIED_PACKAGES)?.type == Map::class.java &&
+                fieldOrNull(clazz, LATEST_FIELD_CAPABILITY)?.type == Boolean::class.javaPrimitiveType &&
+                method(clazz, LATEST_METHOD_UPDATE, Void.TYPE) != null
+        }
+    }
+
+    /**
+     * 0.2.1788 的 `b62` 在 `l()` 中先按包名表刷新状态流，再检查能力、设置开关、离屏填充门槛
+     * 与 `A` 表成员资格。这里只在本次 `l()` 执行期间补齐当前包在两份表中的条目并打开门槛，
+     * 结束后立即恢复原容器与门槛，官方状态流和渲染链路保持不变。
+     */
+    private fun installLatestPolicy(clazz: Class<*>): Boolean {
+        val update = method(clazz, LATEST_METHOD_UPDATE, Void.TYPE) ?: return false
+        val currentPackage = fieldOrNull(clazz, LATEST_FIELD_CURRENT_PACKAGE)
+            ?.takeIf { it.type == String::class.java } ?: return false
+        val allowed = fieldOrNull(clazz, LATEST_FIELD_ALLOWED_PACKAGES)
+            ?.takeIf { it.type == Map::class.java } ?: return false
+        val denied = fieldOrNull(clazz, LATEST_FIELD_DENIED_PACKAGES)
+            ?.takeIf { it.type == Map::class.java } ?: return false
+        val capability = fieldOrNull(clazz, LATEST_FIELD_CAPABILITY)
+            ?.takeIf { it.type == Boolean::class.javaPrimitiveType } ?: return false
+        val gate = Reflect.findClassIfExists(LATEST_OFFSCREEN_GATE_CLASS, target.classLoader)
+            ?.let { gateClass ->
+                runCatching { field(gateClass, LATEST_OFFSCREEN_GATE_FIELD) }.getOrNull()
+            }
+            ?.takeIf {
+                Modifier.isStatic(it.modifiers) && it.type == Boolean::class.javaPrimitiveType
+            }
+
+        HookHelper.intercept(update) { chain ->
+            val helper = chain.thisObject
+            if (helper == null || !isEnabled() || !capability.getBoolean(helper)) {
+                return@intercept chain.proceed()
+            }
+            val pkg = currentPackage.get(helper) as? String
+            val originalAllowed = allowed.get(helper) as? Map<*, *>
+            val originalDenied = denied.get(helper) as? Map<*, *>
+            if (pkg.isNullOrEmpty() || originalAllowed == null || originalDenied == null) {
+                return@intercept chain.proceed()
+            }
+            val allowedForUpdate = LinkedHashMap<Any?, Any?>(originalAllowed).apply {
+                put(pkg, LATEST_POLICY_VALUE)
+            }
+            val deniedForUpdate = LinkedHashMap<Any?, Any?>(originalDenied).apply {
+                put(pkg, LATEST_POLICY_VALUE)
+            }
+            val originalGate = gate?.let { field -> runCatching { field.getBoolean(null) }.getOrNull() }
+            try {
+                allowed.set(helper, allowedForUpdate)
+                denied.set(helper, deniedForUpdate)
+                if (gate != null) {
+                    runCatching { gate.setBoolean(null, true) }
+                        .onFailure { logFailure("set off-screen gate failed", it) }
+                }
+                chain.proceed()
+            } finally {
+                if (gate != null && originalGate != null) {
+                    runCatching { gate.setBoolean(null, originalGate) }
+                        .onFailure { logFailure("restore off-screen gate failed", it) }
+                }
+                denied.set(helper, originalDenied)
+                allowed.set(helper, originalAllowed)
+            }
+        }
+        return true
     }
 
     private fun installModernPolicy(clazz: Class<*>): Boolean {
@@ -164,20 +252,23 @@ class VoiceAssistImeMaterialHook : BaseHook() {
      * `mf.j.m(View, ArrayList<Point>)` 只服务输入法材质层，按比例缩放 alpha 即可，
      * 不改模糊半径、材质类型或输入法内容。
      */
-    private fun installOpacityHook(blendClass: String = BLEND_CLASS) {
+    private fun installOpacityHook(
+        blendClass: String = BLEND_CLASS,
+        blendMethod: String = BLEND_METHOD,
+    ) {
         val clazz = Reflect.findClassIfExists(blendClass, target.classLoader)
         if (clazz == null) {
             HookHelper.log("$tag: $blendClass not found; opacity unavailable")
             return
         }
         val method = clazz.declaredMethods.firstOrNull {
-            it.name == BLEND_METHOD &&
+            it.name == blendMethod &&
                 it.parameterCount == 2 &&
                 it.parameterTypes[0] == View::class.java &&
                 it.parameterTypes[1] == ArrayList::class.java
         }?.apply { isAccessible = true }
         if (method == null) {
-            HookHelper.log("$tag: $blendClass.$BLEND_METHOD not found; opacity unavailable")
+            HookHelper.log("$tag: $blendClass.$blendMethod not found; opacity unavailable")
             return
         }
         HookHelper.hookBefore(method) { param ->
@@ -304,6 +395,20 @@ class VoiceAssistImeMaterialHook : BaseHook() {
 
     private companion object {
         const val HELPER_CLASS = "jb.f0"
+        const val SERVICE_CLASS = "com.mi.ime.MiInputMethodService"
+        const val SERVICE_HELPER_ACCESSOR = "getHyperMaterialHelper\$app"
+
+        const val LATEST_HELPER_CLASS = "b62"
+        const val LATEST_METHOD_UPDATE = "l"
+        const val LATEST_FIELD_CURRENT_PACKAGE = "y"
+        const val LATEST_FIELD_ALLOWED_PACKAGES = "z"
+        const val LATEST_FIELD_DENIED_PACKAGES = "A"
+        const val LATEST_FIELD_CAPABILITY = "x"
+        const val LATEST_OFFSCREEN_GATE_CLASS = "t8"
+        const val LATEST_OFFSCREEN_GATE_FIELD = "a"
+
+        /** 最新版 `b62.l()` 会丢弃两张包名表里值不大于 2 的条目。 */
+        const val LATEST_POLICY_VALUE = 3
 
         const val METHOD_ROUNDED = "g"
         const val METHOD_MATERIAL = "h"

@@ -1,4 +1,4 @@
-package cn.ianzb.hyperrefine.experimental.packageinstaller
+package cn.ianzb.hyperrefine.ui.screen.features.packageinstaller
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -33,13 +33,13 @@ import cn.ianzb.hyperrefine.hook.packageinstaller.InstallerDiagnosticContract as
 import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerKeys
 import cn.ianzb.hyperrefine.prefs.ConfigState
 import cn.ianzb.hyperrefine.prefs.PrefsStore
+import cn.ianzb.hyperrefine.ui.component.AppSectionCard
 import cn.ianzb.hyperrefine.xposed.XposedServiceManager
 import java.text.DateFormat
 import java.util.Date
 import java.util.zip.ZipFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
@@ -66,7 +66,7 @@ private fun collectInstallerHandlers(pm: PackageManager, action: String): String
         .mapNotNull { it.activityInfo?.let { activity -> "${activity.packageName}/${activity.name}".take(384) } }
         .distinct().sorted()
     val chosen = resolved?.let { "${it.packageName}/${it.name}".take(384) } ?: "none"
-    "resolved=$chosen; candidates=${candidates.size}\n${candidates.take(12).joinToString("\n")}"
+    "default=$chosen; candidates=${candidates.size}\n${candidates.take(12).joinToString("\n")}"
 }.getOrElse { "unavailable (${it.javaClass.simpleName})" }
 
 /** Read installed component metadata and resolve two fixed probe intents. Never launch or open the URI. */
@@ -84,7 +84,7 @@ private fun collectInstallerProbe(context: Context): InstallerLocalProbe {
     val identity = runCatching {
         val info = pm.getApplicationInfo(Contract.TARGET_PACKAGE, 0)
         val result = ZipFile(info.sourceDir).use { InstallerCodeIdentity().inspect(it) }
-        "readable=${result.readable}; diagnostic_only=true; splits=${info.splitSourceDirs?.size ?: 0}\n${result.diagnostic.take(4_096)}"
+        "readable=${result.readable}; splits=${info.splitSourceDirs?.size ?: 0}\n${result.diagnostic.take(4_096)}"
     }.getOrElse { "unavailable (${it.javaClass.simpleName})" }
     val localMask = runCatching {
         val mask = PackageInstallerKeys.ALL.mapIndexed { index, key ->
@@ -155,9 +155,8 @@ internal fun InstallerDiagnosticCard() {
         append(resources.getString(R.string.installer_diag_boundary))
     }.let { if (it.length <= 32_768) it else it.take(32_384) + "\n" + resources.getString(R.string.installer_diag_truncated) }
 
-    Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+    AppSectionCard(title = stringResource(R.string.installer_diag_title)) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            MiuixText(text = stringResource(R.string.installer_diag_title), style = MiuixTheme.textStyles.body2)
             SelectionContainer {
                 MiuixText(text = text, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
@@ -171,7 +170,7 @@ internal fun InstallerDiagnosticCard() {
                     text = stringResource(R.string.installer_diag_copy),
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("HyperRefine installer diagnostics", text))
+                        clipboard.setPrimaryClip(ClipData.newPlainText("HyperRefine package installer diagnostics", text))
                         Toast.makeText(context, R.string.installer_diag_copied, Toast.LENGTH_SHORT).show()
                     },
                     minWidth = 0.dp,

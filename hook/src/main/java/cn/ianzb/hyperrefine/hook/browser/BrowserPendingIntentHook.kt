@@ -2,6 +2,7 @@ package cn.ianzb.hyperrefine.hook.browser
 
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
@@ -19,35 +20,38 @@ class BrowserPendingIntentHook : BaseHook() {
     override fun init() {
         val loader = target.classLoader ?: return
         val cls = Reflect.findClassIfExists("android.app.PendingIntent", loader) ?: return
-        val method = Reflect.findMethodIfExists(
-            cls, "getActivity", Context::class.java, Int::class.javaPrimitiveType!!,
-            Intent::class.java, Int::class.javaPrimitiveType!!,
-        ) ?: return
+        val i = Int::class.javaPrimitiveType!!
+        val signatures = listOf(
+            arrayOf<Class<*>>(Context::class.java, i, Intent::class.java, i),
+            arrayOf<Class<*>>(Context::class.java, i, Intent::class.java, i, Bundle::class.java),
+        )
+        for (params in signatures) {
+            val method = Reflect.findMethodIfExists(cls, "getActivity", *params) ?: continue
+            HookHelper.intercept(method) { chain ->
+                val original = chain.getArg(2) as? Intent
+                val context = chain.getArg(0) as? Context
+                if (original == null || context == null) return@intercept chain.proceed()
 
-        HookHelper.intercept(method) { chain ->
-            val original = chain.getArg(2) as? Intent
-            val context = chain.getArg(0) as? Context
-            if (original == null || context == null) return@intercept chain.proceed()
+                val data = original.data
+                if (data?.scheme != "market" ||
+                    !XiaomiBrowserPackages.isBrowser(runCatching { data.getQueryParameter("id") }.getOrNull())
+                ) {
+                    return@intercept chain.proceed()
+                }
+                val browser = BrowserDefaultResolver.resolve(context) ?: return@intercept chain.proceed()
+                val recovered = BrowserUrlRecovery.recoverForRedirect(original) ?: return@intercept chain.proceed()
 
-            val data = original.data
-            if (data?.scheme != "market" ||
-                !XiaomiBrowserPackages.isBrowser(runCatching { data.getQueryParameter("id") }.getOrNull())
-            ) {
-                return@intercept chain.proceed()
+                val replacement = Intent(Intent.ACTION_VIEW, recovered).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    addCategory(Intent.CATEGORY_DEFAULT)
+                    if (browser.isDefault) setPackage(browser.packageName)
+                    flags = original.flags
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val args = chain.args.toMutableList()
+                args[2] = replacement
+                chain.proceed(args.toTypedArray())
             }
-            val browser = BrowserDefaultResolver.resolve(context) ?: return@intercept chain.proceed()
-            val recovered = BrowserUrlRecovery.recoverForRedirect(original) ?: return@intercept chain.proceed()
-
-            val replacement = Intent(Intent.ACTION_VIEW, recovered).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                addCategory(Intent.CATEGORY_DEFAULT)
-                if (browser.isDefault) setPackage(browser.packageName)
-                flags = original.flags
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val args = chain.args.toMutableList()
-            args[2] = replacement
-            chain.proceed(args.toTypedArray())
         }
     }
 }

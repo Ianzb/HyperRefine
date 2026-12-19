@@ -58,21 +58,10 @@ class OfficialExpandedMaterial(
         return Mode.STATIC
     }
 
-    /** 官方展开态圆角轮廓；返回官方半径（px），失败返回 0。 */
-    fun applyOutline(view: View): Int {
-        val radius = invoke(RES, null, "getBgRadius", context, quiet = true) as? Int ?: 0
-        val advanced = isAdvancedMaterialEffective()
-        val ok = invoke(MI_BLUR_COMPAT, null, "setOutlineRoundRect", view, radius.toFloat(), advanced, quiet = true) !== FAILED ||
-            invoke(UTIL, null, "setRoundRect", view, radius.toFloat(), quiet = true) !== FAILED
-        if (ok) view.clipToOutline = true
-        return radius
-    }
-
     /** 关闭材质。 */
     fun clear(view: View) {
         HyperLightGlass.release(view)
         invoke(UTIL, null, "setMiBgBlur", view, 0, false, quiet = true)
-        invoke(UTIL, null, "setMiBgBlur", view, 0, quiet = true)
         invoke(MI_BLUR_COMPAT, null, "setMiViewBlurModeCompat", view, 0, quiet = true)
         invoke(UTIL, null, "setViewBlurForS", view, 0, quiet = true)
         view.background = null

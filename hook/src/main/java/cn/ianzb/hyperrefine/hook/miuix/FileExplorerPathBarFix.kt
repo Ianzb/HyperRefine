@@ -52,19 +52,12 @@ class FileExplorerPathBarFix : BaseHook() {
             HookHelper.log("$tag: $NESTED_HEADER not found")
             return
         }
-        val nestedLayout = Reflect.findMethodIfExists(
-            nestedClass,
-            "onLayout",
-            java.lang.Boolean.TYPE,
-            Integer.TYPE,
-            Integer.TYPE,
-            Integer.TYPE,
-            Integer.TYPE,
-        )
+        val nestedLayout = findLayoutMethod(nestedClass)
         if (nestedLayout != null) {
             HookHelper.hookAfter(nestedLayout) { param ->
                 if (!enabled()) return@hookAfter
                 val nested = param.thisObject as? View ?: return@hookAfter
+                if (!nestedClass.isInstance(nested)) return@hookAfter
                 scheduleApply(nested)
             }
         } else {
@@ -92,6 +85,23 @@ class FileExplorerPathBarFix : BaseHook() {
     }
 
     private fun enabled(): Boolean = TopBarKeys.fileExplorerAdvancedEnabled()
+
+    private fun findLayoutMethod(clazz: Class<*>): Method? {
+        var current: Class<*>? = clazz
+        while (current != null && current != View::class.java) {
+            Reflect.findMethodIfExists(
+                current,
+                "onLayout",
+                java.lang.Boolean.TYPE,
+                Integer.TYPE,
+                Integer.TYPE,
+                Integer.TYPE,
+                Integer.TYPE,
+            )?.let { return it }
+            current = current.superclass
+        }
+        return null
+    }
 
     /** 同一帧合并 root 的重复请求。 */
     private fun scheduleApply(root: View) {

@@ -19,9 +19,9 @@ import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 
 /**
- * 「音量条布局」二级页（系统界面 → 音量）。
+ * 「音量条布局」二级页（音量与声音 → 音量条 → 音量条布局）。
  *
- * 面板背景调节 / 面板阴影 / 音量条尺寸 / 音量条间距 / 竖直位置 / 二级面板位置 / 自动平衡高度。
+ * 分为定时、面板与阴影、条体与按钮、位置四组，控制 9 个分区。
  */
 class VolumeBarLayoutActivity : BaseSubPageActivity() {
 
@@ -49,64 +49,37 @@ internal fun VolumeBarLayoutContent(isBlurEnabled: Boolean, contentPadding: Padd
             ),
         ),
         HookSection(
-            titleRes = R.string.volume_bar_panel_section,
+            titleRes = R.string.volume_bar_panel_group_section,
             specs = listOf(
                 featureSpec(VolumeBarKeys.PANEL_BG),
                 featureSpec(VolumeBarKeys.PANEL_PAD_VERTICAL),
                 featureSpec(VolumeBarKeys.PANEL_PAD_HORIZONTAL),
-            ),
-        ),
-        HookSection(
-            titleRes = R.string.volume_bar_shadow_section,
-            specs = listOf(
                 featureSpec(VolumeBarKeys.REMOVE_SHADOW),
             ),
         ),
         HookSection(
-            titleRes = R.string.volume_bar_size_section,
+            titleRes = R.string.volume_bar_style_group_section,
             specs = listOf(
                 featureSpec(VolumeBarKeys.BAR_SIZE),
                 featureSpec(VolumeBarKeys.BAR_HEIGHT),
                 featureSpec(VolumeBarKeys.BAR_WIDTH),
-            ),
-        ),
-        HookSection(
-            titleRes = R.string.volume_bar_button_section,
-            specs = listOf(
                 featureSpec(VolumeBarKeys.BUTTON_STYLE),
                 featureSpec(VolumeBarKeys.BUTTON_WIDTH),
                 featureSpec(VolumeBarKeys.BUTTON_HEIGHT),
                 featureSpec(VolumeBarKeys.BUTTON_RADIUS),
-            ),
-        ),
-        HookSection(
-            titleRes = R.string.volume_bar_spacing_section,
-            specs = listOf(
                 featureSpec(VolumeBarKeys.SPACING),
                 featureSpec(VolumeBarKeys.COLUMN_SPACING),
             ),
         ),
         HookSection(
-            titleRes = R.string.side_volume_pos_section,
+            titleRes = R.string.volume_bar_position_section,
             specs = listOf(
                 featureSpec(VolumeBarKeys.SIDE_POS),
                 featureSpec(VolumeBarKeys.SIDE_POS_PORTRAIT),
                 featureSpec(VolumeBarKeys.SIDE_POS_LANDSCAPE),
-            ),
-        ),
-        HookSection(
-            titleRes = R.string.volume_bar_l2_pos_section,
-            specs = listOf(
                 featureSpec(VolumeBarKeys.L2_POS),
                 featureSpec(VolumeBarKeys.L2_POS_PORTRAIT),
                 featureSpec(VolumeBarKeys.L2_POS_LANDSCAPE),
-            ),
-        ),
-        HookSection(
-            titleRes = R.string.volume_bar_auto_balance_section,
-            specs = listOf(
-                featureSpec(VolumeBarKeys.AUTO_BALANCE_PORTRAIT),
-                featureSpec(VolumeBarKeys.AUTO_BALANCE_LANDSCAPE),
             ),
         ),
     )

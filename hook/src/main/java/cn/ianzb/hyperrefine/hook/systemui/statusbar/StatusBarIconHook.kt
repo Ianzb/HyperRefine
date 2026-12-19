@@ -58,13 +58,15 @@ class StatusBarIconHook : BaseHook() {
         val onRemoveIcon = StatusBarMembers.methods(iconManagerClass, "onRemoveIcon") {
             it.parameterCount == 1
         }
-        val darkIconManagerClass = Reflect.findClass(
-            "com.android.systemui.statusbar.phone.ui.DarkIconManager",
-            loader,
-        )
-        val onIconAdded = StatusBarMembers.methods(darkIconManagerClass, "onIconAdded") {
-            it.parameterCount == 4
-        }
+        val onIconAdded = listOfNotNull(
+            Reflect.findClass("com.android.systemui.statusbar.phone.ui.DarkIconManager", loader),
+            Reflect.findClassIfExists(
+                "com.android.systemui.statusbar.phone.MiuiLightDarkIconManager",
+                loader,
+            ),
+        ).flatMap { managerClass ->
+            StatusBarMembers.methods(managerClass, "onIconAdded") { it.parameterCount == 4 }
+        }.distinctBy { it.declaringClass.name + it.parameterTypes.joinToString() }
         val speedClass = Reflect.findClass(
             "com.android.systemui.statusbar.views.NetworkSpeedView",
             loader,
@@ -518,6 +520,7 @@ class StatusBarIconHook : BaseHook() {
             "com.android.systemui.controlcenter.shade.MiuiPrivacyContainerView",
             "com.android.systemui.controlcenter.shade.MiuiFakePrivacyContainerView",
             "com.android.systemui.statusbar.phone.MiuiHomePrivacyView",
+            "com.android.systemui.statusbar.phone.MiuiHomePrivacyController",
         ).forEach { className ->
             val privacyClass = Reflect.findClassIfExists(className, loader)
             if (privacyClass != null) {
@@ -557,14 +560,15 @@ class StatusBarIconHook : BaseHook() {
             "com.android.systemui.statusbar.phone.KeyguardStatusBarView",
         ).firstNotNullOfOrNull { Reflect.findClassIfExists(it, loader) }
         if (keyguardClass != null) {
-            listOf("onFinishInflate", "onAttachedToWindow").forEach { methodName ->
+            listOf("onFinishInflate", "onAttachedToWindow", "onPromptInfoChanged").forEach { methodName ->
                 runCatching {
-                    StatusBarMembers.methods(keyguardClass, methodName) { it.parameterCount == 0 }
+                    StatusBarMembers.methods(keyguardClass, methodName) { true }
                         .forEach { method ->
                             StatusBarMembers.after(method) { param ->
                                 guard.run {
                                     (param.thisObject as? ViewGroup)?.let { root ->
                                         StatusBarIconRuntime.attachPrivacy(root)
+                                        StatusBarIconRuntime.refreshPrivacyArea(root)
                                         StatusBarIconRuntime.refreshSoon(root)
                                     }
                                 }

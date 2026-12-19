@@ -96,18 +96,17 @@ internal fun PercentStyleContent(location: String, contentPadding: PaddingValues
             ),
         contentPadding = contentPadding,
     ) {
-        // 长按打开音量面板：始终显示且置于页面最前。
+        // 规范：依赖百分比总开关的样式项始终显示，未开启时禁用灰显（不隐藏）。
+        searchSectionItem(percentSection) {
+            HookSectionCard(percentSection) {
+                percentSection.specs.forEach { HookOptionView(it) }
+            }
+        }
         interactionSection?.let { section ->
             searchSectionItem(section) {
                 HookSectionCard(section) {
                     section.specs.forEach { HookOptionView(it) }
                 }
-            }
-        }
-        // 规范：依赖百分比总开关的样式项始终显示，未开启时禁用灰显（不隐藏）。
-        searchSectionItem(percentSection) {
-            HookSectionCard(percentSection) {
-                percentSection.specs.forEach { HookOptionView(it) }
             }
         }
     }

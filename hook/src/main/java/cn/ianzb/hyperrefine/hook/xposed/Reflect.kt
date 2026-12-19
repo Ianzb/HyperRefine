@@ -16,6 +16,7 @@ object Reflect {
     private val fieldCache = ConcurrentHashMap<Class<*>, ConcurrentHashMap<String, Field>>()
     private val inheritedFieldCache = ConcurrentHashMap<Class<*>, ConcurrentHashMap<String, Field>>()
     private val methodCache = ConcurrentHashMap<Class<*>, ConcurrentHashMap<MethodKey, Method>>()
+    private val constructorCache = ConcurrentHashMap<Class<*>, ConcurrentHashMap<MethodKey, java.lang.reflect.Constructor<*>>>()
 
     private data class MethodKey(
         val name: String,
@@ -91,9 +92,15 @@ object Reflect {
     }
 
     fun newInstance(clazz: Class<*>, vararg args: Any?): Any {
-        val constructor = clazz.declaredConstructors.firstOrNull { matches(it.parameterTypes, args) }
+        val key = MethodKey(CONSTRUCTOR, false, args.map { it?.javaClass ?: NULL_TYPE })
+        val byKey = constructorCache.getOrPut(clazz) { ConcurrentHashMap() }
+        val constructor = byKey[key] ?: clazz.declaredConstructors
+            .firstOrNull { matches(it.parameterTypes, args) }
+            ?.also {
+                it.isAccessible = true
+                byKey[key] = it
+            }
             ?: throw NoSuchMethodException("${clazz.name}(${args.joinToString { it?.javaClass?.simpleName ?: "null" }})")
-        constructor.isAccessible = true
         return constructor.newInstance(*args)
     }
 
@@ -141,6 +148,8 @@ object Reflect {
         else -> type
     }
 
-    /** 供缓存键使用的 null 参数占位类型。 */
-    private val NULL_TYPE: Class<*> = Any::class.java
+    /** 供缓存键使用的 null 参数占位类型（私有类型，不会与真实参数类碰撞）。 */
+    private object NullArg
+    private val NULL_TYPE: Class<*> = NullArg::class.java
+    private const val CONSTRUCTOR = "<init>"
 }

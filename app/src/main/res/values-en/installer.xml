@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="installer_section_prompts">Promotions &amp; prompts</string>
+    <string name="installer_section_checks">Security checks</string>
+    <string name="installer_section_network">Cloud &amp; privacy</string>
+    <string name="packageinstaller_disable_ads">Disable promotions</string>
+    <string name="packageinstaller_disable_ads_summary">Control only advertising promotions in the package installer.</string>
+    <string name="packageinstaller_disable_risk">Disable risk checks</string>
+    <string name="packageinstaller_disable_risk_summary">Block local and cloud risk checks while retaining Android signature and installation authorization checks.</string>
+    <string name="packageinstaller_block_cloud">Block cloud configuration</string>
+    <string name="packageinstaller_block_cloud_summary">Intercept requests for cloud configuration. Existing cache is retained.</string>
+    <string name="packageinstaller_disable_guard">Disable security guard prompts</string>
+    <string name="packageinstaller_disable_guard_summary">Control only security guard prompts. This may not take effect in some cases.</string>
+    <string name="packageinstaller_disable_frequent_check">Disable frequent installation checks</string>
+    <string name="packageinstaller_disable_frequent_check_summary">Prevent checks on information about frequently installed apps.</string>
+    <string name="packageinstaller_block_upload">Block installation information uploads</string>
+    <string name="packageinstaller_block_upload_summary">Prevent automatic uploads of information about apps being installed. This also affects the corresponding cloud risk results, additional verification and promotions.</string>
+    <string name="installer_footer_hint">After changing a switch, restart the package installer from the top-right menu; changes take effect the next time the installation screen opens. Status badges update after the component reports again.</string>
+    <string name="installer_diag_title">Status &amp; diagnostics</string>
+    <string name="installer_diag_build">Module: %1$s · build %2$s</string>
+    <string name="installer_diag_service">Service connected: %1$s; preferences synced: %2$s; in scope: %3$s</string>
+    <string name="installer_diag_settings">Enabled switches: %1$d/6; system SDK: %2$d</string>
+    <string name="installer_diag_checked_at">Checked: %1$s; boot count: %2$d</string>
+    <string name="installer_diag_masks">Switch bitmasks: local %1$s / remote %2$s (one bit per switch)</string>
+    <string name="installer_diag_installer">Package installer version: %1$s</string>
+    <string name="installer_diag_identity">Package installer DEX fingerprints (diagnostics only): %1$s</string>
+    <string name="installer_diag_view_handlers">Package file handler: %1$s</string>
+    <string name="installer_diag_install_handlers">Package installation handler: %1$s</string>
+    <string name="installer_diag_no_report">No report from the component has been received for this module build and boot session. The package installer may not have started, injection may not be active, or report delivery and validation may have failed. This alone does not prove injection is missing.</string>
+    <string name="installer_diag_latest_report">Last report: %1$s; PID: %2$d; %3$d s ago</string>
+    <string name="installer_diag_not_live">This is the latest report snapshot; it does not mean the component is still running or that all switches are active.</string>
+    <string name="installer_diag_boundary">Refresh reads component metadata and fixed probe intents only. It does not launch the package installer or read files being installed. A switch status means the corresponding feature loaded completely, not that every installation path has been exercised. Diagnostics start after the feature loads and stay inside this module; clearing them does not affect package installer data or cache.</string>
+    <string name="installer_diag_loading">Checking…</string>
+    <string name="installer_diag_refresh">Refresh</string>
+    <string name="installer_diag_copy">Copy</string>
+    <string name="installer_diag_clear">Clear</string>
+    <string name="installer_diag_copied">Diagnostics copied</string>
+    <string name="installer_diag_truncated">The diagnostic length limit was reached; the remaining content was omitted.</string>
+</resources>

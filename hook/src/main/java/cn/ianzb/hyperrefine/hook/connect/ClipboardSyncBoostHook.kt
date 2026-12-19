@@ -22,8 +22,17 @@ class ClipboardSyncBoostHook : BaseHook() {
 
     override val key: String = ConnectKeys.CLIPBOARD_SYNC_BOOST
 
+    @Volatile
+    private var boostEnabled = false
+
     override fun init() {
         val loader = target.classLoader ?: return
+        boostEnabled = HookPrefs.getBoolean(ConnectKeys.CLIPBOARD_SYNC_BOOST, false)
+        runCatching {
+            HookPrefs.registerListener {
+                boostEnabled = HookPrefs.getBoolean(ConnectKeys.CLIPBOARD_SYNC_BOOST, false)
+            }
+        }
         val handlerCl = Reflect.findClassIfExists("android.os.Handler", loader) ?: return
         val method = Reflect.findMethodIfExists(
             handlerCl,
@@ -35,7 +44,7 @@ class ClipboardSyncBoostHook : BaseHook() {
             return
         }
         HookHelper.hookBefore(method) { param ->
-            if (!HookPrefs.getBoolean(ConnectKeys.CLIPBOARD_SYNC_BOOST, false)) return@hookBefore
+            if (!boostEnabled) return@hookBefore
             val delay = param.args.getOrNull(1) as? Long ?: return@hookBefore
             if (delay <= 0L || delay > MAX_BOOST_DELAY_MS) return@hookBefore
             if (isClipboardTarget(param.thisObject, param.args.getOrNull(0))) {

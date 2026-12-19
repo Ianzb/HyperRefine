@@ -18,10 +18,11 @@ class HookParam(
     val thisObject: Any?,
     args: List<Any?>,
 ) {
-    private val mutableArgs: MutableList<Any?> = args.toMutableList()
+    private val originalArgs: List<Any?> = args
+    private var mutableArgs: MutableList<Any?>? = null
 
     /** 当前参数（可被 [setArg] 修改）。 */
-    val args: List<Any?> get() = mutableArgs
+    val args: List<Any?> get() = mutableArgs ?: originalArgs
 
     /** 参数是否被 [setArg] 修改：修改后 [HookHelper.hookBefore] 会以新参数继续原调用。 */
     var argsModified: Boolean = false
@@ -36,7 +37,8 @@ class HookParam(
      * 仅在 [HookHelper.hookBefore] 中生效（`hookAfter` 时原方法已执行完毕）。
      */
     fun setArg(index: Int, value: Any?) {
-        mutableArgs[index] = value
+        val list = mutableArgs ?: originalArgs.toMutableList().also { mutableArgs = it }
+        list[index] = value
         argsModified = true
     }
 

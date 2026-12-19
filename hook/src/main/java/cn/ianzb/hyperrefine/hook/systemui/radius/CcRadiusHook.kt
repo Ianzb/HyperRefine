@@ -46,6 +46,8 @@ class CcRadiusHook : BaseHook() {
 
     private val dimenItemCache = HashMap<Long, String?>()
     private val outlineMethods = HashMap<ClassLoader, GlassOutlineMethods>()
+    private data class CachedRadius(val density: Float, val px: Float?)
+    private val radiusCache = HashMap<String, CachedRadius>()
 
     private data class GlassOutlineMethods(
         val forMediaPanel: java.lang.reflect.Method?,
@@ -69,6 +71,9 @@ class CcRadiusHook : BaseHook() {
 
     override fun init() {
         val systemCl = target.classLoader ?: return
+        HookPrefs.registerListener {
+            synchronized(radiusCache) { radiusCache.clear() }
+        }
         PluginLoader.register(key, systemCl) { pluginCl -> hookPlugin(pluginCl) }
         hookResources()
     }
@@ -371,7 +376,7 @@ class CcRadiusHook : BaseHook() {
         HookHelper.log("$tag: hooked $className $methodNames x$hooked")
     }
 
-    /** 任意方法之后强制圆角（仅按方法名取第一个同名方法）。 */
+    /** 任意同名方法之后强制圆角（覆盖全部重载）。 */
     private fun hookMethodAfter(
         cl: ClassLoader,
         className: String,
@@ -383,18 +388,21 @@ class CcRadiusHook : BaseHook() {
             HookHelper.log("$tag: $className not found")
             return
         }
-        val method = cls.declaredMethods.firstOrNull { it.name == methodName } ?: run {
+        val methods = cls.declaredMethods.filter { it.name == methodName }
+        if (methods.isEmpty()) {
             HookHelper.log("$tag: $className.$methodName not found")
             return
         }
-        method.isAccessible = true
-        runCatching {
-            HookHelper.hookAfter(method) { param ->
-                val obj = param.thisObject ?: return@hookAfter
-                val px = pxFor(itemFor(obj)) ?: return@hookAfter
-                force(obj, px)
-            }
-        }.onFailure { HookHelper.log("$tag: hook $className.$methodName failed", it) }
+        methods.forEach { method ->
+            method.isAccessible = true
+            runCatching {
+                HookHelper.hookAfter(method) { param ->
+                    val obj = param.thisObject ?: return@hookAfter
+                    val px = pxFor(itemFor(obj)) ?: return@hookAfter
+                    force(obj, px)
+                }
+            }.onFailure { HookHelper.log("$tag: hook $className.$methodName failed", it) }
+        }
     }
 
     private fun hookBackgroundSetters(cl: ClassLoader, className: String, item: String) {
@@ -691,6 +699,16 @@ class CcRadiusHook : BaseHook() {
     // ---------------- 配置 / 工具 ----------------
 
     private fun pxFor(item: String): Float? {
+        val density = Resources.getSystem().displayMetrics.density
+        synchronized(radiusCache) {
+            radiusCache[item]?.takeIf { it.density == density }?.let { return it.px }
+        }
+        val px = computePxFor(item, density)
+        synchronized(radiusCache) { radiusCache[item] = CachedRadius(density, px) }
+        return px
+    }
+
+    private fun computePxFor(item: String, density: Float): Float? {
         val custom = HookPrefs.getBoolean(
             CcRadiusKeys.customKey(item),
             CcRadiusKeys.itemCustomDefault(item),
@@ -698,14 +716,14 @@ class CcRadiusHook : BaseHook() {
         // 单项自定义优先：即使总开关关闭也生效。
         if (custom) {
             val dp = HookPrefs.getFloat(CcRadiusKeys.valueKey(item), CcRadiusKeys.itemValueDefault(item))
-            return dp * Resources.getSystem().displayMetrics.density
+            return dp * density
         }
         // 未自定义：仅在总开关开启时套用统一值，否则保持系统默认（不被模块修改）。
         if (!HookPrefs.getBoolean(CcRadiusKeys.MASTER, false)) return null
         val background = CcRadiusKeys.isBackground(item)
         val unifiedKey = if (background) CcRadiusKeys.BACKGROUND else CcRadiusKeys.COMPONENT
         val unifiedDefault = if (background) CcRadiusKeys.DEFAULT_BACKGROUND else CcRadiusKeys.DEFAULT_COMPONENT
-        return HookPrefs.getFloat(unifiedKey, unifiedDefault) * Resources.getSystem().displayMetrics.density
+        return HookPrefs.getFloat(unifiedKey, unifiedDefault) * density
     }
 
     private fun panelBgItem(controller: Any?): String {

@@ -119,7 +119,7 @@ internal object InstallerDiagnosticReporter {
     /** Diagnostic failures must not stop registration or change a business callback result. */
     private inline fun safely(block: () -> Unit) {
         try { block() } catch (failure: Throwable) {
-            runCatching { HookHelper.log("PackageInstaller[r9]: diagnostic unavailable (${failure.javaClass.simpleName})") }
+            runCatching { HookHelper.log("PackageInstaller[r10]: diagnostic unavailable (${failure.javaClass.simpleName})") }
         }
     }
 }

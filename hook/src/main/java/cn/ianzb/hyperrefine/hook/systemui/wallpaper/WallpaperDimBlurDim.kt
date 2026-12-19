@@ -249,8 +249,11 @@ internal object WallpaperDimBlurDim {
 
     /** 模糊参数（半径 / 模式）出现时补写压暗层；参数会随展开动画逐帧更新，故按结果去重。 */
     private fun hookBlurSetter(view: Class<*>, name: String, active: (Int) -> Boolean) {
-        val method = runCatching { view.getMethod(name, Int::class.javaPrimitiveType) }
-            .getOrNull() ?: return
+        val int = Int::class.javaPrimitiveType!!
+        // 新版框架的 setMiGlassBlurRadius 为 (int radius, int mode) 两参重载，旧版为单参。
+        val method = runCatching { view.getMethod(name, int) }.getOrNull()
+            ?: runCatching { view.getMethod(name, int, int) }.getOrNull()
+            ?: return
         runCatching {
             HookHelper.hookAfter(method) { param ->
                 val target = param.thisObject as? View ?: return@hookAfter

@@ -39,6 +39,7 @@ class BrowserPackageHook : BaseHook() {
 
     private fun hookHyperAiInstallCheck(loader: ClassLoader) {
         val knownChecks = listOf(
+            "vha" to "K",
             "sa9" to "K",
             "com.xiaomi.aicr.copydirect.util.SmartPasswordUtils" to "isInstallForApp",
             "b59" to "A",

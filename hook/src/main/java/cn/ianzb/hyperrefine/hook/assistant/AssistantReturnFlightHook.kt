@@ -22,14 +22,14 @@ class AssistantReturnFlightHook : BaseHook() {
         // 此时 Application 可能尚未创建，优先使用加载回调已经提供的版本。
         val overlayLifecycle = target.applicationInfo?.let { info ->
             runCatching { Reflect.getObjectField(info, "longVersionCode") as? Long }.getOrNull()
-        } == OVERLAY_LIFECYCLE_VERSION
+        }?.let { it >= OVERLAY_LIFECYCLE_VERSION } == true
         if (overlayLifecycle && hookOverlayFocus(loader, usePause = true)) return
         val viewRootImpl = Reflect.findClassIfExists("android.view.ViewRootImpl", loader)
         val visibility = viewRootImpl?.let {
             Reflect.findMethodIfExists(it, "setWindowVisibility", Boolean::class.javaPrimitiveType!!)
         }
         if (visibility == null) {
-            if (hookOverlayFocus(loader, usePause = overlayLifecycle)) return
+            if (hookOverlayFocus(loader, usePause = false)) return
             throw HookSkippedException("Assistant overlay foreground callback unavailable")
         }
         HookHelper.hookBefore(visibility) { param ->

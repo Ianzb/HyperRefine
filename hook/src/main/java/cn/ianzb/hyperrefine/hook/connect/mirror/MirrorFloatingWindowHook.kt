@@ -53,8 +53,19 @@ class MirrorFloatingWindowHook : BaseHook() {
             hookBeforeAll(receiver, "onReceive") { param -> onShadeReceive(param) }
         }
 
-        for (name in arrayOf("j1", "k1", "k2")) {
-            hookAfterAll(sinkWindow, name) { restoreFloatingPosition(it) }
+        val latestLayout = Reflect.findMethodIfExists(
+            sinkWindow, "o1",
+            Int::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!,
+        ) != null
+        if (latestLayout) {
+            hookAfterAll(sinkWindow, "o1") { restoreNativeResize(it) }
+            hookAfterAll(sinkWindow, "K1") { restoreFloatingLayout(it) }
+            hookAfterAll(sinkWindow, "T1") { restoreFloatingSize(it) }
+            hookAfterAll(sinkWindow, "U1") { restoreFloatingPosition(it) }
+        } else {
+            for (name in arrayOf("j1", "k1", "k2")) {
+                hookAfterAll(sinkWindow, name) { restoreFloatingPosition(it) }
+            }
         }
 
         hookBeforeAll(sinkWindow, "h1") { param ->
@@ -169,6 +180,37 @@ class MirrorFloatingWindowHook : BaseHook() {
         if (!MirrorConfig.floatingWindow()) return
         val view = param.thisObject as? View ?: return
         val state = MirrorFloatStore.floatingStates[view] ?: return
+        state.reconcile(param.args.toTypedArray())
+        if (state.busy) return
+        state.applyLayout(state.lp)
+    }
+
+    private fun restoreNativeResize(param: HookParam) {
+        if (!MirrorConfig.floatingWindow()) return
+        val view = param.thisObject as? View ?: return
+        val state = MirrorFloatStore.floatingStates[view] ?: return
+        state.nativeResizeUntil = SystemClock.uptimeMillis() + NATIVE_RESIZE_GUARD_MS
+        state.reconcile(param.args.toTypedArray())
+        if (state.busy) return
+        state.applyLayout(state.lp)
+    }
+
+    private fun restoreFloatingLayout(param: HookParam) {
+        if (!MirrorConfig.floatingWindow()) return
+        val view = param.thisObject as? View ?: return
+        val state = MirrorFloatStore.floatingStates[view] ?: return
+        if (state.busy) return
+        state.applyLayout(state.lp)
+    }
+
+    private fun restoreFloatingSize(param: HookParam) {
+        if (!MirrorConfig.floatingWindow()) return
+        val view = param.thisObject as? View ?: return
+        val state = MirrorFloatStore.floatingStates[view] ?: return
+        if (SystemClock.uptimeMillis() < state.nativeResizeUntil) {
+            if (!state.busy) state.applyLayout(state.lp)
+            return
+        }
         state.reconcile(param.args.toTypedArray())
         if (state.busy) return
         state.applyLayout(state.lp)
@@ -422,5 +464,7 @@ class MirrorFloatingWindowHook : BaseHook() {
 
         /** 圆角在布局 / 原生重算后再补几次，避免被覆盖。 */
         val RADIUS_REAPPLY_DELAYS = longArrayOf(0, 150, 400, 900, 1600)
+
+        const val NATIVE_RESIZE_GUARD_MS = 800L
     }
 }

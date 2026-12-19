@@ -2,6 +2,7 @@ package cn.ianzb.hyperrefine.hook.systemui
 
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.device.DeviceType
+import cn.ianzb.hyperrefine.hook.passkey.UnsafeField
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.rule.HookSkippedException
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
@@ -13,14 +14,15 @@ import kotlin.math.roundToInt
  *
  * 目标进程：`com.android.systemui`（`MultipleSplitOrganizer` 位于小米 WMShell）。
  *
- * 上限来源：`MultipleSplitOrganizer.MAX_STAGES = resolveMaxStages(RAM, SystemProperties.get(
- * "persist.sys.multiple.split.max_stages", "-1"))` —— 高内存默认 6、低内存 3、下限 3；
- * 官方本来就有系统属性覆盖口（需要 Root 且要在类初始化前生效）。
+ * 上限来源：`MultipleSplitOrganizer.MAX_STAGES` 在静态初始化里取
+ * `Math.max(MiuiMultiTaskingCapability.getMaxMultipleSplitStageCount(), 3)`；官方本来也有系统属性覆盖口
+ * （需要 Root 且要在类初始化前生效）。
  *
- * 这里不改系统属性，改为两步（只调用系统自身接口）：
- * 1. 挂 `resolveMaxStages(int, String)`（静态初始化里调用）与 `getMaxStages()`，恒定返回设定值；
- * 2. 兜底直接改写静态字段 `MAX_STAGES` —— `MultipleSplitRootTaskOrganizer` 等多处是
- *    **直接读字段** 作为 stage 数组 / 循环边界，只改 getter 不够。
+ * 这里不改系统属性，改为两步（只写系统自身状态）：
+ * 1. 挂 `getMaxStages()`，恒定返回设定值；
+ * 2. 改写静态 final 字段 `MAX_STAGES` —— `MultipleSplitRootTaskOrganizer` 等多处是
+ *    **直接读字段** 作为 stage 数组 / 循环边界，只改 getter 不够。Android 16+ 反射写入
+ *    `static final` 受限，优先用 `Unsafe` 写入，失败再走旧版清 FINAL 修饰兜底。
  */
 class MultipleSplitStagesHook : BaseHook() {
 
@@ -38,29 +40,30 @@ class MultipleSplitStagesHook : BaseHook() {
             .roundToInt()
             .coerceIn(SplitScreenKeys.MIN_STAGES, SplitScreenKeys.MAX_STAGES)
 
-        // 1) 类初始化前拦截解析（类已初始化时下面的字段兜底仍会生效）。
-        hookConstant(cls, "resolveMaxStages", 2, stages)
-        hookConstant(cls, "getMaxStages", 0, stages)
-        // 2) 兜底：直接改写静态字段，覆盖「直接读字段」的调用点。
+        val getterHooked = hookConstant(cls, "getMaxStages", 0, stages)
         val patched = patchStaticField(cls, stages)
-        HookHelper.log("$tag: max stages=$stages, field patched=$patched")
+        HookHelper.log("$tag: max stages=$stages, getter=$getterHooked, field patched=$patched")
     }
 
-    private fun hookConstant(cls: Class<*>, name: String, params: Int, value: Int) {
-        cls.declaredMethods
+    private fun hookConstant(cls: Class<*>, name: String, params: Int, value: Int): Boolean {
+        val method = cls.declaredMethods
             .firstOrNull { it.name == name && it.parameterCount == params }
-            ?.also { method ->
-                method.isAccessible = true
-                runCatching { HookHelper.hookBefore(method) { param -> param.setResultValue(value) } }
-                    .onFailure { HookHelper.log("$tag: hook $name failed", it) }
-            }
+            ?: return false
+        method.isAccessible = true
+        return runCatching {
+            HookHelper.hookBefore(method) { param -> param.setResultValue(value) }
+            true
+        }.onFailure { HookHelper.log("$tag: hook $name failed", it) }
+            .getOrDefault(false)
     }
 
-    /** 改写静态 final 字段（先清掉 FINAL 修饰再写），返回是否已等于目标值。 */
+    /** 改写静态 final 字段，返回是否已等于目标值。 */
     private fun patchStaticField(cls: Class<*>, value: Int): Boolean = runCatching {
         val field = cls.getDeclaredField(FIELD_MAX_STAGES)
         field.isAccessible = true
+        // 首次读取会触发 <clinit>，确保后续写入覆盖的是最终字段位置。
         if (field.getInt(null) == value) return@runCatching true
+        if (UnsafeField.setInt(field, null, value) && field.getInt(null) == value) return@runCatching true
         val flags = java.lang.reflect.Field::class.java.getDeclaredField("accessFlags")
         flags.isAccessible = true
         flags.setInt(field, field.modifiers and java.lang.reflect.Modifier.FINAL.inv())

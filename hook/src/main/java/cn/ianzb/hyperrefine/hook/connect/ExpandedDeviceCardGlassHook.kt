@@ -26,53 +26,115 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
     override val key: String = CcGlassKeys.DEVICE_CARD
 
     override fun init() {
-        val utils = Reflect.findClass(MATERIAL_UTILS, target.classLoader)
-        val miHome = target.packageName == MiLinkLoad.SMART_HOME_PACKAGE
-        val miLinkMaterial = if (miHome) null else resolveMiLinkMaterial(utils) ?: run {
+        val loader = target.classLoader
+        if (target.packageName == MiLinkLoad.SMART_HOME_PACKAGE) {
+            initSmartHome(loader)
+            return
+        }
+        val utils = Reflect.findClass(MATERIAL_UTILS, loader)
+        val miLinkMaterial = resolveMiLinkMaterial(utils) ?: run {
             HookHelper.log("$tag: no supported MiLink card material API")
             return
         }
-        val supportsMaterial = miLinkMaterial?.supports
-        val materialStyle = miLinkMaterial?.style ?: utils.getDeclaredMethod("OooOo0o", Context::class.java)
-        val rendererFactory = miLinkMaterial?.factory ?: utils.getDeclaredMethod("OooOo", Context::class.java)
-            .apply { isAccessible = true }
-        val cardMaterial = miLinkMaterial?.render ?: rendererFactory.returnType.getMethod(
-            "OooO0OO", View::class.java, Int::class.javaPrimitiveType,
-        ).apply { isAccessible = true }
         val applyGlass: (View, Int, Drawable?) -> Unit = { view, type, shape ->
-            applyCardGlass(view, type, shape, supportsMaterial, materialStyle, rendererFactory, cardMaterial)
+            applyCardGlass(view, type, shape) {
+                if (miLinkMaterial.style.invoke(null, view.context) != 1) return@applyCardGlass false
+                if (miLinkMaterial.supports.invoke(null, view) != true) return@applyCardGlass false
+                val renderer = miLinkMaterial.factory.invoke(null, view.context) ?: return@applyCardGlass false
+                HyperLightGlass.manage(view, HyperLightGlass.Scene.DEFAULT)
+                miLinkMaterial.render.invoke(renderer, view, type)
+                true
+            }
         }
-        if (miLinkMaterial == null) {
-            val presentation = SmartHomeCardPresentation(target.classLoader)
-            hookSmartHomeCardControls(applyGlass, presentation)
-        } else {
-            val deviceCard = Reflect.findClassIfExists(DEVICE_CARD_VIEW, target.classLoader)
-            val headsetCard = Reflect.findClassIfExists(HEADSET_CARD_VIEW, target.classLoader)
-            HookHelper.intercept(miLinkMaterial.panel) { chain ->
-                val view = chain.args.getOrNull(0) as? View ?: return@intercept chain.proceed()
-                val type = chain.args.getOrNull(1) as? Int ?: return@intercept chain.proceed()
-                if (!CcGlassKeys.isEnabled(key)) return@intercept chain.proceed()
-                if (type == 0) {
+        val deviceCard = Reflect.findClassIfExists(DEVICE_CARD_VIEW, loader)
+        val headsetCard = Reflect.findClassIfExists(HEADSET_CARD_VIEW, loader)
+        HookHelper.intercept(miLinkMaterial.panel) { chain ->
+            val view = chain.args.getOrNull(0) as? View ?: return@intercept chain.proceed()
+            val type = chain.args.getOrNull(1) as? Int ?: return@intercept chain.proceed()
+            if (!CcGlassKeys.isEnabled(key)) return@intercept chain.proceed()
+            if (type == 0) {
+                HyperLightGlass.manage(view, HyperLightGlass.Scene.DEFAULT)
+                return@intercept chain.proceed()
+            }
+            if (type !in 1..2 || !isSharedCardControl(view, deviceCard)) {
+                return@intercept chain.proceed()
+            }
+            val shape = view.background
+            val result = chain.proceed()
+            val drawable = CONTROL_OUTLINES[resourceName(view)]
+            applyGlass(view, type, drawable?.let { loadControlOutline(view, it) } ?: shape ?: view.background)
+            result
+        }
+        hookSynergyState(applyGlass)
+        if (headsetCard != null) {
+            hookHeadsetPreferences(headsetCard)
+            hookHeadsetVolumeSection(headsetCard, applyGlass)
+        }
+        hookHeadsetRouteRows(applyGlass)
+        HookHelper.log("$tag: MiLink card material API bound to ${miLinkMaterial.panel.name}")
+        logHeadsetPreferences("MiLink UI startup")
+    }
+
+    private fun initSmartHome(loader: ClassLoader?) {
+        val presentation = SmartHomeCardPresentation(loader)
+        val latestApply = resolveSmartHomeNativeGlass(loader)?.let { native ->
+            val apply: (View, Int, Drawable?) -> Unit = { view, type, shape ->
+                applyCardGlass(view, type, shape) {
+                    if (!SmartHomeCardPresentation.canUseGlass(view)) return@applyCardGlass false
                     HyperLightGlass.manage(view, HyperLightGlass.Scene.DEFAULT)
-                    return@intercept chain.proceed()
+                    native(view)
+                    true
                 }
-                if (type !in 1..2 || !isSharedCardControl(view, deviceCard)) {
-                    return@intercept chain.proceed()
-                }
-                val shape = view.background
-                val result = chain.proceed()
-                val drawable = CONTROL_OUTLINES[resourceName(view)]
-                applyGlass(view, type, drawable?.let { loadControlOutline(view, it) } ?: shape ?: view.background)
-                result
             }
-            hookSynergyState(applyGlass)
-            if (headsetCard != null) {
-                hookHeadsetPreferences(headsetCard)
-                hookHeadsetVolumeSection(headsetCard, applyGlass)
+            apply
+        }
+        val legacyApply = resolveSmartHomeLegacyGlass(loader)
+        if (latestApply == null && legacyApply == null) {
+            HookHelper.log("$tag: no supported smart home card glass renderer")
+            return
+        }
+        hookSmartHomeCardControls(legacyApply, latestApply, presentation)
+    }
+
+    /** Latest Mi Home (11.11.x) delegates to `_m_j.xj9` for native glass; reuse its own renderer. */
+    private fun resolveSmartHomeNativeGlass(loader: ClassLoader?): ((View) -> Unit)? {
+        val cls = Reflect.findClassIfExists(SMART_HOME_GLASS_RENDERER, loader) ?: return null
+        val renderer = Reflect.getStaticObjectField(cls, "OooO00o")?.takeIf { cls.isInstance(it) } ?: return null
+        val apply = cls.declaredMethods.firstOrNull {
+            it.name == "OooO0OO" && !Modifier.isStatic(it.modifiers) &&
+                it.returnType == Void.TYPE && it.parameterCount == 1 &&
+                it.parameterTypes[0] == View::class.java
+        }?.apply { isAccessible = true } ?: return null
+        return { view -> apply.invoke(renderer, view) }
+    }
+
+    /** Pre-11.11 Mi Home bundles the MiLink card material SDK under `com.milink.util.MaterialUtils`. */
+    private fun resolveSmartHomeLegacyGlass(loader: ClassLoader?): ((View, Int, Drawable?) -> Unit)? {
+        val utils = Reflect.findClassIfExists(MATERIAL_UTILS, loader) ?: return null
+        val style = utils.declaredMethods.firstOrNull {
+            it.name == "OooOo0o" && Modifier.isStatic(it.modifiers) &&
+                it.returnType == Int::class.javaPrimitiveType && it.parameterCount == 1 &&
+                it.parameterTypes[0] == Context::class.java
+        }?.apply { isAccessible = true } ?: return null
+        val factory = utils.declaredMethods.firstOrNull {
+            it.name == "OooOo" && Modifier.isStatic(it.modifiers) &&
+                !it.returnType.isPrimitive && it.parameterCount == 1 &&
+                it.parameterTypes[0] == Context::class.java
+        }?.apply { isAccessible = true } ?: return null
+        val render = runCatching {
+            factory.returnType.getMethod("OooO0OO", View::class.java, Int::class.javaPrimitiveType)
+        }.getOrNull()?.takeIf {
+            !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE
+        }?.apply { isAccessible = true } ?: return null
+        return { view, type, shape ->
+            applyCardGlass(view, type, shape) {
+                if (style.invoke(null, view.context) != 1) return@applyCardGlass false
+                if (!SmartHomeCardPresentation.canUseGlass(view)) return@applyCardGlass false
+                val renderer = factory.invoke(null, view.context) ?: return@applyCardGlass false
+                HyperLightGlass.manage(view, HyperLightGlass.Scene.DEFAULT)
+                render.invoke(renderer, view, type)
+                true
             }
-            hookHeadsetRouteRows(applyGlass)
-            HookHelper.log("$tag: MiLink card material API bound to ${miLinkMaterial.panel.name}")
-            logHeadsetPreferences("MiLink UI startup")
         }
     }
 
@@ -240,56 +302,117 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
     }
 
     private fun hookSmartHomeCardControls(
-        applyGlass: (View, Int, Drawable?) -> Unit,
+        legacyApplyGlass: ((View, Int, Drawable?) -> Unit)?,
+        latestApplyGlass: ((View, Int, Drawable?) -> Unit)?,
         presentation: SmartHomeCardPresentation,
     ) {
-        val host = Reflect.findClassIfExists(SMART_HOME_CARD_HOST, target.classLoader) ?: return
+        val loader = target.classLoader
+        val host = Reflect.findClassIfExists(SMART_HOME_CARD_HOST, loader) ?: return
         val registered = WeakHashMap<View, Int>()
         val roots = WeakHashMap<View, Boolean>()
-        val attachRoot = host.getDeclaredMethod("attachRoot", FrameLayout::class.java, View::class.java)
-        HookHelper.hookBefore(attachRoot) { param ->
-            (param.args.getOrNull(1) as? View)?.let { roots[it] = true }
+        Reflect.findMethodIfExists(host, "attachRoot", FrameLayout::class.java, View::class.java)?.let { attachRoot ->
+            HookHelper.hookBefore(attachRoot) { param ->
+                (param.args.getOrNull(1) as? View)?.let { roots[it] = true }
+            }
         }
-        host.declaredMethods.firstOrNull { it.name == "registerBlurView" && it.parameterCount == 3 }?.let { register ->
+        host.declaredMethods.firstOrNull {
+            it.name == "registerBlurView" && it.parameterCount == 3 &&
+                it.parameterTypes[0] == View::class.java
+        }?.let { register ->
             HookHelper.hookAfter(register) { param ->
                 val view = param.args.getOrNull(0) as? View ?: return@hookAfter
                 val resource = param.args.getOrNull(2) as? Int ?: return@hookAfter
                 registered[view] = resource
             }
         }
-        val providerUtils = Reflect.findClassIfExists(SMART_HOME_MATERIAL, target.classLoader) ?: return
-        val applyPanel = providerUtils.getDeclaredMethod("OooOo00", View::class.java, Int::class.javaPrimitiveType)
-        HookHelper.intercept(applyPanel) { chain ->
-            val view = chain.args.getOrNull(0) as? View ?: return@intercept chain.proceed()
-            val type = chain.args.getOrNull(1) as? Int ?: return@intercept chain.proceed()
-            val resource = registered[view]
-            val shape = view.background
-            val result = chain.proceed()
-            if (CcGlassKeys.isEnabled(key)) {
-                if (type == 0 && resource != null) {
-                    presentation.applyBackdrop(view)
-                } else if (type in 1..2 && (resource != null || isInsideRoot(view, roots))) {
-                    val original = resource?.let {
-                        runCatching { view.resources.getDrawable(it, view.context.theme) }.getOrNull()
-                    } ?: shape
-                    applyGlass(view, type, original)
+        var installed = 0
+
+        if (latestApplyGlass != null) {
+            val material = Reflect.findClassIfExists(SMART_HOME_MATERIAL_LATEST, loader)
+            val applyMaterial = material?.declaredMethods?.firstOrNull {
+                it.name == "OooO00o" && Modifier.isStatic(it.modifiers) &&
+                    it.returnType == Void.TYPE && it.parameterCount == 2 &&
+                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    it.parameterTypes[1] == View::class.java
+            }
+            if (applyMaterial != null) {
+                HookHelper.intercept(applyMaterial) { chain ->
+                    val type = chain.args.getOrNull(0) as? Int ?: return@intercept chain.proceed()
+                    val view = chain.args.getOrNull(1) as? View ?: return@intercept chain.proceed()
+                    val resource = registered[view]
+                    val shape = view.background
+                    val result = chain.proceed()
+                    if (CcGlassKeys.isEnabled(key)) {
+                        if (type == 0 && resource != null) {
+                            presentation.applyBackdrop(view)
+                        } else if ((type in 1..2 || type == 4) && (resource != null || isInsideRoot(view, roots))) {
+                            val original = registeredDrawable(view, resource) ?: shape
+                            latestApplyGlass(view, type, original)
+                        }
+                    }
+                    result
                 }
+                installed++
             }
-            result
         }
-        val helper = Reflect.findClassIfExists("_m_j.vza", target.classLoader) ?: return
-        val sketch = Reflect.findClassIfExists(SMART_HOME_SKETCH, target.classLoader) ?: return
-        val applySketch = helper.getDeclaredMethod("OooOOo", sketch, Resources::class.java)
-        HookHelper.intercept(applySketch) { chain ->
-            val view = chain.args.getOrNull(0) as? View ?: return@intercept chain.proceed()
-            val shape = view.background
-            val result = chain.proceed()
-            if (CcGlassKeys.isEnabled(key) && isInsideRoot(view, roots) && view.background is ColorDrawable) {
-                applyGlass(view, 2, shape ?: view.background)
+
+        if (legacyApplyGlass != null) {
+            val providerUtils = Reflect.findClassIfExists(SMART_HOME_MATERIAL, loader)
+            val applyPanel = providerUtils?.declaredMethods?.firstOrNull {
+                it.name == "OooOo00" && it.returnType == Void.TYPE && it.parameterCount == 2 &&
+                    it.parameterTypes[0] == View::class.java &&
+                    it.parameterTypes[1] == Int::class.javaPrimitiveType
             }
-            result
+            if (applyPanel != null) {
+                HookHelper.intercept(applyPanel) { chain ->
+                    val view = chain.args.getOrNull(0) as? View ?: return@intercept chain.proceed()
+                    val type = chain.args.getOrNull(1) as? Int ?: return@intercept chain.proceed()
+                    val resource = registered[view]
+                    val shape = view.background
+                    val result = chain.proceed()
+                    if (CcGlassKeys.isEnabled(key)) {
+                        if (type == 0 && resource != null) {
+                            presentation.applyBackdrop(view)
+                        } else if (type in 1..2 && (resource != null || isInsideRoot(view, roots))) {
+                            val original = registeredDrawable(view, resource) ?: shape
+                            legacyApplyGlass(view, type, original)
+                        }
+                    }
+                    result
+                }
+                installed++
+            }
+            val helper = Reflect.findClassIfExists("_m_j.vza", loader)
+            val sketch = Reflect.findClassIfExists(SMART_HOME_SKETCH, loader)
+            val applySketch = if (helper != null && sketch != null) {
+                helper.declaredMethods.firstOrNull {
+                    it.name == "OooOOo" && it.returnType == Void.TYPE && it.parameterCount == 2 &&
+                        it.parameterTypes[0] == sketch && it.parameterTypes[1] == Resources::class.java
+                }
+            } else null
+            if (applySketch != null) {
+                HookHelper.intercept(applySketch) { chain ->
+                    val view = chain.args.getOrNull(0) as? View ?: return@intercept chain.proceed()
+                    val shape = view.background
+                    val result = chain.proceed()
+                    if (CcGlassKeys.isEnabled(key) && isInsideRoot(view, roots) && view.background is ColorDrawable) {
+                        legacyApplyGlass(view, 2, shape ?: view.background)
+                    }
+                    result
+                }
+                installed++
+            }
+        }
+
+        if (installed == 0) {
+            HookHelper.log("$tag: no supported smart home material API")
+        } else {
+            HookHelper.log("$tag: smart home card material API hooks=$installed")
         }
     }
+
+    private fun registeredDrawable(view: View, resource: Int?): Drawable? =
+        resource?.let { runCatching { view.resources.getDrawable(it, view.context.theme) }.getOrNull() }
 
     private fun isInsideRoot(view: View, roots: Map<View, Boolean>): Boolean {
         var current: View? = view
@@ -304,10 +427,7 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
         view: View,
         type: Int,
         shape: Drawable?,
-        supportsMaterial: Method?,
-        materialStyle: Method,
-        rendererFactory: Method,
-        cardMaterial: Method,
+        applyNative: () -> Boolean,
     ) {
         val name = resourceName(view)
         // Keep the stock shape and round-rect outline while removing its solid fill.
@@ -320,14 +440,7 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
             else -> return
         }
         runCatching {
-            if (materialStyle.invoke(null, view.context) != 1) return
-            if (supportsMaterial != null && supportsMaterial.invoke(null, view) != true) return
-            // Mi Home's provider already validated its blur path before applying this material.
-            // The bundled card SDK's separate support method references a missing symbol on 11.10.623.
-            if (supportsMaterial == null && !SmartHomeCardPresentation.canUseGlass(view)) return
-            val renderer = rendererFactory.invoke(null, view.context) ?: return
-            HyperLightGlass.manage(view, HyperLightGlass.Scene.DEFAULT)
-            cardMaterial.invoke(renderer, view, type)
+            if (!applyNative()) return
             view.background = transparent
             if (gradient != null && (name in CONTROL_OUTLINES || name == HEADSET_ROUTE_ROW)) {
                 val radius = gradient.cornerRadius
@@ -391,6 +504,8 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
         )
         const val SMART_HOME_CARD_HOST = "com.xiaomi.smarthome.fusion.MiJiaControlViewHostService"
         const val SMART_HOME_MATERIAL = "com.xiaomi.smarthome.control.utils.material.MaterialUtils"
+        const val SMART_HOME_MATERIAL_LATEST = "_m_j.zk9"
+        const val SMART_HOME_GLASS_RENDERER = "_m_j.xj9"
         const val SMART_HOME_SKETCH = "com.xiaomi.smarthome.newui.widget.topnavi.widgets.SketchCardView"
     }
 }

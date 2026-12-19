@@ -57,6 +57,7 @@ internal interface InstallerDexIndex : AutoCloseable {
 internal data class InstallerResolvedPoint(
     val id: String,
     val method: InstallerMethod,
+    val companions: List<InstallerMethod> = emptyList(),
     val callback: InstallerMethod? = null,
     val payloadClass: String? = null,
     val resultClass: String? = null,

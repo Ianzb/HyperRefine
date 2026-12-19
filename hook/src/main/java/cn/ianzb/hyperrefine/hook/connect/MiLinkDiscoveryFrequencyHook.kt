@@ -26,16 +26,32 @@ class MiLinkDiscoveryFrequencyHook : BaseHook() {
     /** 防止重入（回调用反射重新调用被 hook 的 setter）。 */
     private val reentrant = ThreadLocal<Boolean>()
 
+    @Volatile
+    private var boostEnabled = false
+
     override fun init() {
         val loader = target.classLoader ?: return
+        boostEnabled = HookPrefs.getBoolean(ConnectKeys.DISCOVERY_FREQUENCY, false)
+        runCatching {
+            HookPrefs.registerListener {
+                boostEnabled = HookPrefs.getBoolean(ConnectKeys.DISCOVERY_FREQUENCY, false)
+            }
+        }
 
-        hookSetter(loader, DISCOVERY_BUILDER, DISCOVERY_FREQUENCY_ENUM, "HIGH")
-        hookSetter(loader, DISCOVERY_BUILDER_V2, DISCOVERY_FREQUENCY_ENUM, "HIGH")
-        hookSetter(loader, ADVERTISING_BUILDER, ADVERTISING_FREQUENCY_ENUM, "MEDIUM_HIGH")
-        hookSetter(loader, ADVERTISING_BUILDER_V2, ADVERTISING_FREQUENCY_ENUM, "MEDIUM_HIGH")
+        // NONE 表示显式关闭发现 / 广播；发现的 BACKGROUND 是后台低功耗策略，均不应被提升。
+        hookSetter(loader, DISCOVERY_BUILDER, DISCOVERY_FREQUENCY_ENUM, "HIGH", setOf("NONE", "BACKGROUND"))
+        hookSetter(loader, DISCOVERY_BUILDER_V2, DISCOVERY_FREQUENCY_ENUM, "HIGH", setOf("NONE", "BACKGROUND"))
+        hookSetter(loader, ADVERTISING_BUILDER, ADVERTISING_FREQUENCY_ENUM, "MEDIUM_HIGH", setOf("NONE"))
+        hookSetter(loader, ADVERTISING_BUILDER_V2, ADVERTISING_FREQUENCY_ENUM, "MEDIUM_HIGH", setOf("NONE"))
     }
 
-    private fun hookSetter(loader: ClassLoader, builderName: String, enumName: String, targetName: String) {
+    private fun hookSetter(
+        loader: ClassLoader,
+        builderName: String,
+        enumName: String,
+        targetName: String,
+        skippedNames: Set<String>,
+    ) {
         val builderClass = Reflect.findClassIfExists("$builderName\$Builder", loader) ?: return
         val enumClass = Reflect.findClassIfExists(enumName, loader) ?: return
         val enumConstants = enumClass.enumConstants ?: return
@@ -45,7 +61,9 @@ class MiLinkDiscoveryFrequencyHook : BaseHook() {
         val setter = Reflect.findMethodIfExists(builderClass, "setFrequency", enumClass) ?: return
         HookHelper.intercept(setter) { chain ->
             val incoming = chain.getArg(0) as? Enum<*>
-            if (enabled() && reentrant.get() != true && incoming != null && incoming.ordinal < targetOrdinal) {
+            if (boostEnabled && reentrant.get() != true && incoming != null &&
+                incoming.name !in skippedNames && incoming.ordinal < targetOrdinal
+            ) {
                 reentrant.set(true)
                 try {
                     Reflect.callMethod(chain.thisObject, "setFrequency", target)
@@ -57,8 +75,6 @@ class MiLinkDiscoveryFrequencyHook : BaseHook() {
             }
         }
     }
-
-    private fun enabled(): Boolean = HookPrefs.getBoolean(ConnectKeys.DISCOVERY_FREQUENCY, false)
 
     private companion object {
         const val NETBUS = "com.xiaomi.continuity.netbus"

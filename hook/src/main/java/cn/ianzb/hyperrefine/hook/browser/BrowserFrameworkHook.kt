@@ -37,12 +37,12 @@ class BrowserFrameworkHook : BaseHook() {
         ), 4, 0, 6)
         hook(loader, "android.app.Instrumentation", "execStartActivity", arrayOf(
             Context::class.java, android.os.IBinder::class.java, android.os.IBinder::class.java,
-            Activity::class.java, intent, i,
-        ), 4, 0, -1)
+            String::class.java, intent, i, bundle,
+        ), 4, 0, 6)
         hook(loader, "android.app.Instrumentation", "execStartActivity", arrayOf(
             Context::class.java, android.os.IBinder::class.java, android.os.IBinder::class.java,
-            intent, i,
-        ), 3, 0, -1)
+            String::class.java, intent, i, bundle, android.os.UserHandle::class.java,
+        ), 4, 0, 6)
 
         hook(loader, "miui.util.ContextWrapper", "startActivity", arrayOf(intent, bundle), 0, -1, 1)
         hook(loader, "android.miui.ActivityStarter", "startActivity", arrayOf(intent), 0, -1, -1)

@@ -119,7 +119,9 @@ class MirrorRefreshRateHook : BaseHook() {
             hookBeforeAll(builder, "h") { param ->
                 if (param.args.size == 1) param.setArg(0, MirrorConfig.fps())
             }
-            hookAfterAll(builder, "a") { MirrorCompat.setIntFieldIfPresent(it.thisObject, "a", MirrorConfig.fps()) }
+            hookAfterAll(builder, "a") { param ->
+                param.result?.let { MirrorCompat.setIntFieldIfPresent(it, "a", MirrorConfig.fps()) }
+            }
         }
     }
 

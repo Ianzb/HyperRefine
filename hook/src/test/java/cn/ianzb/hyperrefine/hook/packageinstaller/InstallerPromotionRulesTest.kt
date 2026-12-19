@@ -539,6 +539,123 @@ class InstallerPromotionRulesTest {
         assertTrue(error.length < 384)
     }
 
+    @Test fun verifiedSubclassOverrideCompanionsDelegateToBaseBeforeGate() {
+        val f = Fixture()
+        val owner = "fixture.AreaPayloadGate"
+        f.classes[owner] = InstallerClass(owner, f.factory)
+        val override = method(owner, f.before.name, "boolean", f.before.parameterTypes, invokes = listOf(f.before.descriptor))
+        f.add(override)
+        val point = InstallerPromotionRules(f).resolve("ads_before")
+        assertEquals(f.before.descriptor, point.method.descriptor)
+        assertEquals(listOf(override.descriptor), point.companions.map { it.descriptor })
+    }
+
+    @Test fun unverifiedBeforeCallersAreNeverCompanions() {
+        fun graph(transform: (Fixture, String) -> InstallerMethod): Fixture {
+            val f = Fixture()
+            val owner = "fixture.AreaPayloadGate"
+            f.classes[owner] = InstallerClass(owner, f.factory)
+            f.add(transform(f, owner))
+            return f
+        }
+        rejects(graph { f, owner -> method(owner, f.before.name, "boolean", listOf(f.cloud, "java.lang.String"), invokes = listOf(f.before.descriptor)) }, "ads_before")
+        rejects(graph { f, owner -> method(owner, f.before.name, "boolean", f.before.parameterTypes, static = true, invokes = listOf(f.before.descriptor)) }, "ads_before")
+        rejects(graph { f, owner -> method(owner, f.before.name, "boolean", f.before.parameterTypes, invokes = listOf(f.before.descriptor)).copy(writtenFields = listOf(f.afterField)) }, "ads_before")
+        rejects(graph { f, owner -> method(owner, "auxiliaryGate", "boolean", f.before.parameterTypes, invokes = listOf(f.before.descriptor)) }, "ads_before")
+    }
+
+    @Test fun typedGenericListAdvertisementPayloadResolvesWithDerivedDirectField() {
+        val f = typedListCardGraph()
+        assertEquals(f.before.descriptor, InstallerPromotionRules(f).resolve("ads_before").method.descriptor)
+        assertEquals(f.after.descriptor, InstallerPromotionRules(f).resolve("ads_after").method.descriptor)
+    }
+
+    @Test fun typedListConstructorBridgeDelegatesToTypedStore() {
+        val f = typedListCardGraph()
+        val card = "fixture.AdCard"
+        val store = f.methods.values.single { it.owner == card && it.name == "<init>" }
+        val bridge = method(card, "<init>", "void", listOf("android.content.Context", "fixture.Apk", LIST, "int"),
+            invokes = listOf(store.descriptor))
+        f.methods[bridge.descriptor] = bridge
+        f.classes[card] = f.classes.getValue(card).copy(methods = f.classes.getValue(card).methods + bridge.descriptor)
+        for (current in listOf(f.beforeConsumer, f.promotion)) {
+            f.replace(f.methods.getValue(current.descriptor).let { m ->
+                m.copy(invokes = m.invokes.map { if (it == store.descriptor) bridge.descriptor else it })
+            })
+        }
+        assertEquals(f.before.descriptor, InstallerPromotionRules(f).resolve("ads_before").method.descriptor)
+        assertEquals(f.after.descriptor, InstallerPromotionRules(f).resolve("ads_after").method.descriptor)
+    }
+
+    @Test fun typedListPayloadRequiresExactGenericTokenAndReadStoredField() {
+        val card = "fixture.AdCard"
+        val missingToken = typedListCardGraph()
+        missingToken.replace(missingToken.methods.values.single { it.owner == card && it.name == "<init>" }
+            .copy(annotationStrings = setOf("Ljava/util/List<")))
+        rejects(missingToken, "ads_before")
+
+        val fragments = typedListCardGraph()
+        val listField = fragments.fields.values.single { it.owner == card && it.name == "models" }
+        fragments.fields[listField.descriptor] = listField.copy(annotationStrings = setOf("Lfixture/Des", "Data;"))
+        rejects(fragments, "ads_before")
+
+        val rawList = typedListCardGraph()
+        rawList.fields[listField.descriptor] = rawList.fields.getValue(listField.descriptor).copy(annotationStrings = emptySet())
+        rejects(rawList, "ads_before")
+
+        val unreadDirect = typedListCardGraph()
+        val direct = unreadDirect.fields.values.single { it.owner == card && it.name == "selectedAd" }
+        unreadDirect.replace(unreadDirect.analytics.copy(readFields = listOf(listField.descriptor)))
+        rejects(unreadDirect, "ads_before")
+
+        val unrelatedDirect = typedListCardGraph()
+        val other = InstallerField(field(card, "otherPayload", unrelatedDirect.adEntry), card, "otherPayload", unrelatedDirect.adEntry, false)
+        unrelatedDirect.fields[other.descriptor] = other
+        unrelatedDirect.classes[card] = unrelatedDirect.classes.getValue(card).copy(
+            fields = unrelatedDirect.classes.getValue(card).fields + other.descriptor)
+        rejects(unrelatedDirect, "ads_before")
+
+        val multipleTyped = typedListCardGraph()
+        val otherOuter = "fixture.DesData2"
+        val outerField = InstallerField(field(otherOuter, "data", multipleTyped.adPayload), otherOuter, "data", multipleTyped.adPayload, false, setOf("data"))
+        val otherList = InstallerField(field(card, "moreModels", LIST), card, "moreModels", LIST, false,
+            setOf("Ljava/util/List<", "Lfixture/DesData2;", ">;"))
+        listOf(outerField, otherList).forEach { multipleTyped.fields[it.descriptor] = it }
+        multipleTyped.classes[otherOuter] = InstallerClass(otherOuter, "java.lang.Object", fields = listOf(outerField.descriptor))
+        multipleTyped.classes[card] = multipleTyped.classes.getValue(card).copy(
+            fields = multipleTyped.classes.getValue(card).fields + otherList.descriptor)
+        rejects(multipleTyped, "ads_before")
+    }
+
+    private fun typedListCardGraph(): Fixture {
+        val f = Fixture()
+        val card = "fixture.AdCard"
+        val outer = "fixture.DesData"
+        val outerField = InstallerField(field(outer, "data", f.adPayload), outer, "data", f.adPayload, false, setOf("data"))
+        f.fields[outerField.descriptor] = outerField
+        f.classes[outer] = InstallerClass(outer, "java.lang.Object", fields = listOf(outerField.descriptor))
+        val listField = InstallerField(field(card, "models", LIST), card, "models", LIST, false,
+            setOf("Ljava/util/List<", "Lfixture/DesData;", ">;"))
+        val directField = InstallerField(field(card, "selectedAd", f.adPayload), card, "selectedAd", f.adPayload, false)
+        f.fields[listField.descriptor] = listField
+        f.fields[directField.descriptor] = directField
+        f.fields.remove(f.cardPayloadField)
+        val oldCtor = f.constructor
+        f.methods.remove(oldCtor.descriptor)
+        val ctor = method(card, "<init>", "void", listOf("android.content.Context", LIST),
+            annotations = setOf("Ljava/util/List<", "Lfixture/DesData;", ">;"))
+            .copy(writtenFields = listOf(listField.descriptor, directField.descriptor))
+        f.methods[ctor.descriptor] = ctor
+        f.classes[card] = f.classes.getValue(card).copy(
+            methods = (f.classes.getValue(card).methods - oldCtor.descriptor) + ctor.descriptor,
+            fields = listOf(listField.descriptor, directField.descriptor))
+        f.replace(f.analytics.copy(readFields = listOf(listField.descriptor, directField.descriptor)))
+        for (current in listOf(f.beforeConsumer, f.promotion)) {
+            f.replace(current.copy(invokes = current.invokes.map { if (it == oldCtor.descriptor) ctor.descriptor else it }))
+        }
+        return f
+    }
+
     private fun retype(f: Fixture, original: InstallerMethod, result: String, params: List<String>): InstallerMethod {
         val current = f.methods.getValue(original.descriptor)
         val id = desc(current.owner, current.name, result, params)
@@ -686,7 +803,8 @@ class InstallerPromotionRulesTest {
         fun desc(owner: String, name: String, result: String, params: List<String>) = "${dex(owner)}->$name(${params.joinToString("") { dex(it) }})${dex(result)}"
         fun field(owner: String, name: String, type: String) = "${dex(owner)}->$name:${dex(type)}"
         fun method(owner: String, name: String, result: String, params: List<String> = emptyList(), static: Boolean = false,
-            strings: Set<String> = emptySet(), invokes: List<String> = emptyList(), reads: List<String> = emptyList(), opcodes: List<Int> = emptyList()) =
-            InstallerMethod(desc(owner, name, result, params), owner, name, result, params, static, strings = strings, invokes = invokes, readFields = reads, opcodes = opcodes)
+            strings: Set<String> = emptySet(), invokes: List<String> = emptyList(), reads: List<String> = emptyList(), opcodes: List<Int> = emptyList(),
+            annotations: Set<String> = emptySet()) =
+            InstallerMethod(desc(owner, name, result, params), owner, name, result, params, static, strings = strings, annotationStrings = annotations, invokes = invokes, readFields = reads, opcodes = opcodes)
     }
 }

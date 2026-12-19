@@ -42,18 +42,18 @@ class MiLinkNotificationFlowHook : BaseHook() {
                 chain.proceed()
             } else {
                 val dispatched = dispatchPinApp(context, deviceId, packageName)
-                // 原生仍会在本回调后调用 handleNotification，吞掉那次成对命令。
-                clickSession.begin(deviceId, packageName, SystemClock.elapsedRealtime())
-                notifyRelayResult(
-                    chain.getArg(3),
-                    dispatched,
-                    bindings.relaySuccess,
-                    bindings.relayFailure,
-                )
-                if (dispatched) {
+                if (!dispatched) {
+                    // 无法转发到 PIN_APP 时保留系统原始流转，避免吞掉后续命令后点击无反应。
+                    clickSession.clear()
+                    HookHelper.log("$tag: PIN_APP dispatch unavailable, falling back to stock flow")
+                    chain.proceed()
+                } else {
+                    // 原生仍会在本回调后调用 handleNotification，吞掉那次成对命令。
+                    clickSession.begin(deviceId, packageName, SystemClock.elapsedRealtime())
+                    notifyRelayResult(chain.getArg(3), true, bindings.relaySuccess, bindings.relayFailure)
                     HookHelper.log("$tag: notification click dispatched via stock PIN_APP flow")
+                    null
                 }
-                null
             }
         }
 
@@ -90,6 +90,10 @@ class MiLinkNotificationFlowHook : BaseHook() {
                 extras,
             )
             if (result != null) {
+                if (result.isEmpty) {
+                    // 新版 provider 拒绝时也返回空 Bundle，这里只能按已受理处理并留下诊断记录。
+                    HookHelper.log("$tag: PIN_APP provider returned empty bundle")
+                }
                 true
             } else {
                 HookHelper.log("$tag: PIN_APP provider returned no result")

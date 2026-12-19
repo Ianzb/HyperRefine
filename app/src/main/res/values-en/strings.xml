@@ -168,15 +168,36 @@
     <string name="quick_action_restart_success">Restarted</string>
 
     <!-- Features -->
+    <string name="experimental_badge"> (Experimental)</string>
     <string name="feature_system_ui">System UI</string>
+    <string name="feature_group_device_apps">Devices &amp; apps</string>
+    <string name="category_status_notifications">Status bar &amp; notifications</string>
+    <string name="category_volume_sound">Volume &amp; sound</string>
+    <string name="category_lock_display">Lock screen &amp; display</string>
+    <string name="category_multitask_home">Multitasking &amp; Home</string>
+    <string name="category_app_enhancements">App enhancements</string>
+    <string name="section_appearance">Appearance</string>
+    <string name="section_volume_bar">Volume bars</string>
+    <string name="section_audio">Audio</string>
+    <string name="section_input_voice">Input &amp; voice</string>
+    <string name="section_system_apps">System apps</string>
+    <string name="section_system_components">System components</string>
+    <string name="notifications_enhance_title">Notification enhancements</string>
+    <string name="aod_page_title">Always-on display</string>
+    <string name="wallpaper_dim_title">Wallpaper dimming</string>
+    <string name="mirror_page_title">Home screen+</string>
+    <string name="package_installer_title">Package installer</string>
+    <string name="volume_bar_panel_group_section">Panel &amp; shadow</string>
+    <string name="volume_bar_style_group_section">Bar &amp; buttons</string>
+    <string name="volume_bar_position_section">Position</string>
     <string name="feature_control_center">Control center</string>
     <string name="section_volume">Volume</string>
     <string name="section_lock_aod">Lock screen &amp; AOD</string>
     <string name="section_dark_mode">Dark mode</string>
     <string name="feature_app_beautify">App appearance</string>
-    <string name="feature_top_bar_blur">Gradient blur</string>
+    <string name="feature_top_bar_blur">Top bar gradient blur</string>
     <string name="section_app_blur">Blur effects</string>
-    <string name="feature_window_manager">Window management</string>
+    <string name="feature_window_manager">Split screen &amp; windows</string>
     <string name="section_split_window">Split screen &amp; windows</string>
     <string name="section_split_screen">Split screen</string>
     <string name="sosc_unlock_split_direction">Remove split-screen orientation restrictions</string>
@@ -547,7 +568,7 @@
     <string name="licenses_section_hook">Hook Framework</string>
     <string name="licenses_section_refs">Referenced Projects</string>
 
-    <string name="section_passkey">Passwords</string>
+    <string name="section_passkey">Passkeys</string>
     <string name="feature_passkey">Passkeys</string>
     <string name="passkey_section_route">System service routing</string>
     <string name="passkey_section_apps">App compatibility</string>

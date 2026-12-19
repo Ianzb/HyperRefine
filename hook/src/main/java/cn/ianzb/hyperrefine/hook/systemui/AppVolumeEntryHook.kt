@@ -79,6 +79,7 @@ class AppVolumeEntryHook : BaseHook() {
     private var idRinger = 0
     private var idBlur = 0
     private var idIcon = 0
+    private var idStandardButton = 0
     private var layoutRingerButton = 0
     private var outerClass: Class<*>? = null
     private var helperClass: Class<*>? = null
@@ -136,8 +137,12 @@ class AppVolumeEntryHook : BaseHook() {
         idRinger = resolveId(context, "ringer_layout")
         idBlur = resolveId(context, "bg_blur")
         idIcon = resolveId(context, "icon")
+        idStandardButton = resolveId(context, "miui_standard_btn")
         layoutRingerButton = resolveRes(context, "miui_ringer_mode_layout", "layout")
-        HookHelper.log("$tag: ids dnd=$idDnd ringer=$idRinger blur=$idBlur icon=$idIcon layout=$layoutRingerButton")
+        HookHelper.log(
+            "$tag: ids dnd=$idDnd ringer=$idRinger blur=$idBlur icon=$idIcon " +
+                "standard=$idStandardButton layout=$layoutRingerButton",
+        )
     }
 
     private fun resolveId(context: Context, name: String): Int {
@@ -164,7 +169,9 @@ class AppVolumeEntryHook : BaseHook() {
             HookHelper.log("$tag: $ANIMATOR_CLASS not found")
             return
         }
-        cls.declaredMethods.filter { it.name == "initView" }.forEach { method ->
+        cls.declaredMethods.filter {
+            it.name == "initView" && it.returnType.name == ANIMATOR_CLASS
+        }.forEach { method ->
             method.isAccessible = true
             runCatching {
                 HookHelper.hookAfter(method) { param ->
@@ -534,8 +541,7 @@ class AppVolumeEntryHook : BaseHook() {
         val style = if (collapsed) footerStyle.read(outer.context) else null
         for (root in listOfNotNull(ringer, dnd, entryOf(parent))) {
             val background = findBlurView(root) ?: continue
-            val contentId = resolveId(root.context, "miui_standard_btn")
-            val content = if (contentId != 0) background.findViewById<View>(contentId) else null
+            val content = if (idStandardButton != 0) background.findViewById<View>(idStandardButton) else null
             footerStyle.apply(root, background, content, style)
         }
     }

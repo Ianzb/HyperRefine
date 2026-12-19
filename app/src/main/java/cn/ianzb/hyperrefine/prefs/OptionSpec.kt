@@ -31,6 +31,7 @@ import cn.ianzb.hyperrefine.hook.device.DeviceType
  * @param sliderDecimals 小数位数（0 表示整数）
  * @param sliderUnitRes 单位文本资源（0 表示无）
  * @param sliderValueLabelRes 数值类型说明资源（显示在滑动条上方数值左侧，0 表示无）
+ * @param experimental 是否为实验性功能入口，标题后附带实验标记
  */
 data class OptionSpec(
     val key: String,
@@ -62,4 +63,5 @@ data class OptionSpec(
     val sliderUnitRes: Int = 0,
     val sliderValueLabelRes: Int = 0,
     val textValidator: ((String) -> Boolean)? = null,
+    val experimental: Boolean = false,
 )

@@ -18,7 +18,7 @@ import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 
 class NotificationsActivity : BaseSubPageActivity() {
-    override val titleRes = R.string.notifications_title
+    override val titleRes = R.string.notifications_enhance_title
     override val topBarActions: @Composable () -> Unit = NotificationsActions
 
     @Composable

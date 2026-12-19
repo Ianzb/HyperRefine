@@ -39,6 +39,44 @@ object PercentText {
     /** 按字重缓存 Typeface，避免高频回调里反复 `Typeface.create`。 */
     private val typefaceCache = ConcurrentHashMap<Int, Typeface>()
 
+    private data class TextStyle(val size: Float, val weight: Int, val followIcon: Boolean)
+    private val styleCache = ConcurrentHashMap<String, TextStyle>()
+    private val positionCache = ConcurrentHashMap<String, Float>()
+    private val cacheLock = Any()
+    @Volatile private var cacheListenerRegistered = false
+
+    private fun ensureCacheListener() {
+        if (cacheListenerRegistered) return
+        synchronized(cacheLock) {
+            if (cacheListenerRegistered) return
+            cacheListenerRegistered = true
+            HookPrefs.registerListener {
+                styleCache.clear()
+                positionCache.clear()
+            }
+        }
+    }
+
+    private fun styleFor(pref: String): TextStyle {
+        ensureCacheListener()
+        styleCache[pref]?.let { return it }
+        val style = TextStyle(
+            size = HookPrefs.getFloat("${pref}_font_size", DEFAULT_SIZE).coerceIn(4f, 48f),
+            weight = weightFor(pref),
+            followIcon = HookPrefs.getBoolean("${pref}_follow_icon", true),
+        )
+        styleCache[pref] = style
+        return style
+    }
+
+    private fun positionFor(pref: String): Float {
+        ensureCacheListener()
+        positionCache[pref]?.let { return it }
+        val position = HookPrefs.getFloat("${pref}_position", 90f)
+        positionCache[pref] = position
+        return position
+    }
+
     /** 垂直位置重试计数（布局未就绪时逐帧重试，带上限）。 */
     private val verticalRetry = java.util.WeakHashMap<TextView, Int>()
     private val pendingVerticalRetry = java.util.Collections.newSetFromMap(java.util.WeakHashMap<TextView, Boolean>())
@@ -117,16 +155,17 @@ object PercentText {
         if (!android.text.TextUtils.equals(tv.text, text)) tv.text = text
         if (tv.visibility != View.VISIBLE) tv.visibility = View.VISIBLE
 
-        val size = HookPrefs.getFloat("${pref}_font_size", DEFAULT_SIZE).coerceIn(4f, 48f)
+        val style = styleFor(pref)
+        val size = style.size
         val expectedPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, size, tv.resources.displayMetrics)
         // 与视图当前值比较后再写入，避免拖动逐帧触发 measure/layout。
         if (abs(tv.textSize - expectedPx) > 0.5f) tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size)
-        val typeface = typefaceFor(weightFor(pref))
+        val typeface = typefaceFor(style.weight)
         if (tv.typeface !== typeface) tv.typeface = typeface
 
         // The floating side-volume pill is light for nonzero levels below the icon's color threshold.
         val color = lowVolumeColor?.takeIf { value > 0 && max > 0 && value.toFloat() / max < HIGHLIGHT_RATIO }
-            ?: textColor(pref, value, max, icon, iconColorRes, highlightColor)
+            ?: textColor(value, max, icon, iconColorRes, highlightColor, style.followIcon)
         if (tv.currentTextColor != color) tv.setTextColor(color)
     }
 
@@ -139,7 +178,7 @@ object PercentText {
      * @param pref 样式配置键前缀（读取 `${pref}_position`，0–100）
      */
     fun applyVerticalPosition(tv: TextView, pref: String) {
-        val percent = HookPrefs.getFloat("${pref}_position", 90f)
+        val percent = positionFor(pref)
         val parent = tv.parent as? View
         if (parent == null || parent.height <= 0 || tv.height <= 0) {
             // 首次打开时视图尚未布局（高度为 0），等下一帧布局完成后再套用，
@@ -172,14 +211,14 @@ object PercentText {
 
     /** 计算文本颜色：关闭跟随固定灰色；开启跟随图标（低值灰色 / 高值彩色）。 */
     private fun textColor(
-        pref: String,
         value: Int,
         max: Int,
         icon: View?,
         iconColorRes: Int?,
         highlightColor: Int,
+        followIcon: Boolean,
     ): Int {
-        if (!HookPrefs.getBoolean("${pref}_follow_icon", true)) return GRAY_COLOR
+        if (!followIcon) return GRAY_COLOR
         resolveIconColor(icon, iconColorRes)?.let { return it }
         val ratio = if (max > 0) value.toFloat() / max else 0f
         return if (ratio < HIGHLIGHT_RATIO) GRAY_COLOR else highlightColor

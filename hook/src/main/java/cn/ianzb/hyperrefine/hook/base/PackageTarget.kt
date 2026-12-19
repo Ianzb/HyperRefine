@@ -3,6 +3,7 @@ package cn.ianzb.hyperrefine.hook.base
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.pm.ApplicationInfo
+import cn.ianzb.hyperrefine.hook.xposed.Reflect
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 
@@ -26,6 +27,11 @@ class PackageTarget(
 
     @SuppressLint("PrivateApi")
     private fun resolveAppVersion(): Pair<String, Long> {
+        applicationInfo?.let { info ->
+            val name = runCatching { Reflect.getObjectField(info, "versionName") as? String }.getOrNull().orEmpty()
+            val code = runCatching { Reflect.getObjectField(info, "longVersionCode") as? Long }.getOrNull() ?: 0L
+            if (name.isNotEmpty() || code > 0L) return name to code
+        }
         val application = runCatching {
             Class.forName("android.app.ActivityThread")
                 .getMethod("currentApplication")

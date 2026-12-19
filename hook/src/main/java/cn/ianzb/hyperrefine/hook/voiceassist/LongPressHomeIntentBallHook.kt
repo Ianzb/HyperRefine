@@ -74,9 +74,12 @@ class LongPressHomeIntentBallHook : BaseHook() {
      * 不影响唤醒词 / 圈选等其它识屏入口。
      */
     private fun installScreenRecognitionFallback(loader: ClassLoader) {
-        val helper = Reflect.findClassIfExists(SCREEN_RECOGNITION_HELPER_CLASS, loader) ?: return
-        val method = helper.declaredMethods.firstOrNull {
-            it.name == "startScreenRecognition" && it.parameterTypes.size == 5
+        val (helper, method) = SCREEN_RECOGNITION_HELPER_CLASSES.firstNotNullOfOrNull { name ->
+            val clazz = Reflect.findClassIfExists(name, loader) ?: return@firstNotNullOfOrNull null
+            val target = clazz.declaredMethods.firstOrNull {
+                it.name == "startScreenRecognition" && it.parameterTypes.size == 5
+            } ?: return@firstNotNullOfOrNull null
+            clazz to target
         } ?: return
         runCatching {
             method.isAccessible = true
@@ -85,9 +88,7 @@ class LongPressHomeIntentBallHook : BaseHook() {
                 val origin = param.args.getOrNull(1) as? String ?: return@hookBefore
                 if (origin !in LONG_PRESS_GESTURE_LINES) return@hookBefore
                 val owner = param.thisObject ?: return@hookBefore
-                val context = (owner as? Context) ?: runCatching {
-                    Reflect.callMethod(owner, "a") as? Context
-                }.getOrNull() ?: return@hookBefore
+                val context = (owner as? Context) ?: findContext(owner) ?: return@hookBefore
                 val started = runCatching { startIntentionalBall(context, null) }
                     .onFailure { HookHelper.log("$tag: screen recognition fallback failed", it) }
                     .getOrDefault(false)
@@ -96,7 +97,26 @@ class LongPressHomeIntentBallHook : BaseHook() {
                     param.setResultValue(false)
                 }
             }
-        }.onFailure { HookHelper.log("$tag: install screen recognition fallback failed", it) }
+        }.onFailure { HookHelper.log("$tag: install screen recognition fallback failed on ${helper.name}", it) }
+    }
+
+    private fun findContext(owner: Any): Context? {
+        for (name in arrayOf("b", "a")) {
+            val context = runCatching { Reflect.callMethod(owner, name) }.getOrNull() as? Context
+            if (context != null) return context
+        }
+        var type: Class<*>? = owner.javaClass
+        while (type != null && type != Any::class.java) {
+            for (field in type.declaredFields) {
+                val context = runCatching {
+                    field.isAccessible = true
+                    field.get(owner) as? Context
+                }.getOrNull()
+                if (context != null) return context
+            }
+            type = type.superclass
+        }
+        return null
     }
 
     /**
@@ -197,27 +217,39 @@ class LongPressHomeIntentBallHook : BaseHook() {
         val loader = context.classLoader
         val uiManagerClass = Reflect.findClassIfExists(UI_MANAGER_CLASS, loader)
         val uiManager = uiManagerClass?.let {
-            Reflect.callStaticMethod(it, "getInstance", context)
+            runCatching { Reflect.callStaticMethod(it, "getInstance", context) }.getOrNull()
         }
-        val floatManager = uiManager?.let { Reflect.callMethod(it, "getFloatManager") }
-        var manager = floatManager?.let {
+        val floatManager = uiManager?.let { runCatching { Reflect.callMethod(it, "getFloatManager") }.getOrNull() }
+        floatManager?.let {
             runCatching { Reflect.callMethod(it, "getIntentionalBallManager") }.getOrNull()
+        }?.let { return it }
+        for (className in INTENTIONAL_BALL_MANAGER_CLASSES) {
+            val managerClass = Reflect.findClassIfExists(className, loader) ?: continue
+            runCatching { Reflect.callStaticMethod(managerClass, "getInstance", context) }.getOrNull()
+                ?.let { return it }
+            for (fieldName in arrayOf("h", "a")) {
+                runCatching { Reflect.getStaticObjectField(managerClass, fieldName) }.getOrNull()
+                    ?.takeIf { managerClass.isInstance(it) }?.let { return it }
+            }
+            runCatching {
+                managerClass.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
+                    .newInstance(context)
+            }.getOrNull()?.let { return it }
         }
-        if (manager == null) {
-            val managerClass = Reflect.findClassIfExists(INTENTIONAL_BALL_MANAGER_CLASS, loader)
-                ?: return null
-            manager = runCatching {
-                Reflect.callStaticMethod(managerClass, "getInstance", context)
-            }.getOrNull()
-        }
-        return manager
+        return null
     }
 
     companion object {
         const val SERVICE_CLASS = "com.xiaomi.voiceassistant.VoiceService"
-        const val SCREEN_RECOGNITION_HELPER_CLASS = "com.xiaomi.voiceassistant.db"
+        val SCREEN_RECOGNITION_HELPER_CLASSES = listOf(
+            "com.xiaomi.voiceassistant.xb",
+            "com.xiaomi.voiceassistant.db",
+        )
         const val UI_MANAGER_CLASS = "com.xiaomi.voiceassistant.UiManager"
-        const val INTENTIONAL_BALL_MANAGER_CLASS = "fn1.f"
+        val INTENTIONAL_BALL_MANAGER_CLASSES = listOf(
+            "ro1.i",
+            "fn1.f",
+        )
         const val FUNCTION_KEY = "home_intentional_ball"
         const val BALL_STATE_AUTHORITY = "com.miui.home.gesture.enableState"
         const val BALL_READY_METHOD = "xiaoai_ball_ready"

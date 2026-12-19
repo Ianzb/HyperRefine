@@ -432,26 +432,77 @@ internal class InstallerNetworkRules @JvmOverloads constructor(private val index
             has("showSafeModeTip", "java.lang.Boolean") && has("uiConfig") && has("rc") && has("verifyAccount", "java.lang.Integer")
     }
 
+    private data class CloudV2Match(val method: InstallerMethod, val companions: List<InstallerMethod>, val evidence: List<String>)
+
     private fun cloudV2(): InstallerResolvedPoint {
-        // Use the actual void producer, before data gathering, rather than a name-dependent scheduler wrapper.
-        val method = uniqueInstallerMatch("cloud_v2", index.findMethods(InstallerMethodQuery(
+        // Legacy combined static producer: endpoint + freshness fields + request fields in one method.
+        val legacy = index.findMethods(InstallerMethodQuery(
             strings = setOf("cloudConfig", "last_sync_time", "firstboot_time", "source_auth_reset_v",
                 "skip sync cloud config"), returnType = "void", parameterTypes = emptyList(), isStatic = true,
-        )).filter { directEndpoint(it, "/v2/cloud_config/query") &&
-            "Landroid/content/SharedPreferences;->getLong(Ljava/lang/String;J)J" in it.invokes
-        })
-        return InstallerResolvedPoint("cloud_v2", method, evidence = listOf(
-            "v2 endpoint annotation + cloudConfig/last_sync_time + firstboot/source-auth request fields",
-            "actual zero-arg static void producer; SharedPreferences freshness reader",
+        )).filter { directEndpoint(it, "/v2/cloud_config/query") && GET_LONG in it.invokes }
+            .distinctBy { it.descriptor }
+        if (legacy.isNotEmpty()) {
+            val method = uniqueInstallerMatch("cloud_v2", legacy)
+            return InstallerResolvedPoint("cloud_v2", method, evidence = listOf(
+                "v2 endpoint annotation + cloudConfig/last_sync_time + firstboot/source-auth request fields",
+                "actual zero-arg static void producer; SharedPreferences freshness reader",
+            ))
+        }
+        // Split producer: the void sync method queries through a same-owner typed request builder and
+        // persists last_sync_time; a separate same-owner freshness reader skips fresh configs.
+        val candidates = index.findMethods(InstallerMethodQuery(
+            strings = setOf("cloudConfig", "last_sync_time"), returnType = "void", parameterTypes = emptyList(),
+            isStatic = false,
+        )).filter { candidate ->
+            candidate.name != "<init>" && candidate.name != "<clinit>" &&
+                directEndpoint(candidate, "/v2/cloud_config/query") && PUT_LONG in candidate.invokes
+        }
+        if (candidates.isEmpty()) throw InstallerMatchException("cloud_v2", 0, "expected one verified business boundary")
+        val outcomes = candidates.map { runCatching { splitCloudV2(it) } }
+        val proven = outcomes.mapNotNull { it.getOrNull() }
+        if (proven.isEmpty()) throw outcomes.first().exceptionOrNull()!!
+        val match = uniqueInstallerMatch("cloud_v2", proven)
+        return InstallerResolvedPoint("cloud_v2", match.method, companions = match.companions, evidence = match.evidence)
+    }
+
+    private fun splitCloudV2(method: InstallerMethod): CloudV2Match {
+        val builders = method.invokes.mapNotNull(index::method).filter { builder ->
+            builder.owner == method.owner && !builder.isStatic && builder.parameterTypes.isEmpty() &&
+                builder.returnType in MAP_TYPES && "firstboot_time" in builder.strings &&
+                "source_auth_reset_v" in builder.strings && builder.invokes.any { it in MAP_PUTS }
+        }.distinctBy { it.descriptor }
+        val builder = uniqueInstallerMatch("cloud_v2_request", builders)
+        val freshness = index.callers(method.descriptor).distinctBy { it.descriptor }.filter { caller ->
+            caller.owner == method.owner && caller.returnType == "void" && caller.parameterTypes.isEmpty() &&
+                method.descriptor in caller.invokes &&
+                setOf("cloudConfig", "last_sync_time", "skip sync cloud config").all { it in caller.strings } &&
+                GET_LONG in caller.invokes
+        }
+        val guard = uniqueInstallerMatch("cloud_v2_freshness", freshness)
+        val endpoints = endpointDescriptors(method, "/v2/cloud_config/query")
+        requireInstallerMatch("cloud_v2_endpoint", endpoints.isNotEmpty(), "producer requires a resolved v2 endpoint call")
+        val siblings = index.findMethods(InstallerMethodQuery(
+            owner = method.owner, returnType = "void", parameterTypes = emptyList(), isStatic = false,
+        )).filter { candidate ->
+            candidate.descriptor != method.descriptor && candidate.descriptor != guard.descriptor &&
+                candidate.name != "<init>" && candidate.name != "<clinit>" &&
+                builder.descriptor in candidate.invokes &&
+                endpointDescriptors(candidate, "/v2/cloud_config/query").any { it in endpoints }
+        }.distinctBy { it.descriptor }
+        val companions = if (siblings.isEmpty()) emptyList() else listOf(uniqueInstallerMatch("cloud_v2_force", siblings))
+        return CloudV2Match(method, companions, listOf(
+            "v2 endpoint annotation + cloudConfig/last_sync_time + firstboot/source-auth request builder",
+            "unique freshness reader calling the producer + SharedPreferences putLong persistence",
+            if (companions.isEmpty()) "no force-sync sibling" else "force-sync sibling shares request builder and endpoint",
         ))
     }
 
     private fun cloudV3(): InstallerResolvedPoint {
         val method = uniqueInstallerMatch("cloud_v3", index.findMethods(InstallerMethodQuery(
             strings = setOf("BlockApkListManager", "V3 config sync failed", "http.agent"),
-            returnType = "java.lang.Object", parameterCount = 2, isStatic = true,
+            returnType = "java.lang.Object", parameterCount = 2,
         )).filter { it.parameterTypes[0] == "java.lang.Runnable" && continuation(it.parameterTypes[1]) &&
-            directEndpoint(it, "/v3/cloud_config/query") && "Ljava/lang/Runnable;->run()V" in it.invokes
+            directEndpoint(it, "/v3/cloud_config/query") && executesRunnable(it)
         })
         val singleton = uniqueInstallerMatch("cloud_v3_unit", method.readFields.mapNotNull(index::field).filter { field ->
             field.isStatic && field.owner == field.type && index.findMethods(InstallerMethodQuery(
@@ -465,6 +516,16 @@ internal class InstallerNetworkRules @JvmOverloads constructor(private val index
             evidence = listOf("v3 endpoint + failure diagnostic + Runnable success callback",
                 "target-loader Unit singleton read with literal kotlin.Unit identity"))
     }
+
+    private fun executesRunnable(method: InstallerMethod): Boolean = RUNNABLE_RUN in method.invokes ||
+        method.invokes.mapNotNull(index::method).any { helper ->
+            helper.owner == method.owner && helper.name != "<init>" && helper.name != "<clinit>" &&
+                "java.lang.Runnable" in helper.parameterTypes && RUNNABLE_RUN in helper.invokes
+        }
+
+    private fun endpointDescriptors(method: InstallerMethod, path: String): Set<String> =
+        method.invokes.mapNotNull(index::method).filter { path in it.annotationStrings.map(String::trim) }
+            .map { it.descriptor }.toSet()
 
     private fun upload(): InstallerResolvedPoint {
         val method = uniqueInstallerMatch("avl_upload", index.findMethods(InstallerMethodQuery(
@@ -545,6 +606,9 @@ internal class InstallerNetworkRules @JvmOverloads constructor(private val index
 
     companion object {
         private val MAP_TYPES = setOf("java.util.Map", "java.util.HashMap")
+        private const val GET_LONG = "Landroid/content/SharedPreferences;->getLong(Ljava/lang/String;J)J"
+        private const val PUT_LONG = "Landroid/content/SharedPreferences\$Editor;->putLong(Ljava/lang/String;J)Landroid/content/SharedPreferences\$Editor;"
+        private const val RUNNABLE_RUN = "Ljava/lang/Runnable;->run()V"
         private val LAYOUT_ROUTE = Regex("/info/layout(?:/v[1-9][0-9]*)?")
         private val PRIMITIVES = setOf("void", "boolean", "byte", "short", "char", "int", "long", "float", "double")
         private const val NOP = 0x00

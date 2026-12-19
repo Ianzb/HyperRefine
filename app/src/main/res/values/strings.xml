@@ -168,15 +168,36 @@
     <string name="quick_action_restart_success">重启成功</string>
 
     <!-- Features -->
+    <string name="experimental_badge">（实验）</string>
     <string name="feature_system_ui">系统界面</string>
+    <string name="feature_group_device_apps">设备与应用</string>
+    <string name="category_status_notifications">状态栏与通知</string>
+    <string name="category_volume_sound">音量与声音</string>
+    <string name="category_lock_display">锁屏与显示</string>
+    <string name="category_multitask_home">多任务与桌面</string>
+    <string name="category_app_enhancements">应用增强</string>
+    <string name="section_appearance">外观</string>
+    <string name="section_volume_bar">音量条</string>
+    <string name="section_audio">音频</string>
+    <string name="section_input_voice">输入与语音</string>
+    <string name="section_system_apps">系统应用</string>
+    <string name="section_system_components">系统组件</string>
+    <string name="notifications_enhance_title">通知增强</string>
+    <string name="aod_page_title">息屏显示</string>
+    <string name="wallpaper_dim_title">壁纸压暗</string>
+    <string name="mirror_page_title">妙享桌面</string>
+    <string name="package_installer_title">应用包管理组件</string>
+    <string name="volume_bar_panel_group_section">面板与阴影</string>
+    <string name="volume_bar_style_group_section">条体与按钮</string>
+    <string name="volume_bar_position_section">位置</string>
     <string name="feature_control_center">控制中心</string>
     <string name="section_volume">音量</string>
     <string name="section_lock_aod">锁屏与息屏</string>
     <string name="section_dark_mode">深色模式</string>
     <string name="feature_app_beautify">应用美化</string>
-    <string name="feature_top_bar_blur">渐变模糊</string>
+    <string name="feature_top_bar_blur">顶栏渐变模糊</string>
     <string name="section_app_blur">模糊效果</string>
-    <string name="feature_window_manager">窗口管理</string>
+    <string name="feature_window_manager">分屏与窗口</string>
     <string name="section_split_window">分屏与窗口</string>
     <string name="section_split_screen">分屏</string>
     <string name="sosc_unlock_split_direction">解除分屏方向限制</string>
@@ -548,7 +569,7 @@
     <string name="licenses_section_hook">Hook 框架</string>
     <string name="licenses_section_refs">参考项目</string>
 
-    <string name="section_passkey">密码</string>
+    <string name="section_passkey">通行密钥</string>
     <string name="feature_passkey">通行密钥</string>
     <string name="passkey_section_route">系统服务路由</string>
     <string name="passkey_section_apps">应用适配</string>

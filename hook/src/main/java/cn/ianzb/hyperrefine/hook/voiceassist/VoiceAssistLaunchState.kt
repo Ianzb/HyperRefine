@@ -111,11 +111,19 @@ object VoiceAssistLaunchState {
     fun refreshFromApp(loader: ClassLoader?) {
         if (loader == null) return
         val value = runCatching {
-            val clazz = Reflect.findClassIfExists(APP_ORIGIN_CLASS, loader) ?: return@runCatching null
-            (Reflect.callStaticMethod(clazz, "getVoiceAssistStartFromKey") as? String)
-                ?.takeIf { it.isNotBlank() }
-                ?: (Reflect.callStaticMethod(clazz, "getLastQueryOrigin") as? String)
+            for (className in APP_ORIGIN_CLASSES) {
+                val clazz = Reflect.findClassIfExists(className, loader) ?: continue
+                val start = Reflect.findMethodIfExists(clazz, "getVoiceAssistStartFromKey")
+                    ?.takeIf { java.lang.reflect.Modifier.isStatic(it.modifiers) } ?: continue
+                val origin = (Reflect.callStaticMethod(clazz, "getVoiceAssistStartFromKey") as? String)
                     ?.takeIf { it.isNotBlank() }
+                if (origin != null) return@runCatching origin
+                val last = Reflect.findMethodIfExists(clazz, "getLastQueryOrigin")
+                    ?.takeIf { java.lang.reflect.Modifier.isStatic(it.modifiers) } ?: continue
+                return@runCatching (Reflect.callStaticMethod(clazz, "getLastQueryOrigin") as? String)
+                    ?.takeIf { it.isNotBlank() }
+            }
+            null
         }.getOrNull() ?: return
 
         if (value != startFrom) {
@@ -132,6 +140,9 @@ object VoiceAssistLaunchState {
             value.contains("full_screen")
     }
 
-    private const val APP_ORIGIN_CLASS = "com.xiaomi.voiceassistant.utils.x6"
+    private val APP_ORIGIN_CLASSES = listOf(
+        "com.xiaomi.voiceassistant.utils.y6",
+        "com.xiaomi.voiceassistant.utils.x6",
+    )
     private const val POWER_MANAGER_CLASS = "ms1.j"
 }

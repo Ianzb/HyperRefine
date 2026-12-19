@@ -46,10 +46,7 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
         val plans = mutableListOf<Plan>()
         val resolved = mutableMapOf<String, Result<Point>>()
         val source = target.applicationInfo?.sourceDir ?: throw HookSkippedException("installer source unavailable")
-        val index = try { openIndex(source) } catch (failure: Throwable) {
-            InstallerDiagnosticReporter.record("discovery_unavailable type=${failure.javaClass.simpleName}")
-            throw failure
-        }
+        val index = openIndex(source)
         try {
             val local = InstallerLocalRules(index)
             val nullProof = InstallerNullReturnProof(source)
@@ -70,11 +67,8 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                                     else -> network.resolve(id)
                                 }
                                 val callers = runCatching { InstallerDeoptimization.callers(index, match) }
-                                    .onFailure { InstallerDiagnosticReporter.record("caller_discovery_optional point=$id type=${it.javaClass.simpleName}") }
                                     .getOrDefault(emptyList())
-                                prepare(match, callers).also {
-                                    InstallerDiagnosticReporter.record("matched point=$id method=${match.method.descriptor}")
-                                }
+                                prepare(match, callers)
                             }
                         }
                     }
@@ -83,8 +77,6 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                     check(targets.distinct().size == targets.size) { "different business roles matched one method" }
                     Group(name, points, displayOnly)
                 } catch (failure: Throwable) {
-                    val reason = if (failure is InstallerMatchException) failure.message else failure.javaClass.simpleName
-                    InstallerDiagnosticReporter.record("match_failed option=$option group=$name reason=$reason")
                     HookHelper.log("PackageInstaller[r10]: capability unavailable $option/$name", failure)
                     null
                 }
@@ -100,22 +92,8 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                 }
                 plans += Plan(option, definitions.size, groups)
             }
-            runCatching { nullProof.diagnosticLines() }
-                .onSuccess { it.forEach(InstallerDiagnosticReporter::record) }
-                .onFailure { InstallerDiagnosticReporter.record("probe layout_null_proof detail=unavailable") }
-            if (resolved.values.any { it.isFailure }) {
-                listOf(network::diagnosticLines, promotion::diagnosticLines).forEach { diagnostics ->
-                    runCatching { diagnostics() }
-                        .onSuccess { it.forEach(InstallerDiagnosticReporter::record) }
-                        .onFailure { InstallerDiagnosticReporter.record("probe rule_details detail=${it.javaClass.simpleName}") }
-                }
-                runCatching { InstallerDiscoveryProbe.collect(index) }
-                    .onSuccess { it.forEach(InstallerDiagnosticReporter::record) }
-                    .onFailure { InstallerDiagnosticReporter.record("probe unavailable detail=${it.javaClass.simpleName}") }
-            }
         } finally {
-            runCatching { index.close() }
-                .onFailure { InstallerDiagnosticReporter.record("discovery_close_failed type=${it.javaClass.simpleName}") }
+            try { index.close() } catch (_: Throwable) {}
         }
         // Discovery metadata is detached before the native bridge closes; callbacks never search DEX.
         val installed = linkedMapOf<Method, String>()
@@ -153,26 +131,20 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                     })
                     fresh.forEach { point ->
                         point.methods.forEach { installed[it] = point.id }
-                        InstallerDiagnosticReporter.registered(point.id)
-                        InstallerDiagnosticReporter.record("registered point=${point.id}")
                     }
                     active += group.name
                     if (!group.displayOnly) completed += group.name
                 } catch (failure: Throwable) {
-                    InstallerDiagnosticReporter.record("installation_failed option=${plan.option} group=${group.name} type=${failure.javaClass.simpleName}")
                     HookHelper.log("PackageInstaller[r10]: installation failed ${plan.option}/${group.name}", failure)
                 }
             }
             if (completed.size == plan.expectedGroups) {
                 installedOptions += plan.option
-                InstallerDiagnosticReporter.record("installed option=${plan.option}")
             } else if (active.isNotEmpty()) {
                 partialOptions++
-                InstallerDiagnosticReporter.record("partial option=${plan.option} groups=${completed.size}/${plan.expectedGroups} active=${active.joinToString()}; full_status=false")
             }
         }
         val summary = "summary installed=${installedOptions.size}/${enabled.size} partial=$partialOptions points=${installed.values.sorted().joinToString()}"
-        InstallerDiagnosticReporter.record(summary)
         HookHelper.log("PackageInstaller[r10]: $summary")
         if (installed.isEmpty()) throw HookSkippedException("no verified installer capability installed")
     }
@@ -185,14 +157,11 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
         if (data.id !in setOf("ads_before", "cloud_v2")) {
             check(companions.isEmpty()) { "unexpected companion method for ${data.id}" }
         }
-        fun hit(event: InstallerHitLedger.Event) = InstallerDiagnosticReporter.hit(data.id, event)
         fun point(install: () -> List<HookHandle>) = Point(data.id, method, companions, callers, install)
         fun constant(value: Any?) = point {
             targets.map { target ->
                 HookHelper.hookBefore(target) { param ->
-                    hit(InstallerHitLedger.Event.CALL)
                     param.setResultValue(value)
-                    hit(InstallerHitLedger.Event.BLOCK)
                     reportOnce(data.id, "blocked ${data.id}")
                 }
             }
@@ -227,24 +196,18 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                 val main = Handler(Looper.getMainLooper())
                 point {
                     listOf(HookHelper.hookBefore(method) { param ->
-                        hit(InstallerHitLedger.Event.CALL)
                         val receiver = param.args.last()
                         if (receiver == null || main.post {
                                 try {
                                     callback.invoke(receiver, null)
-                                    hit(InstallerHitLedger.Event.COMPLETE)
-                                }
-                                catch (failure: ReflectiveOperationException) {
-                                    hit(InstallerHitLedger.Event.FAULT)
+                                } catch (failure: ReflectiveOperationException) {
                                     reportOnce("layout_callback_failed", "callback failed (${failure.javaClass.simpleName})")
                                 }
                             }
                         ) {
                             param.setResultValue(null)
-                            hit(InstallerHitLedger.Event.BLOCK)
                             reportOnce(data.id, "blocked ${data.id}")
                         } else {
-                            hit(InstallerHitLedger.Event.RETAIN)
                             reportOnce("layout_post_failed", "main queue rejected completion; original layout retained")
                         }
                     })
@@ -260,14 +223,10 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                 check(success.isInstance(successConstructor.newInstance(payloadConstructor.newInstance())))
                 point {
                     listOf(HookHelper.hookBefore(method) { param ->
-                        hit(InstallerHitLedger.Event.CALL)
                         try {
                             param.setResultValue(successConstructor.newInstance(payloadConstructor.newInstance()))
-                            hit(InstallerHitLedger.Event.BLOCK)
                             reportOnce(data.id, "blocked ${data.id}")
                         } catch (failure: ReflectiveOperationException) {
-                            hit(InstallerHitLedger.Event.FAULT)
-                            hit(InstallerHitLedger.Event.RETAIN)
                             reportOnce("intercept_fallback", "typed result unavailable; original request retained (${failure.javaClass.simpleName})")
                         }
                     })
@@ -288,12 +247,10 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                     method.parameterTypes.single().isAssignableFrom(tip))
                 point {
                     listOf(HookHelper.hookBefore(method) { param ->
-                        hit(InstallerHitLedger.Event.CALL)
                         if (param.args[0]?.javaClass == tip) {
                             param.setResultValue(false)
-                            hit(InstallerHitLedger.Event.BLOCK)
                             reportOnce(data.id, "blocked ${data.id}")
-                        } else hit(InstallerHitLedger.Event.RETAIN)
+                        }
                     })
                 }
             }
@@ -310,21 +267,16 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                 point {
                     // Display only: keep every original bind side effect and then hide this ad card.
                     listOf(HookHelper.hookAfter(method) { param ->
-                        hit(InstallerHitLedger.Event.CALL)
                         try {
                             val bound = holder.get(param.thisObject)
                             val card = bound?.let { container.invoke(it) as? View }
                             if (card != null && adCardIdentity(card)) {
                                 card.visibility = View.GONE
-                                hit(InstallerHitLedger.Event.BLOCK)
                                 reportOnce(data.id, "blocked ${data.id}")
                             } else {
-                                hit(InstallerHitLedger.Event.RETAIN)
                                 reportOnce("ads_cancel_unbound", "ads_cancel retained; ad container unavailable or resource identity unverified")
                             }
                         } catch (failure: Exception) {
-                            hit(InstallerHitLedger.Event.FAULT)
-                            hit(InstallerHitLedger.Event.RETAIN)
                             reportOnce("ads_cancel_retained", "ads_cancel retained (${failure.javaClass.simpleName})")
                         }
                     })
@@ -345,18 +297,16 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                     kind.parameterCount == 0 && kind.returnType.isEnum)
                 point {
                     listOf(HookHelper.hookAfter(method) { param ->
-                        hit(InstallerHitLedger.Event.CALL)
                         val result = param.result
                         if (result != null && result.javaClass == model) {
                             try {
                                 val value = state.invoke(result)
-                                if (value == null) { hit(InstallerHitLedger.Event.RETAIN); return@hookAfter }
+                                if (value == null) return@hookAfter
                                 val warning = (kind.invoke(value) as? Enum<*>)?.name
-                                if (warning == null) { hit(InstallerHitLedger.Event.RETAIN); return@hookAfter }
+                                if (warning == null) return@hookAfter
                                 val title = bannerString("install_safety_hint")
                                 val body = bannerString("install_hint_not_checked_hint")
                                 if (title == null || body == null) {
-                                    hit(InstallerHitLedger.Event.RETAIN)
                                     reportOnce("guard_banner_resources", "guard_banner retained; default resource text unavailable")
                                     return@hookAfter
                                 }
@@ -365,18 +315,14 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                                 val values = texts.map { it.invoke(value) as? CharSequence }
                                 if (InstallerGuardBannerPolicy.matches(warning, values, title, body, links)) {
                                     param.setResultValue(null)
-                                    hit(InstallerHitLedger.Event.BLOCK)
                                     reportOnce(data.id, "blocked ${data.id}")
                                 } else {
-                                    hit(InstallerHitLedger.Event.RETAIN)
                                     reportOnce("guard_banner_preserved", "guard_banner retained; content is not the default informational banner")
                                 }
                             } catch (failure: Exception) {
-                                hit(InstallerHitLedger.Event.FAULT)
-                                hit(InstallerHitLedger.Event.RETAIN)
                                 reportOnce("guard_banner_retained", "guard_banner retained (${failure.javaClass.simpleName})")
                             }
-                        } else hit(InstallerHitLedger.Event.RETAIN)
+                        }
                     })
                 }
             }
@@ -386,7 +332,6 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
 
     private fun reportOnce(id: String, message: String) {
         if (reported.add(id)) {
-            InstallerDiagnosticReporter.record("event $message")
             HookHelper.log("PackageInstaller: $message")
         }
     }

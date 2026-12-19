@@ -26,10 +26,9 @@ internal object InstallerDeoptimization {
     }
 
     fun prepare(id: String, callers: List<InstallerMethod>, loader: ClassLoader?) {
-        var success = 0
         callers.forEach { caller ->
             try {
-                if (HookHelper.deoptimize(InstallerReflection.method(caller, loader))) success++
+                HookHelper.deoptimize(InstallerReflection.method(caller, loader))
             } catch (failure: ReflectiveOperationException) {
                 HookHelper.log("PackageInstaller[r10]: optional caller unavailable ($id, ${failure.javaClass.simpleName})")
             } catch (failure: LinkageError) {
@@ -40,6 +39,5 @@ internal object InstallerDeoptimization {
                 HookHelper.log("PackageInstaller[r10]: optional caller access denied ($id)")
             }
         }
-        InstallerDiagnosticReporter.record("deoptimization point=$id success=$success/${callers.size}")
     }
 }

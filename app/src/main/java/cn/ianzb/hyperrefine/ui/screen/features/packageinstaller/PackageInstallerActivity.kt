@@ -89,7 +89,6 @@ internal fun PackageInstallerContent(contentPadding: PaddingValues) {
                 }
             }
         }
-        item(key = "installer_status") { InstallerDiagnosticCard() }
         item(key = "installer_footer_hint") {
             MiuixText(
                 text = stringResource(R.string.installer_footer_hint),

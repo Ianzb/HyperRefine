@@ -7,10 +7,11 @@ HyperRefine 通过 [HyperLight SFG API v1](https://github.com/KiminonawaResa/Hyp
 | 控制中心亮度、网络详情、播放器、控制中心内的音量面板、融合设备中心入口 | `DEFAULT` | `CONTROL_CENTER_OFF`，启用态保留系统材质 |
 | 通知中心播放器的横向音量条与输出设备列表 | `NOTIFICATION` | `NOTIFICATION`，选中设备保留系统材质 |
 | 侧边音量、多应用音量 | `VOLUME` | 原生混色 |
+| 负一屏出行助手行程卡片与授权提示卡片 | `APP_VAULT` | 原生混色 |
 | 融合设备中心由设备互联和米家提供的展开卡片 | `DEFAULT` | 供应方混色，米家外层保留零玻璃模糊半径 |
 | 游戏、视频、通话工具箱（启用统一工具箱柔光玻璃时） | `SIDEBAR` | 普通侧边栏材质的混色 |
 
-`DEFAULT` 和 `NOTIFICATION` 共用亮度槽位 34，混色各自独立。工具箱统一选项同时复用普通侧边栏材质和场景亮度，因此使用 `SIDEBAR`。
+`DEFAULT` 和 `NOTIFICATION` 共用亮度槽位 34，混色各自独立。工具箱统一选项同时复用普通侧边栏材质和场景亮度，因此使用 `SIDEBAR`。`APP_VAULT` 保持原生混色，只按 `app_vault` 场景亮度调整（统一模式下叠加侧边面板偏移）。
 
 | 其他功能 | 材质来源 |
 | --- | --- |

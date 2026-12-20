@@ -410,6 +410,9 @@
  <string name="assistant_open_anim_summary">负一屏点开应用时从图标位置缩放展开</string>
  <string name="assistant_return_flight">返回缩回动画</string>
  <string name="assistant_return_flight_summary">关闭应用回到负一屏时，部件快照缩回原位并在末段渐隐</string>
+ <string name="assistant_section_glass">卡片外观</string>
+ <string name="assistant_travel_glass">出行助手玻璃效果</string>
+ <string name="assistant_travel_glass_summary">为出行卡片与授权卡片添加柔光玻璃，跟随深浅色与壁纸，需系统开启背景模糊与高级材质</string>
  <string name="assistant_remote_anim_permission">放行远程动画权限</string>
  <string name="assistant_remote_anim_permission_summary">系统服务侧放行负一屏的远程动画，重启后生效</string>
 

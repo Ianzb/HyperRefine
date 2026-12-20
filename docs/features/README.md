@@ -11,6 +11,7 @@
 | 状态栏胶囊（CapsuleBar） | [`STATUSBAR_CAPSULE.md`](STATUSBAR_CAPSULE.md) | 改胶囊外观/颜色/填充/显示场景/手势与快捷磁贴，或核对上游对照与验证范围 |
 | 通知功能 | [`NOTIFICATION_PORT.md`](NOTIFICATION_PORT.md) | 改通知卡片、HUN、滑动裁剪相关行为 |
 | 壁纸压暗 | [`WALLPAPER_DARK_DIM.md`](WALLPAPER_DARK_DIM.md) | 改桌面 / 锁屏分别压暗、玻璃压暗 |
+| 负一屏出行助手卡片玻璃 | [`ASSISTANT_TRAVEL_GLASS.md`](ASSISTANT_TRAVEL_GLASS.md) | 改出行 / 授权卡片玻璃、能力判定或深浅色重应用 |
 | HyperLight 柔光玻璃 | [`HYPERLIGHT_SFG.md`](HYPERLIGHT_SFG.md) | 核对场景映射、兼容与验证范围 |
 | 搜狗输入法玻璃材质（实验性，暂停） | [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md) | 核对暂停功能的实现与配置边界；当前不作为可交付功能 |
 | 应用包管理组件 | [`PACKAGE_INSTALLER.md`](PACKAGE_INSTALLER.md) | 改推广、风险检测、云配置、安全守护提示、频繁安装检查或安装信息上传开关 |

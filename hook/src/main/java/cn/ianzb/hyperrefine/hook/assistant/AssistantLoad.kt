@@ -10,7 +10,7 @@ import cn.ianzb.hyperrefine.hook.systemui.wallpaper.WallpaperDimKeys
  *
  * 分两处安装（各自独立开关）：
  * - `com.miui.personalassistant`：闪黑修复（遮罩起始 alpha 归零）、上滑合并强制反向、
- *   过渡遮罩重绘、打开应用动画；
+ *   过渡遮罩重绘、打开 / 返回动画、出行助手卡片柔光玻璃；
  * - `system`（system_server）：放行远程动画权限（需重启设备生效）。
  */
 class AssistantLoad : BaseLoad() {
@@ -54,6 +54,10 @@ class AssistantLoad : BaseLoad() {
                 initHook(
                     AssistantReturnFlightHook(),
                     returnAnimation,
+                )
+                initHook(
+                    AssistantTravelGlassHook(),
+                    HookPrefs.getBoolean(AssistantKeys.TRAVEL_GLASS, false),
                 )
             }
         }

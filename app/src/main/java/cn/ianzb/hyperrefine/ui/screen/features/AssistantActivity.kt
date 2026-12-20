@@ -22,6 +22,7 @@ import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
  *
  * - 过渡动画：闪黑修复（遮罩起始 alpha 归零）、上滑合并强制反向、过渡遮罩重绘；
  * - 打开动画：点按微件 / 图标打开应用时从图标位置缩放展开；
+ * - 卡片外观：为出行助手卡片添加柔光玻璃；
  * - 系统服务：放行远程动画权限（需重启设备生效）。
  */
 class AssistantActivity : BaseSubPageActivity() {
@@ -56,6 +57,12 @@ internal fun AssistantContent(isBlurEnabled: Boolean, contentPadding: PaddingVal
             featureSpec(AssistantKeys.RETURN_FLIGHT),
         ),
     )
+    val glassSection = HookSection(
+        titleRes = R.string.assistant_section_glass,
+        specs = listOf(
+            featureSpec(AssistantKeys.TRAVEL_GLASS),
+        ),
+    )
     val serverSection = HookSection(
         titleRes = R.string.assistant_section_server,
         specs = listOf(
@@ -81,7 +88,7 @@ internal fun AssistantContent(isBlurEnabled: Boolean, contentPadding: PaddingVal
             ),
         contentPadding = contentPadding,
     ) {
-        listOf(animSection, openSection, serverSection).forEach { section ->
+        listOf(animSection, openSection, glassSection, serverSection).forEach { section ->
             searchSectionItem(section) {
                 HookSectionCard(section) {
                     section.specs.forEach { HookOptionView(it) }

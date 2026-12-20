@@ -410,6 +410,9 @@
  <string name="assistant_open_anim_summary">Apps launched from App vault scale up from the tapped icon</string>
  <string name="assistant_return_flight">Return shrink animation</string>
  <string name="assistant_return_flight_summary">When closing an app to return to App vault, shrink the widget snapshot back to its original position and fade it out near the end</string>
+ <string name="assistant_section_glass">Card appearance</string>
+ <string name="assistant_travel_glass">Travel assistant glass</string>
+ <string name="assistant_travel_glass_summary">Add soft glass to travel itinerary and account cards, following light or dark mode and wallpaper. Requires background blur and advanced material to be enabled.</string>
  <string name="assistant_remote_anim_permission">Allow App vault remote animations</string>
  <string name="assistant_remote_anim_permission_summary">Allow App vault to use remote animations through the system service. Requires a device restart.</string>
 

@@ -197,4 +197,46 @@ class CapsuleBarMathTest {
         assertEquals(11f, CapsuleBarMath.externalIconOffsetPx(20, 2.75f), 0.001f)
         assertEquals(-22f, CapsuleBarMath.externalIconOffsetPx(-20, 2.75f), 0.001f)
     }
+
+    @Test fun horizontalOffsetPlanMovesCapsuleAndKeepsIconGap() {
+        val opticalInset = -2.75f
+
+        val zero = CapsuleBarMath.planHorizontalOffsets(0, opticalInset, 2.75f)
+        assertEquals(-2.75f, zero.capsuleTranslationPx, 0.001f)
+        assertEquals(0f, zero.extraLeftIconShiftPx, 0.001f)
+
+        // 正向偏移移动胶囊自身，不推动左侧图标组。
+        val right = CapsuleBarMath.planHorizontalOffsets(6, opticalInset, 2.75f)
+        assertEquals(13.75f, right.capsuleTranslationPx, 0.001f)
+        assertEquals(0f, right.extraLeftIconShiftPx, 0.001f)
+
+        // 负向偏移移动胶囊自身，并把等量左移转给左侧图标组保持间距。
+        val left = CapsuleBarMath.planHorizontalOffsets(-8, opticalInset, 2.75f)
+        assertEquals(-24.75f, left.capsuleTranslationPx, 0.001f)
+        assertEquals(22f, left.extraLeftIconShiftPx, 0.001f)
+
+        val clamped = CapsuleBarMath.planHorizontalOffsets(40, opticalInset, 2.75f)
+        assertEquals(63.25f, clamped.capsuleTranslationPx, 0.001f)
+        assertEquals(0f, clamped.extraLeftIconShiftPx, 0.001f)
+    }
+
+    @Test fun capsuleRightTranslationClampsToHostRightEdge() {
+        assertEquals(0f, CapsuleBarMath.maxCapsuleTranslationPx(1000, 1000), 0.001f)
+        assertEquals(22f, CapsuleBarMath.maxCapsuleTranslationPx(1080, 1058), 0.001f)
+        assertEquals(13.75f, CapsuleBarMath.clampCapsuleTranslationPx(13.75f, 22f), 0.001f)
+        assertEquals(0f, CapsuleBarMath.clampCapsuleTranslationPx(13.75f, 0f), 0.001f)
+        assertEquals(-24.75f, CapsuleBarMath.clampCapsuleTranslationPx(-24.75f, 0f), 0.001f)
+        assertEquals(
+            13.75f,
+            CapsuleBarMath.clampCapsuleTranslationPx(13.75f, Float.POSITIVE_INFINITY),
+            0.001f,
+        )
+    }
+
+    @Test fun shiftedExternalIconOffsetCombinesLeftIconSettingAndCapsuleShift() {
+        assertEquals(-5.5f, CapsuleBarMath.shiftedExternalIconOffsetPx(0, 0f, 2.75f), 0.001f)
+        assertEquals(-22f, CapsuleBarMath.shiftedExternalIconOffsetPx(0, 16.5f, 2.75f), 0.001f)
+        assertEquals(-8.25f, CapsuleBarMath.shiftedExternalIconOffsetPx(-1, 0f, 2.75f), 0.001f)
+        assertEquals(-24.75f, CapsuleBarMath.shiftedExternalIconOffsetPx(-1, 16.5f, 2.75f), 0.001f)
+    }
 }

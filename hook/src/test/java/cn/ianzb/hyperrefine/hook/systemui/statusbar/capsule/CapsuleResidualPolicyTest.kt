@@ -6,11 +6,11 @@ import org.junit.Test
 
 class CapsuleResidualPolicyTest {
 
-    @Test fun clipScopeOnlyTouchesDirectParentWhenNativelyClipped() {
-        assertFalse(CapsuleResidualPolicy.directParentNeedsClipDisable(false, false))
-        assertTrue(CapsuleResidualPolicy.directParentNeedsClipDisable(true, false))
-        assertTrue(CapsuleResidualPolicy.directParentNeedsClipDisable(false, true))
-        assertTrue(CapsuleResidualPolicy.directParentNeedsClipDisable(true, true))
+    @Test fun clipScopeTouchesNativelyClippedContainer() {
+        assertFalse(CapsuleResidualPolicy.needsClipDisable(false, false))
+        assertTrue(CapsuleResidualPolicy.needsClipDisable(true, false))
+        assertTrue(CapsuleResidualPolicy.needsClipDisable(false, true))
+        assertTrue(CapsuleResidualPolicy.needsClipDisable(true, true))
     }
 
     @Test fun modernRootRequiresModernStatusBarViewInHierarchy() {

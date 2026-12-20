@@ -30,6 +30,7 @@ class CapsuleHostSession(
     private var lastTint = 0
     private var externalIconOffsetDp = CapsuleBarKeys.DEFAULT_LEFT_ICON_OFFSET
     private var structureErrorLogged = false
+    private val batteryRect = Rect()
 
     val hostClassName: String = host.javaClass.name
     val batteryClassName: String = battery.javaClass.name
@@ -43,6 +44,7 @@ class CapsuleHostSession(
         if (destroyed) return
         externalIconOffsetDp = CapsuleBarKeys.clampLeftIconOffset(cfg.leftIconOffsetDp)
         capsuleView?.applyVisualConfig(cfg)
+        syncHorizontalLimit()
         if (takeover.isActive()) syncExternalIconOffset()
     }
 
@@ -61,6 +63,7 @@ class CapsuleHostSession(
         externalIconOffsetDp = CapsuleBarKeys.clampLeftIconOffset(cfg.leftIconOffsetDp)
         if (takeover.isActive()) {
             capsuleView?.applyVisualConfig(cfg)
+            syncHorizontalLimit()
             syncExternalIconOffset()
             applyState(state)
             return true
@@ -83,6 +86,7 @@ class CapsuleHostSession(
     fun deactivate() {
         if (destroyed && !takeover.isActive()) return
         if (takeover.deactivate(takeoverTarget)) {
+            capsuleView?.applyHorizontalTranslationLimit(Float.POSITIVE_INFINITY)
             HookHelper.log("CapsuleBar session deactivated @ $location")
         }
     }
@@ -105,6 +109,10 @@ class CapsuleHostSession(
     fun afterLayout() {
         if (!isTakeoverActive()) return
         takeover.afterLayout(takeoverTarget)
+        if (isTakeoverActive()) {
+            syncHorizontalLimit()
+            syncExternalIconOffset()
+        }
     }
 
     fun requestLayout() {
@@ -119,16 +127,31 @@ class CapsuleHostSession(
         battery.forceLayout()
     }
 
-    /** 只左右平移胶囊外侧左侧的状态栏图标组；未接管或销毁时恢复原位。 */
+    /** 胶囊水平正偏移不得超过宿主右边界；负偏移不受右侧限制。 */
+    private fun syncHorizontalLimit() {
+        val capsule = capsuleView ?: return
+        if (!isTakeoverActive()) return
+        if (host.width <= 0 || battery.width <= 0 || capsule.width <= 0) return
+        val hostGroup = host as? ViewGroup ?: return
+        hostGroup.offsetDescendantRectToMyCoords(battery, batteryRect)
+        val baseRight = batteryRect.left + capsule.right
+        capsule.applyHorizontalTranslationLimit(
+            CapsuleBarMath.maxCapsuleTranslationPx(host.width, baseRight)
+        )
+    }
+
+    /** 同步左侧图标组水平位移；胶囊向左偏移时同步左移避免重叠，向右偏移不移动图标组。 */
     fun syncExternalIconOffset() {
         if (destroyed) {
             resetExternalIconOffset()
             return
         }
         val desired = if (takeover.isActive()) {
-            CapsuleBarMath.externalIconOffsetPx(
-                externalIconOffsetDp,
-                iconContainer.resources.displayMetrics.density,
+            val density = iconContainer.resources.displayMetrics.density
+            CapsuleBarMath.shiftedExternalIconOffsetPx(
+                offsetDp = externalIconOffsetDp,
+                capsuleExtraLeftShiftPx = capsuleView?.extraLeftIconShiftPx ?: 0f,
+                density = density,
             )
         } else {
             0f
@@ -258,22 +281,31 @@ class CapsuleHostSession(
         }
 
         override fun clipContainers(): List<ViewGroup> {
-            // 胶囊是电池的直接子 View，裁剪只需处理直接父级 battery（且仅在原生确实开启裁剪时）。
-            // 不再沿祖先链关闭 system_icons / QS 中间容器 / 宿主的 clipChildren、clipToPadding，
-            // 避免原本依靠裁剪隐藏的零尺寸网络类型视图越界绘制。
-            val needed = CapsuleResidualPolicy.directParentNeedsClipDisable(
-                battery.clipChildren,
-                battery.clipToPadding,
-            )
-            HookHelper.log(
-                "CapsuleBar session clip scope @ $location: " +
-                    if (needed) {
-                        "battery only (native clip enabled -> disabled; ancestors untouched)"
-                    } else {
-                        "none (battery native clip already disabled; ancestors untouched)"
-                    }
-            )
-            return if (needed) listOf(battery) else emptyList()
+            // 胶囊和左侧图标组会跨出电池容器左右边界：收集电池到宿主之间原生开启裁剪的容器
+            //（如控制中心 status_bar_area），关闭并引用计数恢复；不触碰 iconContainer 自身裁剪，
+            // 避免其内部依赖裁剪隐藏的零尺寸视图越界；不越过宿主。
+            val containers = ArrayList<ViewGroup>(4)
+            fun addIfNeeded(container: ViewGroup) {
+                if (container === iconContainer) return
+                if (!CapsuleResidualPolicy.needsClipDisable(container.clipChildren, container.clipToPadding)) return
+                if (containers.none { it === container }) containers.add(container)
+            }
+            addIfNeeded(battery)
+            var current = battery.parent as? ViewGroup
+            var depth = 0
+            while (current != null && depth < 32) {
+                addIfNeeded(current)
+                if (current === host) break
+                current = current.parent as? ViewGroup
+                depth++
+            }
+            val scope = if (containers.isEmpty()) {
+                "none"
+            } else {
+                containers.joinToString(",") { it.javaClass.simpleName }
+            }
+            HookHelper.log("CapsuleBar session clip scope @ $location: $scope")
+            return containers
         }
 
         override fun measureCapsule(): CapsuleSize {
@@ -320,10 +352,10 @@ class CapsuleHostSession(
         }
 
         override fun onTakeoverChanged(active: Boolean) {
+            if (active) syncHorizontalLimit()
             syncExternalIconOffset()
             HookHelper.log(
-                "CapsuleBar session takeover=${if (active) "active" else "released"} @ $location " +
-                    "(clipScope=batteryOnly)"
+                "CapsuleBar session takeover=${if (active) "active" else "released"} @ $location"
             )
             CapsuleBarCoordinator.onSessionChanged(this@CapsuleHostSession)
         }

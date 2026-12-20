@@ -60,6 +60,11 @@ class CircularStatusView(context: Context) : View(context) {
         private set
     var offsetYdp = CapsuleBarKeys.DEFAULT_OFFSET_Y
         private set
+    /** 胶囊水平负偏移转给外部左侧图标组的额外左移像素。 */
+    var extraLeftIconShiftPx = 0f
+        private set
+    private var desiredTranslationX = 0f
+    private var maxRightTranslationX = Float.POSITIVE_INFINITY
     var colorMode = CapsuleBarKeys.COLOR_MODE_MONET
         private set
     private var customChargeColor = CapsuleColorUtils.parse(CapsuleBarKeys.DEFAULT_CUSTOM_CHARGE_COLOR)!!
@@ -205,8 +210,27 @@ class CircularStatusView(context: Context) : View(context) {
         // 原生电池槽位紧贴容器边缘，胶囊描边比原生图标更满；默认向屏幕内侧收 1dp 做视觉对齐。
         val inset = dp2px(OPTICAL_INSET_DP)
         val opticalInset = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) inset else -inset
-        translationX = dp2px(offsetXdp.toFloat()) + opticalInset
+        val plan = CapsuleBarMath.planHorizontalOffsets(
+            offsetXdp = offsetXdp,
+            opticalInsetPx = opticalInset,
+            density = resources.displayMetrics.density,
+        )
+        desiredTranslationX = plan.capsuleTranslationPx
+        extraLeftIconShiftPx = plan.extraLeftIconShiftPx
+        applyClampedTranslationX()
         translationY = dp2px(offsetYdp.toFloat())
+    }
+
+    /** 托管会话按宿主右边界限制胶囊正向位移；预览/默认不限制。 */
+    fun applyHorizontalTranslationLimit(maxRightPx: Float) {
+        if (maxRightTranslationX == maxRightPx) return
+        maxRightTranslationX = maxRightPx
+        applyClampedTranslationX()
+    }
+
+    private fun applyClampedTranslationX() {
+        val clamped = CapsuleBarMath.clampCapsuleTranslationPx(desiredTranslationX, maxRightTranslationX)
+        if (translationX != clamped) translationX = clamped
     }
 
     override fun onRtlPropertiesChanged(layoutDirection: Int) {

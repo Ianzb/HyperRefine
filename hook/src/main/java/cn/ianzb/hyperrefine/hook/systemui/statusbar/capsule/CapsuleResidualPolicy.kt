@@ -6,8 +6,8 @@ internal object CapsuleResidualPolicy {
     const val MODERN_STATUS_BAR_VIEW =
         "com.android.systemui.statusbar.pipeline.shared.ui.view.ModernStatusBarView"
 
-    /** 仅直接父级电池确实开启裁剪时才需要关闭裁剪，不再沿祖先链处理。 */
-    fun directParentNeedsClipDisable(clipChildren: Boolean, clipToPadding: Boolean): Boolean =
+    /** 胶囊或左侧图标组偏移跨出容器边界时，需要关闭该容器的裁剪。 */
+    fun needsClipDisable(clipChildren: Boolean, clipToPadding: Boolean): Boolean =
         clipChildren || clipToPadding
 
     /** 仅 `ModernStatusBarView` 层级（含 mobile/wifi 根视图）属于可抑制根，避免隐藏任意 TextView/ImageView。 */

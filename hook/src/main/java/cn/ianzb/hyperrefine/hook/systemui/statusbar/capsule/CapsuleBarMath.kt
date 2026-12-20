@@ -119,4 +119,36 @@ object CapsuleBarMath {
     /** 胶囊外侧左侧状态栏图标组的水平位移：按声明范围夹紧并叠加渲染偏移后换算为像素（正值向右）。 */
     fun externalIconOffsetPx(offsetDp: Int, density: Float): Float =
         CapsuleBarKeys.effectiveLeftIconOffsetDp(offsetDp) * density
+
+    /**
+     * 胶囊水平偏移分配：水平偏移始终移动胶囊自身，正值不推动左侧图标组；
+     * 负值把等量左移同步转给左侧图标组，保持两者间距、避免胶囊左移时重叠。
+     */
+    data class HorizontalOffsetPlan(
+        val capsuleTranslationPx: Float,
+        val extraLeftIconShiftPx: Float,
+    )
+
+    fun planHorizontalOffsets(offsetXdp: Int, opticalInsetPx: Float, density: Float): HorizontalOffsetPlan {
+        val requestedPx = CapsuleBarKeys.clampOffsetX(offsetXdp) * density
+        return HorizontalOffsetPlan(
+            capsuleTranslationPx = requestedPx + opticalInsetPx,
+            extraLeftIconShiftPx = if (requestedPx < 0f) -requestedPx else 0f,
+        )
+    }
+
+    /** 宿主右边界内允许的胶囊最大 translationX（像素）。 */
+    fun maxCapsuleTranslationPx(hostWidthPx: Int, capsuleBaseRightPx: Int): Float =
+        (hostWidthPx - capsuleBaseRightPx).toFloat()
+
+    /** 胶囊水平位移只钳制右边界，向左偏移不受右侧限制。 */
+    fun clampCapsuleTranslationPx(desiredPx: Float, maxRightPx: Float): Float =
+        if (maxRightPx.isFinite()) minOf(desiredPx, maxRightPx) else desiredPx
+
+    /** 左侧图标组最终位移：配置偏移减去胶囊左移转嫁量。 */
+    fun shiftedExternalIconOffsetPx(
+        offsetDp: Int,
+        capsuleExtraLeftShiftPx: Float,
+        density: Float,
+    ): Float = externalIconOffsetPx(offsetDp, density) - capsuleExtraLeftShiftPx
 }

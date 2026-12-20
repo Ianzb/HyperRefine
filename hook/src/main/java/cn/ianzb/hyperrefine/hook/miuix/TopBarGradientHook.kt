@@ -227,7 +227,7 @@ open class TopBarGradientHook : BaseHook() {
             result
         }
 
-        if (target.packageName == SOUND_RECORDER_PACKAGE && TopBarKeys.soundRecorderAdvancedEnabled()) {
+        if (target.packageName == SOUND_RECORDER_PACKAGE) {
             Reflect.findMethodIfExists(barClass, "onWindowFocusChanged", java.lang.Boolean.TYPE)?.let { focus ->
                 HookHelper.hookAfter(focus) { param ->
                     if (!enabled() || !TopBarKeys.soundRecorderAdvancedEnabled()) return@hookAfter

@@ -24,7 +24,7 @@ import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
  * 把系统应用（设置 / 短信 / 联系人等 MIUIX 应用）顶栏的原生遮罩替换为「顶部模糊、向下渐变透明」的模糊层。
  *
  * - 顶栏渐变：总开关 / 模糊强度 / 不透明度 / 多模糊行为
- * - 应用专属适配：统一开关 + 笔记 / 计算器 / 文件管理
+ * - 应用专属适配：统一开关 + 笔记 / 录音机 / 计算器 / 文件管理
  */
 class TopBarBlurActivity : BaseSubPageActivity() {
 

@@ -64,7 +64,6 @@ internal object SoundRecorderBannerMaterial {
                 applyOpaqueFallback(banner)
                 return
             }
-            setControllerActive(controller)
             banner.addOnAttachStateChangeListener(detachListener)
             states[banner] = controller
         }
@@ -76,8 +75,15 @@ internal object SoundRecorderBannerMaterial {
             setControllerActive(controller)
             invokeBoolean(controller, "f", true)
             invokeNoArg(controller, "d")
-            invokeBoolean(controller, "c", true)
-            invokeNoArg(controller, "e")
+            val requested = readBoolean(controller, REQUESTED_FIELD)
+            when (requested) {
+                true -> invokeNoArg(controller, "e")
+                false -> invokeBoolean(controller, "c", true)
+                null -> {
+                    invokeBoolean(controller, "c", true)
+                    invokeNoArg(controller, "e")
+                }
+            }
         }.onFailure { HookHelper.log("$TAG: material refresh failed", it) }
         if (banner.background?.alpha != 0) applyOpaqueFallback(banner)
     }
@@ -156,6 +162,18 @@ internal object SoundRecorderBannerMaterial {
         return result
     }
 
+    private fun readBoolean(controller: Any, name: String): Boolean? {
+        val field = allFields(controller.javaClass).firstOrNull {
+            !Modifier.isStatic(it.modifiers) &&
+                it.name == name &&
+                it.type == Boolean::class.javaPrimitiveType
+        } ?: return null
+        return runCatching {
+            field.isAccessible = true
+            field.getBoolean(controller)
+        }.getOrNull()
+    }
+
     private fun invokeBoolean(instance: Any, name: String, value: Boolean) {
         instance.javaClass.getMethod(name, java.lang.Boolean.TYPE).invoke(instance, value)
     }
@@ -167,8 +185,8 @@ internal object SoundRecorderBannerMaterial {
     private fun applyOpaqueFallback(view: View) {
         val background = view.background as? GradientDrawable ?: return
         val color = runCatching { background.color?.defaultColor }.getOrNull() ?: return
-        if (Color.alpha(color) == 255) return
-        val opaque = blendOver(color, pageBackgroundColor(view.context))
+        if (alphaOf(color) == 255) return
+        val opaque = blendOverOpaque(color, pageBackgroundColor(view.context))
         runCatching {
             background.mutate()
             background.setColor(opaque)
@@ -180,27 +198,36 @@ internal object SoundRecorderBannerMaterial {
         val attrs = context.obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground))
         val color = runCatching { attrs.getColor(0, 0) }.getOrDefault(0)
         attrs.recycle()
-        if (Color.alpha(color) == 255) return color
+        if (alphaOf(color) == 255) return color
         val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         return if (night) Color.BLACK else Color.WHITE
     }
 
-    private fun blendOver(foreground: Int, background: Int): Int {
-        val alpha = Color.alpha(foreground)
+    internal fun blendOverOpaque(foreground: Int, background: Int): Int {
+        val alpha = alphaOf(foreground)
         if (alpha == 255) return foreground
         if (alpha == 0) return background
         val inverse = 255 - alpha
-        val red = (Color.red(foreground) * alpha + Color.red(background) * inverse) / 255
-        val green = (Color.green(foreground) * alpha + Color.green(background) * inverse) / 255
-        val blue = (Color.blue(foreground) * alpha + Color.blue(background) * inverse) / 255
-        return Color.argb(255, red, green, blue)
+        val red = (redOf(foreground) * alpha + redOf(background) * inverse) / 255
+        val green = (greenOf(foreground) * alpha + greenOf(background) * inverse) / 255
+        val blue = (blueOf(foreground) * alpha + blueOf(background) * inverse) / 255
+        return (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
     }
+
+    private fun alphaOf(color: Int): Int = (color ushr 24) and 0xFF
+
+    private fun redOf(color: Int): Int = (color ushr 16) and 0xFF
+
+    private fun greenOf(color: Int): Int = (color ushr 8) and 0xFF
+
+    private fun blueOf(color: Int): Int = color and 0xFF
 
     private fun findByIdName(root: View, name: String): View? {
         val id = root.resources.getIdentifier(name, "id", root.context.packageName)
         return if (id == 0) null else root.findViewById(id)
     }
 
+    private const val REQUESTED_FIELD = "i"
     private const val TAG = "SoundRecorderBannerMaterial"
 }

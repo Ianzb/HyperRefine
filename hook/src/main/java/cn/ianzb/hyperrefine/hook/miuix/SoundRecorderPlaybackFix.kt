@@ -45,13 +45,12 @@ class SoundRecorderPlaybackFix : BaseHook() {
         val seekBarId = seekBar.id
         if (seekBarId == View.NO_ID) return
 
+        val params = transcript.layoutParams as? RelativeLayout.LayoutParams ?: return
         var changed = false
         if (markRow.background != null) {
             markRow.background = null
             changed = true
         }
-
-        val params = transcript.layoutParams as? RelativeLayout.LayoutParams ?: return
         if (params.getRule(RelativeLayout.ABOVE) != seekBarId) {
             params.removeRule(RelativeLayout.ABOVE)
             params.addRule(RelativeLayout.ABOVE, seekBarId)

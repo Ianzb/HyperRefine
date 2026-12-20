@@ -40,10 +40,7 @@ class MiuixAppLoad : BaseLoad() {
         }
         // 录音机：保留播放页标记按钮原位，扩展转写区域到标记栏后方。
         if (target.packageName == SOUND_RECORDER) {
-            initHook(
-                SoundRecorderPlaybackFix(),
-                enabled && TopBarKeys.soundRecorderAdvancedEnabled(),
-            )
+            initHook(SoundRecorderPlaybackFix(), enabled)
         }
     }
 

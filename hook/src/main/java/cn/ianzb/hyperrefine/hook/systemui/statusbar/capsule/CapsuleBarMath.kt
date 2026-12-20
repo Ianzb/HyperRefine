@@ -115,4 +115,8 @@ object CapsuleBarMath {
     /** 使字形实际墨迹在 [centerY] 处垂直居中时 drawText 所需的基线。 */
     fun centeredGlyphBaseline(centerY: Float, inkTop: Int, inkBottom: Int): Float =
         centerY - (inkTop + inkBottom) * 0.5f
+
+    /** 胶囊外侧左侧状态栏图标组的水平位移：按声明范围夹紧并叠加渲染偏移后换算为像素（正值向右）。 */
+    fun externalIconOffsetPx(offsetDp: Int, density: Float): Float =
+        CapsuleBarKeys.effectiveLeftIconOffsetDp(offsetDp) * density
 }

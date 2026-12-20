@@ -36,6 +36,7 @@ class CapsuleBarHook : BaseHook() {
 
         hits += hookHostLifecycles(cl, guard)
         hits += hookBatterySession(cl, guard)
+        hits += hookBatteryContainer(cl, guard)
         hits += hookIconManagers(cl, guard)
         hits += hookStatusIconControllers(cl, guard)
         hits += hookStatusIconContainers(cl, guard)
@@ -126,6 +127,25 @@ class CapsuleBarHook : BaseHook() {
             }
         }
         if (hits > 0) HookHelper.log("$tag: native battery session hooked hits=$hits")
+        return hits
+    }
+
+    private fun hookBatteryContainer(cl: ClassLoader, guard: StatusBarGuard): Int {
+        val cls = Reflect.findClassIfExists(
+            "com.android.systemui.statusbar.views.MiuiStatusBatteryContainer",
+            cl,
+        ) ?: return 0
+        if (!View::class.java.isAssignableFrom(cls)) return 0
+        var hits = 0
+        for (method in cls.declaredMethods) {
+            if (method.isSynthetic || Modifier.isAbstract(method.modifiers)) continue
+            if (method.name != "onMeasure" || method.parameterCount != 2) continue
+            if (hookMethodBefore(method, guard) { p ->
+                    CapsuleHostManager.onBatteryContainerMeasure(p.thisObject as? View)
+                }
+            ) hits++
+        }
+        if (hits > 0) HookHelper.log("$tag: battery container hooked hits=$hits")
         return hits
     }
 

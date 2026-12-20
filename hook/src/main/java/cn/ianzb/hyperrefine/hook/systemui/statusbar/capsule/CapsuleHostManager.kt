@@ -62,6 +62,12 @@ object CapsuleHostManager {
             .onFailure { HookHelper.log("$TAG tint callback failed", it) }
     }
 
+    fun onBatteryContainerMeasure(container: View?) {
+        val session = container?.let { sessionForView(it) } ?: return
+        runCatching { session.prepareBatteryMeasure() }
+            .onFailure { HookHelper.log("$TAG container measure callback failed", it) }
+    }
+
     fun requestLayoutForBattery(battery: View?) {
         val session = battery?.let { batterySessions[it] } ?: return
         session.requestLayout()

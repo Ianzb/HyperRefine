@@ -8,7 +8,7 @@ import org.junit.Test
 class CapsuleBarKeysTest {
 
     @Test fun allKeysAreUniquePrefixedAndExcludeEnabled() {
-        assertEquals(25, CapsuleBarKeys.ALL.size)
+        assertEquals(26, CapsuleBarKeys.ALL.size)
         assertEquals(CapsuleBarKeys.ALL.size, CapsuleBarKeys.ALL.toSet().size)
         assertFalse(CapsuleBarKeys.ENABLED in CapsuleBarKeys.ALL)
         assertEquals(CapsuleBarKeys.PREFIX + "enabled", CapsuleBarKeys.ENABLED)
@@ -81,6 +81,15 @@ class CapsuleBarKeysTest {
         assertTrue(CapsuleBarKeys.MIN_INNER_GAP <= -12)
         assertEquals(-11, CapsuleBarKeys.clampInnerGap(-11))
         assertEquals(3, CapsuleBarKeys.clampInnerGap(3))
+
+        assertEquals(CapsuleBarKeys.MIN_LEFT_ICON_OFFSET, CapsuleBarKeys.clampLeftIconOffset(-100))
+        assertEquals(CapsuleBarKeys.MAX_LEFT_ICON_OFFSET, CapsuleBarKeys.clampLeftIconOffset(100))
+        assertEquals(0, CapsuleBarKeys.clampLeftIconOffset(CapsuleBarKeys.DEFAULT_LEFT_ICON_OFFSET))
+        assertEquals(-4, CapsuleBarKeys.clampLeftIconOffset(-4))
+        assertEquals(5, CapsuleBarKeys.clampLeftIconOffset(5))
+        assertEquals(-2, CapsuleBarKeys.effectiveLeftIconOffsetDp(0))
+        assertEquals(-8, CapsuleBarKeys.effectiveLeftIconOffsetDp(-100))
+        assertEquals(4, CapsuleBarKeys.effectiveLeftIconOffsetDp(100))
 
         assertEquals(CapsuleBarKeys.MIN_FILL_ALPHA, CapsuleBarKeys.clampFillAlpha(-1))
         assertEquals(CapsuleBarKeys.MAX_FILL_ALPHA, CapsuleBarKeys.clampFillAlpha(101))

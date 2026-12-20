@@ -266,6 +266,10 @@ object CapsuleBarCoordinator {
     fun onContainerLayout(group: ViewGroup?) {
         if (group == null) return
         val session = CapsuleHostManager.sessionForView(group)
+        if (session != null) {
+            runCatching { session.syncExternalIconOffset() }
+                .onFailure { HookHelper.log("$TAG sync external icon offset failed", it) }
+        }
         if (session == null || !session.isTakeoverActive()) {
             restoreSuppressedRoots(group, "layout-inactive")
             return

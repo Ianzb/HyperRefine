@@ -28,6 +28,7 @@ class CapsuleHostSession(
     private var capsuleView: CircularStatusView? = null
     private var destroyed = false
     private var lastTint = 0
+    private var externalIconOffsetDp = CapsuleBarKeys.DEFAULT_LEFT_ICON_OFFSET
     private var structureErrorLogged = false
 
     val hostClassName: String = host.javaClass.name
@@ -40,8 +41,9 @@ class CapsuleHostSession(
 
     fun updateConfig(cfg: CapsuleConfig) {
         if (destroyed) return
+        externalIconOffsetDp = CapsuleBarKeys.clampLeftIconOffset(cfg.leftIconOffsetDp)
         capsuleView?.applyVisualConfig(cfg)
-        if (takeover.isActive()) battery.requestLayout()
+        if (takeover.isActive()) syncExternalIconOffset()
     }
 
     fun applyState(state: CapsuleState) {
@@ -56,8 +58,10 @@ class CapsuleHostSession(
      */
     fun activate(cfg: CapsuleConfig, state: CapsuleState): Boolean {
         if (destroyed) return false
+        externalIconOffsetDp = CapsuleBarKeys.clampLeftIconOffset(cfg.leftIconOffsetDp)
         if (takeover.isActive()) {
             capsuleView?.applyVisualConfig(cfg)
+            syncExternalIconOffset()
             applyState(state)
             return true
         }
@@ -86,6 +90,7 @@ class CapsuleHostSession(
     fun destroy() {
         if (destroyed) return
         deactivate()
+        resetExternalIconOffset()
         capsuleView = null
         destroyed = true
     }
@@ -103,7 +108,36 @@ class CapsuleHostSession(
     }
 
     fun requestLayout() {
-        if (isTakeoverActive()) battery.requestLayout()
+        if (!isTakeoverActive()) return
+        battery.forceLayout()
+        battery.requestLayout()
+    }
+
+    /** 宿主电池容器即将测量：强制原生电池重新测量，避免复用缓存的旧宽度。 */
+    fun prepareBatteryMeasure() {
+        if (!isTakeoverActive()) return
+        battery.forceLayout()
+    }
+
+    /** 只左右平移胶囊外侧左侧的状态栏图标组；未接管或销毁时恢复原位。 */
+    fun syncExternalIconOffset() {
+        if (destroyed) {
+            resetExternalIconOffset()
+            return
+        }
+        val desired = if (takeover.isActive()) {
+            CapsuleBarMath.externalIconOffsetPx(
+                externalIconOffsetDp,
+                iconContainer.resources.displayMetrics.density,
+            )
+        } else {
+            0f
+        }
+        if (iconContainer.translationX != desired) iconContainer.translationX = desired
+    }
+
+    private fun resetExternalIconOffset() {
+        if (iconContainer.translationX != 0f) iconContainer.translationX = 0f
     }
 
     /** 从原生电池字段读取颜色状态，等价于 MiuiBatteryMeterView.updateLightDarkTint 的决策。 */
@@ -279,9 +313,14 @@ class CapsuleHostSession(
 
         override fun syncTint() = syncTintFromFields()
 
-        override fun requestBatteryLayout() = battery.requestLayout()
+        override fun requestBatteryLayout() {
+            // 清除 measure cache 并强制布局，使容器本轮 onMeasure/onLayout 读到胶囊宽度。
+            battery.forceLayout()
+            battery.requestLayout()
+        }
 
         override fun onTakeoverChanged(active: Boolean) {
+            syncExternalIconOffset()
             HookHelper.log(
                 "CapsuleBar session takeover=${if (active) "active" else "released"} @ $location " +
                     "(clipScope=batteryOnly)"

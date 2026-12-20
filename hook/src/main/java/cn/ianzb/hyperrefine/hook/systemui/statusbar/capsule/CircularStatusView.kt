@@ -202,8 +202,16 @@ class CircularStatusView(context: Context) : View(context) {
     }
 
     private fun syncOffsetTranslation() {
-        translationX = dp2px(offsetXdp.toFloat())
+        // 原生电池槽位紧贴容器边缘，胶囊描边比原生图标更满；默认向屏幕内侧收 1dp 做视觉对齐。
+        val inset = dp2px(OPTICAL_INSET_DP)
+        val opticalInset = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) inset else -inset
+        translationX = dp2px(offsetXdp.toFloat()) + opticalInset
         translationY = dp2px(offsetYdp.toFloat())
+    }
+
+    override fun onRtlPropertiesChanged(layoutDirection: Int) {
+        super.onRtlPropertiesChanged(layoutDirection)
+        syncOffsetTranslation()
     }
 
     private fun dp2px(dp: Float): Float =
@@ -264,6 +272,7 @@ class CircularStatusView(context: Context) : View(context) {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        syncOffsetTranslation()
         colorsValid = false
         invalidate()
     }
@@ -986,6 +995,7 @@ class CircularStatusView(context: Context) : View(context) {
     }
 
     companion object {
+        private const val OPTICAL_INSET_DP = 1f
         private const val BASE_CAPSULE_WIDTH_DP = 50f
         private const val BASE_RING_WIDTH_DP = 28f
         private const val BASE_RING_HEIGHT_DP = 26f

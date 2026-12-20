@@ -19,7 +19,7 @@ class CapsuleOptionsTest {
     private val target = listOf(CapsuleBarKeys.TARGET)
 
     @Test fun declarationsExposeEntryAndCoverAllHookKeys() {
-        assertEquals(25, specs.size)
+        assertEquals(26, specs.size)
         assertEquals(specs.size, byKey.size)
         val entry = byKey.getValue(KEY_STATUS_BAR_CAPSULE)
         assertEquals(specs.first(), entry)
@@ -30,7 +30,7 @@ class CapsuleOptionsTest {
         assertNull(entry.dependsOn)
 
         val visible = capsuleSpecs(specs)
-        assertEquals(24, visible.size)
+        assertEquals(25, visible.size)
         assertEquals(CAPSULE_VISIBLE_OPTION_KEYS, visible.map { it.key })
         assertFalse(visible.any { it.key == KEY_STATUS_BAR_CAPSULE })
         assertEquals(CAPSULE_VISIBLE_OPTION_KEYS.size, CAPSULE_VISIBLE_OPTION_KEYS.toSet().size)
@@ -38,7 +38,7 @@ class CapsuleOptionsTest {
         val allKeys = (CAPSULE_VISIBLE_OPTION_KEYS + CAPSULE_HIDDEN_COMPAT_KEYS)
         assertEquals(allKeys.size, allKeys.toSet().size)
         assertEquals((CapsuleBarKeys.ALL + CapsuleBarKeys.ENABLED).toSet(), allKeys.toSet())
-        assertEquals(25, CapsuleBarKeys.ALL.size)
+        assertEquals(26, CapsuleBarKeys.ALL.size)
         assertEquals(2, CAPSULE_HIDDEN_COMPAT_KEYS.size)
         assertTrue(CAPSULE_HIDDEN_COMPAT_KEYS.all { it in CapsuleBarKeys.ALL })
         CAPSULE_HIDDEN_COMPAT_KEYS.forEach { assertFalse(byKey.containsKey(it)) }
@@ -116,6 +116,12 @@ class CapsuleOptionsTest {
             ),
             CapsuleBarKeys.INNER_GAP to SliderExpectation(
                 CapsuleBarKeys.DEFAULT_INNER_GAP, CapsuleBarKeys.MIN_INNER_GAP, CapsuleBarKeys.MAX_INNER_GAP,
+                R.string.sb_unit_dp,
+            ),
+            CapsuleBarKeys.LEFT_ICON_OFFSET to SliderExpectation(
+                CapsuleBarKeys.DEFAULT_LEFT_ICON_OFFSET,
+                CapsuleBarKeys.MIN_LEFT_ICON_OFFSET,
+                CapsuleBarKeys.MAX_LEFT_ICON_OFFSET,
                 R.string.sb_unit_dp,
             ),
             CapsuleBarKeys.FILL_ALPHA to SliderExpectation(
@@ -274,7 +280,7 @@ class CapsuleOptionsTest {
     @Test fun resetDefaultsCoverHookKeysExceptMasterSwitch() {
         val reset = capsuleResetDefaults()
         assertEquals(CapsuleBarKeys.ALL, reset.map { it.first })
-        assertEquals(25, reset.size)
+        assertEquals(26, reset.size)
         assertFalse(reset.any { it.first == CapsuleBarKeys.ENABLED })
         assertEquals(reset.size, reset.map { it.first }.toSet().size)
 

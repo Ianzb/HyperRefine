@@ -21,6 +21,7 @@ object CapsuleBarKeys {
     const val OFFSET_X = "statusbar_capsule_offset_x"
     const val OFFSET_Y = "statusbar_capsule_offset_y"
     const val INNER_GAP = "statusbar_capsule_inner_gap"
+    const val LEFT_ICON_OFFSET = "statusbar_capsule_left_icon_offset"
     const val CELL_DISPLAY = "statusbar_capsule_cell_display"
     const val SHOW_LOCKSCREEN = "statusbar_capsule_show_lockscreen"
     const val SHOW_QS_HEADER = "statusbar_capsule_show_qs_header"
@@ -50,6 +51,7 @@ object CapsuleBarKeys {
     const val DEFAULT_OFFSET_X = 0
     const val DEFAULT_OFFSET_Y = 0
     const val DEFAULT_INNER_GAP = 0
+    const val DEFAULT_LEFT_ICON_OFFSET = 0
     const val DEFAULT_CELL_DISPLAY = "icon"
     const val CELL_DISPLAY_ICON = "icon"
     const val CELL_DISPLAY_GEN = "gen"
@@ -86,6 +88,10 @@ object CapsuleBarKeys {
     const val MAX_INNER_GAP = 8
     /** 间距渲染偏移：设置值 0 dp 对应旧版 −2 dp 的实际视觉间距。 */
     const val INNER_GAP_RENDER_OFFSET_DP = -2
+    const val MIN_LEFT_ICON_OFFSET = -6
+    const val MAX_LEFT_ICON_OFFSET = 6
+    /** 左侧图标渲染偏移：设置值 0 dp 对应向左 2 dp 的实际位移。 */
+    const val LEFT_ICON_OFFSET_RENDER_OFFSET_DP = -2
     const val MIN_FILL_ALPHA = 0
     const val MAX_FILL_ALPHA = 100
     const val MIN_LOW_BATT_THRESHOLD = 0
@@ -149,7 +155,7 @@ object CapsuleBarKeys {
     val COLOR_MODE_VALUES = listOf(COLOR_MODE_MONET, COLOR_MODE_CUSTOM, COLOR_MODE_OFF)
 
     val ALL: List<String> = listOf(
-        STYLE, SCALE, OFFSET_X, OFFSET_Y, INNER_GAP, CELL_DISPLAY,
+        STYLE, SCALE, OFFSET_X, OFFSET_Y, INNER_GAP, LEFT_ICON_OFFSET, CELL_DISPLAY,
         SHOW_LOCKSCREEN, SHOW_QS_HEADER, COLOR_MODE,
         CUSTOM_CHARGE_COLOR, CUSTOM_LOW_BATT_COLOR, CUSTOM_POWER_SAVE_COLOR, CUSTOM_VPN_COLOR,
         FILL_ENABLED, FILL_COLOR, FILL_ALPHA,
@@ -183,6 +189,11 @@ object CapsuleBarKeys {
     fun clampInnerGap(value: Int): Int = value.coerceIn(MIN_INNER_GAP, MAX_INNER_GAP)
 
     fun effectiveInnerGapDp(value: Int): Int = clampInnerGap(value) + INNER_GAP_RENDER_OFFSET_DP
+
+    fun clampLeftIconOffset(value: Int): Int = value.coerceIn(MIN_LEFT_ICON_OFFSET, MAX_LEFT_ICON_OFFSET)
+
+    fun effectiveLeftIconOffsetDp(value: Int): Int =
+        clampLeftIconOffset(value) + LEFT_ICON_OFFSET_RENDER_OFFSET_DP
 
     fun clampFillAlpha(value: Int): Int = value.coerceIn(MIN_FILL_ALPHA, MAX_FILL_ALPHA)
 }

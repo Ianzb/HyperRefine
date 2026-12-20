@@ -916,6 +916,8 @@
     <string name="capsule_offset_y_summary">向下为正、向上为负（±12 dp）</string>
     <string name="capsule_inner_gap">电量与网络图标间距</string>
     <string name="capsule_inner_gap_summary">调整网络图标与电量数字的间距（−12 至 8 dp）</string>
+    <string name="capsule_left_icon_offset">胶囊左侧图标水平位置</string>
+    <string name="capsule_left_icon_offset_summary">只左右移动胶囊外侧左边的状态栏图标，不移动胶囊本身：正值向右、负值向左（±6 dp），设置值 0 对应向左 2 dp</string>
     <string name="capsule_unit_percent">%</string>
     <string name="capsule_cell_display">蜂窝数据图标</string>
     <string name="capsule_cell_display_summary">使用移动数据且未连接 Wi-Fi 时的显示方式</string>

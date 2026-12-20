@@ -915,6 +915,8 @@
     <string name="capsule_offset_y_summary">Positive moves down, negative moves up (±12 dp)</string>
     <string name="capsule_inner_gap">Battery &amp; network spacing</string>
     <string name="capsule_inner_gap_summary">Adjust spacing between the network icon and battery text (−12 to 8 dp)</string>
+    <string name="capsule_left_icon_offset">Left capsule icon position</string>
+    <string name="capsule_left_icon_offset_summary">Moves only the status icons to the left of the capsule, not the capsule itself: positive moves right, negative moves left (±6 dp); 0 corresponds to 2 dp left</string>
     <string name="capsule_unit_percent">%</string>
     <string name="capsule_cell_display">Cellular data display</string>
     <string name="capsule_cell_display_summary">How cellular data is shown when Wi-Fi is not connected</string>

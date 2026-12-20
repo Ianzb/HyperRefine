@@ -184,4 +184,17 @@ class CapsuleBarMathTest {
         assertEquals(59f, baseline, 0.001f)
         assertEquals(50f, ((baseline - 20f) + (baseline + 2f)) * 0.5f, 0.001f)
     }
+
+    @Test fun externalIconOffsetConvertsClampedDpToPixels() {
+        // 设置值 0 对应向左 2 dp；其余档位在此基础上线性偏移。
+        assertEquals(-5.5f, CapsuleBarMath.externalIconOffsetPx(0, 2.75f), 0.001f)
+        assertEquals(-11f, CapsuleBarMath.externalIconOffsetPx(-2, 2.75f), 0.001f)
+        assertEquals(5.5f, CapsuleBarMath.externalIconOffsetPx(4, 2.75f), 0.001f)
+        assertEquals(-13.75f, CapsuleBarMath.externalIconOffsetPx(-3, 2.75f), 0.001f)
+        assertEquals(11f, CapsuleBarMath.externalIconOffsetPx(6, 2.75f), 0.001f)
+        assertEquals(-22f, CapsuleBarMath.externalIconOffsetPx(-6, 2.75f), 0.001f)
+        // 越界输入先按声明范围夹紧再叠加渲染偏移。
+        assertEquals(11f, CapsuleBarMath.externalIconOffsetPx(20, 2.75f), 0.001f)
+        assertEquals(-22f, CapsuleBarMath.externalIconOffsetPx(-20, 2.75f), 0.001f)
+    }
 }

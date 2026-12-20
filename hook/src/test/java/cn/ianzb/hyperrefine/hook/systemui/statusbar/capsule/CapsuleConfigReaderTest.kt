@@ -26,6 +26,7 @@ class CapsuleConfigReaderTest {
         assertEquals(0, config.offsetXdp)
         assertEquals(0, config.offsetYdp)
         assertEquals(0, config.innerGapDp)
+        assertEquals(0, config.leftIconOffsetDp)
         assertEquals("icon", config.cellDisplayMode)
         assertTrue(config.showOnLockscreen)
         assertTrue(config.showOnQsHeader)
@@ -57,6 +58,7 @@ class CapsuleConfigReaderTest {
                     keys.OFFSET_X to 99,
                     keys.OFFSET_Y to 99,
                     keys.INNER_GAP to 99,
+                    keys.LEFT_ICON_OFFSET to 99,
                     keys.FILL_ALPHA to 150,
                     keys.LOW_BATT_THRESHOLD to 80,
                 )
@@ -66,6 +68,7 @@ class CapsuleConfigReaderTest {
         assertEquals(keys.MAX_OFFSET_X, high.offsetXdp)
         assertEquals(keys.MAX_OFFSET_Y, high.offsetYdp)
         assertEquals(keys.MAX_INNER_GAP, high.innerGapDp)
+        assertEquals(keys.MAX_LEFT_ICON_OFFSET, high.leftIconOffsetDp)
         assertEquals(keys.MAX_FILL_ALPHA, high.fillAlpha)
         assertEquals(keys.MAX_LOW_BATT_THRESHOLD, high.lowBattThreshold)
 
@@ -76,6 +79,7 @@ class CapsuleConfigReaderTest {
                     keys.OFFSET_X to -99,
                     keys.OFFSET_Y to -99,
                     keys.INNER_GAP to -99,
+                    keys.LEFT_ICON_OFFSET to -99,
                     keys.FILL_ALPHA to -10,
                     keys.LOW_BATT_THRESHOLD to -1,
                 )
@@ -85,6 +89,7 @@ class CapsuleConfigReaderTest {
         assertEquals(keys.MIN_OFFSET_X, low.offsetXdp)
         assertEquals(keys.MIN_OFFSET_Y, low.offsetYdp)
         assertEquals(keys.MIN_INNER_GAP, low.innerGapDp)
+        assertEquals(keys.MIN_LEFT_ICON_OFFSET, low.leftIconOffsetDp)
         assertEquals(keys.MIN_FILL_ALPHA, low.fillAlpha)
         assertEquals(keys.MIN_LOW_BATT_THRESHOLD, low.lowBattThreshold)
     }
@@ -153,6 +158,7 @@ class CapsuleConfigReaderTest {
                     keys.OFFSET_X to -10,
                     keys.OFFSET_Y to 7,
                     keys.INNER_GAP to 4,
+                    keys.LEFT_ICON_OFFSET to -4,
                     keys.FILL_ALPHA to 55,
                     keys.LOW_BATT_THRESHOLD to 35,
                 ),
@@ -164,6 +170,7 @@ class CapsuleConfigReaderTest {
         assertEquals(-10, config.offsetXdp)
         assertEquals(7, config.offsetYdp)
         assertEquals(4, config.innerGapDp)
+        assertEquals(-4, config.leftIconOffsetDp)
         assertEquals(keys.CELL_DISPLAY_GEN, config.cellDisplayMode)
         assertFalse(config.showOnLockscreen)
         assertFalse(config.showOnQsHeader)

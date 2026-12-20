@@ -44,6 +44,7 @@ internal val CAPSULE_VISIBLE_OPTION_KEYS: List<String> = listOf(
     Keys.OFFSET_X,
     Keys.OFFSET_Y,
     Keys.INNER_GAP,
+    Keys.LEFT_ICON_OFFSET,
     Keys.CELL_DISPLAY,
     Keys.FILL_ENABLED,
     Keys.FILL_COLOR,
@@ -174,6 +175,12 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
         slider(
             Keys.INNER_GAP, R.string.capsule_inner_gap, R.string.capsule_inner_gap_summary,
             Keys.DEFAULT_INNER_GAP, Keys.MIN_INNER_GAP, Keys.MAX_INNER_GAP, R.string.sb_unit_dp,
+        ),
+        slider(
+            Keys.LEFT_ICON_OFFSET, R.string.capsule_left_icon_offset,
+            R.string.capsule_left_icon_offset_summary,
+            Keys.DEFAULT_LEFT_ICON_OFFSET, Keys.MIN_LEFT_ICON_OFFSET, Keys.MAX_LEFT_ICON_OFFSET,
+            R.string.sb_unit_dp,
         ),
         dropdown(
             Keys.CELL_DISPLAY, R.string.capsule_cell_display, R.string.capsule_cell_display_summary,

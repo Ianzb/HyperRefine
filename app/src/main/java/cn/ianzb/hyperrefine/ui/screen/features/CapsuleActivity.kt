@@ -110,6 +110,7 @@ internal fun CapsuleContent(isBlurEnabled: Boolean, contentPadding: PaddingValue
         CapsuleBarKeys.OFFSET_X,
         CapsuleBarKeys.OFFSET_Y,
         CapsuleBarKeys.INNER_GAP,
+        CapsuleBarKeys.LEFT_ICON_OFFSET,
         CapsuleBarKeys.CELL_DISPLAY,
         CapsuleBarKeys.FILL_ENABLED,
         CapsuleBarKeys.FILL_COLOR,

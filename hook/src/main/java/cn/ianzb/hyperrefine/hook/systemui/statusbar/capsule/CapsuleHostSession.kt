@@ -133,6 +133,8 @@ class CapsuleHostSession(
         if (!isTakeoverActive()) return
         if (host.width <= 0 || battery.width <= 0 || capsule.width <= 0) return
         val hostGroup = host as? ViewGroup ?: return
+        // offsetDescendantRectToMyCoords 会把传入 rect 当作 battery 本地坐标再叠加祖先偏移，复用前必须清零。
+        batteryRect.setEmpty()
         hostGroup.offsetDescendantRectToMyCoords(battery, batteryRect)
         val baseRight = batteryRect.left + capsule.right
         capsule.applyHorizontalTranslationLimit(

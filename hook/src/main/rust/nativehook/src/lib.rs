@@ -414,12 +414,11 @@ const PROT_WRITE: c_int = 2;
 const PROT_EXEC: c_int = 4;
 const AT_PAGESZ: usize = 6;
 
-static MOD_BASE: AtomicUsize = AtomicUsize::new(0);
-static MOD_EXEC: AtomicUsize = AtomicUsize::new(0);
-static MOD_EXEC_LEN: AtomicUsize = AtomicUsize::new(0);
-
 struct PhdrSearch {
     target: *const c_char,
+    base: usize,
+    exec: usize,
+    exec_len: usize,
 }
 
 /// 期望值的匹配方式与替换值的来源。
@@ -968,7 +967,7 @@ static HOME_FEATURE_SPECS: [HomeFeatureSpec; HOME_FEATURE_COUNT] = [
         sites: &HOME_DRAWER_SITES,
     },
 ];
-/// 桌面补丁的定位/启用/恢复串行化；保证 `MOD_*` 扫描上下文不被并发覆盖。
+/// 桌面补丁的应用/恢复串行化；模块扫描在锁外完成，结果以快照传入。
 static HOME_LOCK: Mutex<()> = Mutex::new(());
 
 fn lock_home_patch() -> std::sync::MutexGuard<'static, ()> {
@@ -993,21 +992,17 @@ static HOME_FEATURE_STATES: [HomeFeatureState; HOME_FEATURE_COUNT] = [
 
 /// 查找指定模块（完整库名或路径最后一段精确匹配），返回 `(load_base, exec_addr, exec_len)`；未找到返回 0。
 fn find_module(suffix: &str) -> (usize, usize, usize) {
-    MOD_BASE.store(0, Ordering::Release);
-    MOD_EXEC.store(0, Ordering::Release);
-    MOD_EXEC_LEN.store(0, Ordering::Release);
     let name = cstring(suffix);
     let mut search = PhdrSearch {
         target: name.as_ptr(),
+        base: 0,
+        exec: 0,
+        exec_len: 0,
     };
     let data = (&mut search as *mut PhdrSearch).cast::<c_void>();
     // SAFETY: `data` 指向本栈帧的 `PhdrSearch`，在 `dl_iterate_phdr` 同步回调期间有效。
     let _ = unsafe { dl_iterate_phdr(phdr_cb, data) };
-    (
-        MOD_BASE.load(Ordering::Acquire),
-        MOD_EXEC.load(Ordering::Acquire),
-        MOD_EXEC_LEN.load(Ordering::Acquire),
-    )
+    (search.base, search.exec, search.exec_len)
 }
 
 fn library_name_matches(name: &[u8], target: &[u8]) -> bool {
@@ -1036,7 +1031,7 @@ unsafe extern "C" fn phdr_cb(info: *mut DlPhdrInfo, _size: usize, data: *mut c_v
         return 0;
     }
     // SAFETY: 回调数据来自 `find_module` 的栈上 `PhdrSearch`，同步调用期间有效。
-    let search = unsafe { &*(data as *const PhdrSearch) };
+    let search = unsafe { &mut *(data as *mut PhdrSearch) };
     if search.target.is_null() {
         return 0;
     }
@@ -1074,9 +1069,9 @@ unsafe extern "C" fn phdr_cb(info: *mut DlPhdrInfo, _size: usize, data: *mut c_v
             if exec.checked_add(len).is_none() {
                 return 0;
             }
-            MOD_BASE.store(info.dlpi_addr, Ordering::Release);
-            MOD_EXEC.store(exec, Ordering::Release);
-            MOD_EXEC_LEN.store(len, Ordering::Release);
+            search.base = info.dlpi_addr;
+            search.exec = exec;
+            search.exec_len = len;
             break;
         }
     }
@@ -2026,6 +2021,20 @@ fn mapping_info(addr: usize) -> Option<MappingInfo> {
         return Some(MappingInfo { start, end, prot });
     }
     None
+}
+
+/// 不进入动态链接器，确认原目标可执行映射仍完整存在。
+fn module_exec_mapping_present(exec: usize, exec_len: usize) -> bool {
+    if exec == 0 || exec_len == 0 {
+        return false;
+    }
+    let Some(exec_end) = exec.checked_add(exec_len) else {
+        return false;
+    };
+    let Some(map) = mapping_info(exec) else {
+        return false;
+    };
+    map.prot & PROT_EXEC != 0 && map.start <= exec && map.end >= exec_end
 }
 
 /// 内存读取、权限修改、缓存刷新与日志后端；测试中可注入失败并观察调用。
@@ -3084,6 +3093,7 @@ fn start_home_config_watcher() {
 
 #[cfg(not(test))]
 fn reconcile_home_config_from_watch() {
+    let mapping = find_module(HOME_APP_LIB);
     let _guard = lock_home_sync();
     if HOME_FEATURE_STATES
         .iter()
@@ -3100,14 +3110,14 @@ fn reconcile_home_config_from_watch() {
         }
         let enabled = state.enabled.load(Ordering::Acquire);
         if enabled {
-            let status = apply_home_feature(feature);
+            let status = apply_home_feature(feature, mapping);
             log(&format!(
                 "home: config-watch feature={} apply status={} ({status})",
                 spec.name,
                 home_status_name(status)
             ));
         } else if is_feature_applied(state) {
-            let status = restore_home_feature(feature);
+            let status = restore_home_feature(feature, mapping);
             log(&format!(
                 "home: config-watch feature={} restore status={} ({status})",
                 spec.name,
@@ -4040,12 +4050,12 @@ fn mark_home_failed_closed(reason: &str, detail: Option<&str>) {
 
 /// 桌面进程：只有开关开启时才应用对应功能的补丁。
 /// 返回 HOME_STATUS_*，明确区分等待模块、版本未适配、补丁失败与已生效。
-fn apply_home_feature(feature: usize) -> i32 {
+fn apply_home_feature(feature: usize, mapping: (usize, usize, usize)) -> i32 {
     let _guard = lock_home_patch();
-    apply_home_feature_locked(feature)
+    apply_home_feature_locked(feature, mapping)
 }
 
-fn apply_home_feature_locked(feature: usize) -> i32 {
+fn apply_home_feature_locked(feature: usize, mapping: (usize, usize, usize)) -> i32 {
     let Some(spec) = HOME_FEATURE_SPECS.get(feature) else {
         return HOME_STATUS_PATCH_FAILED;
     };
@@ -4065,7 +4075,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
             .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
         return HOME_STATUS_PATCH_FAILED;
     }
-    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+    let (base, exec, exec_len) = mapping;
     if base == 0 || exec == 0 {
         clear_feature_unsupported(state);
         if is_feature_applied(state) {
@@ -4185,13 +4195,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                         return HOME_STATUS_PATCH_FAILED;
                     }
                     Err(err) => {
-                        let (now_base, now_exec, now_len) = find_module(HOME_APP_LIB);
-                        if now_base == 0
-                            || now_exec == 0
-                            || now_base != base
-                            || now_exec != exec
-                            || now_len != exec_len
-                        {
+                        if !module_exec_mapping_present(exec, exec_len) {
                             log(&format!(
                                 "home: feature={} libapp.so changed during patch validation; rescanning",
                                 spec.name
@@ -4221,13 +4225,6 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                 refresh_home_protection_locked();
             }
         }
-    }
-    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
-    if base == 0 || exec == 0 {
-        state
-            .status
-            .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
-        return HOME_STATUS_WAITING_MODULE;
     }
     if !HOME_MODULE_LOGGED.swap(true, Ordering::AcqRel) {
         log(&format!(
@@ -4421,12 +4418,12 @@ fn restore_disposition(state: Option<PatchWordState>, module_changed: bool) -> R
 }
 
 /// 关闭开关时恢复原始指令（幂等）；成功/已关闭返回 DISABLED，恢复失败返回 PATCH_FAILED。
-fn restore_home_feature(feature: usize) -> i32 {
+fn restore_home_feature(feature: usize, mapping: (usize, usize, usize)) -> i32 {
     let _guard = lock_home_patch();
-    restore_home_feature_locked(feature)
+    restore_home_feature_locked(feature, mapping)
 }
 
-fn restore_home_feature_locked(feature: usize) -> i32 {
+fn restore_home_feature_locked(feature: usize, mapping: (usize, usize, usize)) -> i32 {
     let Some(spec) = HOME_FEATURE_SPECS.get(feature) else {
         return HOME_STATUS_PATCH_FAILED;
     };
@@ -4462,7 +4459,7 @@ fn restore_home_feature_locked(feature: usize) -> i32 {
             .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         return HOME_STATUS_DISABLED;
     }
-    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+    let (base, exec, exec_len) = mapping;
     let same_mapping = base != 0
         && exec != 0
         && base == state.applied_base.load(Ordering::Acquire)
@@ -4482,16 +4479,7 @@ fn restore_home_feature_locked(feature: usize) -> i32 {
     }
     let probed_outcome = probe_concrete_outcome(&patches, exec, exec_len, &RealBackend);
     let probed = probed_outcome.ok().map(ProbeOutcome::state);
-    let module_changed = if probed.is_some() {
-        false
-    } else {
-        let (now_base, now_exec, now_len) = find_module(HOME_APP_LIB);
-        now_base == 0
-            || now_exec == 0
-            || now_base != base
-            || now_exec != exec
-            || now_len != exec_len
-    };
+    let module_changed = probed.is_none() && !module_exec_mapping_present(exec, exec_len);
     match restore_disposition(probed, module_changed) {
         RestoreDisposition::Restore => {
             let ok = rewrite_concrete_patches(
@@ -4621,6 +4609,7 @@ fn run_home_watchdog() {
             continue;
         }
         budget.advance_tick();
+        let mapping = find_module(HOME_APP_LIB);
         let _sync = lock_home_sync();
         if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
             unlock_home_pages();
@@ -4636,6 +4625,7 @@ fn run_home_watchdog() {
             continue;
         }
         let _home = lock_home_patch();
+        let (base, exec, exec_len) = mapping;
         for feature in 0..HOME_FEATURE_COUNT {
             if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
                 break;
@@ -4652,7 +4642,6 @@ fn run_home_watchdog() {
             if enabled {
                 if !applied {
                     if feature_status(feature) == HOME_STATUS_UNSUPPORTED {
-                        let (base, exec, exec_len) = find_module(HOME_APP_LIB);
                         if base != 0
                             && exec != 0
                             && feature_unsupported_matches(state, base, exec, exec_len)
@@ -4678,7 +4667,7 @@ fn run_home_watchdog() {
                         }
                         continue;
                     }
-                    let status = apply_home_feature_locked(feature);
+                    let status = apply_home_feature_locked(feature, mapping);
                     if status == HOME_STATUS_PATCH_FAILED {
                         budget.record_failure();
                         repair_pending[feature] = false;
@@ -4698,6 +4687,7 @@ fn run_home_watchdog() {
                         &mut budget,
                         &mut repair_pending[feature],
                         &mut budget_logged[feature],
+                        mapping,
                     );
                 }
             } else if applied {
@@ -4712,7 +4702,7 @@ fn run_home_watchdog() {
                     }
                     continue;
                 }
-                let status = restore_home_feature_locked(feature);
+                let status = restore_home_feature_locked(feature, mapping);
                 if status == HOME_STATUS_PATCH_FAILED {
                     budget.record_failure();
                     budget_logged[feature] = false;
@@ -4739,6 +4729,7 @@ fn service_home_active_locked(
     budget: &mut HomeRepairBudget,
     repair_pending: &mut bool,
     budget_logged: &mut bool,
+    mapping: (usize, usize, usize),
 ) {
     let spec = &HOME_FEATURE_SPECS[feature];
     let state = &HOME_FEATURE_STATES[feature];
@@ -4769,7 +4760,7 @@ fn service_home_active_locked(
     let stored_base = state.applied_base.load(Ordering::Acquire);
     let stored_exec = state.applied_exec.load(Ordering::Acquire);
     let stored_len = state.applied_exec_len.load(Ordering::Acquire);
-    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+    let (base, exec, exec_len) = mapping;
     if base == 0 || exec == 0 {
         log(&format!(
             "home: feature={} libapp.so unmapped while monitored; clearing cached patch state",
@@ -4805,7 +4796,7 @@ fn service_home_active_locked(
             }
             return;
         }
-        let status = apply_home_feature_locked(feature);
+        let status = apply_home_feature_locked(feature, mapping);
         if status == HOME_STATUS_PATCH_FAILED {
             budget.record_failure();
             *budget_logged = false;
@@ -4906,13 +4897,7 @@ fn service_home_active_locked(
             mark_home_failed_closed("mixed/unknown target instruction", Some(&detail));
         }
         Err(err) => {
-            let (now_base, now_exec, now_len) = find_module(HOME_APP_LIB);
-            if now_base == 0
-                || now_exec == 0
-                || now_base != base
-                || now_exec != exec
-                || now_len != exec_len
-            {
+            if !module_exec_mapping_present(exec, exec_len) {
                 log(&format!(
                     "home: feature={} libapp.so changed during probe; clearing stale state",
                     spec.name
@@ -4945,48 +4930,9 @@ unsafe extern "C" fn on_module_loaded(name: *const c_char, handle: *mut c_void) 
     // SAFETY: 调用方保证 `name` 为有效 NUL 结尾 C 字符串。
     let lib_name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
     if IS_HOME_PROCESS.load(Ordering::Acquire) && library_path_matches(&lib_name, HOME_APP_LIB) {
-        let _guard = lock_home_sync();
-        if (0..HOME_FEATURE_COUNT).any(|feature| {
-            !HOME_FEATURE_STATES[feature]
-                .from_jni
-                .load(Ordering::Acquire)
-        }) {
-            let _ = reload_home_native_config("on_module_loaded");
-        }
-        let world_enabled = HOME_FEATURE_STATES[HOME_FEATURE_WORLD]
-            .enabled
-            .load(Ordering::Acquire);
-        let drawer_enabled = HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]
-            .enabled
-            .load(Ordering::Acquire);
         log(&format!(
-            "home: on_module_loaded library={lib_name}; config {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={}",
-            u8::from(world_enabled),
-            u8::from(drawer_enabled)
+            "home: on_module_loaded library={lib_name}; notifying watchdog"
         ));
-        for feature in 0..HOME_FEATURE_COUNT {
-            let spec = &HOME_FEATURE_SPECS[feature];
-            let state = &HOME_FEATURE_STATES[feature];
-            if state.enabled.load(Ordering::Acquire) {
-                let status = apply_home_feature(feature);
-                log(&format!(
-                    "home: on_module_loaded feature={} apply status={} ({status})",
-                    spec.name,
-                    home_status_name(status)
-                ));
-            } else if is_feature_applied(state) {
-                let status = restore_home_feature(feature);
-                log(&format!(
-                    "home: on_module_loaded feature={} restore status={} ({status})",
-                    spec.name,
-                    home_status_name(status)
-                ));
-            } else {
-                state
-                    .status
-                    .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
-            }
-        }
         notify_home_watchdog();
     }
 }
@@ -5016,14 +4962,15 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         ));
         return status;
     }
+    let mapping = find_module(HOME_APP_LIB);
     let _guard = lock_home_sync();
     state.from_jni.store(true, Ordering::Release);
     let desired = enabled != 0;
     state.enabled.store(desired, Ordering::Release);
     let status = if desired {
-        apply_home_feature(feature)
+        apply_home_feature(feature, mapping)
     } else {
-        restore_home_feature(feature)
+        restore_home_feature(feature, mapping)
     };
     log(&format!(
         "home: JNI setHideWorldCirculate={desired} feature={} -> status={} ({status})",
@@ -5069,14 +5016,15 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         ));
         return status;
     }
+    let mapping = find_module(HOME_APP_LIB);
     let _guard = lock_home_sync();
     state.from_jni.store(true, Ordering::Release);
     let desired = enabled != 0;
     state.enabled.store(desired, Ordering::Release);
     let status = if desired {
-        apply_home_feature(feature)
+        apply_home_feature(feature, mapping)
     } else {
-        restore_home_feature(feature)
+        restore_home_feature(feature, mapping)
     };
     log(&format!(
         "home: JNI setShowDrawerTitlesInNoWord={desired} feature={} -> status={} ({status})",
@@ -5129,6 +5077,7 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
     install_madvise_hook();
     // 纯原生桌面（无 classes.dex）不会运行 Java 入口：这里直接读取 App 写入的配置文件。
     // 有 Java 入口时之后仍可通过 JNI 显式覆盖并触发恢复。
+    let mapping = find_module(HOME_APP_LIB);
     {
         let _guard = lock_home_sync();
         if (0..HOME_FEATURE_COUNT).any(|feature| {
@@ -5168,7 +5117,7 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
             let state = &HOME_FEATURE_STATES[feature];
             if state.enabled.load(Ordering::Acquire) {
                 any_enabled_or_applied = true;
-                let status = apply_home_feature(feature);
+                let status = apply_home_feature(feature, mapping);
                 log(&format!(
                     "home: native_init feature={} apply status={} ({status})",
                     spec.name,
@@ -5176,7 +5125,7 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
                 ));
             } else if is_feature_applied(state) {
                 any_enabled_or_applied = true;
-                let status = restore_home_feature(feature);
+                let status = restore_home_feature(feature, mapping);
                 log(&format!(
                     "home: native_init feature={} restore status={} ({status})",
                     spec.name,
@@ -8006,7 +7955,7 @@ mod tests {
         assert!(ranges.is_empty());
         drop(ranges);
         assert_eq!(
-            restore_home_feature_locked(HOME_FEATURE_WORLD),
+            restore_home_feature_locked(HOME_FEATURE_WORLD, (0, 0, 0)),
             HOME_STATUS_PATCH_FAILED
         );
         assert_eq!(feature_status(HOME_FEATURE_WORLD), HOME_STATUS_PATCH_FAILED);

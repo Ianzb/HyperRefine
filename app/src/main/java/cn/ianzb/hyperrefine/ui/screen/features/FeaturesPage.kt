@@ -210,6 +210,7 @@ fun FeaturesPageView(
                 titleRes = R.string.category_multitask_home,
                 specs = listOf(
                     specByKey(specs, HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
+                    specByKey(specs, HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD),
                     specByKey(specs, KEY_ASSISTANT),
                     specByKey(specs, KEY_WINDOW_MANAGER),
                 ),
@@ -783,6 +784,15 @@ internal fun featureSpecs(): List<OptionSpec> {
             type = OptionType.SWITCH,
             titleRes = R.string.home_hide_recents_world_circulate,
             summaryRes = R.string.home_hide_recents_world_circulate_summary,
+            defaultBoolean = false,
+            targetPackages = listOf(HomeKeys.TARGET_PACKAGE),
+            showStatus = true,
+        ),
+        OptionSpec(
+            key = HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD,
+            type = OptionType.SWITCH,
+            titleRes = R.string.home_show_drawer_titles_in_no_word,
+            summaryRes = R.string.home_show_drawer_titles_in_no_word_summary,
             defaultBoolean = false,
             targetPackages = listOf(HomeKeys.TARGET_PACKAGE),
             showStatus = true,

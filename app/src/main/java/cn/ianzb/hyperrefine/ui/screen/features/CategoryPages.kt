@@ -239,6 +239,7 @@ internal fun MultitaskHomeContent(isBlurEnabled: Boolean, contentPadding: Paddin
         HookSection(
             specs = listOf(
                 featureSpec(HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
+                featureSpec(HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD),
                 featureSpec(KEY_ASSISTANT),
                 featureSpec(KEY_WINDOW_MANAGER),
             ),

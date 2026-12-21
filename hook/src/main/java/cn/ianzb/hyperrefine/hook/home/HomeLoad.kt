@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import cn.ianzb.hyperrefine.hook.base.BaseLoad
 import cn.ianzb.hyperrefine.hook.base.PackageTarget
+import cn.ianzb.hyperrefine.hook.nativehook.BaseNativeHook
 import cn.ianzb.hyperrefine.hook.nativehook.NativeHomeBridge
 import cn.ianzb.hyperrefine.hook.nativehook.NativeHookHelper
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
@@ -18,6 +19,7 @@ class HomeLoad : BaseLoad() {
     override fun onPackageLoaded(target: PackageTarget) {
         if (target.processName != TARGET_PACKAGE) return
         HomeWorldCirculateRuntime.onPackageLoaded(target)
+        HomeDrawerTitlesRuntime.onPackageLoaded(target)
     }
 
     companion object {
@@ -27,18 +29,44 @@ class HomeLoad : BaseLoad() {
 
 /**
  * 隐藏最近任务妙享中心按钮的运行期控制。
+ */
+private object HomeWorldCirculateRuntime {
+    private val runtime = HomeNativeFeatureRuntime(
+        tag = "HomeWorldCirculate",
+        hook = HomeWorldCirculateHook(),
+        setNative = NativeHomeBridge::setHideWorldCirculate,
+    )
+
+    fun onPackageLoaded(target: PackageTarget) = runtime.onPackageLoaded(target)
+}
+
+/**
+ * 无字模式抽屉显示标题的运行期控制。
+ */
+private object HomeDrawerTitlesRuntime {
+    private val runtime = HomeNativeFeatureRuntime(
+        tag = "HomeDrawerTitles",
+        hook = HomeDrawerTitlesHook(),
+        setNative = NativeHomeBridge::setShowDrawerTitlesInNoWord,
+    )
+
+    fun onPackageLoaded(target: PackageTarget) = runtime.onPackageLoaded(target)
+}
+
+/**
+ * 桌面原生功能的运行期控制。
  *
  * - 启动时即注册偏好监听：开关从关闭改为开启时载入原生库并补丁，关闭时恢复原始指令。
  * - 只有原生侧确认「签名命中且写入校验通过」才上报已生效；等待 `libapp.so` 时做有界重试，
  *   未适配版本 / 补丁失败 / 超时均明确上报失败并保留诊断日志，不再把「库已加载」当作成功。
  */
-private object HomeWorldCirculateRuntime {
+private class HomeNativeFeatureRuntime(
+    private val tag: String,
+    private val hook: BaseNativeHook,
+    private val setNative: (Boolean) -> Int,
+) {
 
-    private const val RETRY_INTERVAL_MS = 500L
-    private const val MAX_RETRY_ATTEMPTS = 60
-    private const val RETRY_PROGRESS_STEP = 10
-
-    private val key = HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE
+    private val key: String = hook.key
     private val handler by lazy { Handler(Looper.getMainLooper()) }
     private val retryRunnable = Runnable { retryTick() }
 
@@ -56,7 +84,7 @@ private object HomeWorldCirculateRuntime {
         sourceProcess = target.processName
         val version = "${target.appVersionName} (${target.appVersionCode})"
         val enabled = HookPrefs.getBoolean(key, false)
-        HookHelper.log("HomeWorldCirculate: package ready version=$version pref=$enabled")
+        HookHelper.log("$tag: package ready version=$version pref=$enabled")
         if (!started) {
             started = true
             HookPrefs.registerListener { onPreferencesChanged() }
@@ -65,7 +93,7 @@ private object HomeWorldCirculateRuntime {
         if (enabled) {
             applyEnabled("startup")
         } else {
-            HookHelper.log("HomeWorldCirculate: disabled at startup; native library not loaded")
+            HookHelper.log("$tag: disabled at startup; no patch requested")
         }
     }
 
@@ -83,13 +111,13 @@ private object HomeWorldCirculateRuntime {
         retryAttempt = 0
         lastStatus = null
         HookStatusReporter.markEvaluated(key)
-        HookHelper.log("HomeWorldCirculate: apply requested trigger=$trigger")
-        if (!NativeHookHelper.load(HomeWorldCirculateHook().spec())) {
-            HookHelper.log("HomeWorldCirculate: native library failed to load ($trigger)")
+        HookHelper.log("$tag: apply requested trigger=$trigger")
+        if (!NativeHookHelper.load(hook.spec())) {
+            HookHelper.log("$tag: native library failed to load ($trigger)")
             publish(false)
             return
         }
-        handleStatus(NativeHomeBridge.setHideWorldCirculate(true))
+        handleStatus(setNative(true))
     }
 
     @Synchronized
@@ -98,13 +126,13 @@ private object HomeWorldCirculateRuntime {
         retryAttempt = 0
         lastStatus = null
         if (!NativeHookHelper.isLoaded("nativehook")) {
-            HookHelper.log("HomeWorldCirculate: disabled; native library not loaded, nothing to restore")
+            HookHelper.log("$tag: disabled; native library not loaded, nothing to restore")
             return
         }
-        val status = NativeHomeBridge.setHideWorldCirculate(false)
-        HookHelper.log("HomeWorldCirculate: disable -> ${NativeHomeBridge.statusName(status)}")
+        val status = setNative(false)
+        HookHelper.log("$tag: disable -> ${NativeHomeBridge.statusName(status)}")
         if (status == NativeHomeBridge.STATUS_PATCH_FAILED) {
-            HookHelper.log("HomeWorldCirculate: restore failed; patch state kept in native for retry (see AOT logs)")
+            HookHelper.log("$tag: restore failed; patch state kept in native for retry (see AOT logs)")
         }
         publish(false)
     }
@@ -115,43 +143,43 @@ private object HomeWorldCirculateRuntime {
         retryAttempt++
         if (retryAttempt % RETRY_PROGRESS_STEP == 0) {
             HookHelper.log(
-                "HomeWorldCirculate: still waiting for libapp.so (attempt $retryAttempt/$MAX_RETRY_ATTEMPTS)"
+                "$tag: still waiting for libapp.so (attempt $retryAttempt/$MAX_RETRY_ATTEMPTS)"
             )
         }
         // 重新触发扫描：模块加载回调可能早于开关写入或被框架漏发，这里以真实状态为准。
-        handleStatus(NativeHomeBridge.setHideWorldCirculate(true))
+        handleStatus(setNative(true))
     }
 
     private fun handleStatus(status: Int) {
         if (!desired) {
             if (status == NativeHomeBridge.STATUS_APPLIED) {
-                NativeHomeBridge.setHideWorldCirculate(false)
-                HookHelper.log("HomeWorldCirculate: preference turned off while patching; restored")
+                restoreNative()
+                HookHelper.log("$tag: preference turned off while patching; restored")
             }
             return
         }
         if (status != lastStatus) {
-            HookHelper.log("HomeWorldCirculate: status=${NativeHomeBridge.statusName(status)}")
+            HookHelper.log("$tag: status=${NativeHomeBridge.statusName(status)}")
             lastStatus = status
         }
         when (status) {
             NativeHomeBridge.STATUS_APPLIED -> {
                 cancelRetryLocked()
-                HookHelper.log("HomeWorldCirculate: patch applied & verified in libapp.so")
+                HookHelper.log("$tag: patch applied & verified in libapp.so")
                 publish(true)
             }
             NativeHomeBridge.STATUS_WAITING_MODULE -> {
                 if (retryAttempt >= MAX_RETRY_ATTEMPTS) {
                     HookHelper.log(
-                        "HomeWorldCirculate: timeout waiting for libapp.so after $MAX_RETRY_ATTEMPTS attempts; not applied (restart Home to retry)"
+                        "$tag: timeout waiting for libapp.so after $MAX_RETRY_ATTEMPTS attempts; not applied (restart Home to retry)"
                     )
-                    NativeHomeBridge.setHideWorldCirculate(false)
+                    restoreNative()
                     publish(false)
                     return
                 }
                 if (retryAttempt == 0) {
                     HookHelper.log(
-                        "HomeWorldCirculate: libapp.so not loaded yet; bounded retry started " +
+                        "$tag: libapp.so not loaded yet; bounded retry started " +
                             "(${MAX_RETRY_ATTEMPTS}x${RETRY_INTERVAL_MS}ms)"
                     )
                 }
@@ -177,12 +205,16 @@ private object HomeWorldCirculateRuntime {
         }
     }
 
+    private fun restoreNative() {
+        setNative(false)
+    }
+
     private fun terminalFailure(reason: String, resetFlag: Boolean) {
         cancelRetryLocked()
-        HookHelper.log("HomeWorldCirculate: not applied: $reason")
+        HookHelper.log("$tag: not applied: $reason")
         if (resetFlag) {
-            val reset = NativeHomeBridge.setHideWorldCirculate(false)
-            HookHelper.log("HomeWorldCirculate: reset native flag -> ${NativeHomeBridge.statusName(reset)}")
+            val reset = setNative(false)
+            HookHelper.log("$tag: reset native flag -> ${NativeHomeBridge.statusName(reset)}")
         }
         publish(false)
     }
@@ -200,5 +232,11 @@ private object HomeWorldCirculateRuntime {
         if (lastPublishedInstalled == installed) return
         lastPublishedInstalled = installed
         HookStatusReporter.publishUpdate(sourcePackage, sourceProcess, key, installed)
+    }
+
+    private companion object {
+        const val RETRY_INTERVAL_MS = 500L
+        const val MAX_RETRY_ATTEMPTS = 60
+        const val RETRY_PROGRESS_STEP = 10
     }
 }

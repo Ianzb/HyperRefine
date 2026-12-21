@@ -872,6 +872,8 @@
     <string name="section_launcher_recents">Recents</string>
     <string name="home_hide_recents_world_circulate">Hide WorldCirculate button</string>
     <string name="home_hide_recents_world_circulate_summary">Hide the WorldCirculate button in the Recents side menu without leaving an empty slot; other actions stay unchanged. Restart the launcher to apply.</string>
+    <string name="home_show_drawer_titles_in_no_word">Show drawer titles in no-label mode</string>
+    <string name="home_show_drawer_titles_in_no_word_summary">Keep app names visible in the app drawer while no-label mode hides them on the home screen. Restart the launcher to apply.</string>
     <string name="feature_app_font">App font</string>
     <string name="app_font_add">Add app</string>
     <string name="app_font_add_summary">Choose an app to adjust its font size or weight</string>

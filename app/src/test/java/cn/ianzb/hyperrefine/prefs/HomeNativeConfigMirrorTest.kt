@@ -303,7 +303,7 @@ class HomeNativeConfigMirrorTest {
         val errors = mutableListOf<Throwable>()
         val synced = mutableListOf<Boolean>()
 
-        coordinator.drain(
+        coordinator.drain<Boolean>(
             readValue = { throw IllegalStateException("read failed") },
             sync = { synced += it },
             onError = { errors += it },
@@ -673,6 +673,174 @@ class HomeNativeConfigMirrorTest {
         assertTrue(coldStart.reusedVersion)
         assertTrue(coldStart.persistVersion)
         assertFalse(coldStart.localWriteNeeded)
+    }
+
+    @Test
+    fun renderWritesBothHomeFeatureKeys() {
+        val disabled = HomeNativeConfigMirror.render(false, 42L, false)
+        val worldOnly = HomeNativeConfigMirror.render(true, 42L, false)
+        val drawerOnly = HomeNativeConfigMirror.render(false, 42L, true)
+        val both = HomeNativeConfigMirror.render(true, 42L, true)
+
+        assertTrue(disabled.contains("home_hide_recents_world_circulate=0\n"))
+        assertTrue(disabled.contains("home_show_drawer_titles_in_no_word=0\n"))
+        assertTrue(worldOnly.contains("home_hide_recents_world_circulate=1\n"))
+        assertTrue(worldOnly.contains("home_show_drawer_titles_in_no_word=0\n"))
+        assertTrue(drawerOnly.contains("home_hide_recents_world_circulate=0\n"))
+        assertTrue(drawerOnly.contains("home_show_drawer_titles_in_no_word=1\n"))
+        assertTrue(both.contains("home_hide_recents_world_circulate=1\n"))
+        assertTrue(both.contains("home_show_drawer_titles_in_no_word=1\n"))
+    }
+
+    @Test
+    fun parseExistingVersionAcceptsSingleFeatureKeyAndRejectsDrawerErrors() {
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(42L, true, false),
+            HomeNativeConfigMirror.parseExistingVersion(
+                "updated_at=42\nhome_hide_recents_world_circulate=1\n",
+            ),
+        )
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(42L, false, true),
+            HomeNativeConfigMirror.parseExistingVersion(
+                "updated_at=42\nhome_show_drawer_titles_in_no_word=1\n",
+            ),
+        )
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(42L, true, true),
+            HomeNativeConfigMirror.parseExistingVersion(HomeNativeConfigMirror.render(true, 42L, true)),
+        )
+        assertNull(
+            HomeNativeConfigMirror.parseExistingVersion(
+                "updated_at=42\nhome_hide_recents_world_circulate=1\nhome_hide_recents_world_circulate=1\n",
+            ),
+        )
+        assertNull(
+            HomeNativeConfigMirror.parseExistingVersion(
+                "updated_at=42\nhome_show_drawer_titles_in_no_word=1\n" +
+                    "home_show_drawer_titles_in_no_word=1\n",
+            ),
+        )
+        assertNull(
+            HomeNativeConfigMirror.parseExistingVersion(
+                "updated_at=42\nhome_show_drawer_titles_in_no_word=2\n",
+            ),
+        )
+    }
+
+    @Test
+    fun drawerTitleToggleAdvancesVersionWhileSteadyStateIsReused() {
+        val existing = HomeNativeConfigMirror.render(true, 5_000_000L, false)
+        val persisted = HomeNativeConfigMirror.MirrorVersion(5_000_000L, true, false)
+        val changed = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            persisted = persisted,
+            existingLocalContent = existing,
+            storedUpdatedAt = 5_000_000L,
+            desiredDrawerTitles = true,
+        )
+
+        assertEquals(5_000_001L, changed.updatedAt)
+        assertTrue(changed.drawerTitles)
+        assertFalse(changed.reusedVersion)
+        assertTrue(changed.persistVersion)
+        assertTrue(changed.localWriteNeeded)
+        assertEquals(
+            HomeNativeConfigMirror.render(true, 5_000_001L, true),
+            changed.content,
+        )
+
+        val steady = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 2_000L,
+            persisted = HomeNativeConfigMirror.MirrorVersion(5_000_001L, true, true),
+            existingLocalContent = changed.content,
+            storedUpdatedAt = 5_000_001L,
+            desiredDrawerTitles = true,
+        )
+        assertEquals(5_000_001L, steady.updatedAt)
+        assertTrue(steady.reusedVersion)
+        assertFalse(steady.persistVersion)
+        assertFalse(steady.localWriteNeeded)
+    }
+
+    @Test
+    fun drawerStateConflictAtSameVersionForcesNewerTimestamp() {
+        val version = 5_000_000L
+        val persisted = HomeNativeConfigMirror.MirrorVersion(version, true, true)
+        val conflicting = HomeNativeConfigMirror.render(true, version, false)
+        val plan = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            persisted = persisted,
+            existingLocalContent = conflicting,
+            storedUpdatedAt = version,
+            desiredDrawerTitles = true,
+        )
+
+        assertEquals(version + 1L, plan.updatedAt)
+        assertTrue(plan.drawerTitles)
+        assertFalse(plan.reusedVersion)
+        assertTrue(plan.persistVersion)
+        assertTrue(plan.localWriteNeeded)
+    }
+
+    @Test
+    fun versionStateRetriesDrawerPersistWithoutVersionChurn() {
+        val state = HomeNativeConfigMirror.MirrorVersionState(
+            persistedVersion = HomeNativeConfigMirror.MirrorVersion(5_000_000L, false, false),
+            persistedUpdatedAt = 5_000_000L,
+        )
+        val first = state.plan(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            existingLocalContent = HomeNativeConfigMirror.render(false, 5_000_000L, false),
+            desiredDrawerTitles = true,
+        )
+        assertEquals(5_000_001L, first.updatedAt)
+        assertTrue(first.persistVersion)
+        state.markPersisted(first, committed = false)
+
+        val retry = state.plan(
+            desiredEnabled = true,
+            nowMs = 2_000L,
+            existingLocalContent = first.content,
+            desiredDrawerTitles = true,
+        )
+        assertEquals(first.updatedAt, retry.updatedAt)
+        assertTrue(retry.reusedVersion)
+        assertTrue(retry.persistVersion)
+        assertFalse(retry.localWriteNeeded)
+        state.markPersisted(retry, committed = true)
+
+        val toggled = state.plan(
+            desiredEnabled = true,
+            nowMs = 3_000L,
+            existingLocalContent = retry.content,
+            desiredDrawerTitles = false,
+        )
+        assertEquals(first.updatedAt + 1L, toggled.updatedAt)
+        assertFalse(toggled.reusedVersion)
+        assertFalse(toggled.drawerTitles)
+        assertTrue(toggled.persistVersion)
+        assertTrue(toggled.localWriteNeeded)
+    }
+
+    @Test
+    fun syncCoordinatorDrainHandlesCombinedHomeTarget() {
+        val coordinator = MirrorSyncCoordinator()
+        assertTrue(coordinator.request())
+        val synced = mutableListOf<HomeNativeConfigMirror.MirrorTarget>()
+        coordinator.drain(
+            readValue = { HomeNativeConfigMirror.MirrorTarget(enabled = true, drawerTitles = true) },
+            sync = { synced += it },
+            onError = { throw AssertionError("unexpected", it) },
+        )
+        assertEquals(
+            listOf(HomeNativeConfigMirror.MirrorTarget(enabled = true, drawerTitles = true)),
+            synced,
+        )
     }
 }
 

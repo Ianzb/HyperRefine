@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-//! nativehook —— 桌面最近任务妙享中心按钮隐藏（原生 Hook）。
+//! nativehook —— 桌面原生 Hook（最近任务妙享中心按钮隐藏、无字模式抽屉显示标题）。
 //!
-//! 仅面向桌面进程（`com.miui.home`）：Flutter + Dart AOT（`libapp.so`）中
-//! `ApplicationConfig.isSupportRecentsMenuEnterWorldCirculate` 门控最近任务侧边菜单的
-//! 妙享中心（WorldCirculate）按钮；开关开启时把目标函数改写为恒返回 false，菜单列表
-//! 不再生成该项。
+//! 仅面向桌面进程（`com.miui.home`）：Flutter + Dart AOT（`libapp.so`）中按版本签名
+//! 定位并改写目标指令：
+//! - `home_hide_recents_world_circulate`：`ApplicationConfig.isSupportRecentsMenuEnterWorldCirculate`
+//!   恒返回 false，最近任务侧边菜单不再生成妙享中心（WorldCirculate）按钮。
+//! - `home_show_drawer_titles_in_no_word`：无字模式下应用抽屉仍显示应用标题；同一版本
+//!   的三个站点作为一次全有或全无事务写入，工作区与应用抽屉热座保持原行为。
 //!
 //! 桌面补丁默认关闭：纯原生桌面（无 classes.dex，Java 入口不运行）由原生库直接读取
 //! App 写入的配置文件。设备保护路径 `/data/user_de/0/com.miui.home/files/hyperrefine-native.conf`
@@ -23,7 +25,7 @@
 #![allow(non_snake_case)]
 
 use core::ffi::{c_char, c_int, c_void};
-use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 use std::ffi::{CStr, CString};
 use std::io::{BufRead, BufReader, Read};
 use std::sync::Mutex;
@@ -54,6 +56,7 @@ const HOME_PROCESS: &str = "com.miui.home";
 const HOME_APP_LIB: &str = "libapp.so";
 /// 纯原生桌面进程读取的配置文件与键（App 侧 `HomeNativeConfigMirror` 原子写入）。
 const HOME_CONFIG_KEY: &str = "home_hide_recents_world_circulate";
+const HOME_CONFIG_DRAWER_KEY: &str = "home_show_drawer_titles_in_no_word";
 const HOME_CONFIG_UPDATED_KEY: &str = "updated_at";
 const HOME_CONFIG_FILE: &str = "hyperrefine-native.conf";
 /// 设备保护存储中的配置：桌面 directBootAware，首次解锁前外部媒体路径不可读但此路径可读。
@@ -68,9 +71,6 @@ const HOME_CONFIG_PATHS: &[&str] = &[
 ];
 
 static IS_HOME_PROCESS: AtomicBool = AtomicBool::new(false);
-static HOME_HIDE_WORLD_CIRCULATE: AtomicBool = AtomicBool::new(false);
-/// Java 入口通过 JNI 显式设置后，不让磁盘配置覆盖其启停决策。
-static HOME_CONFIG_FROM_JNI: AtomicBool = AtomicBool::new(false);
 static HOME_FAILED_CLOSED: AtomicBool = AtomicBool::new(false);
 /// 串行化桌面配置读取与补丁/恢复，避免监听线程、模块回调与 JNI 交叉。
 static HOME_SYNC_LOCK: Mutex<()> = Mutex::new(());
@@ -88,6 +88,67 @@ fn lock_home_sync() -> std::sync::MutexGuard<'static, ()> {
 
 fn home_watchdog_should_monitor(enabled: bool, has_applied_patch: bool) -> bool {
     enabled || has_applied_patch
+}
+
+#[cfg(not(test))]
+fn any_home_feature_needs_monitor() -> bool {
+    (0..HOME_FEATURE_COUNT).any(|feature| {
+        let state = &HOME_FEATURE_STATES[feature];
+        home_watchdog_should_monitor(
+            state.enabled.load(Ordering::Acquire),
+            is_feature_applied(state),
+        )
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HomeFeatureSpec {
+    name: &'static str,
+    config_key: &'static str,
+    sites: &'static [usize],
+}
+
+const HOME_FEATURE_MAX_SITES: usize = 4;
+const HOME_FEATURE_MAX_PATCHES: usize = 32;
+
+struct HomeFeatureState {
+    enabled: AtomicBool,
+    status: AtomicUsize,
+    from_jni: AtomicBool,
+    applied: AtomicBool,
+    applied_patch_count: AtomicUsize,
+    applied_patch_addrs: [AtomicUsize; HOME_FEATURE_MAX_PATCHES],
+    applied_originals: [AtomicU32; HOME_FEATURE_MAX_PATCHES],
+    applied_replacements: [AtomicU32; HOME_FEATURE_MAX_PATCHES],
+    applied_site_count: AtomicUsize,
+    applied_base: AtomicUsize,
+    applied_exec: AtomicUsize,
+    applied_exec_len: AtomicUsize,
+    unsupported_base: AtomicUsize,
+    unsupported_exec: AtomicUsize,
+    unsupported_exec_len: AtomicUsize,
+}
+
+impl HomeFeatureState {
+    const fn new() -> Self {
+        Self {
+            enabled: AtomicBool::new(false),
+            status: AtomicUsize::new(5),
+            from_jni: AtomicBool::new(false),
+            applied: AtomicBool::new(false),
+            applied_patch_count: AtomicUsize::new(0),
+            applied_patch_addrs: [const { AtomicUsize::new(0) }; HOME_FEATURE_MAX_PATCHES],
+            applied_originals: [const { AtomicU32::new(0) }; HOME_FEATURE_MAX_PATCHES],
+            applied_replacements: [const { AtomicU32::new(0) }; HOME_FEATURE_MAX_PATCHES],
+            applied_site_count: AtomicUsize::new(0),
+            applied_base: AtomicUsize::new(0),
+            applied_exec: AtomicUsize::new(0),
+            applied_exec_len: AtomicUsize::new(0),
+            unsupported_base: AtomicUsize::new(0),
+            unsupported_exec: AtomicUsize::new(0),
+            unsupported_exec_len: AtomicUsize::new(0),
+        }
+    }
 }
 
 #[cfg(not(test))]
@@ -357,128 +418,556 @@ static MOD_BASE: AtomicUsize = AtomicUsize::new(0);
 static MOD_EXEC: AtomicUsize = AtomicUsize::new(0);
 static MOD_EXEC_LEN: AtomicUsize = AtomicUsize::new(0);
 
-/// 未适配/签名冲突时记录的模块身份，只有身份变化才重新扫描。
-static HOME_UNSUPPORTED_BASE: AtomicUsize = AtomicUsize::new(0);
-static HOME_UNSUPPORTED_EXEC: AtomicUsize = AtomicUsize::new(0);
-static HOME_UNSUPPORTED_EXEC_LEN: AtomicUsize = AtomicUsize::new(0);
-
 struct PhdrSearch {
     target: *const c_char,
 }
 
-/// 一次补丁：相对签名起点的偏移 + 期望原值 + 新值。
+/// 期望值的匹配方式与替换值的来源。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PatchDerive {
+    Fixed,
+    RetargetBranch {
+        source_offset: usize,
+    },
+    CopyBitsFrom {
+        source_offset: usize,
+        copy_mask: u32,
+    },
+}
+
+/// 一次补丁：相对签名起点的偏移 + 掩码期望原值 + 新值（或派生规则）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct AotPatch {
     offset: usize,
     expected: u32,
+    expected_mask: u32,
     replacement: u32,
+    derive: PatchDerive,
 }
 
-/// 一条签名：目标模块 + 定位特征（bytes+mask，mask=0x00 为通配）与其补丁。
+/// 一条指令模板签名：目标模块 + 定位骨架（bytes+mask，mask=0x00 为通配）与主/回退补丁计划。
 struct AotSignature {
     name: &'static str,
     module: &'static str,
     bytes: &'static [u8],
     mask: &'static [u8],
     patches: &'static [AotPatch],
+    fallback_patches: &'static [AotPatch],
+    validation_only: bool,
 }
 
-/// 全匹配掩码。
-const M_ALL: &[u8] = &[0xffu8; 24];
+const PATCH_MASK_EXACT: u32 = u32::MAX;
+const A64_TBZ_TBNZ_STRUCT_MASK: u32 = 0xfff8_001f;
+const A64_TBZ_TBNZ_IMM14_MASK: u32 = 0x0007_ffe0;
+const A64_B_COND_STRUCT_MASK: u32 = 0xff00_001f;
+const A64_BL_STRUCT_MASK: u32 = 0xfc00_0000;
+const A64_UNSCALED_OFFSET_STRUCT_MASK: u32 = 0xffe0_0fff;
+const A64_UNSCALED_OFFSET_IMM9_MASK: u32 = 0x001f_f000;
+const A64_NOP: u32 = 0xd503_201f;
 
-// ---- 签名表：按当前版本硬编码，版本变更即失效 ----
-//
-// 桌面 8.01.03.1029（RELEASE-8.01.03.1029-261123-12081903-R）：
-// 实际 REDMI K90 Pro Max（Android 17 / HyperOS 4，手机）桌面包 libapp.so
-// sha256=72c384bdd1518aca44b1acd842eab427ab44a9cc8d79d0e07cfb37ca4efcf76b；
-// 以包体版本号识别，不按手机/平板划分。
-// `ApplicationConfig.isSupportRecentsMenuEnterWorldCirculate`（libapp.so vaddr 0x142acdc）。
-// 函数入口改写为 `add x0, x22, #0x30; ret`（Dart AOT false 单例恒返回 false）。
-// 24 字节签名覆盖函数前 6 条指令（含相对 BL 偏移），版本不符时不会命中，保持原样。
-static HOME_WORLD_CIRCULATE_BYTES: &[u8] = &[
-    0xfd, 0x79, 0xbf, 0xa9, // stp fp, lr, [x15, #-0x10]!
-    0xfd, 0x03, 0x0f, 0xaa, // mov fp, x15
-    0x8f, 0x65, 0xd8, 0x97, // bl 0xa44320
-    0xe0, 0x01, 0x20, 0x37, // tbnz w0, #4, 0x142ad24
-    0x41, 0x3f, 0x40, 0xf9, // ldr x1, [x26, #0x78]
-    0x21, 0x5c, 0x5e, 0xf9, // ldr x1, [x1, #0x3cb8]
+// ---- 桌面 Dart AOT 指令模板：固定骨架 + 易变字段通配，不按构建版本分表 ----
+// `ApplicationConfig.isSupportRecentsMenuEnterWorldCirculate`：入口改写为
+// `add x0, x22, #0x30; ret`（Dart AOT false 单例恒返回 false）；入口跨 4 KB 页时
+// 使用回退计划改写条件分支，跳转到函数内原有 false 返回路径。
+static HOME_WORLD_TEMPLATE_BYTES: &[u8] = &[
+    0xfd, 0x79, 0xbf, 0xa9, // fixed instruction
+    0xfd, 0x03, 0x0f, 0xaa, // fixed instruction
+    0x8c, 0x68, 0xd8, 0x97, // bl <imm26> (volatile)
+    0xe0, 0x01, 0x20, 0x37, // tbnz, fixed skeleton
+    0x41, 0x3f, 0x40, 0xf9, // fixed instruction
+    0x21, 0x5c, 0x5e, 0xf9, // ldr x1, [x1, #imm12] (volatile)
 ];
-// 旧版桌面样本 8.01.02.8244（RELEASE-8.01.02.8244-260915-09172210-R，旧包体，
-// 并非按手机/平板划分的签名；当前真机 K90 Pro Max 实际版本为 8.01.03.1029）：
-// 同名函数（libapp.so vaddr 0x11ca77c），函数体结构相同，仅 BL 相对偏移与
-// 对象池字段偏移不同，因此单独列一条精确签名（不跨版本通配）。
-static HOME_WORLD_CIRCULATE_LEGACY_BYTES: &[u8] = &[
-    0xfd, 0x79, 0xbf, 0xa9, // stp fp, lr, [x15, #-0x10]!
-    0xfd, 0x03, 0x0f, 0xaa, // mov fp, x15
-    0x95, 0x9f, 0xe0, 0x97, // bl 0x9f25d8
-    0xe0, 0x01, 0x20, 0x37, // tbnz w0, #4, 0x11ca7c4
-    0x41, 0x3f, 0x40, 0xf9, // ldr x1, [x26, #0x78]
-    0x21, 0xe4, 0x59, 0xf9, // ldr x1, [x1, #0x33c8]
+static HOME_WORLD_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff, // word 0 exact
+    0xff, 0xff, 0xff, 0xff, // word 1 exact
+    0x00, 0x00, 0x00, 0xfc, // word 2: BL imm26 volatile
+    0xff, 0xff, 0xff, 0xff, // word 3 exact
+    0xff, 0xff, 0xff, 0xff, // word 4 exact
+    0xff, 0x03, 0xc0, 0xff, // word 5: LDR offset volatile
 ];
-// 平板桌面 8.01.03.1036（pad-8.01.03.1036.apk，libapp.so
-// sha256=3a2ab6cb0316092401a8fc1b2b3deba1284382b702470311853625cc2a6b1672）：
-// 同名函数（libapp.so vaddr 0x1428ffc），函数体结构与 1029/8244 相同，仅 BL
-// 相对偏移不同，因此单独列一条精确签名（不跨版本通配）。
-static HOME_WORLD_CIRCULATE_1036_BYTES: &[u8] = &[
-    0xfd, 0x79, 0xbf, 0xa9, // stp fp, lr, [x15, #-0x10]!
-    0xfd, 0x03, 0x0f, 0xaa, // mov fp, x15
-    0x8c, 0x68, 0xd8, 0x97, // bl 0xa43234
-    0xe0, 0x01, 0x20, 0x37, // tbnz w0, #4, 0x1429044
-    0x41, 0x3f, 0x40, 0xf9, // ldr x1, [x26, #0x78]
-    0x21, 0x5c, 0x5e, 0xf9, // ldr x1, [x1, #0x3cb8]
+static HOME_WORLD_PRIMARY_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 0,
+        expected: 0xa9bf79fd,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100c2c0, // add x0, x22, #0x30
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 4,
+        expected: 0xaa0f03fd,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd65f03c0, // ret
+        derive: PatchDerive::Fixed,
+    },
 ];
-static HOME_WORLD_CIRCULATE_PATCHES: &[AotPatch] = &[
-    AotPatch { offset: 0, expected: 0xa9bf79fd, replacement: 0x9100c2c0 }, // add x0, x22, #0x30
-    AotPatch { offset: 4, expected: 0xaa0f03fd, replacement: 0xd65f03c0 }, // ret
+// 页尾回退：入口条件分支改为无条件跳转到函数内原有 false 返回路径。
+static HOME_WORLD_FALLBACK_PATCHES: &[AotPatch] = &[AotPatch {
+    offset: 12,
+    expected: 0x372001e0,
+    expected_mask: PATCH_MASK_EXACT,
+    replacement: 0x1400000b,
+    derive: PatchDerive::Fixed,
+}];
+
+// ---- 抽屉无字模式站点模板：4 个站点由 feature 级多站点事务整体写入 ----
+// `_getTopPadding`：仅当组件使用自定义配置（抽屉网格 / 抽屉搜索推荐）时，
+// 无字模式下仍计算标题顶部 padding；工作区 / 文件夹 / 停靠栏组件继续返回 0。
+static HOME_DRAWER_TOP_TEMPLATE_BYTES: &[u8] = &[
+    0xe0, 0x03, 0x01, 0xaa,
+    0xe1, 0x03, 0x02, 0xaa,
+    0xa2, 0x83, 0x1f, 0xf8,
+    0x0b, 0xd0, 0x0f, 0x94,
+    0xa0, 0x00, 0x20, 0x36,
+    0x00, 0x1c, 0x20, 0x6e,
+    0xef, 0x03, 0x1d, 0xaa,
+    0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6,
+    0xa0, 0x83, 0x5f, 0xf8,
+    0x01, 0xf0, 0x4f, 0xb8,
+    0x21, 0x80, 0x1c, 0x8b,
+    0x70, 0x23, 0x40, 0xf9,
+    0x3f, 0x00, 0x10, 0x6b,
+    0xa0, 0x04, 0x00, 0x54,
+    0xa1, 0x00, 0x20, 0x37,
+    0x00, 0x1c, 0x20, 0x6e,
+    0xef, 0x03, 0x1d, 0xaa,
+    0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6,
 ];
-// 1036 入口位于 4 KB 页尾（0x1428ffc），入口两条补丁会跨页并被保护拒绝。
-// 将 0x1429008 的条件分支改为无条件跳转到函数内原有 false 返回 0x1429034，
-// 序言已执行，随后走原有 0x1429038..0x1429040 的栈恢复与返回。
-static HOME_WORLD_CIRCULATE_1036_PATCHES: &[AotPatch] = &[
-    AotPatch { offset: 12, expected: 0x372001e0, replacement: 0x1400000b }, // b 0x1429034
+static HOME_DRAWER_TOP_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 3: BL imm26 volatile
+    0x1f, 0x00, 0xf8, 0xff, // word 4: TBZ/TBNZ imm14 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x0f, 0xe0, 0xff, // word 10: LDUR/STUR imm9 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x1f, 0x00, 0x00, 0xff, // word 14: B.cond cond kept, imm19 volatile
+    0x1f, 0x00, 0xf8, 0xff, // word 15: TBZ/TBNZ imm14 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_DRAWER_TOP_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 0,
+        expected: 0xaa0103e0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf81f03a1, // stur x1, [x29, #-0x10]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 36,
+        expected: 0xf85f83a0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xa97f07a0, // ldp x0, x1, [x29, #-0x10]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 40,
+        expected: 0xb84ff001,
+        expected_mask: A64_UNSCALED_OFFSET_STRUCT_MASK,
+        replacement: 0xb8400022, // ldur w2, [x1, #imm9]
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 40,
+            copy_mask: A64_UNSCALED_OFFSET_IMM9_MASK,
+        },
+    },
+    AotPatch {
+        offset: 44,
+        expected: 0x8b1c8021,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x8b1c8042, // add x2, x2, x28, lsl #32
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 52,
+        expected: 0x6b10003f,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x6b10005f, // cmp w2, w16
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 60,
+        expected: 0x372000a1,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: 0x37200002, // tbnz w2, #4, <imm14>
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 60,
+            copy_mask: A64_TBZ_TBNZ_IMM14_MASK,
+        },
+    },
+    AotPatch {
+        offset: 64,
+        expected: 0x6e201c00,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb8417002, // ldur w2, [x0, #0x17]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 68,
+        expected: 0xaa1d03ef,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x8b1c8042, // add x2, x2, x28, lsl #32
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 72,
+        expected: 0xa8c179fd,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb840b042, // ldur w2, [x2, #0xb]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 76,
+        expected: 0xd65f03c0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x3727fe42, // tbnz w2, #4, return-0 epilogue
+        derive: PatchDerive::Fixed,
+    },
 ];
 
-const HOME_AOT_INDEX: usize = 0;
-const HOME_AOT_LEGACY_INDEX: usize = 1;
-const HOME_AOT_1036_INDEX: usize = 2;
-const HOME_AOT_INDICES: [usize; 3] = [
-    HOME_AOT_INDEX,
-    HOME_AOT_LEGACY_INDEX,
-    HOME_AOT_1036_INDEX,
+// `_buildTextWidget` 早期分支：无字模式下仅允许自定义配置（抽屉）组件继续构建标题；
+// 其他组件仍走原生空 widget 返回路径。
+static HOME_DRAWER_EARLY_TEMPLATE_BYTES: &[u8] = &[
+    0xe0, 0x03, 0x02, 0xaa,
+    0xa2, 0x03, 0x1f, 0xf8,
+    0xe2, 0x03, 0x01, 0xaa,
+    0xa1, 0x83, 0x1f, 0xf8,
+    0xe1, 0x03, 0x03, 0xaa,
+    0x01, 0x1c, 0xa0, 0x4e,
+    0xa3, 0x83, 0x1e, 0xf8,
+    0xa0, 0x03, 0x1a, 0xfc,
+    0x21, 0x00, 0x80, 0xd2,
+    0x65, 0xf1, 0x1f, 0x94,
+    0xe2, 0x03, 0x00, 0xaa,
+    0xa0, 0x83, 0x5e, 0xf8,
+    0xa2, 0x03, 0x1e, 0xf8,
+    0x40, 0xf0, 0x00, 0xb8,
+    0x01, 0xf0, 0x4f, 0xb8,
+    0x21, 0x80, 0x1c, 0x8b,
+    0x70, 0x23, 0x40, 0xf9,
+    0x3f, 0x00, 0x10, 0x6b,
+    0xe0, 0x36, 0x00, 0x54,
+    0xe1, 0x00, 0x20, 0x36,
+    0xe1, 0x03, 0x00, 0xaa,
 ];
+static HOME_DRAWER_EARLY_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x0f, 0xe0, 0xff, // word 7: LDUR/STUR imm9 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 9: BL imm26 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x0f, 0xe0, 0xff, // word 14: LDUR/STUR imm9 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x1f, 0x00, 0x00, 0xff, // word 18: B.cond cond kept, imm19 volatile
+    0x1f, 0x00, 0xf8, 0xff, // word 19: TBZ/TBNZ imm14 volatile
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_DRAWER_EARLY_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 0,
+        expected: 0xaa0203e0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xa93f07a2, // stp x2, x1, [x29, #-0x10]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 4,
+        expected: 0xf81f03a2,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf81e83a3, // stur x3, [x29, #-0x18]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 8,
+        expected: 0xaa0103e2,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xfc0003a0, // stur d0, [x29, #imm9]
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 28,
+            copy_mask: A64_UNSCALED_OFFSET_IMM9_MASK,
+        },
+    },
+    AotPatch {
+        offset: 12,
+        expected: 0xf81f83a1,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb8400064, // ldur w4, [x3, #imm9]
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 56,
+            copy_mask: A64_UNSCALED_OFFSET_IMM9_MASK,
+        },
+    },
+    AotPatch {
+        offset: 16,
+        expected: 0xaa0303e1,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x8b1c8084, // add x4, x4, x28, lsl #32
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 20,
+        expected: 0x4ea01c01,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf9402370, // ldr x16, [x27, #0x40]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 24,
+        expected: 0xf81e83a3,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x6b10009f, // cmp w4, w16
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 28,
+        expected: 0xfc1a03a0,
+        expected_mask: A64_UNSCALED_OFFSET_STRUCT_MASK,
+        replacement: 0x54000000, // b.eq <throw target>
+        derive: PatchDerive::RetargetBranch { source_offset: 72 },
+    },
+    AotPatch {
+        offset: 32,
+        expected: 0xd2800021,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x372000a4, // tbnz w4, #4, <allocator path>
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 36,
+        expected: 0x941ff165,
+        expected_mask: A64_BL_STRUCT_MASK,
+        replacement: 0xb8417024, // ldur w4, [x1, #0x17]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 40,
+        expected: 0xaa0003e2,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x8b1c8084, // add x4, x4, x28, lsl #32
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 44,
+        expected: 0xf85e83a0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb840b084, // ldur w4, [x4, #0xb]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 48,
+        expected: 0xf81e03a2,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x37200004, // tbnz w4, #4, <empty widget target>
+        derive: PatchDerive::RetargetBranch { source_offset: 76 },
+    },
+    AotPatch {
+        offset: 52,
+        expected: 0xb800f040,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd2800021, // mov x1, #1
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 56,
+        expected: 0xb84ff001,
+        expected_mask: A64_UNSCALED_OFFSET_STRUCT_MASK,
+        replacement: 0x94000000, // bl <allocator target>
+        derive: PatchDerive::RetargetBranch { source_offset: 36 },
+    },
+    AotPatch {
+        offset: 60,
+        expected: 0x8b1c8021,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf85e83a3, // ldur x3, [x29, #-0x18]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 64,
+        expected: 0xf9402370,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf81e03a0, // stur x0, [x29, #-0x20]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 68,
+        expected: 0x6b10003f,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb800f003, // stur w3, [x0, #0xf]
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 72,
+        expected: 0x540036e0,
+        expected_mask: A64_B_COND_STRUCT_MASK,
+        replacement: 0xaa0303e1, // mov x1, x3
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 76,
+        expected: 0x362000e1,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: A64_NOP,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 80,
+        expected: 0xaa0003e1,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: A64_NOP,
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// `_buildTextWidget` 配置读取链校验：确认 widget -> ShortcutIconWidgetConfig -> custom bool
+// 的字段布局；不写入字节，布局不符时整功能 fail-closed。
+static HOME_DRAWER_CONFIG_TEMPLATE_BYTES: &[u8] = &[
+    0xa0, 0x83, 0x5f, 0xf8,
+    0xa0, 0x83, 0x19, 0xfc,
+    0x01, 0x70, 0x41, 0xb8,
+    0x21, 0x80, 0x1c, 0x8b,
+    0x22, 0xb0, 0x40, 0xb8,
+    0x42, 0x80, 0x1c, 0x8b,
+    0xa2, 0x00, 0x20, 0x37,
+    0x22, 0x70, 0x40, 0xb8,
+    0x42, 0x80, 0x1c, 0x8b,
+];
+static HOME_DRAWER_CONFIG_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x0f, 0xe0, 0xff, // word 1: LDUR/STUR imm9 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x1f, 0x00, 0xf8, 0xff, // word 6: TBZ/TBNZ imm14 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+];
+
+// `_buildTextWidget` 第三处 `!isNoWord`：标题 widget 始终按非无字路径构建。
+static HOME_DRAWER_THIRD_TEMPLATE_BYTES: &[u8] = &[
+    0x20, 0x00, 0x7c, 0xd2, // fixed instruction
+    0xa1, 0x03, 0x5f, 0xf8, // fixed instruction
+    0xa0, 0x83, 0x1f, 0xf8, // fixed instruction
+    0x37, 0x90, 0xce, 0x97, // bl <imm26> (volatile)
+    0xa0, 0x03, 0x1f, 0xf8, // fixed instruction
+    0xff, 0x0d, 0x15, 0x94, // bl <imm26> (volatile)
+];
+static HOME_DRAWER_THIRD_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 3: BL imm26 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 5: BL imm26 volatile
+];
+static HOME_DRAWER_THIRD_PATCHES: &[AotPatch] = &[AotPatch {
+    offset: 0,
+    expected: 0xd27c0020,
+    expected_mask: PATCH_MASK_EXACT,
+    replacement: 0x910082c0, // add x0, x22, #0x20
+    derive: PatchDerive::Fixed,
+}];
+
+const HOME_AOT_WORLD_TEMPLATE_INDEX: usize = 0;
+const HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX: usize = 1;
+const HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX: usize = 2;
+const HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX: usize = 3;
+const HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX: usize = 4;
 
 static AOT_SIGNATURES: &[AotSignature] = &[
     AotSignature {
-        name: "home-hide-recents-world-circulate-8.01.03.1029",
+        name: "home-world-circulate-template",
         module: HOME_APP_LIB,
-        bytes: HOME_WORLD_CIRCULATE_BYTES,
-        mask: M_ALL,
-        patches: HOME_WORLD_CIRCULATE_PATCHES,
+        bytes: HOME_WORLD_TEMPLATE_BYTES,
+        mask: HOME_WORLD_TEMPLATE_MASK,
+        patches: HOME_WORLD_PRIMARY_PATCHES,
+        fallback_patches: HOME_WORLD_FALLBACK_PATCHES,
+        validation_only: false,
     },
     AotSignature {
-        name: "home-hide-recents-world-circulate-8.01.02.8244",
+        name: "home-drawer-top-padding-template",
         module: HOME_APP_LIB,
-        bytes: HOME_WORLD_CIRCULATE_LEGACY_BYTES,
-        mask: M_ALL,
-        patches: HOME_WORLD_CIRCULATE_PATCHES,
+        bytes: HOME_DRAWER_TOP_TEMPLATE_BYTES,
+        mask: HOME_DRAWER_TOP_TEMPLATE_MASK,
+        patches: HOME_DRAWER_TOP_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
     },
     AotSignature {
-        name: "home-hide-recents-world-circulate-8.01.03.1036",
+        name: "home-drawer-text-early-template",
         module: HOME_APP_LIB,
-        bytes: HOME_WORLD_CIRCULATE_1036_BYTES,
-        mask: M_ALL,
-        patches: HOME_WORLD_CIRCULATE_1036_PATCHES,
+        bytes: HOME_DRAWER_EARLY_TEMPLATE_BYTES,
+        mask: HOME_DRAWER_EARLY_TEMPLATE_MASK,
+        patches: HOME_DRAWER_EARLY_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-drawer-text-third-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_DRAWER_THIRD_TEMPLATE_BYTES,
+        mask: HOME_DRAWER_THIRD_TEMPLATE_MASK,
+        patches: HOME_DRAWER_THIRD_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-drawer-config-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_DRAWER_CONFIG_TEMPLATE_BYTES,
+        mask: HOME_DRAWER_CONFIG_TEMPLATE_MASK,
+        patches: &[],
+        fallback_patches: &[],
+        validation_only: true,
     },
 ];
 
-/// 各签名是否已完整应用（仅完整写入、写后校验且权限恢复成功后置位）。
-static AOT_APPLIED: [AtomicBool; 3] = [
-    AtomicBool::new(false),
-    AtomicBool::new(false),
-    AtomicBool::new(false),
+const HOME_WORLD_SITES: [usize; 1] = [HOME_AOT_WORLD_TEMPLATE_INDEX];
+const HOME_DRAWER_SITES: [usize; 4] = [
+    HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX,
+    HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX,
+    HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX,
+    HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX,
 ];
-/// 串行化 AOT 补丁的定位、校验、写入与标记，避免并发重复写入或交叉回滚。
-static AOT_LOCK: Mutex<()> = Mutex::new(());
+
+const HOME_FEATURE_WORLD: usize = 0;
+const HOME_FEATURE_DRAWER: usize = 1;
+const HOME_FEATURE_COUNT: usize = 2;
+
+static HOME_FEATURE_SPECS: [HomeFeatureSpec; HOME_FEATURE_COUNT] = [
+    HomeFeatureSpec {
+        name: "world_circulate",
+        config_key: HOME_CONFIG_KEY,
+        sites: &HOME_WORLD_SITES,
+    },
+    HomeFeatureSpec {
+        name: "drawer_titles",
+        config_key: HOME_CONFIG_DRAWER_KEY,
+        sites: &HOME_DRAWER_SITES,
+    },
+];
 /// 桌面补丁的定位/启用/恢复串行化；保证 `MOD_*` 扫描上下文不被并发覆盖。
 static HOME_LOCK: Mutex<()> = Mutex::new(());
 
@@ -497,12 +986,10 @@ const HOME_STATUS_UNSUPPORTED: i32 = 3;
 const HOME_STATUS_PATCH_FAILED: i32 = 4;
 const HOME_STATUS_DISABLED: i32 = 5;
 
-static HOME_STATUS: AtomicUsize = AtomicUsize::new(HOME_STATUS_DISABLED as usize);
-static HOME_APPLIED_INDEX: AtomicUsize = AtomicUsize::new(usize::MAX);
-static HOME_HIT_ADDR: AtomicUsize = AtomicUsize::new(0);
-static HOME_APPLIED_BASE: AtomicUsize = AtomicUsize::new(0);
-static HOME_APPLIED_EXEC: AtomicUsize = AtomicUsize::new(0);
-static HOME_APPLIED_EXEC_LEN: AtomicUsize = AtomicUsize::new(0);
+static HOME_FEATURE_STATES: [HomeFeatureState; HOME_FEATURE_COUNT] = [
+    HomeFeatureState::new(),
+    HomeFeatureState::new(),
+];
 
 /// 查找指定模块（完整库名或路径最后一段精确匹配），返回 `(load_base, exec_addr, exec_len)`；未找到返回 0。
 fn find_module(suffix: &str) -> (usize, usize, usize) {
@@ -596,6 +1083,242 @@ unsafe extern "C" fn phdr_cb(info: *mut DlPhdrInfo, _size: usize, data: *mut c_v
     1
 }
 
+fn is_a64_tbz_tbnz(word: u32) -> bool {
+    matches!(word >> 24, 0x36 | 0x37)
+}
+
+fn is_a64_b_cond(word: u32) -> bool {
+    (word & 0xff00_0010) == 0x5400_0000
+}
+
+fn is_a64_bl(word: u32) -> bool {
+    word >> 26 == 0x25
+}
+
+fn is_a64_b(word: u32) -> bool {
+    word >> 26 == 0x05
+}
+
+fn sign_extend(value: u32, bits: u32) -> i32 {
+    let shift = 32 - bits;
+    ((value << shift) as i32) >> shift
+}
+
+fn extract_branch_offset_words(word: u32) -> Option<i32> {
+    if is_a64_tbz_tbnz(word) {
+        Some(sign_extend((word >> 5) & 0x3fff, 14))
+    } else if is_a64_b_cond(word) {
+        Some(sign_extend((word >> 5) & 0x7ffff, 19))
+    } else if is_a64_b(word) || is_a64_bl(word) {
+        Some(sign_extend(word & 0x03ff_ffff, 26))
+    } else {
+        None
+    }
+}
+
+fn is_zero_imm_branch(word: u32) -> bool {
+    if is_a64_tbz_tbnz(word) {
+        (word & A64_TBZ_TBNZ_IMM14_MASK) == 0
+    } else if is_a64_b_cond(word) {
+        (word & 0x00ff_ffe0) == 0
+    } else if is_a64_b(word) || is_a64_bl(word) {
+        (word & 0x03ff_ffff) == 0
+    } else {
+        false
+    }
+}
+
+fn encode_branch_offset_words(base: u32, imm_words: i32) -> Option<u32> {
+    if !is_zero_imm_branch(base) {
+        return None;
+    }
+    if is_a64_tbz_tbnz(base) {
+        if !(-(1 << 13)..(1 << 13)).contains(&imm_words) {
+            return None;
+        }
+        Some((base & A64_TBZ_TBNZ_STRUCT_MASK) | (((imm_words as u32) & 0x3fff) << 5))
+    } else if is_a64_b_cond(base) {
+        if !(-(1 << 18)..(1 << 18)).contains(&imm_words) {
+            return None;
+        }
+        Some((base & A64_B_COND_STRUCT_MASK) | (((imm_words as u32) & 0x7ffff) << 5))
+    } else if is_a64_b(base) || is_a64_bl(base) {
+        if !(-(1 << 25)..(1 << 25)).contains(&imm_words) {
+            return None;
+        }
+        Some((base & 0xfc00_0000) | ((imm_words as u32) & 0x03ff_ffff))
+    } else {
+        None
+    }
+}
+
+fn retarget_branch(
+    replacement_base: u32,
+    source_word: u32,
+    source_offset: usize,
+    dest_offset: usize,
+) -> Option<u32> {
+    let source_imm = extract_branch_offset_words(source_word)?;
+    let delta_bytes = source_offset as i64 - dest_offset as i64;
+    if delta_bytes % 4 != 0 {
+        return None;
+    }
+    let new_imm = i32::try_from(source_imm as i64 + delta_bytes / 4).ok()?;
+    encode_branch_offset_words(replacement_base, new_imm)
+}
+
+fn copy_bits_from(replacement_base: u32, source_word: u32, copy_mask: u32) -> Option<u32> {
+    if copy_mask == 0 || (replacement_base & copy_mask) != 0 {
+        return None;
+    }
+    Some((replacement_base & !copy_mask) | (source_word & copy_mask))
+}
+
+fn patch_word_matches(patch: &AotPatch, word: u32) -> bool {
+    (word & patch.expected_mask) == (patch.expected & patch.expected_mask)
+}
+
+fn patch_replacement_with_source(
+    patch: &AotPatch,
+    word: u32,
+    source_word: Option<u32>,
+) -> Option<u32> {
+    if !patch_word_matches(patch, word) {
+        return None;
+    }
+    let replacement = match patch.derive {
+        PatchDerive::Fixed => patch.replacement,
+        PatchDerive::RetargetBranch { source_offset } => retarget_branch(
+            patch.replacement,
+            source_word?,
+            source_offset,
+            patch.offset,
+        )?,
+        PatchDerive::CopyBitsFrom {
+            copy_mask,
+            ..
+        } => copy_bits_from(patch.replacement, source_word?, copy_mask)?,
+    };
+    if replacement == word {
+        return None;
+    }
+    Some(replacement)
+}
+
+fn validate_derive_source_offset(
+    source_offset: usize,
+    sig_len: usize,
+) -> Result<(), &'static str> {
+    if source_offset & 3 != 0 {
+        return Err("unaligned derive source offset");
+    }
+    let Some(end) = source_offset.checked_add(4) else {
+        return Err("derive source offset overflow");
+    };
+    if end > sig_len {
+        return Err("derive source offset outside signature");
+    }
+    Ok(())
+}
+
+fn validate_patch_list(
+    patches: &[AotPatch],
+    sig_len: usize,
+    require_nonempty: bool,
+) -> Result<(), &'static str> {
+    if require_nonempty && patches.is_empty() {
+        return Err("empty patch set");
+    }
+    for (i, patch) in patches.iter().enumerate() {
+        match (patch.derive, patch.expected_mask) {
+            (PatchDerive::Fixed, PATCH_MASK_EXACT) => {
+                if patch.expected == patch.replacement {
+                    return Err("patch replacement equals expected");
+                }
+            }
+            (PatchDerive::Fixed, A64_TBZ_TBNZ_STRUCT_MASK) => {
+                if !is_a64_tbz_tbnz(patch.expected) {
+                    return Err("structural patch expected must be TBZ/TBNZ");
+                }
+                if patch.replacement != A64_NOP && !is_a64_tbz_tbnz(patch.replacement) {
+                    return Err("structural fixed patch replacement must be NOP or TBZ/TBNZ");
+                }
+                if (patch.expected & patch.expected_mask)
+                    == (patch.replacement & patch.expected_mask)
+                {
+                    return Err("patch replacement equals expected");
+                }
+            }
+            (PatchDerive::Fixed, A64_B_COND_STRUCT_MASK) => {
+                if !is_a64_b_cond(patch.expected) {
+                    return Err("structural patch expected must be B.cond");
+                }
+                if (patch.expected & patch.expected_mask)
+                    == (patch.replacement & patch.expected_mask)
+                {
+                    return Err("patch replacement equals expected");
+                }
+            }
+            (PatchDerive::Fixed, A64_BL_STRUCT_MASK) => {
+                if !is_a64_bl(patch.expected) {
+                    return Err("structural patch expected must be BL");
+                }
+                if (patch.expected & patch.expected_mask)
+                    == (patch.replacement & patch.expected_mask)
+                {
+                    return Err("patch replacement equals expected");
+                }
+            }
+            (
+                PatchDerive::RetargetBranch { source_offset },
+                PATCH_MASK_EXACT | A64_UNSCALED_OFFSET_STRUCT_MASK,
+            ) => {
+                if !is_zero_imm_branch(patch.replacement) {
+                    return Err("retarget branch replacement must be zero-imm branch");
+                }
+                validate_derive_source_offset(source_offset, sig_len)?;
+            }
+            (
+                PatchDerive::CopyBitsFrom {
+                    source_offset,
+                    copy_mask,
+                },
+                mask,
+            ) => {
+                if copy_mask == 0 {
+                    return Err("copy bits mask must be nonzero");
+                }
+                if (patch.replacement & copy_mask) != 0 {
+                    return Err("copy bits replacement overlaps copy mask");
+                }
+                if mask != PATCH_MASK_EXACT && (mask & copy_mask) != 0 {
+                    return Err("copy bits expected mask overlaps copy mask");
+                }
+                validate_derive_source_offset(source_offset, sig_len)?;
+            }
+            _ => return Err("unsupported patch mask/derive"),
+        }
+        if patch.offset & 3 != 0 {
+            return Err("unaligned patch offset");
+        }
+        let Some(end) = patch.offset.checked_add(4) else {
+            return Err("patch offset overflow");
+        };
+        if end > sig_len {
+            return Err("patch offset outside signature");
+        }
+        for prev in &patches[..i] {
+            let Some(prev_end) = prev.offset.checked_add(4) else {
+                return Err("patch offset overflow");
+            };
+            if patch.offset < prev_end && prev.offset < end {
+                return Err("overlapping patches");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// 校验签名表项自身不变量；任何不满足的静态表项在写入前即被拒绝。
 fn validate_signature(sig: &AotSignature) -> Result<(), &'static str> {
     if sig.module != HOME_APP_LIB {
@@ -610,30 +1333,16 @@ fn validate_signature(sig: &AotSignature) -> Result<(), &'static str> {
     if sig.mask.len() != sig.bytes.len() {
         return Err("signature mask length mismatch");
     }
-    if sig.patches.is_empty() {
-        return Err("empty patch set");
-    }
-    for (i, patch) in sig.patches.iter().enumerate() {
-        if patch.expected == patch.replacement {
-            return Err("patch replacement equals expected");
+    if sig.validation_only {
+        if !sig.patches.is_empty() {
+            return Err("validation-only signature must not have patches");
         }
-        if patch.offset & 3 != 0 {
-            return Err("unaligned patch offset");
+        if !sig.fallback_patches.is_empty() {
+            return Err("validation-only signature must not have fallback patches");
         }
-        let Some(end) = patch.offset.checked_add(4) else {
-            return Err("patch offset overflow");
-        };
-        if end > sig.bytes.len() {
-            return Err("patch offset outside signature");
-        }
-        for prev in &sig.patches[..i] {
-            let Some(prev_end) = prev.offset.checked_add(4) else {
-                return Err("patch offset overflow");
-            };
-            if patch.offset < prev_end && prev.offset < end {
-                return Err("overlapping patches");
-            }
-        }
+    } else {
+        validate_patch_list(sig.patches, sig.bytes.len(), true)?;
+        validate_patch_list(sig.fallback_patches, sig.bytes.len(), false)?;
     }
     Ok(())
 }
@@ -729,6 +1438,7 @@ fn scan_signature_with<B: PatchBackend>(
     }
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SignatureChoice {
     None,
@@ -738,6 +1448,7 @@ enum SignatureChoice {
 }
 
 /// 扫描一组签名并强制唯一性：同签名多命中或任意两条同时命中都视为冲突且拒绝写入。
+#[cfg(test)]
 fn select_unique_signature<B: PatchBackend>(
     indices: &[usize],
     signatures: &[AotSignature],
@@ -783,6 +1494,79 @@ fn select_unique_signature<B: PatchBackend>(
         Some((idx, hit)) => SignatureChoice::One { idx, hit },
         None => SignatureChoice::None,
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum FeatureChoice {
+    None,
+    One { hits: Vec<usize> },
+    Conflict,
+    Invalid(&'static str),
+}
+
+/// 扫描一个功能的全部站点模板：仅当全部站点都唯一命中且互不重复时选中；
+/// 任一站点多命中、站点地址重复或只有部分站点命中一律视为冲突并拒绝写入。
+fn select_unique_feature_sites<B: PatchBackend>(
+    spec: &HomeFeatureSpec,
+    signatures: &[AotSignature],
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+) -> FeatureChoice {
+    if spec.sites.is_empty() {
+        return FeatureChoice::Invalid("feature has no sites");
+    }
+    let mut hits = Vec::with_capacity(spec.sites.len());
+    let mut any_found = false;
+    let mut any_missing = false;
+    for &site_idx in spec.sites {
+        let Some(sig) = signatures.get(site_idx) else {
+            return FeatureChoice::Invalid("signature index out of range");
+        };
+        if let Err(reason) = validate_signature(sig) {
+            backend.log(&format!("AOT: {} signature invalid: {reason}", sig.name));
+            return FeatureChoice::Invalid(reason);
+        }
+        match scan_signature_with(sig, exec, exec_len, backend) {
+            ScanOutcome::Found(hit) => {
+                if hits.contains(&hit) {
+                    backend.log(&format!(
+                        "AOT conflict: feature={} matched duplicate site address 0x{hit:x}; rejecting all writes",
+                        spec.name
+                    ));
+                    return FeatureChoice::Conflict;
+                }
+                hits.push(hit);
+                any_found = true;
+            }
+            ScanOutcome::NotFound => {
+                hits.push(0);
+                any_missing = true;
+            }
+            ScanOutcome::Multiple { first, second } => {
+                backend.log(&format!(
+                    "AOT conflict: {} (feature={}) matched multiple locations 0x{first:x} and 0x{second:x}; rejecting all writes",
+                    sig.name, spec.name
+                ));
+                return FeatureChoice::Conflict;
+            }
+            ScanOutcome::Invalid(reason) => {
+                backend.log(&format!("AOT: {} scan failed: {reason}", sig.name));
+                return FeatureChoice::Invalid(reason);
+            }
+        }
+    }
+    if any_found && any_missing {
+        backend.log(&format!(
+            "AOT conflict: feature={} partially matched sites without all sites; rejecting all writes",
+            spec.name
+        ));
+        return FeatureChoice::Conflict;
+    }
+    if any_missing {
+        return FeatureChoice::None;
+    }
+    FeatureChoice::One { hits }
 }
 
 /// 一条签名全部目标指令字的运行期状态。
@@ -845,6 +1629,13 @@ impl ProbeOutcome {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ConcretePatch {
+    addr: usize,
+    original: u32,
+    replacement: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ProbeFailure {
     InvalidSignature(&'static str),
     MissingTargetOrExec,
@@ -856,10 +1647,6 @@ enum ProbeFailure {
     },
     Unaligned {
         addr: usize,
-    },
-    OffsetOutsideSignature {
-        offset: usize,
-        sig_len: usize,
     },
     MappingUnavailable {
         addr: usize,
@@ -890,9 +1677,6 @@ impl ProbeFailure {
                 exec_end,
             } => format!("target 0x{addr:x} outside exec 0x{exec:x}..0x{exec_end:x}"),
             ProbeFailure::Unaligned { addr } => format!("unaligned target 0x{addr:x}"),
-            ProbeFailure::OffsetOutsideSignature { offset, sig_len } => {
-                format!("patch offset {offset} outside signature len {sig_len}")
-            }
             ProbeFailure::MappingUnavailable { addr } => format!("no mapping for 0x{addr:x}"),
             ProbeFailure::MappingNotReadable { addr, prot } => {
                 format!("mapping 0x{addr:x} not readable (prot={prot})")
@@ -905,25 +1689,32 @@ impl ProbeFailure {
     }
 }
 
-/// 详细版只读探测：返回可观测的失败原因或混合/未知指令细节，供终态日志记录一次。
-fn probe_signature_outcome<B: PatchBackend>(
-    sig: &AotSignature,
-    hit_addr: usize,
+/// 详细版只读探测：按具体补丁对返回失败原因或混合/未知指令细节，供终态日志记录一次。
+fn probe_concrete_outcome<B: PatchBackend>(
+    patches: &[ConcretePatch],
     exec: usize,
     exec_len: usize,
     backend: &B,
 ) -> Result<ProbeOutcome, ProbeFailure> {
-    validate_signature(sig).map_err(ProbeFailure::InvalidSignature)?;
-    if hit_addr == 0 || exec_len == 0 {
+    if patches.is_empty() {
+        return Err(ProbeFailure::InvalidSignature("empty concrete patches"));
+    }
+    if exec == 0 || exec_len == 0 {
         return Err(ProbeFailure::MissingTargetOrExec);
     }
     let exec_end = exec.checked_add(exec_len).ok_or(ProbeFailure::RangeOverflow)?;
-    let count = sig.patches.len();
+    let count = patches.len();
     let mut words = Vec::with_capacity(count);
-    for patch in sig.patches {
-        let addr = hit_addr
-            .checked_add(patch.offset)
-            .ok_or(ProbeFailure::RangeOverflow)?;
+    for patch in patches {
+        let addr = patch.addr;
+        if addr == 0 {
+            return Err(ProbeFailure::MissingTargetOrExec);
+        }
+        if patch.original == patch.replacement {
+            return Err(ProbeFailure::InvalidSignature(
+                "patch replacement equals expected",
+            ));
+        }
         let target_end = addr.checked_add(4).ok_or(ProbeFailure::RangeOverflow)?;
         if addr < exec || target_end > exec_end {
             return Err(ProbeFailure::OutsideExec {
@@ -934,16 +1725,6 @@ fn probe_signature_outcome<B: PatchBackend>(
         }
         if addr & 3 != 0 {
             return Err(ProbeFailure::Unaligned { addr });
-        }
-        if patch
-            .offset
-            .checked_add(4)
-            .map_or(true, |end| end > sig.bytes.len())
-        {
-            return Err(ProbeFailure::OffsetOutsideSignature {
-                offset: patch.offset,
-                sig_len: sig.bytes.len(),
-            });
         }
         let map = backend
             .mapping(addr)
@@ -968,16 +1749,15 @@ fn probe_signature_outcome<B: PatchBackend>(
     }
     let mut expected_count = 0usize;
     let mut replaced_count = 0usize;
-    for (patch, &word) in sig.patches.iter().zip(words.iter()) {
-        if word == patch.expected {
+    for (patch, &word) in patches.iter().zip(words.iter()) {
+        if word == patch.original {
             expected_count += 1;
         } else if word == patch.replacement {
             replaced_count += 1;
         } else {
-            let addr = hit_addr + patch.offset;
             return Ok(ProbeOutcome::Unknown {
-                addr,
-                expected: patch.expected,
+                addr: patch.addr,
+                expected: patch.original,
                 replacement: patch.replacement,
                 actual: word,
             });
@@ -997,14 +1777,14 @@ fn probe_signature_outcome<B: PatchBackend>(
 }
 
 #[cfg(test)]
-fn classify_patch_words(patches: &[AotPatch], words: &[u32]) -> PatchWordState {
+fn classify_concrete_words(patches: &[ConcretePatch], words: &[u32]) -> PatchWordState {
     if patches.is_empty() || patches.len() != words.len() {
         return PatchWordState::Unknown;
     }
     let mut expected = 0usize;
     let mut replaced = 0usize;
     for (patch, &word) in patches.iter().zip(words.iter()) {
-        if word == patch.expected {
+        if word == patch.original {
             expected += 1;
         } else if word == patch.replacement {
             replaced += 1;
@@ -1021,16 +1801,15 @@ fn classify_patch_words(patches: &[AotPatch], words: &[u32]) -> PatchWordState {
     }
 }
 
-/// 只读检查一条签名当前的目标指令字，读取前先验证范围与 `/proc/self/maps` 可读覆盖。
+/// 只读检查具体补丁对当前的目标指令字，读取前先验证范围与 `/proc/self/maps` 可读覆盖。
 #[cfg(test)]
-fn probe_signature_state<B: PatchBackend>(
-    sig: &AotSignature,
-    hit_addr: usize,
+fn probe_concrete_state<B: PatchBackend>(
+    patches: &[ConcretePatch],
     exec: usize,
     exec_len: usize,
     backend: &B,
 ) -> Option<PatchWordState> {
-    probe_signature_outcome(sig, hit_addr, exec, exec_len, backend)
+    probe_concrete_outcome(patches, exec, exec_len, backend)
         .ok()
         .map(ProbeOutcome::state)
 }
@@ -1088,15 +1867,16 @@ struct ProtectedRange {
     end: usize,
 }
 
-fn build_protected_ranges(sig: &AotSignature, hit_addr: usize, page: usize) -> Vec<ProtectedRange> {
+fn build_concrete_protected_ranges(patches: &[ConcretePatch], page: usize) -> Vec<ProtectedRange> {
     let mut ranges = Vec::new();
-    if hit_addr == 0 || !page.is_power_of_two() || page < 4 {
+    if !page.is_power_of_two() || page < 4 {
         return ranges;
     }
-    for patch in sig.patches {
-        let Some(addr) = hit_addr.checked_add(patch.offset) else {
+    for patch in patches {
+        let addr = patch.addr;
+        if addr == 0 {
             continue;
-        };
+        }
         let Some(target_end) = addr.checked_add(4) else {
             continue;
         };
@@ -1135,10 +1915,6 @@ fn clear_protected_ranges() {
         Err(poisoned) => poisoned.into_inner(),
     };
     guard.clear();
-}
-
-fn set_home_protected_ranges(sig: &AotSignature, hit_addr: usize) {
-    replace_protected_ranges(build_protected_ranges(sig, hit_addr, page_size()));
 }
 
 fn ranges_overlap_any(ranges: &[ProtectedRange], start: usize, end: usize) -> bool {
@@ -1354,197 +2130,599 @@ fn restore_page<B: PatchBackend>(
     true
 }
 
-/// 事务化改写一条签名的全部补丁（应用=expected→replacement，恢复=replacement→expected）。
-/// 先完成签名、范围、映射、权限与当前指令字全部只读校验，再临时加写；写入后回读，
-/// 失败回滚，原权限恢复成功才算成功。
-fn rewrite_signature_patches<B: PatchBackend>(
-    sig: &AotSignature,
-    hit: *mut u8,
-    exec: usize,
-    exec_len: usize,
-    backend: &B,
-    forward: bool,
-) -> bool {
-    let hit_addr = hit as usize;
-    let op = if forward { "apply" } else { "restore" };
-    if hit_addr == 0 {
-        backend.log(&format!("AOT: {} validation failed: null target", sig.name));
-        return false;
-    }
-    if exec_len == 0 {
-        backend.log(&format!("AOT: {} validation failed: empty exec segment", sig.name));
-        return false;
-    }
-    let Some(exec_end) = exec.checked_add(exec_len) else {
-        backend.log(&format!("AOT: {} validation failed: exec segment overflow", sig.name));
-        return false;
-    };
-    if let Err(reason) = validate_signature(sig) {
-        backend.log(&format!("AOT: {} signature invalid: {reason}", sig.name));
-        return false;
-    }
+#[derive(Clone, Copy)]
+struct SelectedPlan {
+    patches: &'static [AotPatch],
+    fallback: bool,
+}
 
-    let mut patches: Vec<PlannedPatch> = Vec::with_capacity(sig.patches.len());
-    for p in sig.patches {
-        let Some(addr) = hit_addr.checked_add(p.offset) else {
-            backend.log(&format!("AOT: {} validation failed: patch address overflow", sig.name));
+fn patches_fit_single_page(hit: usize, page: usize, patches: &[AotPatch]) -> bool {
+    if patches.is_empty() || !page.is_power_of_two() || page < 4 {
+        return false;
+    }
+    let mut shared_page: Option<usize> = None;
+    for patch in patches {
+        let Some(addr) = hit.checked_add(patch.offset) else {
             return false;
         };
         let Some(target_end) = addr.checked_add(4) else {
-            backend.log(&format!("AOT: {} validation failed: patch range overflow", sig.name));
             return false;
+        };
+        let page_start = addr & !(page - 1);
+        let Some(page_end) = page_start.checked_add(page) else {
+            return false;
+        };
+        if target_end > page_end {
+            return false;
+        }
+        match shared_page {
+            None => shared_page = Some(page_start),
+            Some(first) if first != page_start => return false,
+            Some(_) => {}
+        }
+    }
+    shared_page.is_some()
+}
+
+fn select_signature_plan(sig: &AotSignature, hit: usize, page: usize) -> Option<SelectedPlan> {
+    if sig.validation_only {
+        if sig.patches.is_empty() && sig.fallback_patches.is_empty() {
+            return Some(SelectedPlan {
+                patches: &[],
+                fallback: false,
+            });
+        }
+        return None;
+    }
+    if patches_fit_single_page(hit, page, sig.patches) {
+        return Some(SelectedPlan {
+            patches: sig.patches,
+            fallback: false,
+        });
+    }
+    if patches_fit_single_page(hit, page, sig.fallback_patches) {
+        return Some(SelectedPlan {
+            patches: sig.fallback_patches,
+            fallback: true,
+        });
+    }
+    None
+}
+
+/// 将模板计划解析为具体补丁对：校验范围、映射可读、掩码期望值与派生替换，并捕获真实原值。
+fn resolve_template_site<B: PatchBackend>(
+    feature_label: &str,
+    sig: &AotSignature,
+    hit: usize,
+    plan: SelectedPlan,
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+) -> Option<Vec<ConcretePatch>> {
+    if let Err(reason) = validate_signature(sig) {
+        backend.log(&format!("AOT: {} signature invalid: {reason}", sig.name));
+        return None;
+    }
+    if hit == 0 {
+        backend.log(&format!(
+            "AOT: {feature_label} [apply] validation failed: null target"
+        ));
+        return None;
+    }
+    if exec == 0 || exec_len == 0 {
+        backend.log(&format!(
+            "AOT: {feature_label} [apply] validation failed: empty exec segment"
+        ));
+        return None;
+    }
+    let Some(exec_end) = exec.checked_add(exec_len) else {
+        backend.log(&format!(
+            "AOT: {feature_label} [apply] validation failed: exec segment overflow"
+        ));
+        return None;
+    };
+    let page = backend.page_size();
+    if !page.is_power_of_two() || page < 4 {
+        backend.log(&format!(
+            "AOT: {feature_label} [apply] validation failed: invalid page size 0x{page:x}"
+        ));
+        return None;
+    }
+    if sig.validation_only {
+        if !plan.patches.is_empty() || plan.fallback {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: validation-only signature with patch plan"
+            ));
+            return None;
+        }
+        if hit & 3 != 0 {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: unaligned template address 0x{hit:x}"
+            ));
+            return None;
+        }
+        let Some(sig_end) = hit.checked_add(sig.bytes.len()) else {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: template range overflow"
+            ));
+            return None;
+        };
+        if hit < exec || sig_end > exec_end {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: template 0x{hit:x}..0x{sig_end:x} outside exec 0x{exec:x}..0x{exec_end:x}"
+            ));
+            return None;
+        }
+        for word_idx in 0..sig.bytes.len() / 4 {
+            let addr = hit + word_idx * 4;
+            let Some(map) = backend.mapping(addr) else {
+                backend.log(&format!(
+                    "AOT: {feature_label} [apply] validation failed: no mapping for 0x{addr:x}, skip patch"
+                ));
+                return None;
+            };
+            if map.prot & PROT_READ == 0 || map.start > addr || map.end < addr + 4 {
+                backend.log(&format!(
+                    "AOT: {feature_label} [apply] validation failed: mapping 0x{:x}..0x{:x} cannot read template 0x{addr:x}, skip patch",
+                    map.start, map.end
+                ));
+                return None;
+            }
+            let Some(word) = backend.read_u32(addr) else {
+                backend.log(&format!(
+                    "AOT: {feature_label} [apply] validation failed at 0x{addr:x}: template unreadable"
+                ));
+                return None;
+            };
+            let offset = word_idx * 4;
+            let expected = u32::from_le_bytes([
+                sig.bytes[offset],
+                sig.bytes[offset + 1],
+                sig.bytes[offset + 2],
+                sig.bytes[offset + 3],
+            ]);
+            let mask = u32::from_le_bytes([
+                sig.mask[offset],
+                sig.mask[offset + 1],
+                sig.mask[offset + 2],
+                sig.mask[offset + 3],
+            ]);
+            if (word & mask) != (expected & mask) {
+                backend.log(&format!(
+                    "AOT: {feature_label} [apply] validation failed at 0x{addr:x}: expected 0x{expected:08x} mask 0x{mask:08x}, got 0x{word:08x}"
+                ));
+                return None;
+            }
+        }
+        return Some(Vec::new());
+    }
+    if plan.patches.is_empty() {
+        backend.log(&format!(
+            "AOT: {feature_label} [apply] validation failed: empty patch plan"
+        ));
+        return None;
+    }
+    let mut concrete = Vec::with_capacity(plan.patches.len());
+    let mut site_page: Option<usize> = None;
+    for patch in plan.patches {
+        let Some(addr) = hit.checked_add(patch.offset) else {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: patch address overflow"
+            ));
+            return None;
+        };
+        let Some(target_end) = addr.checked_add(4) else {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: patch range overflow"
+            ));
+            return None;
         };
         if addr < exec || target_end > exec_end {
             backend.log(&format!(
-                "AOT: {} validation failed: target 0x{addr:x}..0x{target_end:x} outside exec 0x{exec:x}..0x{exec_end:x}",
-                sig.name
+                "AOT: {feature_label} [apply] validation failed: target 0x{addr:x}..0x{target_end:x} outside exec 0x{exec:x}..0x{exec_end:x}"
             ));
-            return false;
+            return None;
         }
         if addr & 3 != 0 {
             backend.log(&format!(
-                "AOT: {} validation failed: unaligned patch address 0x{addr:x}",
-                sig.name
+                "AOT: {feature_label} [apply] validation failed: unaligned patch address 0x{addr:x}"
             ));
-            return false;
+            return None;
         }
-        if p.offset.checked_add(4).map_or(true, |end| end > sig.bytes.len()) {
+        let page_start = addr & !(page - 1);
+        let Some(page_end) = page_start.checked_add(page) else {
             backend.log(&format!(
-                "AOT: {} validation failed: patch offset {} outside signature",
-                sig.name, p.offset
+                "AOT: {feature_label} [apply] validation failed: page range overflow"
             ));
-            return false;
+            return None;
+        };
+        if target_end > page_end {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: cross-page patch at 0x{addr:x} spanning 0x{page_start:x}..0x{page_end:x}, skip patch"
+            ));
+            return None;
         }
-        let overlaps = patches.iter().any(|prev| {
+        let expected_page = *site_page.get_or_insert(page_start);
+        if expected_page != page_start {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: cross-page patch at 0x{addr:x} spanning 0x{expected_page:x}..0x{:x}, skip patch",
+                expected_page + page
+            ));
+            return None;
+        }
+        let Some(map) = backend.mapping(addr) else {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: no mapping for 0x{addr:x}, skip patch"
+            ));
+            return None;
+        };
+        if map.prot & PROT_READ == 0 {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: mapping 0x{addr:x} not readable (prot={}), skip patch",
+                map.prot
+            ));
+            return None;
+        }
+        if map.start > addr || map.end < target_end {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed: mapping 0x{:x}..0x{:x} does not cover 0x{addr:x}, skip patch",
+                map.start, map.end
+            ));
+            return None;
+        }
+        let Some(word) = backend.read_u32(addr) else {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed at 0x{addr:x}: target unreadable"
+            ));
+            return None;
+        };
+        if !patch_word_matches(patch, word) {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed at 0x{addr:x}: expected 0x{:08x} mask 0x{:08x}, got 0x{word:08x}",
+                patch.expected, patch.expected_mask
+            ));
+            return None;
+        }
+        let source_word = match patch.derive {
+            PatchDerive::RetargetBranch { source_offset }
+            | PatchDerive::CopyBitsFrom { source_offset, .. } => {
+                let Some(src_addr) = hit.checked_add(source_offset) else {
+                    backend.log(&format!(
+                        "AOT: {feature_label} [apply] validation failed: derive source address overflow"
+                    ));
+                    return None;
+                };
+                let Some(src_end) = src_addr.checked_add(4) else {
+                    backend.log(&format!(
+                        "AOT: {feature_label} [apply] validation failed: derive source range overflow"
+                    ));
+                    return None;
+                };
+                if src_addr < exec || src_end > exec_end {
+                    backend.log(&format!(
+                        "AOT: {feature_label} [apply] validation failed: derive source 0x{src_addr:x}..0x{src_end:x} outside exec 0x{exec:x}..0x{exec_end:x}"
+                    ));
+                    return None;
+                }
+                let Some(map) = backend.mapping(src_addr) else {
+                    backend.log(&format!(
+                        "AOT: {feature_label} [apply] validation failed: no mapping for 0x{src_addr:x}, skip patch"
+                    ));
+                    return None;
+                };
+                if map.prot & PROT_READ == 0 || map.start > src_addr || map.end < src_end {
+                    backend.log(&format!(
+                        "AOT: {feature_label} [apply] validation failed: mapping 0x{:x}..0x{:x} cannot read derive source 0x{src_addr:x}, skip patch",
+                        map.start, map.end
+                    ));
+                    return None;
+                }
+                let Some(source) = backend.read_u32(src_addr) else {
+                    backend.log(&format!(
+                        "AOT: {feature_label} [apply] validation failed at 0x{src_addr:x}: derive source unreadable"
+                    ));
+                    return None;
+                };
+                Some(source)
+            }
+            _ => None,
+        };
+        let Some(replacement) = patch_replacement_with_source(patch, word, source_word) else {
+            backend.log(&format!(
+                "AOT: {feature_label} [apply] validation failed at 0x{addr:x}: replacement derivation failed for word 0x{word:08x}"
+            ));
+            return None;
+        };
+        let overlaps = concrete.iter().any(|prev: &ConcretePatch| {
             prev.addr
                 .checked_add(4)
                 .map_or(true, |prev_end| addr < prev_end && prev.addr < target_end)
         });
         if overlaps {
             backend.log(&format!(
-                "AOT: {} validation failed: overlapping patches at 0x{addr:x}",
-                sig.name
+                "AOT: {feature_label} [apply] validation failed: overlapping patches at 0x{addr:x}"
             ));
-            return false;
+            return None;
         }
-        patches.push(PlannedPatch {
+        concrete.push(ConcretePatch {
             addr,
-            expected: if forward { p.expected } else { p.replacement },
-            replacement: if forward { p.replacement } else { p.expected },
+            original: word,
+            replacement,
         });
     }
+    Some(concrete)
+}
 
+struct TemplateSite<'a> {
+    sig: &'a AotSignature,
+    hit: usize,
+    plan: SelectedPlan,
+}
+
+/// 解析全部站点模板并执行具体补丁事务；任一站点校验或写入失败都不写入任何字节。
+fn apply_template_sites<B: PatchBackend>(
+    feature_label: &str,
+    sites: &[TemplateSite<'_>],
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+) -> Option<Vec<ConcretePatch>> {
+    if sites.is_empty() || sites.len() > HOME_FEATURE_MAX_SITES {
+        backend.log(&format!(
+            "AOT: {feature_label} [apply] validation failed: invalid feature sites count {}",
+            sites.len()
+        ));
+        return None;
+    }
+    let mut concrete = Vec::new();
+    for site in sites {
+        let site_patches = resolve_template_site(
+            feature_label,
+            site.sig,
+            site.hit,
+            site.plan,
+            exec,
+            exec_len,
+            backend,
+        )?;
+        for patch in site_patches {
+            let Some(patch_end) = patch.addr.checked_add(4) else {
+                backend.log(&format!(
+                    "AOT: {feature_label} [apply] validation failed: patch range overflow"
+                ));
+                return None;
+            };
+            let overlaps = concrete.iter().any(|prev: &ConcretePatch| {
+                prev.addr
+                    .checked_add(4)
+                    .map_or(true, |prev_end| patch.addr < prev_end && prev.addr < patch_end)
+            });
+            if overlaps {
+                backend.log(&format!(
+                    "AOT: {feature_label} [apply] validation failed: overlapping feature sites at 0x{:x}",
+                    patch.addr
+                ));
+                return None;
+            }
+            concrete.push(patch);
+        }
+    }
+    if concrete.is_empty() || concrete.len() > HOME_FEATURE_MAX_PATCHES {
+        backend.log(&format!(
+            "AOT: {feature_label} [apply] validation failed: invalid feature patch count {}",
+            concrete.len()
+        ));
+        return None;
+    }
+    if !rewrite_concrete_patches(
+        feature_label,
+        &concrete,
+        sites.len(),
+        exec,
+        exec_len,
+        backend,
+        true,
+    ) {
+        return None;
+    }
+    Some(concrete)
+}
+
+/// 事务化改写具体补丁对（应用=original→replacement，恢复=replacement→original）。
+/// 先完成范围、对齐、重叠、映射、权限与当前指令字全部只读校验，再临时加写；写入后回读，
+/// 失败回滚，原权限恢复成功才算成功。
+fn rewrite_concrete_patches<B: PatchBackend>(
+    feature_label: &str,
+    patches: &[ConcretePatch],
+    site_count: usize,
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+    forward: bool,
+) -> bool {
+    let op = if forward { "apply" } else { "restore" };
+    if patches.is_empty() {
+        backend.log(&format!(
+            "AOT: {feature_label} [{op}] validation failed: empty feature patches"
+        ));
+        return false;
+    }
+    if site_count == 0 || site_count > HOME_FEATURE_MAX_SITES {
+        backend.log(&format!(
+            "AOT: {feature_label} [{op}] validation failed: invalid site count {site_count}"
+        ));
+        return false;
+    }
+    if exec == 0 || exec_len == 0 {
+        backend.log(&format!(
+            "AOT: {feature_label} [{op}] validation failed: empty exec segment"
+        ));
+        return false;
+    }
+    let Some(exec_end) = exec.checked_add(exec_len) else {
+        backend.log(&format!(
+            "AOT: {feature_label} [{op}] validation failed: exec segment overflow"
+        ));
+        return false;
+    };
     let page = backend.page_size();
     if !page.is_power_of_two() || page < 4 {
         backend.log(&format!(
-            "AOT: {} validation failed: invalid page size 0x{page:x}",
-            sig.name
+            "AOT: {feature_label} [{op}] validation failed: invalid page size 0x{page:x}"
         ));
         return false;
     }
-    let page_start = patches[0].addr & !(page - 1);
-    let Some(page_end) = page_start.checked_add(page) else {
-        backend.log(&format!("AOT: {} validation failed: page range overflow", sig.name));
-        return false;
-    };
-    for pp in &patches {
-        let Some(target_end) = pp.addr.checked_add(4) else {
-            backend.log(&format!("AOT: {} validation failed: patch range overflow", sig.name));
-            return false;
-        };
-        if pp.addr < page_start || target_end > page_end {
+    let mut planned: Vec<PlannedPatch> = Vec::with_capacity(patches.len());
+    for patch in patches {
+        let addr = patch.addr;
+        if addr == 0 {
             backend.log(&format!(
-                "AOT: {} validation failed: cross-page patch at 0x{:x} spanning 0x{page_start:x}..0x{page_end:x}, skip patch",
-                sig.name, pp.addr
+                "AOT: {feature_label} [{op}] validation failed: null target"
             ));
             return false;
         }
+        let Some(target_end) = addr.checked_add(4) else {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: patch range overflow"
+            ));
+            return false;
+        };
+        if addr < exec || target_end > exec_end {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: target 0x{addr:x}..0x{target_end:x} outside exec 0x{exec:x}..0x{exec_end:x}"
+            ));
+            return false;
+        }
+        if addr & 3 != 0 {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: unaligned patch address 0x{addr:x}"
+            ));
+            return false;
+        }
+        if patch.original == patch.replacement {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: patch replacement equals expected"
+            ));
+            return false;
+        }
+        let overlaps = planned.iter().any(|prev| {
+            prev.addr
+                .checked_add(4)
+                .map_or(true, |prev_end| addr < prev_end && prev.addr < target_end)
+        });
+        if overlaps {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: overlapping patches at 0x{addr:x}"
+            ));
+            return false;
+        }
+        planned.push(PlannedPatch {
+            addr,
+            expected: if forward { patch.original } else { patch.replacement },
+            replacement: if forward { patch.replacement } else { patch.original },
+        });
     }
-    let Some(first_map) = backend.mapping(page_start) else {
-        backend.log(&format!(
-            "AOT: {} validation failed: no mapping for 0x{page_start:x}, skip patch",
-            sig.name
-        ));
-        return false;
-    };
-    let Some(last_map) = backend.mapping(page_end - 1) else {
-        backend.log(&format!(
-            "AOT: {} validation failed: no mapping for 0x{:x}, skip patch",
-            sig.name,
-            page_end - 1
-        ));
-        return false;
-    };
-    if first_map.prot != last_map.prot {
-        backend.log(&format!(
-            "AOT: {} validation failed: mapping protection changes within 0x{page_start:x}..0x{page_end:x}, skip patch",
-            sig.name
-        ));
-        return false;
-    }
-    if first_map.start > page_start
-        || first_map.end < page_end
-        || last_map.start > page_start
-        || last_map.end < page_end
-    {
-        backend.log(&format!(
-            "AOT: {} validation failed: mapping does not cover page 0x{page_start:x}..0x{page_end:x}, skip patch",
-            sig.name
-        ));
-        return false;
-    }
-    if first_map.prot & PROT_READ == 0 {
-        backend.log(&format!(
-            "AOT: {} validation failed: mapping 0x{page_start:x} not readable, skip patch",
-            sig.name
-        ));
-        return false;
+
+    let mut page_starts: Vec<usize> = planned
+        .iter()
+        .map(|pp| pp.addr & !(page - 1))
+        .collect();
+    page_starts.sort_unstable();
+    page_starts.dedup();
+    let mut pages: Vec<PlannedPage> = Vec::with_capacity(page_starts.len());
+    for page_start in page_starts {
+        let Some(page_end) = page_start.checked_add(page) else {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: page range overflow"
+            ));
+            return false;
+        };
+        let Some(first_map) = backend.mapping(page_start) else {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: no mapping for 0x{page_start:x}, skip patch"
+            ));
+            return false;
+        };
+        let Some(last_map) = backend.mapping(page_end - 1) else {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: no mapping for 0x{:x}, skip patch",
+                page_end - 1
+            ));
+            return false;
+        };
+        if first_map.prot != last_map.prot {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: mapping protection changes within 0x{page_start:x}..0x{page_end:x}, skip patch"
+            ));
+            return false;
+        }
+        if first_map.start > page_start
+            || first_map.end < page_end
+            || last_map.start > page_start
+            || last_map.end < page_end
+        {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: mapping does not cover page 0x{page_start:x}..0x{page_end:x}, skip patch"
+            ));
+            return false;
+        }
+        if first_map.prot & PROT_READ == 0 {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] validation failed: mapping 0x{page_start:x} not readable, skip patch"
+            ));
+            return false;
+        }
+        pages.push(PlannedPage {
+            start: page_start,
+            len: page,
+            original: first_map.prot,
+        });
     }
 
     // 只读阶段：全部补丁的当前指令必须与期望值一致；失败不写任何字节。
-    for pp in &patches {
+    for pp in &planned {
         let Some(cur) = backend.read_u32(pp.addr) else {
             backend.log(&format!(
-                "AOT: {} validation failed at 0x{:x}: target unreadable",
-                sig.name, pp.addr
+                "AOT: {feature_label} [{op}] validation failed at 0x{:x}: target unreadable",
+                pp.addr
             ));
             return false;
         };
         if cur != pp.expected {
             backend.log(&format!(
-                "AOT: {} validation failed at 0x{:x}: expected 0x{:08x}, got 0x{cur:08x}",
-                sig.name, pp.addr, pp.expected
+                "AOT: {feature_label} [{op}] validation failed at 0x{:x}: expected 0x{:08x}, got 0x{cur:08x}",
+                pp.addr, pp.expected
             ));
             return false;
         }
     }
-    let page_info = PlannedPage {
-        start: page_start,
-        len: page,
-        original: first_map.prot,
-    };
 
-    // 权限阶段 1：临时加 W；失败不写入任何指令。
-    let writable_prot = page_info.original | PROT_WRITE;
-    let rc = backend.mprotect(page_info.start, page_info.len, writable_prot);
-    if rc != 0 {
+    // 权限阶段 1：逐页临时加 W；任一页失败则恢复已加写页，不写入任何指令。
+    for (page_idx, page_info) in pages.iter().enumerate() {
+        let writable_prot = page_info.original | PROT_WRITE;
+        let rc = backend.mprotect(page_info.start, page_info.len, writable_prot);
+        if rc != 0 {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] mprotect add-write 0x{:x} len=0x{:x} prot=0x{:x}->0x{:x} failed: {rc}",
+                page_info.start, page_info.len, page_info.original, writable_prot
+            ));
+            for prev in pages[..page_idx].iter().rev() {
+                restore_page(backend, prev, feature_label, op);
+            }
+            return false;
+        }
         backend.log(&format!(
-            "AOT: {} [{op}] mprotect add-write 0x{:x} len=0x{:x} prot=0x{:x}->0x{:x} failed: {rc}",
-            sig.name, page_info.start, page_info.len, page_info.original, writable_prot
+            "AOT: {feature_label} [{op}] mprotect add-write 0x{:x} len=0x{:x} prot=0x{:x}->0x{:x} ok (rc=0)",
+            page_info.start, page_info.len, page_info.original, writable_prot
         ));
-        return false;
     }
-    backend.log(&format!(
-        "AOT: {} [{op}] mprotect add-write 0x{:x} len=0x{:x} prot=0x{:x}->0x{:x} ok (rc=0)",
-        sig.name, page_info.start, page_info.len, page_info.original, writable_prot
-    ));
 
-    // 权限阶段 2：写入全部补丁并刷新指令缓存，然后回读校验实际字节。
-    for pp in &patches {
+    // 权限阶段 2：写入全部补丁并刷新指令缓存，再逐条回读校验。
+    for pp in &planned {
         backend.write_u32(pp.addr, pp.replacement);
         backend.flush_icache(pp.addr, pp.addr + 4);
     }
-    for pp in &patches {
+    for pp in &planned {
         let after = backend.read_u32(pp.addr);
         if after != Some(pp.replacement) {
             let got = match after {
@@ -1552,86 +2730,115 @@ fn rewrite_signature_patches<B: PatchBackend>(
                 None => "unreadable".to_string(),
             };
             backend.log(&format!(
-                "AOT: {} [{op}] verification failed at 0x{:x}: expected 0x{:08x}, got {got}",
-                sig.name, pp.addr, pp.replacement
+                "AOT: {feature_label} [{op}] verification failed at 0x{:x}: expected 0x{:08x}, got {got}",
+                pp.addr, pp.replacement
             ));
-            for rp in patches.iter().rev() {
+            for rp in planned.iter().rev() {
                 backend.write_u32(rp.addr, rp.expected);
                 backend.flush_icache(rp.addr, rp.addr + 4);
             }
             backend.log(&format!(
-                "AOT: {} [{op}] rollback wrote original value to {}/{} patch(es)",
-                sig.name,
-                patches.len(),
-                patches.len()
+                "AOT: {feature_label} [{op}] rollback wrote original value to {}/{} feature patch(es)",
+                planned.len(),
+                planned.len()
             ));
-            if !restore_page(backend, &page_info, sig.name, op) {
-                backend.log(&format!(
-                    "AOT: {} rollback restored instructions but page 0x{:x} permissions remain writable",
-                    sig.name, page_info.start
-                ));
+            for page_info in pages.iter().rev() {
+                if !restore_page(backend, page_info, feature_label, op) {
+                    backend.log(&format!(
+                        "AOT: {feature_label} rollback restored instructions but page 0x{:x} permissions remain writable",
+                        page_info.start
+                    ));
+                }
             }
             return false;
         }
     }
 
-    // 权限阶段 3：恢复原权限；失败重试一次，仍失败则页保持可写，可直接回写原指令。
-    if restore_page(backend, &page_info, sig.name, op) {
+    // 权限阶段 3：恢复全部页原权限；任一页失败则重新确保所有页可写并回滚全部补丁。
+    let mut all_restored = true;
+    for page_info in pages.iter().rev() {
+        if !restore_page(backend, page_info, feature_label, op) {
+            all_restored = false;
+        }
+    }
+    if all_restored {
         let verb = if forward { "patched" } else { "restored" };
         backend.log(&format!(
-            "AOT: {} [{op}] {verb} & verified {}/{} patch(es) at 0x{hit_addr:x}; page 0x{:x} prot=0x{:x} restored (rc=0)",
-            sig.name,
-            patches.len(),
-            patches.len(),
-            page_info.start,
-            page_info.original
+            "AOT: {feature_label} [{op}] {verb} & verified {}/{} feature patch(es) across {site_count} site(s) on {} page(s)",
+            planned.len(),
+            planned.len(),
+            pages.len()
         ));
         return true;
     }
-    for pp in patches.iter().rev() {
-        backend.write_u32(pp.addr, pp.expected);
-        backend.flush_icache(pp.addr, pp.addr + 4);
+
+    backend.log(&format!(
+        "AOT: {feature_label} [{op}] page permission restore failed; rolling back {site_count} site(s)"
+    ));
+    let mut all_writable = true;
+    for page_info in &pages {
+        let writable_prot = page_info.original | PROT_WRITE;
+        let rc = backend.mprotect(page_info.start, page_info.len, writable_prot);
+        if rc != 0 {
+            backend.log(&format!(
+                "AOT: {feature_label} [{op}] rollback mprotect add-write 0x{:x} failed: {rc}, retrying",
+                page_info.start
+            ));
+            if backend.mprotect(page_info.start, page_info.len, writable_prot) != 0 {
+                let still_writable = backend
+                    .mapping(page_info.start)
+                    .map(|map| map.prot & PROT_WRITE != 0)
+                    .unwrap_or(false);
+                if still_writable {
+                    backend.log(&format!(
+                        "AOT: {feature_label} [{op}] rollback mprotect add-write 0x{:x} failed; page remains writable, continuing",
+                        page_info.start
+                    ));
+                } else {
+                    all_writable = false;
+                    backend.log(&format!(
+                        "AOT: {feature_label} [{op}] rollback cannot make page 0x{:x} writable",
+                        page_info.start
+                    ));
+                }
+            }
+        }
     }
-    if restore_page(backend, &page_info, sig.name, op) {
+    if !all_writable {
         backend.log(&format!(
-            "AOT: {} [{op}] page permission restore failed; rollback wrote original value to {}/{} patch(es) and restored page 0x{:x}",
-            sig.name,
-            patches.len(),
-            patches.len(),
-            page_info.start
+            "AOT: {feature_label} [{op}] rollback aborted: not all pages writable; target instructions may remain modified"
         ));
-    } else {
+        return false;
+    }
+    for rp in planned.iter().rev() {
+        backend.write_u32(rp.addr, rp.expected);
+        backend.flush_icache(rp.addr, rp.addr + 4);
+    }
+    backend.log(&format!(
+        "AOT: {feature_label} [{op}] rollback wrote original value to {}/{} feature patch(es)",
+        planned.len(),
+        planned.len()
+    ));
+    let mut rollback_restored = true;
+    for page_info in pages.iter().rev() {
+        if !restore_page(backend, page_info, feature_label, op) {
+            rollback_restored = false;
+            backend.log(&format!(
+                "AOT: {feature_label} rollback restored instructions but page 0x{:x} permissions remain writable",
+                page_info.start
+            ));
+        }
+    }
+    if rollback_restored {
         backend.log(&format!(
-            "AOT: {} rollback restored instructions but page 0x{:x} permissions remain writable",
-            sig.name, page_info.start
+            "AOT: {feature_label} [{op}] rollback restored original instructions and page permissions"
         ));
     }
     false
 }
 
-/// 应用补丁：原指令 expected → replacement。
-fn apply_signature_patches<B: PatchBackend>(
-    sig: &AotSignature,
-    hit: *mut u8,
-    exec: usize,
-    exec_len: usize,
-    backend: &B,
-) -> bool {
-    rewrite_signature_patches(sig, hit, exec, exec_len, backend, true)
-}
-
-/// 恢复补丁：replacement → 原指令 expected。
-fn restore_signature_patches<B: PatchBackend>(
-    sig: &AotSignature,
-    hit: *mut u8,
-    exec: usize,
-    exec_len: usize,
-    backend: &B,
-) -> bool {
-    rewrite_signature_patches(sig, hit, exec, exec_len, backend, false)
-}
-
-/// 串行化执行一条签名的定位与事务补丁；只有完整成功才标记已应用。
+/// 串行化执行一条模板签名的定位与具体补丁事务；只有完整成功才标记已应用。
+#[cfg(test)]
 fn execute_aot_signature_with<B: PatchBackend>(
     lock: &Mutex<()>,
     applied_flags: &[AtomicBool],
@@ -1656,26 +2863,30 @@ fn execute_aot_signature_with<B: PatchBackend>(
     let Some((hit, exec, exec_len)) = resolve() else {
         return false;
     };
-    if !apply_signature_patches(sig, hit, exec, exec_len, backend) {
+    let Some(plan) = select_signature_plan(sig, hit as usize, backend.page_size()) else {
+        backend.log(&format!(
+            "AOT: {} [apply] validation failed: no single-page patch plan at 0x{:x}, skip patch",
+            sig.name, hit as usize
+        ));
+        return false;
+    };
+    let site = TemplateSite {
+        sig,
+        hit: hit as usize,
+        plan,
+    };
+    let Some(patches) = apply_template_sites(sig.name, &[site], exec, exec_len, backend) else {
         backend.log(&format!("AOT: {} patch failed, not marked applied", sig.name));
         return false;
-    }
+    };
     applied.store(true, Ordering::Release);
     backend.log(&format!(
         "AOT: {} patched {}/{}",
         sig.name,
-        sig.patches.len(),
-        sig.patches.len()
+        patches.len(),
+        patches.len()
     ));
     true
-}
-
-fn execute_aot_signature(
-    idx: usize,
-    sig: &AotSignature,
-    resolve: impl FnOnce() -> Option<(*mut u8, usize, usize)>,
-) -> bool {
-    execute_aot_signature_with(&AOT_LOCK, &AOT_APPLIED, idx, sig, resolve, &RealBackend)
 }
 
 /// 桌面模块首次定位到 libapp.so 的日志去重标记。
@@ -1686,12 +2897,24 @@ const HOME_CONFIG_MAX_BYTES: usize = 64 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct HomeNativeConfig {
     enabled: bool,
+    show_drawer_titles: bool,
     updated_at: u64,
 }
 
-/// 解析原生配置文件：只认开关与可选 `updated_at`，无文件/缺键/非法值均按关闭处理。
+fn parse_home_native_bool(raw_value: &str) -> Result<bool, &'static str> {
+    let normalized = raw_value.trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "1" | "true" | "on" => Ok(true),
+        "0" | "false" | "off" => Ok(false),
+        _ => Err("invalid boolean value"),
+    }
+}
+
+/// 解析原生配置文件：只认两个功能开关与可选 `updated_at`，缺单个开关时该项按关闭处理；
+/// 无任何功能键返回 None，重复键或非法布尔值返回错误。
 fn parse_home_native_config_entry(text: &str) -> Result<Option<HomeNativeConfig>, &'static str> {
-    let mut value: Option<bool> = None;
+    let mut enabled: Option<bool> = None;
+    let mut show_drawer_titles: Option<bool> = None;
     let mut updated_at: Option<u64> = None;
     for raw in text.lines() {
         let line = raw.trim();
@@ -1713,21 +2936,26 @@ fn parse_home_native_config_entry(text: &str) -> Result<Option<HomeNativeConfig>
             updated_at = Some(parsed);
             continue;
         }
-        if key != HOME_CONFIG_KEY {
+        if key == HOME_CONFIG_KEY {
+            if enabled.is_some() {
+                return Err("duplicate key");
+            }
+            enabled = Some(parse_home_native_bool(raw_value)?);
             continue;
         }
-        if value.is_some() {
-            return Err("duplicate key");
+        if key == HOME_CONFIG_DRAWER_KEY {
+            if show_drawer_titles.is_some() {
+                return Err("duplicate key");
+            }
+            show_drawer_titles = Some(parse_home_native_bool(raw_value)?);
         }
-        let normalized = raw_value.trim().to_ascii_lowercase();
-        value = Some(match normalized.as_str() {
-            "1" | "true" | "on" => true,
-            "0" | "false" | "off" => false,
-            _ => return Err("invalid boolean value"),
-        });
     }
-    Ok(value.map(|enabled| HomeNativeConfig {
-        enabled,
+    if enabled.is_none() && show_drawer_titles.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(HomeNativeConfig {
+        enabled: enabled.unwrap_or(false),
+        show_drawer_titles: show_drawer_titles.unwrap_or(false),
         updated_at: updated_at.unwrap_or(0),
     }))
 }
@@ -1738,8 +2966,7 @@ fn parse_home_native_config(text: &str) -> Result<Option<bool>, &'static str> {
 }
 
 enum HomeConfigRead {
-    Enabled(String),
-    Disabled(String),
+    Loaded { path: String, config: HomeNativeConfig },
     Missing,
     Invalid(String, &'static str),
 }
@@ -1787,53 +3014,54 @@ fn read_home_native_config(paths: &[&str]) -> HomeConfigRead {
         }
     }
     match selected {
-        Some((path, config)) => {
-            if config.enabled {
-                HomeConfigRead::Enabled(path)
-            } else {
-                HomeConfigRead::Disabled(path)
-            }
-        }
+        Some((path, config)) => HomeConfigRead::Loaded { path, config },
         None => HomeConfigRead::Missing,
     }
 }
 
-/// 纯原生桌面入口的配置读取：任何失败/缺省均 fail-closed 为关闭，并记录命中的路径与结果。
-fn reload_home_native_config(trigger: &str) -> bool {
+/// 纯原生桌面入口的配置读取：任何失败/缺省均 fail-closed 为关闭；Java JNI 已设置的
+/// 功能保持其显式启停决策，不被磁盘配置覆盖。返回两个功能当前生效的开启状态。
+fn reload_home_native_config(trigger: &str) -> (bool, bool) {
     let outcome = read_home_native_config(HOME_CONFIG_PATHS);
-    let enabled = match outcome {
-        HomeConfigRead::Enabled(path) => {
-            log(&format!(
-                "home: native config [{trigger}] path={path} {HOME_CONFIG_KEY}=1"
-            ));
-            HOME_HIDE_WORLD_CIRCULATE.store(true, Ordering::Release);
-            true
+    let apply = |world: bool, drawer: bool| {
+        let world_state = &HOME_FEATURE_STATES[HOME_FEATURE_WORLD];
+        let drawer_state = &HOME_FEATURE_STATES[HOME_FEATURE_DRAWER];
+        if !world_state.from_jni.load(Ordering::Acquire) {
+            world_state.enabled.store(world, Ordering::Release);
         }
-        HomeConfigRead::Disabled(path) => {
+        if !drawer_state.from_jni.load(Ordering::Acquire) {
+            drawer_state.enabled.store(drawer, Ordering::Release);
+        }
+        (
+            world_state.enabled.load(Ordering::Acquire),
+            drawer_state.enabled.load(Ordering::Acquire),
+        )
+    };
+    let (world, drawer) = match outcome {
+        HomeConfigRead::Loaded { path, config } => {
             log(&format!(
-                "home: native config [{trigger}] path={path} {HOME_CONFIG_KEY}=0"
+                "home: native config [{trigger}] path={path} {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={}",
+                u8::from(config.enabled),
+                u8::from(config.show_drawer_titles)
             ));
-            HOME_HIDE_WORLD_CIRCULATE.store(false, Ordering::Release);
-            false
+            apply(config.enabled, config.show_drawer_titles)
         }
         HomeConfigRead::Missing => {
             log(&format!(
-                "home: native config [{trigger}] {HOME_CONFIG_FILE} not found in {} candidates; fail-closed {HOME_CONFIG_KEY}=0",
+                "home: native config [{trigger}] {HOME_CONFIG_FILE} not found in {} candidates; fail-closed {HOME_CONFIG_KEY}=0 {HOME_CONFIG_DRAWER_KEY}=0",
                 HOME_CONFIG_PATHS.len()
             ));
-            HOME_HIDE_WORLD_CIRCULATE.store(false, Ordering::Release);
-            false
+            apply(false, false)
         }
         HomeConfigRead::Invalid(path, reason) => {
             log(&format!(
-                "home: native config [{trigger}] invalid at {path}: {reason}; fail-closed {HOME_CONFIG_KEY}=0"
+                "home: native config [{trigger}] invalid at {path}: {reason}; fail-closed {HOME_CONFIG_KEY}=0 {HOME_CONFIG_DRAWER_KEY}=0"
             ));
-            HOME_HIDE_WORLD_CIRCULATE.store(false, Ordering::Release);
-            false
+            apply(false, false)
         }
     };
     notify_home_watchdog();
-    enabled
+    (world, drawer)
 }
 
 #[cfg(test)]
@@ -1857,26 +3085,39 @@ fn start_home_config_watcher() {
 #[cfg(not(test))]
 fn reconcile_home_config_from_watch() {
     let _guard = lock_home_sync();
-    if HOME_CONFIG_FROM_JNI.load(Ordering::Acquire) {
+    if HOME_FEATURE_STATES
+        .iter()
+        .all(|state| state.from_jni.load(Ordering::Acquire))
+    {
         return;
     }
-    let enabled = reload_home_native_config("config-watch");
-    if enabled {
-        let status = apply_home_aot();
-        log(&format!(
-            "home: config-watch apply status={} ({})",
-            home_status_name(status),
-            status
-        ));
-    } else if HOME_APPLIED_INDEX.load(Ordering::Acquire) != usize::MAX {
-        let status = restore_home_aot();
-        log(&format!(
-            "home: config-watch restore status={} ({})",
-            home_status_name(status),
-            status
-        ));
-    } else {
-        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+    let _ = reload_home_native_config("config-watch");
+    for feature in 0..HOME_FEATURE_COUNT {
+        let spec = &HOME_FEATURE_SPECS[feature];
+        let state = &HOME_FEATURE_STATES[feature];
+        if state.from_jni.load(Ordering::Acquire) {
+            continue;
+        }
+        let enabled = state.enabled.load(Ordering::Acquire);
+        if enabled {
+            let status = apply_home_feature(feature);
+            log(&format!(
+                "home: config-watch feature={} apply status={} ({status})",
+                spec.name,
+                home_status_name(status)
+            ));
+        } else if is_feature_applied(state) {
+            let status = restore_home_feature(feature);
+            log(&format!(
+                "home: config-watch feature={} restore status={} ({status})",
+                spec.name,
+                home_status_name(status)
+            ));
+        } else {
+            state
+                .status
+                .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+        }
     }
     notify_home_watchdog();
 }
@@ -2515,33 +3756,246 @@ struct HomeLockedPage {
 static HOME_LOCKED_PAGES: Mutex<Vec<HomeLockedPage>> = Mutex::new(Vec::new());
 static HOME_MLOCK_FAILED_LOGGED: AtomicBool = AtomicBool::new(false);
 
-/// 补丁成功后仅对目标指令所在页做 best-effort mlock，失败由 watch 线程重打兜底。
-fn lock_home_pages(sig: &AotSignature, hit_addr: usize) {
-    let page = page_size();
-    if !page.is_power_of_two() || page < 4 {
-        return;
+fn feature_status(feature: usize) -> i32 {
+    HOME_FEATURE_STATES
+        .get(feature)
+        .map(|state| state.status.load(Ordering::Acquire) as i32)
+        .unwrap_or(HOME_STATUS_PATCH_FAILED)
+}
+
+fn is_feature_applied(state: &HomeFeatureState) -> bool {
+    state.applied.load(Ordering::Acquire)
+}
+
+/// 读取已应用功能保存的具体补丁对；任一槽位无效时返回空集合。
+fn snapshot_feature_patches(state: &HomeFeatureState) -> Vec<ConcretePatch> {
+    if !state.applied.load(Ordering::Acquire) {
+        return Vec::new();
     }
+    let count = state.applied_patch_count.load(Ordering::Acquire);
+    if count == 0 || count > HOME_FEATURE_MAX_PATCHES {
+        return Vec::new();
+    }
+    let mut patches = Vec::with_capacity(count);
+    for slot in 0..count {
+        let addr = state.applied_patch_addrs[slot].load(Ordering::Acquire);
+        let original = state.applied_originals[slot].load(Ordering::Acquire);
+        let replacement = state.applied_replacements[slot].load(Ordering::Acquire);
+        if addr == 0 || original == replacement {
+            return Vec::new();
+        }
+        patches.push(ConcretePatch {
+            addr,
+            original,
+            replacement,
+        });
+    }
+    patches
+}
+
+fn feature_applied_site_count(state: &HomeFeatureState) -> usize {
+    state.applied_site_count.load(Ordering::Acquire)
+}
+
+fn clear_feature_unsupported(state: &HomeFeatureState) {
+    state.unsupported_base.store(0, Ordering::Release);
+    state.unsupported_exec.store(0, Ordering::Release);
+    state.unsupported_exec_len.store(0, Ordering::Release);
+}
+
+fn set_feature_unsupported(
+    state: &HomeFeatureState,
+    base: usize,
+    exec: usize,
+    exec_len: usize,
+) {
+    state.unsupported_base.store(base, Ordering::Release);
+    state.unsupported_exec.store(exec, Ordering::Release);
+    state.unsupported_exec_len.store(exec_len, Ordering::Release);
+}
+
+fn feature_unsupported_matches(
+    state: &HomeFeatureState,
+    base: usize,
+    exec: usize,
+    exec_len: usize,
+) -> bool {
+    base != 0
+        && exec != 0
+        && exec_len != 0
+        && state.unsupported_base.load(Ordering::Acquire) == base
+        && state.unsupported_exec.load(Ordering::Acquire) == exec
+        && state.unsupported_exec_len.load(Ordering::Acquire) == exec_len
+}
+
+#[cfg(test)]
+fn home_unsupported_matches(base: usize, exec: usize, exec_len: usize) -> bool {
+    feature_unsupported_matches(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD], base, exec, exec_len)
+}
+
+#[cfg(test)]
+fn set_home_unsupported_mapping(base: usize, exec: usize, exec_len: usize) {
+    set_feature_unsupported(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD], base, exec, exec_len);
+}
+
+#[cfg(test)]
+fn clear_home_unsupported_mapping() {
+    clear_feature_unsupported(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD]);
+}
+
+fn clear_feature_applied_locked(feature: usize) {
+    let state = &HOME_FEATURE_STATES[feature];
+    state.applied.store(false, Ordering::Release);
+    state.applied_patch_count.store(0, Ordering::Release);
+    for slot in 0..HOME_FEATURE_MAX_PATCHES {
+        state.applied_patch_addrs[slot].store(0, Ordering::Release);
+        state.applied_originals[slot].store(0, Ordering::Release);
+        state.applied_replacements[slot].store(0, Ordering::Release);
+    }
+    state.applied_site_count.store(0, Ordering::Release);
+    state.applied_base.store(0, Ordering::Release);
+    state.applied_exec.store(0, Ordering::Release);
+    state.applied_exec_len.store(0, Ordering::Release);
+}
+
+/// 记录功能已应用的具体补丁对（含真实原值）与模块身份；校验失败不写入任何状态。
+fn record_feature_applied_locked(
+    feature: usize,
+    patches: &[ConcretePatch],
+    site_count: usize,
+    base: usize,
+    exec: usize,
+    exec_len: usize,
+) -> bool {
+    let Some(spec) = HOME_FEATURE_SPECS.get(feature) else {
+        return false;
+    };
+    let expected_sites = spec.sites.len();
+    if expected_sites == 0
+        || expected_sites > HOME_FEATURE_MAX_SITES
+        || site_count != expected_sites
+        || patches.is_empty()
+        || patches.len() > HOME_FEATURE_MAX_PATCHES
+        || base == 0
+        || exec == 0
+        || exec_len == 0
+    {
+        return false;
+    }
+    let Some(exec_end) = exec.checked_add(exec_len) else {
+        return false;
+    };
+    for (idx, patch) in patches.iter().enumerate() {
+        if patch.addr == 0
+            || patch.addr < exec
+            || patch.addr & 3 != 0
+            || patch.original == patch.replacement
+        {
+            return false;
+        }
+        let Some(end) = patch.addr.checked_add(4) else {
+            return false;
+        };
+        if end > exec_end {
+            return false;
+        }
+        for prev in &patches[..idx] {
+            let Some(prev_end) = prev.addr.checked_add(4) else {
+                return false;
+            };
+            if patch.addr < prev_end && prev.addr < end {
+                return false;
+            }
+        }
+    }
+    let state = &HOME_FEATURE_STATES[feature];
+    for (slot, patch) in patches.iter().enumerate() {
+        state.applied_patch_addrs[slot].store(patch.addr, Ordering::Release);
+        state.applied_originals[slot].store(patch.original, Ordering::Release);
+        state.applied_replacements[slot].store(patch.replacement, Ordering::Release);
+    }
+    for slot in patches.len()..HOME_FEATURE_MAX_PATCHES {
+        state.applied_patch_addrs[slot].store(0, Ordering::Release);
+        state.applied_originals[slot].store(0, Ordering::Release);
+        state.applied_replacements[slot].store(0, Ordering::Release);
+    }
+    state.applied_patch_count.store(patches.len(), Ordering::Release);
+    state.applied_site_count.store(site_count, Ordering::Release);
+    state.applied_base.store(base, Ordering::Release);
+    state.applied_exec.store(exec, Ordering::Release);
+    state.applied_exec_len.store(exec_len, Ordering::Release);
+    state.applied.store(true, Ordering::Release);
+    true
+}
+
+/// 由所有已应用功能的具体补丁地址联合构建受保护页，并同步 mlock 页集合。
+fn refresh_home_protection_locked() {
+    let page = page_size();
+    let mut ranges = Vec::new();
+    if page.is_power_of_two() && page >= 4 {
+        for feature in 0..HOME_FEATURE_COUNT {
+            let state = &HOME_FEATURE_STATES[feature];
+            let patches = snapshot_feature_patches(state);
+            if patches.is_empty() {
+                continue;
+            }
+            for range in build_concrete_protected_ranges(&patches, page) {
+                if !ranges
+                    .iter()
+                    .any(|r: &ProtectedRange| r.start == range.start && r.end == range.end)
+                {
+                    ranges.push(range);
+                }
+            }
+        }
+    }
+    ranges.sort_unstable_by_key(|r| r.start);
+    replace_protected_ranges(ranges.clone());
+    sync_home_locked_pages(&ranges);
+}
+
+fn sync_home_locked_pages(ranges: &[ProtectedRange]) {
+    let desired: Vec<HomeLockedPage> = ranges
+        .iter()
+        .filter(|range| range.end > range.start)
+        .take(HOME_MAX_LOCKED_PAGES)
+        .map(|range| HomeLockedPage {
+            start: range.start,
+            len: range.end - range.start,
+        })
+        .collect();
     let mut locked = match HOME_LOCKED_PAGES.lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
     };
-    for patch in sig.patches {
-        let Some(addr) = hit_addr.checked_add(patch.offset) else {
-            continue;
-        };
-        let start = addr & !(page - 1);
-        if locked.iter().any(|p| p.start == start) {
+    let existing = core::mem::take(&mut *locked);
+    for page in existing {
+        if desired
+            .iter()
+            .any(|d| d.start == page.start && d.len == page.len)
+        {
+            locked.push(page);
+        } else {
+            let rc = unlock_memory_page(page.start, page.len);
+            if rc != 0 {
+                log(&format!("home: munlock 0x{:x} failed ({rc})", page.start));
+            }
+        }
+    }
+    for page in desired {
+        if locked.iter().any(|p| p.start == page.start) {
             continue;
         }
         if locked.len() >= HOME_MAX_LOCKED_PAGES {
             continue;
         }
-        let rc = lock_memory_page(start, page);
+        let rc = lock_memory_page(page.start, page.len);
         if rc == 0 {
-            locked.push(HomeLockedPage { start, len: page });
+            locked.push(page);
         } else if !HOME_MLOCK_FAILED_LOGGED.swap(true, Ordering::AcqRel) {
             log(&format!(
-                "home: mlock 0x{start:x} failed ({rc}), watchdog remains the fallback"
+                "home: mlock 0x{:x} failed ({rc}), watchdog remains the fallback",
+                page.start
             ));
         }
     }
@@ -2563,47 +4017,6 @@ fn unlock_home_pages() {
     }
 }
 
-fn home_unsupported_matches(base: usize, exec: usize, exec_len: usize) -> bool {
-    base != 0
-        && exec != 0
-        && exec_len != 0
-        && HOME_UNSUPPORTED_BASE.load(Ordering::Acquire) == base
-        && HOME_UNSUPPORTED_EXEC.load(Ordering::Acquire) == exec
-        && HOME_UNSUPPORTED_EXEC_LEN.load(Ordering::Acquire) == exec_len
-}
-
-fn set_home_unsupported_mapping(base: usize, exec: usize, exec_len: usize) {
-    HOME_UNSUPPORTED_BASE.store(base, Ordering::Release);
-    HOME_UNSUPPORTED_EXEC.store(exec, Ordering::Release);
-    HOME_UNSUPPORTED_EXEC_LEN.store(exec_len, Ordering::Release);
-}
-
-fn clear_home_unsupported_mapping() {
-    HOME_UNSUPPORTED_BASE.store(0, Ordering::Release);
-    HOME_UNSUPPORTED_EXEC.store(0, Ordering::Release);
-    HOME_UNSUPPORTED_EXEC_LEN.store(0, Ordering::Release);
-}
-
-fn clear_home_applied_state_locked() {
-    let idx = HOME_APPLIED_INDEX.swap(usize::MAX, Ordering::AcqRel);
-    if let Some(flag) = AOT_APPLIED.get(idx) {
-        flag.store(false, Ordering::Release);
-    }
-    HOME_HIT_ADDR.store(0, Ordering::Release);
-    HOME_APPLIED_BASE.store(0, Ordering::Release);
-    HOME_APPLIED_EXEC.store(0, Ordering::Release);
-    HOME_APPLIED_EXEC_LEN.store(0, Ordering::Release);
-    clear_protected_ranges();
-}
-
-fn record_home_applied_locked(idx: usize, hit: usize, base: usize, exec: usize, exec_len: usize) {
-    HOME_APPLIED_INDEX.store(idx, Ordering::Release);
-    HOME_HIT_ADDR.store(hit, Ordering::Release);
-    HOME_APPLIED_BASE.store(base, Ordering::Release);
-    HOME_APPLIED_EXEC.store(exec, Ordering::Release);
-    HOME_APPLIED_EXEC_LEN.store(exec_len, Ordering::Release);
-}
-
 fn mark_home_failed_closed(reason: &str, detail: Option<&str>) {
     if !HOME_FAILED_CLOSED.swap(true, Ordering::AcqRel) {
         match detail {
@@ -2616,122 +4029,159 @@ fn mark_home_failed_closed(reason: &str, detail: Option<&str>) {
         }
     }
     clear_protected_ranges();
-    HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+    unlock_home_pages();
+    for state in &HOME_FEATURE_STATES {
+        state
+            .status
+            .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+    }
     notify_home_watchdog();
 }
 
-/// 桌面进程：只有开关开启时才应用最近任务补丁。
+/// 桌面进程：只有开关开启时才应用对应功能的补丁。
 /// 返回 HOME_STATUS_*，明确区分等待模块、版本未适配、补丁失败与已生效。
-fn apply_home_aot() -> i32 {
+fn apply_home_feature(feature: usize) -> i32 {
     let _guard = lock_home_patch();
-    apply_home_aot_locked()
+    apply_home_feature_locked(feature)
 }
 
-fn apply_home_aot_locked() -> i32 {
+fn apply_home_feature_locked(feature: usize) -> i32 {
+    let Some(spec) = HOME_FEATURE_SPECS.get(feature) else {
+        return HOME_STATUS_PATCH_FAILED;
+    };
+    let state = &HOME_FEATURE_STATES[feature];
     if !IS_HOME_PROCESS.load(Ordering::Acquire) {
         return HOME_STATUS_NOT_PROCESS;
     }
-    if !HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire) {
-        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+    if !state.enabled.load(Ordering::Acquire) {
+        state
+            .status
+            .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         return HOME_STATUS_DISABLED;
     }
     if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
-        HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+        state
+            .status
+            .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
         return HOME_STATUS_PATCH_FAILED;
     }
     let (base, exec, exec_len) = find_module(HOME_APP_LIB);
     if base == 0 || exec == 0 {
-        clear_home_unsupported_mapping();
-        if HOME_APPLIED_INDEX.load(Ordering::Acquire) != usize::MAX {
-            log("home: libapp.so no longer mapped; clearing stale applied state");
-            clear_home_applied_state_locked();
-            unlock_home_pages();
+        clear_feature_unsupported(state);
+        if is_feature_applied(state) {
+            log(&format!(
+                "home: feature={} libapp.so no longer mapped; clearing stale applied state",
+                spec.name
+            ));
+            clear_feature_applied_locked(feature);
+            refresh_home_protection_locked();
         }
-        let prev = HOME_STATUS.load(Ordering::Acquire) as i32;
+        let prev = state.status.load(Ordering::Acquire) as i32;
         if prev != HOME_STATUS_WAITING_MODULE {
-            log("home: libapp.so not loaded yet; waiting for load callback / retry");
+            log(&format!(
+                "home: feature={} libapp.so not loaded yet; waiting for load callback / retry",
+                spec.name
+            ));
         }
-        HOME_STATUS.store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+        state
+            .status
+            .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
         return HOME_STATUS_WAITING_MODULE;
     }
-    if home_unsupported_matches(base, exec, exec_len) {
-        HOME_STATUS.store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
+    if feature_unsupported_matches(state, base, exec, exec_len) {
+        state
+            .status
+            .store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
         return HOME_STATUS_UNSUPPORTED;
     }
-    if HOME_UNSUPPORTED_BASE.load(Ordering::Acquire) != 0 {
-        clear_home_unsupported_mapping();
-        log("home: libapp.so mapping identity changed; clearing unsupported marker and rescanning");
+    if state.unsupported_base.load(Ordering::Acquire) != 0 {
+        clear_feature_unsupported(state);
+        log(&format!(
+            "home: feature={} libapp.so mapping identity changed; clearing unsupported marker and rescanning",
+            spec.name
+        ));
     }
-    let applied_idx = HOME_APPLIED_INDEX.load(Ordering::Acquire);
-    if applied_idx != usize::MAX {
-        let flag_applied = AOT_APPLIED
-            .get(applied_idx)
-            .map(|flag| flag.load(Ordering::Acquire))
-            .unwrap_or(false);
-        if !flag_applied {
-            clear_home_applied_state_locked();
-            unlock_home_pages();
+    if is_feature_applied(state) {
+        let patches = snapshot_feature_patches(state);
+        let site_count = feature_applied_site_count(state);
+        let spec_sites = spec.sites.len();
+        if patches.is_empty()
+            || spec_sites == 0
+            || spec_sites > HOME_FEATURE_MAX_SITES
+            || site_count != spec_sites
+        {
+            clear_feature_applied_locked(feature);
+            refresh_home_protection_locked();
         } else {
-            let hit = HOME_HIT_ADDR.load(Ordering::Acquire);
-            let same_mapping = base == HOME_APPLIED_BASE.load(Ordering::Acquire)
-                && exec == HOME_APPLIED_EXEC.load(Ordering::Acquire)
-                && exec_len == HOME_APPLIED_EXEC_LEN.load(Ordering::Acquire);
-            if same_mapping && hit != 0 {
-                let sig = AOT_SIGNATURES.get(applied_idx);
-                let probe = match sig {
-                    Some(s) => probe_signature_outcome(s, hit, exec, exec_len, &RealBackend),
-                    None => Err(ProbeFailure::InvalidSignature(
-                        "applied signature index out of range",
-                    )),
-                };
-                match probe {
+            let same_mapping = base == state.applied_base.load(Ordering::Acquire)
+                && exec == state.applied_exec.load(Ordering::Acquire)
+                && exec_len == state.applied_exec_len.load(Ordering::Acquire);
+            if same_mapping {
+                match probe_concrete_outcome(&patches, exec, exec_len, &RealBackend) {
                     Ok(ProbeOutcome::Applied) => {
-                        HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+                        state
+                            .status
+                            .store(HOME_STATUS_APPLIED as usize, Ordering::Release);
                         return HOME_STATUS_APPLIED;
                     }
                     Ok(ProbeOutcome::Reverted) => {
-                        let Some(sig) = sig else {
-                            HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
-                            return HOME_STATUS_PATCH_FAILED;
-                        };
-                        log("home: target instruction reverted while enabled; re-applying");
-                        AOT_APPLIED[applied_idx].store(false, Ordering::Release);
-                        let ok = execute_aot_signature(applied_idx, sig, || {
-                            Some((hit as *mut u8, exec, exec_len))
-                        });
+                        log(&format!(
+                            "home: feature={} target instruction reverted while enabled; re-applying across {site_count} site(s)",
+                            spec.name
+                        ));
+                        let ok = rewrite_concrete_patches(
+                            spec.name,
+                            &patches,
+                            site_count,
+                            exec,
+                            exec_len,
+                            &RealBackend,
+                            true,
+                        );
                         if ok {
-                            record_home_applied_locked(applied_idx, hit, base, exec, exec_len);
-                            lock_home_pages(sig, hit);
-                            set_home_protected_ranges(sig, hit);
-                            clear_home_unsupported_mapping();
-                            HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+                            refresh_home_protection_locked();
+                            clear_feature_unsupported(state);
+                            state
+                                .status
+                                .store(HOME_STATUS_APPLIED as usize, Ordering::Release);
                             log(&format!(
-                                "home: patch re-applied & verified ({}) via {}",
-                                sig.patches.len(),
-                                sig.name
+                                "home: feature={} patch re-applied & verified across {site_count} site(s)",
+                                spec.name
                             ));
                             return HOME_STATUS_APPLIED;
                         }
-                        clear_home_applied_state_locked();
-                        unlock_home_pages();
-                        HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
-                        log(&format!(
-                            "home: patch re-apply failed for {}; not marked applied",
-                            sig.name
-                        ));
+                        let after_state = probe_concrete_outcome(&patches, exec, exec_len, &RealBackend)
+                            .ok()
+                            .map(ProbeOutcome::state);
+                        clear_feature_applied_locked(feature);
+                        refresh_home_protection_locked();
+                        state
+                            .status
+                            .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                        if matches!(after_state, Some(PatchWordState::Reverted)) {
+                            log(&format!(
+                                "home: feature={} patch re-apply failed; not marked applied",
+                                spec.name
+                            ));
+                        } else {
+                            let detail = format!(
+                                "feature={} sites={site_count} target state after failed re-apply is not confirmed original",
+                                spec.name
+                            );
+                            mark_home_failed_closed(
+                                "re-apply failed with uncertain target instruction",
+                                Some(&detail),
+                            );
+                        }
                         return HOME_STATUS_PATCH_FAILED;
                     }
                     Ok(outcome) => {
-                        let detail = match sig {
-                            Some(sig) => format!(
-                                "sig={} hit=0x{hit:x} {}",
-                                sig.name,
-                                outcome.describe()
-                            ),
-                            None => format!("hit=0x{hit:x} {}", outcome.describe()),
-                        };
+                        let detail = format!(
+                            "feature={} sites={site_count} {}",
+                            spec.name,
+                            outcome.describe()
+                        );
                         mark_home_failed_closed("mixed/unknown target instruction", Some(&detail));
-                        unlock_home_pages();
                         return HOME_STATUS_PATCH_FAILED;
                     }
                     Err(err) => {
@@ -2742,39 +4192,41 @@ fn apply_home_aot_locked() -> i32 {
                             || now_exec != exec
                             || now_len != exec_len
                         {
-                            log("home: libapp.so changed during patch validation; rescanning");
-                            clear_home_applied_state_locked();
-                            unlock_home_pages();
-                            HOME_STATUS
+                            log(&format!(
+                                "home: feature={} libapp.so changed during patch validation; rescanning",
+                                spec.name
+                            ));
+                            clear_feature_applied_locked(feature);
+                            refresh_home_protection_locked();
+                            state
+                                .status
                                 .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
                             return HOME_STATUS_WAITING_MODULE;
                         }
-                        let detail = match sig {
-                            Some(sig) => format!(
-                                "sig={} hit=0x{hit:x} exec=0x{exec:x} len=0x{exec_len:x} {}",
-                                sig.name,
-                                err.describe()
-                            ),
-                            None => format!(
-                                "hit=0x{hit:x} exec=0x{exec:x} len=0x{exec_len:x} {}",
-                                err.describe()
-                            ),
-                        };
+                        let detail = format!(
+                            "feature={} sites={site_count} exec=0x{exec:x} len=0x{exec_len:x} {}",
+                            spec.name,
+                            err.describe()
+                        );
                         mark_home_failed_closed("unreadable target instruction", Some(&detail));
-                        unlock_home_pages();
                         return HOME_STATUS_PATCH_FAILED;
                     }
                 }
             } else {
-                log("home: libapp.so mapping changed; discarding stale applied state and rescanning");
-                clear_home_applied_state_locked();
-                unlock_home_pages();
+                log(&format!(
+                    "home: feature={} libapp.so mapping changed; discarding stale applied state and rescanning",
+                    spec.name
+                ));
+                clear_feature_applied_locked(feature);
+                refresh_home_protection_locked();
             }
         }
     }
     let (base, exec, exec_len) = find_module(HOME_APP_LIB);
     if base == 0 || exec == 0 {
-        HOME_STATUS.store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+        state
+            .status
+            .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
         return HOME_STATUS_WAITING_MODULE;
     }
     if !HOME_MODULE_LOGGED.swap(true, Ordering::AcqRel) {
@@ -2782,64 +4234,165 @@ fn apply_home_aot_locked() -> i32 {
             "home: libapp.so found source=phdr base=0x{base:x} exec=0x{exec:x} len=0x{exec_len:x}"
         ));
     }
-    match select_unique_signature(
-        &HOME_AOT_INDICES,
-        AOT_SIGNATURES,
-        exec,
-        exec_len,
-        &RealBackend,
-    ) {
-        SignatureChoice::One { idx, hit } => {
-            let Some(sig) = AOT_SIGNATURES.get(idx) else {
-                HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
-                log("home: selected signature index out of range; no write attempted");
+    match select_unique_feature_sites(spec, AOT_SIGNATURES, exec, exec_len, &RealBackend) {
+        FeatureChoice::One { hits } => {
+            if hits.len() != spec.sites.len() {
+                state
+                    .status
+                    .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                log(&format!(
+                    "home: feature={} selected sites invalid; no write attempted",
+                    spec.name
+                ));
+                return HOME_STATUS_PATCH_FAILED;
+            }
+            let page = RealBackend.page_size();
+            let mut resolved_count = 0usize;
+            let mut fallback_used = false;
+            let mut template_sites = Vec::with_capacity(hits.len());
+            for (&idx, &hit) in spec.sites.iter().zip(hits.iter()) {
+                let Some(sig) = AOT_SIGNATURES.get(idx) else {
+                    state
+                        .status
+                        .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                    log(&format!(
+                        "home: feature={} selected signature index {idx} invalid; no write attempted",
+                        spec.name
+                    ));
+                    return HOME_STATUS_PATCH_FAILED;
+                };
+                if hit == 0 {
+                    state
+                        .status
+                        .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                    log(&format!(
+                        "home: feature={} selected site {} has null match; no write attempted",
+                        spec.name, sig.name
+                    ));
+                    return HOME_STATUS_PATCH_FAILED;
+                }
+                let Some(plan) = select_signature_plan(sig, hit, page) else {
+                    state
+                        .status
+                        .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                    log(&format!(
+                        "home: feature={} signature matched {} at 0x{hit:x} but no single-page patch plan fits; no write attempted",
+                        spec.name, sig.name
+                    ));
+                    return HOME_STATUS_PATCH_FAILED;
+                };
+                let plan_note = if plan.fallback {
+                    fallback_used = true;
+                    " using fallback plan"
+                } else {
+                    ""
+                };
+                log(&format!(
+                    "home: feature={} signature matched {} at 0x{hit:x} (vaddr offset 0x{:x}){plan_note}",
+                    spec.name,
+                    sig.name,
+                    hit.saturating_sub(base)
+                ));
+                resolved_count += 1;
+                template_sites.push(TemplateSite { sig, hit, plan });
+            }
+            let Some(patches) = apply_template_sites(
+                spec.name,
+                &template_sites,
+                exec,
+                exec_len,
+                &RealBackend,
+            ) else {
+                state
+                    .status
+                    .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                log(&format!(
+                    "home: feature={} patch failed (see AOT validation/mprotect logs), not marked applied",
+                    spec.name
+                ));
                 return HOME_STATUS_PATCH_FAILED;
             };
-            log(&format!(
-                "home: signature matched {} at 0x{hit:x} (vaddr offset 0x{:x})",
-                sig.name,
-                hit.saturating_sub(base)
-            ));
-            let ok = execute_aot_signature(idx, sig, || Some((hit as *mut u8, exec, exec_len)));
-            if ok || AOT_APPLIED[idx].load(Ordering::Acquire) {
-                record_home_applied_locked(idx, hit, base, exec, exec_len);
-                lock_home_pages(sig, hit);
-                set_home_protected_ranges(sig, hit);
-                clear_home_unsupported_mapping();
-                HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+            if record_feature_applied_locked(
+                feature,
+                &patches,
+                resolved_count,
+                base,
+                exec,
+                exec_len,
+            ) {
+                refresh_home_protection_locked();
+                clear_feature_unsupported(state);
+                state
+                    .status
+                    .store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+                let fallback_suffix = if fallback_used { " (fallback plan)" } else { "" };
                 log(&format!(
-                    "home: patch applied & verified ({}/{}) via {}",
-                    sig.patches.len(),
-                    sig.patches.len(),
-                    sig.name
+                    "home: feature={} patch applied & verified ({}/{}) across {resolved_count} site(s){fallback_suffix}",
+                    spec.name,
+                    patches.len(),
+                    patches.len()
                 ));
                 return HOME_STATUS_APPLIED;
             }
-            HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
             log(&format!(
-                "home: patch failed for {} (see AOT validation/mprotect logs), not marked applied",
-                sig.name
+                "home: feature={} applied state could not be recorded; rolling back written patches",
+                spec.name
             ));
+            let rollback_ok = rewrite_concrete_patches(
+                spec.name,
+                &patches,
+                resolved_count,
+                exec,
+                exec_len,
+                &RealBackend,
+                false,
+            );
+            if rollback_ok {
+                log(&format!(
+                    "home: feature={} patch failed (applied state record failed), original instructions restored, not marked applied",
+                    spec.name
+                ));
+                state
+                    .status
+                    .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+            } else {
+                let detail = format!(
+                    "feature={} sites={resolved_count} applied state record and rollback failed",
+                    spec.name
+                );
+                mark_home_failed_closed("applied state record failure", Some(&detail));
+            }
             HOME_STATUS_PATCH_FAILED
         }
-        SignatureChoice::Conflict => {
-            set_home_unsupported_mapping(base, exec, exec_len);
-            HOME_STATUS.store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
+        FeatureChoice::Conflict => {
+            set_feature_unsupported(state, base, exec, exec_len);
+            state
+                .status
+                .store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
             log(&format!(
-                "home: signature conflict in libapp.so (base=0x{base:x}, exec_len=0x{exec_len:x}); all writes rejected, unsupported Home build"
+                "home: feature={} signature conflict in libapp.so (base=0x{base:x}, exec_len=0x{exec_len:x}); all writes rejected, unsupported Home build",
+                spec.name
             ));
             HOME_STATUS_UNSUPPORTED
         }
-        SignatureChoice::Invalid(_) => {
-            HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
-            log("home: signature validation/scan failed; no write attempted");
+        FeatureChoice::Invalid(reason) => {
+            state
+                .status
+                .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+            log(&format!(
+                "home: feature={} signature validation/scan failed ({reason}); no write attempted",
+                spec.name
+            ));
             HOME_STATUS_PATCH_FAILED
         }
-        SignatureChoice::None => {
-            set_home_unsupported_mapping(base, exec, exec_len);
-            HOME_STATUS.store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
+        FeatureChoice::None => {
+            set_feature_unsupported(state, base, exec, exec_len);
+            state
+                .status
+                .store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
             log(&format!(
-                "home: libapp.so loaded (base=0x{base:x}, exec_len=0x{exec_len:x}) but no supported signature matched; unsupported Home build, skipped"
+                "home: feature={} libapp.so loaded (base=0x{base:x}, exec_len=0x{exec_len:x}) but no supported template matched; unsupported Home build, skipped",
+                spec.name
             ));
             HOME_STATUS_UNSUPPORTED
         }
@@ -2868,53 +4421,66 @@ fn restore_disposition(state: Option<PatchWordState>, module_changed: bool) -> R
 }
 
 /// 关闭开关时恢复原始指令（幂等）；成功/已关闭返回 DISABLED，恢复失败返回 PATCH_FAILED。
-fn restore_home_aot() -> i32 {
+fn restore_home_feature(feature: usize) -> i32 {
     let _guard = lock_home_patch();
-    restore_home_aot_locked()
+    restore_home_feature_locked(feature)
 }
 
-fn restore_home_aot_locked() -> i32 {
+fn restore_home_feature_locked(feature: usize) -> i32 {
+    let Some(spec) = HOME_FEATURE_SPECS.get(feature) else {
+        return HOME_STATUS_PATCH_FAILED;
+    };
+    let state = &HOME_FEATURE_STATES[feature];
     if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
-        HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+        state
+            .status
+            .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
         return HOME_STATUS_PATCH_FAILED;
     }
-    let idx = HOME_APPLIED_INDEX.load(Ordering::Acquire);
-    if idx == usize::MAX {
-        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+    if !is_feature_applied(state) {
+        state
+            .status
+            .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         return HOME_STATUS_DISABLED;
     }
-    if !AOT_APPLIED
-        .get(idx)
-        .map(|flag| flag.load(Ordering::Acquire))
-        .unwrap_or(false)
+    let patches = snapshot_feature_patches(state);
+    let site_count = feature_applied_site_count(state);
+    let spec_sites = spec.sites.len();
+    if patches.is_empty()
+        || spec_sites == 0
+        || spec_sites > HOME_FEATURE_MAX_SITES
+        || site_count != spec_sites
     {
-        clear_home_applied_state_locked();
-        unlock_home_pages();
-        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+        log(&format!(
+            "home: feature={} applied state invalid; clearing stale state",
+            spec.name
+        ));
+        clear_feature_applied_locked(feature);
+        refresh_home_protection_locked();
+        state
+            .status
+            .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         return HOME_STATUS_DISABLED;
     }
-    let Some(sig) = AOT_SIGNATURES.get(idx) else {
-        clear_home_applied_state_locked();
-        unlock_home_pages();
-        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
-        return HOME_STATUS_DISABLED;
-    };
-    let hit = HOME_HIT_ADDR.load(Ordering::Acquire);
     let (base, exec, exec_len) = find_module(HOME_APP_LIB);
     let same_mapping = base != 0
         && exec != 0
-        && hit != 0
-        && base == HOME_APPLIED_BASE.load(Ordering::Acquire)
-        && exec == HOME_APPLIED_EXEC.load(Ordering::Acquire)
-        && exec_len == HOME_APPLIED_EXEC_LEN.load(Ordering::Acquire);
+        && base == state.applied_base.load(Ordering::Acquire)
+        && exec == state.applied_exec.load(Ordering::Acquire)
+        && exec_len == state.applied_exec_len.load(Ordering::Acquire);
     if !same_mapping {
-        log("home: libapp.so unmapped or remapped during restore; clearing stale applied state");
-        clear_home_applied_state_locked();
-        unlock_home_pages();
-        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+        log(&format!(
+            "home: feature={} libapp.so unmapped or remapped during restore; clearing stale applied state",
+            spec.name
+        ));
+        clear_feature_applied_locked(feature);
+        refresh_home_protection_locked();
+        state
+            .status
+            .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         return HOME_STATUS_DISABLED;
     }
-    let probed_outcome = probe_signature_outcome(sig, hit, exec, exec_len, &RealBackend);
+    let probed_outcome = probe_concrete_outcome(&patches, exec, exec_len, &RealBackend);
     let probed = probed_outcome.ok().map(ProbeOutcome::state);
     let module_changed = if probed.is_some() {
         false
@@ -2928,27 +4494,54 @@ fn restore_home_aot_locked() -> i32 {
     };
     match restore_disposition(probed, module_changed) {
         RestoreDisposition::Restore => {
-            if restore_signature_patches(sig, hit as *mut u8, exec, exec_len, &RealBackend) {
-                clear_home_applied_state_locked();
-                unlock_home_pages();
-                HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
-                log(&format!("home: original instructions restored via {}", sig.name));
+            let ok = rewrite_concrete_patches(
+                spec.name,
+                &patches,
+                site_count,
+                exec,
+                exec_len,
+                &RealBackend,
+                false,
+            );
+            if ok {
+                clear_feature_applied_locked(feature);
+                refresh_home_protection_locked();
+                state
+                    .status
+                    .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+                log(&format!(
+                    "home: feature={} original instructions restored across {site_count} site(s)",
+                    spec.name
+                ));
                 HOME_STATUS_DISABLED
             } else {
-                HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
-                log("home: restore failed; patch state kept for retry");
+                state
+                    .status
+                    .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                log(&format!(
+                    "home: feature={} restore failed; patch state kept for retry",
+                    spec.name
+                ));
                 HOME_STATUS_PATCH_FAILED
             }
         }
         RestoreDisposition::ClearDisabled => {
             if module_changed {
-                log("home: libapp.so changed during restore; clearing stale applied state");
+                log(&format!(
+                    "home: feature={} libapp.so changed during restore; clearing stale applied state",
+                    spec.name
+                ));
             } else if matches!(probed, Some(PatchWordState::Reverted)) {
-                log("home: target instructions already original during restore; clearing applied state");
+                log(&format!(
+                    "home: feature={} target instructions already original during restore; clearing applied state",
+                    spec.name
+                ));
             }
-            clear_home_applied_state_locked();
-            unlock_home_pages();
-            HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+            clear_feature_applied_locked(feature);
+            refresh_home_protection_locked();
+            state
+                .status
+                .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
             HOME_STATUS_DISABLED
         }
         RestoreDisposition::RefuseFailClosed => {
@@ -2956,22 +4549,21 @@ fn restore_home_aot_locked() -> i32 {
                 Ok(outcome) => (
                     "restore refused: mixed/unknown target instruction",
                     format!(
-                        "sig={} hit=0x{hit:x} {}",
-                        sig.name,
+                        "feature={} sites={site_count} {}",
+                        spec.name,
                         outcome.describe()
                     ),
                 ),
                 Err(err) => (
                     "restore refused: unreadable target instruction",
                     format!(
-                        "sig={} hit=0x{hit:x} exec=0x{exec:x} len=0x{exec_len:x} {}",
-                        sig.name,
+                        "feature={} sites={site_count} exec=0x{exec:x} len=0x{exec_len:x} {}",
+                        spec.name,
                         err.describe()
                     ),
                 ),
             };
             mark_home_failed_closed(reason, Some(&detail));
-            unlock_home_pages();
             HOME_STATUS_PATCH_FAILED
         }
     }
@@ -3002,8 +4594,8 @@ fn start_home_watchdog() {
 #[cfg(not(test))]
 fn run_home_watchdog() {
     let mut budget = HomeRepairBudget::new();
-    let mut repair_pending = false;
-    let mut budget_logged = false;
+    let mut repair_pending = [false; HOME_FEATURE_COUNT];
+    let mut budget_logged = [false; HOME_FEATURE_COUNT];
     loop {
         let generation = home_watchdog_generation();
         let monitor = {
@@ -3013,15 +4605,11 @@ fn run_home_watchdog() {
                 log("home: watchdog exiting after fail-closed");
                 return;
             }
-            IS_HOME_PROCESS.load(Ordering::Acquire)
-                && home_watchdog_should_monitor(
-                    HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire),
-                    HOME_APPLIED_INDEX.load(Ordering::Acquire) != usize::MAX,
-                )
+            IS_HOME_PROCESS.load(Ordering::Acquire) && any_home_feature_needs_monitor()
         };
         if !monitor {
-            repair_pending = false;
-            budget_logged = false;
+            repair_pending = [false; HOME_FEATURE_COUNT];
+            budget_logged = [false; HOME_FEATURE_COUNT];
             budget = HomeRepairBudget::new();
             wait_home_watchdog(generation, None);
             continue;
@@ -3042,142 +4630,188 @@ fn run_home_watchdog() {
         if !IS_HOME_PROCESS.load(Ordering::Acquire) {
             continue;
         }
-        let enabled = HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire);
-        let applied_idx = HOME_APPLIED_INDEX.load(Ordering::Acquire);
-        if !home_watchdog_should_monitor(enabled, applied_idx != usize::MAX) {
-            repair_pending = false;
-            budget_logged = false;
+        if !any_home_feature_needs_monitor() {
+            repair_pending = [false; HOME_FEATURE_COUNT];
+            budget_logged = [false; HOME_FEATURE_COUNT];
             continue;
         }
         let _home = lock_home_patch();
-        if enabled {
-            if applied_idx == usize::MAX {
-                if HOME_STATUS.load(Ordering::Acquire) as i32 == HOME_STATUS_UNSUPPORTED {
-                    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
-                    if base != 0 && exec != 0 && home_unsupported_matches(base, exec, exec_len) {
+        for feature in 0..HOME_FEATURE_COUNT {
+            if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
+                break;
+            }
+            let spec = &HOME_FEATURE_SPECS[feature];
+            let state = &HOME_FEATURE_STATES[feature];
+            let enabled = state.enabled.load(Ordering::Acquire);
+            let applied = is_feature_applied(state);
+            if !home_watchdog_should_monitor(enabled, applied) {
+                repair_pending[feature] = false;
+                budget_logged[feature] = false;
+                continue;
+            }
+            if enabled {
+                if !applied {
+                    if feature_status(feature) == HOME_STATUS_UNSUPPORTED {
+                        let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+                        if base != 0
+                            && exec != 0
+                            && feature_unsupported_matches(state, base, exec, exec_len)
+                        {
+                            continue;
+                        }
+                        clear_feature_unsupported(state);
+                        if base != 0 && exec != 0 {
+                            log(&format!(
+                                "home: feature={} libapp.so mapping changed; rescanning previously unsupported build",
+                                spec.name
+                            ));
+                        }
+                    }
+                    if !budget.allows_write() {
+                        if !budget_logged[feature] {
+                            budget_logged[feature] = true;
+                            log(&format!(
+                                "home: feature={} apply retry delayed by repair budget ({} tick(s))",
+                                spec.name,
+                                budget.wait_ticks()
+                            ));
+                        }
                         continue;
                     }
-                    clear_home_unsupported_mapping();
-                    if base != 0 && exec != 0 {
-                        log("home: libapp.so mapping changed; rescanning previously unsupported build");
-                    }
-                }
-                if !budget.allows_write() {
-                    if !budget_logged {
-                        budget_logged = true;
+                    let status = apply_home_feature_locked(feature);
+                    if status == HOME_STATUS_PATCH_FAILED {
+                        budget.record_failure();
+                        repair_pending[feature] = false;
+                        budget_logged[feature] = false;
                         log(&format!(
-                            "home: apply retry delayed by repair budget ({} tick(s))",
+                            "home: feature={} apply failed; retry in {} tick(s)",
+                            spec.name,
+                            budget.wait_ticks()
+                        ));
+                    } else if status == HOME_STATUS_APPLIED {
+                        repair_pending[feature] = false;
+                        budget_logged[feature] = false;
+                    }
+                } else {
+                    service_home_active_locked(
+                        feature,
+                        &mut budget,
+                        &mut repair_pending[feature],
+                        &mut budget_logged[feature],
+                    );
+                }
+            } else if applied {
+                if !budget.allows_write() {
+                    if !budget_logged[feature] {
+                        budget_logged[feature] = true;
+                        log(&format!(
+                            "home: feature={} restore retry delayed by repair budget ({} tick(s))",
+                            spec.name,
                             budget.wait_ticks()
                         ));
                     }
                     continue;
                 }
-                let status = apply_home_aot_locked();
+                let status = restore_home_feature_locked(feature);
                 if status == HOME_STATUS_PATCH_FAILED {
                     budget.record_failure();
-                    repair_pending = false;
-                    budget_logged = false;
+                    budget_logged[feature] = false;
                     log(&format!(
-                        "home: apply failed; retry in {} tick(s)",
+                        "home: feature={} restore failed; retry in {} tick(s)",
+                        spec.name,
                         budget.wait_ticks()
                     ));
-                } else if status == HOME_STATUS_APPLIED {
-                    repair_pending = false;
-                    budget_logged = false;
+                } else {
+                    repair_pending[feature] = false;
+                    budget_logged[feature] = false;
                 }
             } else {
-                service_home_active_locked(&mut budget, &mut repair_pending, &mut budget_logged);
+                repair_pending[feature] = false;
+                budget_logged[feature] = false;
             }
-        } else if applied_idx != usize::MAX {
-            if !budget.allows_write() {
-                if !budget_logged {
-                    budget_logged = true;
-                    log(&format!(
-                        "home: restore retry delayed by repair budget ({} tick(s))",
-                        budget.wait_ticks()
-                    ));
-                }
-                continue;
-            }
-            let status = restore_home_aot_locked();
-            if status == HOME_STATUS_PATCH_FAILED {
-                budget.record_failure();
-                budget_logged = false;
-                log(&format!(
-                    "home: restore failed; retry in {} tick(s)",
-                    budget.wait_ticks()
-                ));
-            } else {
-                repair_pending = false;
-                budget_logged = false;
-            }
-        } else {
-            repair_pending = false;
-            budget_logged = false;
         }
     }
 }
 
 #[cfg(not(test))]
 fn service_home_active_locked(
+    feature: usize,
     budget: &mut HomeRepairBudget,
     repair_pending: &mut bool,
     budget_logged: &mut bool,
 ) {
-    let idx = HOME_APPLIED_INDEX.load(Ordering::Acquire);
-    if idx == usize::MAX {
+    let spec = &HOME_FEATURE_SPECS[feature];
+    let state = &HOME_FEATURE_STATES[feature];
+    if !is_feature_applied(state) {
         *repair_pending = false;
         *budget_logged = false;
         return;
     }
-    let Some(sig) = AOT_SIGNATURES.get(idx) else {
-        log("home: applied signature index out of range; clearing stale state");
-        clear_home_applied_state_locked();
-        unlock_home_pages();
-        HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+    let patches = snapshot_feature_patches(state);
+    let site_count = feature_applied_site_count(state);
+    let spec_sites = spec.sites.len();
+    if patches.is_empty()
+        || spec_sites == 0
+        || spec_sites > HOME_FEATURE_MAX_SITES
+        || site_count != spec_sites
+    {
+        log(&format!(
+            "home: feature={} applied state invalid; clearing stale state",
+            spec.name
+        ));
+        clear_feature_applied_locked(feature);
+        refresh_home_protection_locked();
+        state
+            .status
+            .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
         return;
-    };
-    let hit = HOME_HIT_ADDR.load(Ordering::Acquire);
-    let stored_base = HOME_APPLIED_BASE.load(Ordering::Acquire);
-    let stored_exec = HOME_APPLIED_EXEC.load(Ordering::Acquire);
-    let stored_len = HOME_APPLIED_EXEC_LEN.load(Ordering::Acquire);
+    }
+    let stored_base = state.applied_base.load(Ordering::Acquire);
+    let stored_exec = state.applied_exec.load(Ordering::Acquire);
+    let stored_len = state.applied_exec_len.load(Ordering::Acquire);
     let (base, exec, exec_len) = find_module(HOME_APP_LIB);
     if base == 0 || exec == 0 {
-        log("home: libapp.so unmapped while monitored; clearing cached patch state");
-        clear_home_applied_state_locked();
-        clear_home_unsupported_mapping();
-        unlock_home_pages();
+        log(&format!(
+            "home: feature={} libapp.so unmapped while monitored; clearing cached patch state",
+            spec.name
+        ));
+        clear_feature_applied_locked(feature);
+        clear_feature_unsupported(state);
+        refresh_home_protection_locked();
         *repair_pending = false;
         *budget_logged = false;
-        HOME_STATUS.store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+        state
+            .status
+            .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
         return;
     }
-    if hit == 0
-        || base != stored_base
-        || exec != stored_exec
-        || exec_len != stored_len
-    {
-        log("home: libapp.so mapping changed; rescanning and applying");
-        clear_home_applied_state_locked();
-        clear_home_unsupported_mapping();
-        unlock_home_pages();
+    if base != stored_base || exec != stored_exec || exec_len != stored_len {
+        log(&format!(
+            "home: feature={} libapp.so mapping changed; rescanning and applying",
+            spec.name
+        ));
+        clear_feature_applied_locked(feature);
+        clear_feature_unsupported(state);
+        refresh_home_protection_locked();
         *repair_pending = false;
         if !budget.allows_write() {
             if !*budget_logged {
                 *budget_logged = true;
                 log(&format!(
-                    "home: apply after remap delayed by repair budget ({} tick(s))",
+                    "home: feature={} apply after remap delayed by repair budget ({} tick(s))",
+                    spec.name,
                     budget.wait_ticks()
                 ));
             }
             return;
         }
-        let status = apply_home_aot_locked();
+        let status = apply_home_feature_locked(feature);
         if status == HOME_STATUS_PATCH_FAILED {
             budget.record_failure();
             *budget_logged = false;
             log(&format!(
-                "home: apply after remap failed; retry in {} tick(s)",
+                "home: feature={} apply after remap failed; retry in {} tick(s)",
+                spec.name,
                 budget.wait_ticks()
             ));
         } else if status == HOME_STATUS_APPLIED {
@@ -3185,64 +4819,91 @@ fn service_home_active_locked(
         }
         return;
     }
-    match probe_signature_outcome(sig, hit, exec, exec_len, &RealBackend) {
+    match probe_concrete_outcome(&patches, exec, exec_len, &RealBackend) {
         Ok(ProbeOutcome::Applied) => {
             *repair_pending = false;
             *budget_logged = false;
-            HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+            state
+                .status
+                .store(HOME_STATUS_APPLIED as usize, Ordering::Release);
         }
         Ok(ProbeOutcome::Reverted) => {
             if !*repair_pending {
                 *repair_pending = true;
                 log(&format!(
-                    "home: target instruction reverted while monitored; re-applying {}",
-                    sig.name
+                    "home: feature={} target instruction reverted while monitored; re-applying across {site_count} site(s)",
+                    spec.name
                 ));
             }
             if !budget.allows_write() {
                 if !*budget_logged {
                     *budget_logged = true;
                     log(&format!(
-                        "home: repair budget cooling down for {} tick(s)",
+                        "home: feature={} repair budget cooling down for {} tick(s)",
+                        spec.name,
                         budget.wait_ticks()
                     ));
                 }
                 return;
             }
-            AOT_APPLIED[idx].store(false, Ordering::Release);
-            let ok = execute_aot_signature(idx, sig, || {
-                Some((hit as *mut u8, exec, exec_len))
-            });
+            let ok = rewrite_concrete_patches(
+                spec.name,
+                &patches,
+                site_count,
+                exec,
+                exec_len,
+                &RealBackend,
+                true,
+            );
             if ok {
-                record_home_applied_locked(idx, hit, base, exec, exec_len);
-                lock_home_pages(sig, hit);
-                set_home_protected_ranges(sig, hit);
-                HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+                refresh_home_protection_locked();
+                state
+                    .status
+                    .store(HOME_STATUS_APPLIED as usize, Ordering::Release);
                 budget.record_repair();
                 *repair_pending = false;
                 *budget_logged = false;
                 log(&format!(
-                    "home: patch re-applied & verified ({}) via {}",
-                    sig.patches.len(),
-                    sig.name
+                    "home: feature={} patch re-applied & verified across {site_count} site(s)",
+                    spec.name
                 ));
             } else {
-                clear_home_applied_state_locked();
-                unlock_home_pages();
-                HOME_STATUS.store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                let after_state = probe_concrete_outcome(&patches, exec, exec_len, &RealBackend)
+                    .ok()
+                    .map(ProbeOutcome::state);
+                clear_feature_applied_locked(feature);
+                refresh_home_protection_locked();
                 budget.record_failure();
                 *repair_pending = false;
                 *budget_logged = false;
-                log(&format!(
-                    "home: re-apply failed; retry in {} tick(s)",
-                    budget.wait_ticks()
-                ));
+                if matches!(after_state, Some(PatchWordState::Reverted)) {
+                    state
+                        .status
+                        .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                    log(&format!(
+                        "home: feature={} re-apply failed; retry in {} tick(s)",
+                        spec.name,
+                        budget.wait_ticks()
+                    ));
+                } else {
+                    let detail = format!(
+                        "feature={} sites={site_count} target state after failed re-apply is not confirmed original",
+                        spec.name
+                    );
+                    mark_home_failed_closed(
+                        "re-apply failed with uncertain target instruction",
+                        Some(&detail),
+                    );
+                }
             }
         }
         Ok(outcome) => {
-            let detail = format!("sig={} hit=0x{hit:x} {}", sig.name, outcome.describe());
+            let detail = format!(
+                "feature={} sites={site_count} {}",
+                spec.name,
+                outcome.describe()
+            );
             mark_home_failed_closed("mixed/unknown target instruction", Some(&detail));
-            unlock_home_pages();
         }
         Err(err) => {
             let (now_base, now_exec, now_len) = find_module(HOME_APP_LIB);
@@ -3252,22 +4913,26 @@ fn service_home_active_locked(
                 || now_exec != exec
                 || now_len != exec_len
             {
-                log("home: libapp.so changed during probe; clearing stale state");
-                clear_home_applied_state_locked();
-                clear_home_unsupported_mapping();
-                unlock_home_pages();
+                log(&format!(
+                    "home: feature={} libapp.so changed during probe; clearing stale state",
+                    spec.name
+                ));
+                clear_feature_applied_locked(feature);
+                clear_feature_unsupported(state);
+                refresh_home_protection_locked();
                 *repair_pending = false;
                 *budget_logged = false;
-                HOME_STATUS.store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+                state
+                    .status
+                    .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
                 return;
             }
             let detail = format!(
-                "sig={} hit=0x{hit:x} exec=0x{exec:x} len=0x{exec_len:x} {}",
-                sig.name,
+                "feature={} sites={site_count} exec=0x{exec:x} len=0x{exec_len:x} {}",
+                spec.name,
                 err.describe()
             );
             mark_home_failed_closed("unreadable target instruction", Some(&detail));
-            unlock_home_pages();
         }
     }
 }
@@ -3281,24 +4946,45 @@ unsafe extern "C" fn on_module_loaded(name: *const c_char, handle: *mut c_void) 
     let lib_name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
     if IS_HOME_PROCESS.load(Ordering::Acquire) && library_path_matches(&lib_name, HOME_APP_LIB) {
         let _guard = lock_home_sync();
-        let enabled = if HOME_CONFIG_FROM_JNI.load(Ordering::Acquire) {
-            HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire)
-        } else {
-            reload_home_native_config("on_module_loaded")
-        };
-        if enabled {
-            log(&format!(
-                "home: on_module_loaded library={lib_name}; config enabled, applying"
-            ));
-            apply_home_aot();
-        } else {
-            log(&format!(
-                "home: on_module_loaded library={lib_name}; config disabled"
-            ));
-            if HOME_APPLIED_INDEX.load(Ordering::Acquire) != usize::MAX {
-                restore_home_aot();
+        if (0..HOME_FEATURE_COUNT).any(|feature| {
+            !HOME_FEATURE_STATES[feature]
+                .from_jni
+                .load(Ordering::Acquire)
+        }) {
+            let _ = reload_home_native_config("on_module_loaded");
+        }
+        let world_enabled = HOME_FEATURE_STATES[HOME_FEATURE_WORLD]
+            .enabled
+            .load(Ordering::Acquire);
+        let drawer_enabled = HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]
+            .enabled
+            .load(Ordering::Acquire);
+        log(&format!(
+            "home: on_module_loaded library={lib_name}; config {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={}",
+            u8::from(world_enabled),
+            u8::from(drawer_enabled)
+        ));
+        for feature in 0..HOME_FEATURE_COUNT {
+            let spec = &HOME_FEATURE_SPECS[feature];
+            let state = &HOME_FEATURE_STATES[feature];
+            if state.enabled.load(Ordering::Acquire) {
+                let status = apply_home_feature(feature);
+                log(&format!(
+                    "home: on_module_loaded feature={} apply status={} ({status})",
+                    spec.name,
+                    home_status_name(status)
+                ));
+            } else if is_feature_applied(state) {
+                let status = restore_home_feature(feature);
+                log(&format!(
+                    "home: on_module_loaded feature={} restore status={} ({status})",
+                    spec.name,
+                    home_status_name(status)
+                ));
             } else {
-                HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+                state
+                    .status
+                    .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
             }
         }
         notify_home_watchdog();
@@ -3319,8 +5005,11 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         return HOME_STATUS_NOT_PROCESS;
     }
     IS_HOME_PROCESS.store(true, Ordering::Release);
+    let feature = HOME_FEATURE_WORLD;
+    let spec = &HOME_FEATURE_SPECS[feature];
+    let state = &HOME_FEATURE_STATES[feature];
     if enabled > 1 {
-        let status = HOME_STATUS.load(Ordering::Acquire) as i32;
+        let status = feature_status(feature);
         log(&format!(
             "home: JNI setHideWorldCirculate invalid value={enabled}; ignored, status={} ({status})",
             home_status_name(status)
@@ -3328,16 +5017,17 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         return status;
     }
     let _guard = lock_home_sync();
-    HOME_CONFIG_FROM_JNI.store(true, Ordering::Release);
+    state.from_jni.store(true, Ordering::Release);
     let desired = enabled != 0;
-    HOME_HIDE_WORLD_CIRCULATE.store(desired, Ordering::Release);
+    state.enabled.store(desired, Ordering::Release);
     let status = if desired {
-        apply_home_aot()
+        apply_home_feature(feature)
     } else {
-        restore_home_aot()
+        restore_home_feature(feature)
     };
     log(&format!(
-        "home: JNI setHideWorldCirculate={desired} -> status={} ({status})",
+        "home: JNI setHideWorldCirculate={desired} feature={} -> status={} ({status})",
+        spec.name,
         home_status_name(status)
     ));
     notify_home_watchdog();
@@ -3353,7 +5043,60 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
     if !is_process(HOME_PROCESS) {
         return HOME_STATUS_NOT_PROCESS;
     }
-    HOME_STATUS.load(Ordering::Acquire) as i32
+    feature_status(HOME_FEATURE_WORLD)
+}
+
+/// JNI：无字模式时抽屉仍显示应用标题，enabled=1 启用并立即尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetShowDrawerTitlesInNoWord(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    if !is_process(HOME_PROCESS) {
+        log("home: setShowDrawerTitlesInNoWord ignored (not com.miui.home)");
+        return HOME_STATUS_NOT_PROCESS;
+    }
+    IS_HOME_PROCESS.store(true, Ordering::Release);
+    let feature = HOME_FEATURE_DRAWER;
+    let spec = &HOME_FEATURE_SPECS[feature];
+    let state = &HOME_FEATURE_STATES[feature];
+    if enabled > 1 {
+        let status = feature_status(feature);
+        log(&format!(
+            "home: JNI setShowDrawerTitlesInNoWord invalid value={enabled}; ignored, status={} ({status})",
+            home_status_name(status)
+        ));
+        return status;
+    }
+    let _guard = lock_home_sync();
+    state.from_jni.store(true, Ordering::Release);
+    let desired = enabled != 0;
+    state.enabled.store(desired, Ordering::Release);
+    let status = if desired {
+        apply_home_feature(feature)
+    } else {
+        restore_home_feature(feature)
+    };
+    log(&format!(
+        "home: JNI setShowDrawerTitlesInNoWord={desired} feature={} -> status={} ({status})",
+        spec.name,
+        home_status_name(status)
+    ));
+    notify_home_watchdog();
+    status
+}
+
+/// JNI：查询当前无字模式抽屉标题补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetShowDrawerTitlesInNoWordStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    if !is_process(HOME_PROCESS) {
+        return HOME_STATUS_NOT_PROCESS;
+    }
+    feature_status(HOME_FEATURE_DRAWER)
 }
 
 /// 框架入口：与 libxposed 原生入口 `native_init` 一一对应（C ABI）。
@@ -3388,21 +5131,64 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
     // 有 Java 入口时之后仍可通过 JNI 显式覆盖并触发恢复。
     {
         let _guard = lock_home_sync();
-        let (enabled, source) = if HOME_CONFIG_FROM_JNI.load(Ordering::Acquire) {
-            (HOME_HIDE_WORLD_CIRCULATE.load(Ordering::Acquire), "jni")
+        if (0..HOME_FEATURE_COUNT).any(|feature| {
+            !HOME_FEATURE_STATES[feature]
+                .from_jni
+                .load(Ordering::Acquire)
+        }) {
+            let _ = reload_home_native_config("native_init");
+        }
+        let world_enabled = HOME_FEATURE_STATES[HOME_FEATURE_WORLD]
+            .enabled
+            .load(Ordering::Acquire);
+        let drawer_enabled = HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]
+            .enabled
+            .load(Ordering::Acquire);
+        let all_from_jni = HOME_FEATURE_STATES
+            .iter()
+            .all(|state| state.from_jni.load(Ordering::Acquire));
+        let any_from_jni = HOME_FEATURE_STATES
+            .iter()
+            .any(|state| state.from_jni.load(Ordering::Acquire));
+        let source = if all_from_jni {
+            "jni"
+        } else if any_from_jni {
+            "mixed"
         } else {
-            (reload_home_native_config("native_init"), "native_config")
+            "native_config"
         };
-        log(&format!("home: native_init config source={source} enabled={enabled}"));
-        if enabled {
-            let status = apply_home_aot();
-            log(&format!(
-                "home: native_init apply status={} ({})",
-                home_status_name(status),
-                status
-            ));
-        } else {
-            HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+        log(&format!(
+            "home: native_init config source={source} {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={}",
+            u8::from(world_enabled),
+            u8::from(drawer_enabled)
+        ));
+        let mut any_enabled_or_applied = false;
+        for feature in 0..HOME_FEATURE_COUNT {
+            let spec = &HOME_FEATURE_SPECS[feature];
+            let state = &HOME_FEATURE_STATES[feature];
+            if state.enabled.load(Ordering::Acquire) {
+                any_enabled_or_applied = true;
+                let status = apply_home_feature(feature);
+                log(&format!(
+                    "home: native_init feature={} apply status={} ({status})",
+                    spec.name,
+                    home_status_name(status)
+                ));
+            } else if is_feature_applied(state) {
+                any_enabled_or_applied = true;
+                let status = restore_home_feature(feature);
+                log(&format!(
+                    "home: native_init feature={} restore status={} ({status})",
+                    spec.name,
+                    home_status_name(status)
+                ));
+            } else {
+                state
+                    .status
+                    .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+            }
+        }
+        if !any_enabled_or_applied {
             log("home: native_init config disabled; no patch attempted");
         }
     }
@@ -3595,24 +5381,267 @@ mod tests {
         )
     }
 
+    const WORLD_WORDS: [u32; 6] = [
+        0xa9bf79fd,
+        0xaa0f03fd,
+        0x97d8688c,
+        0x372001e0,
+        0xf9403f41,
+        0xf95e5c21,
+    ];
+    const WORLD_WORDS_1029: [u32; 6] = [
+        0xa9bf79fd,
+        0xaa0f03fd,
+        0x97d8658f,
+        0x372001e0,
+        0xf9403f41,
+        0xf95e5c21,
+    ];
+    const WORLD_WORDS_8244: [u32; 6] = [
+        0xa9bf79fd,
+        0xaa0f03fd,
+        0x97e09f95,
+        0x372001e0,
+        0xf9403f41,
+        0xf959e421,
+    ];
+    const DRAWER_TOP_WORDS: [u32; 20] = [
+        0xaa0103e0,
+        0xaa0203e1,
+        0xf81f83a2,
+        0x940fd00b,
+        0x362000a0,
+        0x6e201c00,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+        0xf85f83a0,
+        0xb84ff001,
+        0x8b1c8021,
+        0xf9402370,
+        0x6b10003f,
+        0x540004a0,
+        0x372000a1,
+        0x6e201c00,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+    ];
+    const DRAWER_TOP_WORDS_1029: [u32; 20] = [
+        0xaa0103e0,
+        0xaa0203e1,
+        0xf81f83a2,
+        0x940fd01d,
+        0x362000a0,
+        0x6e201c00,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+        0xf85f83a0,
+        0xb84ff001,
+        0x8b1c8021,
+        0xf9402370,
+        0x6b10003f,
+        0x54000440,
+        0x372000a1,
+        0x6e201c00,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+    ];
+    const DRAWER_TOP_WORDS_8244: [u32; 20] = [
+        0xaa0103e0,
+        0xaa0203e1,
+        0xf81f83a2,
+        0x940e5396,
+        0x362000a0,
+        0x6e201c00,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+        0xf85f83a0,
+        0xb84ef001,
+        0x8b1c8021,
+        0xf9402370,
+        0x6b10003f,
+        0x540004a0,
+        0x372000a1,
+        0x6e201c00,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+    ];
+    const DRAWER_EARLY_WORDS: [u32; 21] = [
+        0xaa0203e0,
+        0xf81f03a2,
+        0xaa0103e2,
+        0xf81f83a1,
+        0xaa0303e1,
+        0x4ea01c01,
+        0xf81e83a3,
+        0xfc1a03a0,
+        0xd2800021,
+        0x941ff165,
+        0xaa0003e2,
+        0xf85e83a0,
+        0xf81e03a2,
+        0xb800f040,
+        0xb84ff001,
+        0x8b1c8021,
+        0xf9402370,
+        0x6b10003f,
+        0x540036e0,
+        0x362000e1,
+        0xaa0003e1,
+    ];
+    const DRAWER_EARLY_WORDS_1029: [u32; 21] = [
+        0xaa0203e0,
+        0xf81f03a2,
+        0xaa0103e2,
+        0xf81f83a1,
+        0xaa0303e1,
+        0x4ea01c01,
+        0xf81e83a3,
+        0xfc1a03a0,
+        0xd2800021,
+        0x941ff0be,
+        0xaa0003e2,
+        0xf85e83a0,
+        0xf81e03a2,
+        0xb800f040,
+        0xb84ff001,
+        0x8b1c8021,
+        0xf9402370,
+        0x6b10003f,
+        0x540036e0,
+        0x36200141,
+        0xaa0003e1,
+    ];
+    const DRAWER_EARLY_WORDS_8244: [u32; 21] = [
+        0xaa0203e0,
+        0xf81f03a2,
+        0xaa0103e2,
+        0xf81f83a1,
+        0xaa0303e1,
+        0x4ea01c01,
+        0xf81e83a3,
+        0xfc1b03a0,
+        0xd2800021,
+        0x941ca170,
+        0xaa0003e2,
+        0xf85e83a0,
+        0xf81e03a2,
+        0xb800f040,
+        0xb84ef001,
+        0x8b1c8021,
+        0xf9402370,
+        0x6b10003f,
+        0x54003340,
+        0x362000e1,
+        0xaa0003e1,
+    ];
+    const DRAWER_CONFIG_WORDS: [u32; 9] = [
+        0xf85f83a0,
+        0xfc1983a0,
+        0xb8417001,
+        0x8b1c8021,
+        0xb840b022,
+        0x8b1c8042,
+        0x372000a2,
+        0xb8407022,
+        0x8b1c8042,
+    ];
+    const DRAWER_CONFIG_WORDS_8244: [u32; 9] = [
+        0xf85f83a0,
+        0xfc1a83a0,
+        0xb8417001,
+        0x8b1c8021,
+        0xb840b022,
+        0x8b1c8042,
+        0x372000a2,
+        0xb8407022,
+        0x8b1c8042,
+    ];
+    const DRAWER_THIRD_WORDS: [u32; 6] = [
+        0xd27c0020,
+        0xf85f03a1,
+        0xf81f83a0,
+        0x97ce9037,
+        0xf81f03a0,
+        0x94150dff,
+    ];
+    const DRAWER_THIRD_WORDS_1029: [u32; 6] = [
+        0xd27c0020,
+        0xf85f03a1,
+        0xf81f83a0,
+        0x97ce8497,
+        0xf81f03a0,
+        0x94150ec6,
+    ];
+    const DRAWER_THIRD_WORDS_8244: [u32; 6] = [
+        0xd27c0020,
+        0xf85f03a1,
+        0xf81f83a0,
+        0x97d1a862,
+        0xf81f03a0,
+        0x94121f84,
+    ];
+
+    fn stamp_words(hit: usize, words: &[u32]) {
+        for (i, word) in words.iter().enumerate() {
+            write_word(hit + i * 4, *word);
+        }
+    }
+
+    fn words_of(bytes: &[u8]) -> Vec<u32> {
+        bytes
+            .chunks_exact(4)
+            .map(|chunk| u32::from_le_bytes(chunk.try_into().unwrap()))
+            .collect()
+    }
+
+    fn template_matches_words(sig: &AotSignature, words: &[u32]) -> bool {
+        let sig_words = words_of(sig.bytes);
+        let mask_words = words_of(sig.mask);
+        words.len() == sig_words.len()
+            && words.iter().enumerate().all(|(i, word)| {
+                *word & mask_words[i] == sig_words[i] & mask_words[i]
+            })
+    }
+
+    fn concrete_world_primary(base: usize) -> Vec<ConcretePatch> {
+        vec![
+            ConcretePatch {
+                addr: base,
+                original: 0xa9bf79fd,
+                replacement: 0x9100c2c0,
+            },
+            ConcretePatch {
+                addr: base + 4,
+                original: 0xaa0f03fd,
+                replacement: 0xd65f03c0,
+            },
+        ]
+    }
+
     #[test]
     fn preflight_mismatch_aborts_without_any_write() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
+        write_word(base, 0xa9bf79fd);
         write_word(base + 4, 0xdead_beef);
         let backend = FakeBackend::new(PAGE, base, 24, vec![]);
-
-        assert!(!apply_signature_patches(
+        let plan = select_signature_plan(sig, base, PAGE).unwrap();
+        let site = TemplateSite {
             sig,
-            base as *mut u8,
-            base,
-            24,
-            &backend
-        ));
+            hit: base,
+            plan,
+        };
 
-        assert_eq!(read_word(base), sig.patches[0].expected);
+        assert!(apply_template_sites("world_circulate", &[site], base, 24, &backend).is_none());
+
+        assert_eq!(read_word(base), 0xa9bf79fd);
         assert_eq!(read_word(base + 4), 0xdead_beef);
         backend.with_state(|st| {
             assert!(st.mprotect_calls.is_empty());
@@ -3624,23 +5653,23 @@ mod tests {
 
     #[test]
     fn preflight_out_of_exec_aborts_without_any_write() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
-        write_word(base + 4, sig.patches[1].expected);
+        write_word(base, 0xa9bf79fd);
+        write_word(base + 4, 0xaa0f03fd);
         let backend = FakeBackend::new(PAGE, base, 24, vec![]);
-
-        assert!(!apply_signature_patches(
+        let plan = select_signature_plan(sig, base, PAGE).unwrap();
+        let site = TemplateSite {
             sig,
-            base as *mut u8,
-            base,
-            4,
-            &backend
-        ));
+            hit: base,
+            plan,
+        };
 
-        assert_eq!(read_word(base), sig.patches[0].expected);
-        assert_eq!(read_word(base + 4), sig.patches[1].expected);
+        assert!(apply_template_sites("world_circulate", &[site], base, 4, &backend).is_none());
+
+        assert_eq!(read_word(base), 0xa9bf79fd);
+        assert_eq!(read_word(base + 4), 0xaa0f03fd);
         backend.with_state(|st| {
             assert!(st.mprotect_calls.is_empty());
             assert!(st.write_calls.is_empty());
@@ -3650,10 +5679,10 @@ mod tests {
 
     #[test]
     fn failure_is_not_marked_applied_and_retry_succeeds() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
+        write_word(base, 0xa9bf79fd);
         write_word(base + 4, 0);
         let (lock, flags) = new_local_state();
         let backend = FakeBackend::new(PAGE, base, 24, vec![]);
@@ -3662,7 +5691,7 @@ mod tests {
         let first = execute_aot_signature_with(
             &lock,
             &flags,
-            HOME_AOT_INDEX,
+            HOME_AOT_WORLD_TEMPLATE_INDEX,
             sig,
             || {
                 resolved += 1;
@@ -3672,15 +5701,15 @@ mod tests {
         );
         assert!(!first);
         assert_eq!(resolved, 1);
-        assert!(!flags[HOME_AOT_INDEX].load(Ordering::Acquire));
-        assert_eq!(read_word(base), sig.patches[0].expected);
+        assert!(!flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
+        assert_eq!(read_word(base), 0xa9bf79fd);
         assert_eq!(read_word(base + 4), 0);
 
-        write_word(base + 4, sig.patches[1].expected);
+        write_word(base + 4, 0xaa0f03fd);
         let second = execute_aot_signature_with(
             &lock,
             &flags,
-            HOME_AOT_INDEX,
+            HOME_AOT_WORLD_TEMPLATE_INDEX,
             sig,
             || {
                 resolved += 1;
@@ -3690,60 +5719,84 @@ mod tests {
         );
         assert!(second);
         assert_eq!(resolved, 2);
-        assert!(flags[HOME_AOT_INDEX].load(Ordering::Acquire));
-        assert_eq!(read_word(base), sig.patches[0].replacement);
-        assert_eq!(read_word(base + 4), sig.patches[1].replacement);
+        assert!(flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
+        assert_eq!(read_word(base), 0x9100c2c0);
+        assert_eq!(read_word(base + 4), 0xd65f03c0);
     }
 
     #[test]
-    fn cross_page_patch_aborts_without_any_write() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
-        let mem = AlignedMemory::new();
-        let base = mem.0.as_ptr() as usize;
-        // 命中地址位于页尾 (base+60)：offset 0 在 0x3c..0x40，offset 4 跨入下一页 0x40。
-        write_word(base + 60, sig.patches[0].expected);
-        write_word(base + 64, sig.patches[1].expected);
-        let backend = FakeBackend::new(PAGE, base, 128, vec![]);
-
-        assert!(!apply_signature_patches(
-            sig,
-            (base + 60) as *mut u8,
-            base,
-            128,
-            &backend
-        ));
-
-        assert_eq!(read_word(base + 60), sig.patches[0].expected);
-        assert_eq!(read_word(base + 64), sig.patches[1].expected);
-        backend.with_state(|st| {
-            assert!(st.mprotect_calls.is_empty());
-            assert!(st.write_calls.is_empty());
-            assert!(st.flush_calls.is_empty());
-            assert!(st.logs.iter().any(|l| l.contains("cross-page")));
-        });
-    }
-
-    #[test]
-    fn cross_page_patch_aborts_on_4k_page_without_any_write() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+    fn signature_plan_prefers_primary_and_selects_fallback_on_page_tail() {
+        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = PageAlignedMemory::new();
         let page = mem.0.as_ptr() as usize;
-        assert_eq!(page & 0xfff, 0);
-        let hit = page + 0xffc;
-        write_word(hit, sig.patches[0].expected);
-        write_word(hit + 4, sig.patches[1].expected);
-        let backend = FakeBackend::new(4096, page, 8192, vec![]);
+        let primary = select_signature_plan(sig, page, 4096).unwrap();
+        assert!(!primary.fallback);
+        assert_eq!(primary.patches.len(), 2);
 
-        assert!(!apply_signature_patches(
+        let tail = page + 0xffc;
+        assert!(!patches_fit_single_page(tail, 4096, sig.patches));
+        assert!(patches_fit_single_page(tail, 4096, sig.fallback_patches));
+        let fallback = select_signature_plan(sig, tail, 4096).unwrap();
+        assert!(fallback.fallback);
+        assert_eq!(fallback.patches.len(), 1);
+        assert_eq!(fallback.patches[0].offset, 12);
+
+        let no_fallback_patches: &'static [AotPatch] = &[
+            AotPatch {
+                offset: 0,
+                expected: 0xa9bf79fd,
+                expected_mask: PATCH_MASK_EXACT,
+                replacement: 0x9100c2c0,
+                derive: PatchDerive::Fixed,
+            },
+            AotPatch {
+                offset: 4,
+                expected: 0xaa0f03fd,
+                expected_mask: PATCH_MASK_EXACT,
+                replacement: 0xd65f03c0,
+                derive: PatchDerive::Fixed,
+            },
+        ];
+        let custom = AotSignature {
+            name: "test-no-fallback",
+            module: HOME_APP_LIB,
+            bytes: &[0u8; 8],
+            mask: &[0xffu8; 8],
+            patches: no_fallback_patches,
+            fallback_patches: &[],
+            validation_only: false,
+        };
+        assert!(select_signature_plan(&custom, tail, 4096).is_none());
+        assert!(select_signature_plan(&custom, page, 4096).is_some());
+    }
+
+    #[test]
+    fn forced_cross_page_plan_is_rejected_without_any_write() {
+        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
+        let mem = PageAlignedMemory::new();
+        let page = mem.0.as_ptr() as usize;
+        let hit = page + 0xffc;
+        write_word(hit, 0xa9bf79fd);
+        write_word(hit + 4, 0xaa0f03fd);
+        let backend = FakeBackend::new(4096, page, 8192, vec![]);
+        let forced = SelectedPlan {
+            patches: sig.patches,
+            fallback: false,
+        };
+
+        assert!(resolve_template_site(
+            "world_circulate",
             sig,
-            hit as *mut u8,
+            hit,
+            forced,
             page,
             8192,
             &backend
-        ));
+        )
+        .is_none());
 
-        assert_eq!(read_word(hit), sig.patches[0].expected);
-        assert_eq!(read_word(hit + 4), sig.patches[1].expected);
+        assert_eq!(read_word(hit), 0xa9bf79fd);
+        assert_eq!(read_word(hit + 4), 0xaa0f03fd);
         backend.with_state(|st| {
             assert!(st.mprotect_calls.is_empty());
             assert!(st.write_calls.is_empty());
@@ -3753,43 +5806,33 @@ mod tests {
     }
 
     #[test]
-    fn home_1036_single_page_patch_applies_and_restores_on_4k_page() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_1036_INDEX];
-        assert_eq!(sig.patches.len(), 1);
-        let patch = &sig.patches[0];
-        assert_eq!(patch.offset, 12);
+    fn home_world_fallback_plan_applies_and_restores_on_4k_page() {
+        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = PageAlignedMemory::new();
         let page = mem.0.as_ptr() as usize;
         assert_eq!(page & 0xfff, 0);
         let hit = page + 0xffc;
-        assert_eq!(hit & 0xfff, 0xffc);
-        let mut originals = [0u32; 6];
-        for (i, original) in originals.iter_mut().enumerate() {
-            let offset = i * 4;
-            *original = u32::from_le_bytes(sig.bytes[offset..offset + 4].try_into().unwrap());
-            write_word(hit + offset, *original);
-        }
-        assert_eq!(originals[3], patch.expected);
-        let patch_addr = hit + patch.offset as usize;
+        stamp_words(hit, &WORLD_WORDS);
+        let patch_addr = hit + 12;
         assert_eq!(patch_addr & 0xfff, 8);
+        assert_eq!(WORLD_WORDS[3], 0x372001e0);
 
         let (lock, flags) = new_local_state();
         let backend = FakeBackend::new(4096, page, 8192, vec![]);
         let applied = execute_aot_signature_with(
             &lock,
             &flags,
-            HOME_AOT_1036_INDEX,
+            HOME_AOT_WORLD_TEMPLATE_INDEX,
             sig,
             || Some((hit as *mut u8, page, 8192)),
             &backend,
         );
         assert!(applied);
-        assert!(flags[HOME_AOT_1036_INDEX].load(Ordering::Acquire));
-        for (i, original) in originals.iter().enumerate() {
-            let expected = if i == 3 { patch.replacement } else { *original };
+        assert!(flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
+        for (i, original) in WORLD_WORDS.iter().enumerate() {
+            let expected = if i == 3 { 0x1400000b } else { *original };
             assert_eq!(read_word(hit + i * 4), expected);
         }
-        assert_eq!(read_word(patch_addr), 0x1400000b);
         backend.with_state(|st| {
             assert_eq!(st.mprotect_calls.len(), 2);
             assert_eq!(
@@ -3797,19 +5840,26 @@ mod tests {
                 (page + 0x1000, 4096, RX | PROT_WRITE)
             );
             assert_eq!(st.mprotect_calls[1], (page + 0x1000, 4096, RX));
-            assert_eq!(st.write_calls, vec![(patch_addr, patch.replacement)]);
+            assert_eq!(st.write_calls, vec![(patch_addr, 0x1400000b)]);
             assert_eq!(st.flush_calls, vec![(patch_addr, patch_addr + 4)]);
             assert!(!st.logs.iter().any(|l| l.contains("cross-page")));
         });
 
-        assert!(restore_signature_patches(
-            sig,
-            hit as *mut u8,
+        let concrete = vec![ConcretePatch {
+            addr: patch_addr,
+            original: WORLD_WORDS[3],
+            replacement: 0x1400000b,
+        }];
+        assert!(rewrite_concrete_patches(
+            "world_circulate",
+            &concrete,
+            1,
             page,
             8192,
-            &backend
+            &backend,
+            false
         ));
-        for (i, original) in originals.iter().enumerate() {
+        for (i, original) in WORLD_WORDS.iter().enumerate() {
             assert_eq!(read_word(hit + i * 4), *original);
         }
         backend.with_state(|st| {
@@ -3820,109 +5870,356 @@ mod tests {
             );
             assert_eq!(st.mprotect_calls[3], (page + 0x1000, 4096, RX));
             let values: Vec<u32> = st.write_calls.iter().map(|(_, value)| *value).collect();
-            assert_eq!(values, vec![patch.replacement, patch.expected]);
+            assert_eq!(values, vec![0x1400000b, WORLD_WORDS[3]]);
         });
     }
 
     #[test]
+    fn home_template_masks_match_known_build_windows_and_volatile_fields() {
+        let world = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
+        for words in [&WORLD_WORDS, &WORLD_WORDS_1029, &WORLD_WORDS_8244] {
+            assert!(template_matches_words(world, words));
+        }
+        let mut world_volatile = WORLD_WORDS;
+        world_volatile[2] ^= 0x03ff_ffff;
+        world_volatile[5] ^= 0x003f_fc00;
+        assert!(template_matches_words(world, &world_volatile));
+        let mut world_bad = WORLD_WORDS;
+        world_bad[2] ^= 0x0400_0000;
+        assert!(!template_matches_words(world, &world_bad));
+        let mut world_bad_rt = WORLD_WORDS;
+        world_bad_rt[5] ^= 0x1;
+        assert!(!template_matches_words(world, &world_bad_rt));
+        let mut world_bad_fixed = WORLD_WORDS;
+        world_bad_fixed[0] ^= 0x1;
+        assert!(!template_matches_words(world, &world_bad_fixed));
+
+        let top = &AOT_SIGNATURES[HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX];
+        for words in [
+            &DRAWER_TOP_WORDS,
+            &DRAWER_TOP_WORDS_1029,
+            &DRAWER_TOP_WORDS_8244,
+        ] {
+            assert!(template_matches_words(top, words));
+        }
+        let mut top_volatile = DRAWER_TOP_WORDS;
+        top_volatile[3] ^= 0x03ff_ffff;
+        top_volatile[4] ^= 0x0007_ffe0;
+        top_volatile[10] ^= 0x001f_f000;
+        top_volatile[14] ^= 0x00ff_ffe0;
+        top_volatile[15] ^= 0x0007_ffe0;
+        assert!(template_matches_words(top, &top_volatile));
+        let mut top_bad_cond = DRAWER_TOP_WORDS;
+        top_bad_cond[14] ^= 0x1;
+        assert!(!template_matches_words(top, &top_bad_cond));
+        let mut top_bad_bit = DRAWER_TOP_WORDS;
+        top_bad_bit[4] ^= 0x0008_0000;
+        assert!(!template_matches_words(top, &top_bad_bit));
+        let mut top_bad_bl = DRAWER_TOP_WORDS;
+        top_bad_bl[3] ^= 0x0400_0000;
+        assert!(!template_matches_words(top, &top_bad_bl));
+        let mut top_bad_offset = DRAWER_TOP_WORDS;
+        top_bad_offset[10] ^= 0x0020_0000;
+        assert!(!template_matches_words(top, &top_bad_offset));
+        let mut top_bad_fixed = DRAWER_TOP_WORDS;
+        top_bad_fixed[0] ^= 0x1;
+        assert!(!template_matches_words(top, &top_bad_fixed));
+
+        let early = &AOT_SIGNATURES[HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX];
+        for words in [
+            &DRAWER_EARLY_WORDS,
+            &DRAWER_EARLY_WORDS_1029,
+            &DRAWER_EARLY_WORDS_8244,
+        ] {
+            assert!(template_matches_words(early, words));
+        }
+        let mut early_volatile = DRAWER_EARLY_WORDS;
+        early_volatile[7] ^= 0x001f_f000;
+        early_volatile[9] ^= 0x03ff_ffff;
+        early_volatile[14] ^= 0x001f_f000;
+        early_volatile[18] ^= 0x00ff_ffe0;
+        early_volatile[19] ^= 0x0007_ffe0;
+        assert!(template_matches_words(early, &early_volatile));
+        let mut early_bad_cond = DRAWER_EARLY_WORDS;
+        early_bad_cond[18] ^= 0x1;
+        assert!(!template_matches_words(early, &early_bad_cond));
+        let mut early_bad_rt = DRAWER_EARLY_WORDS;
+        early_bad_rt[19] ^= 0x1;
+        assert!(!template_matches_words(early, &early_bad_rt));
+        let mut early_bad_bl = DRAWER_EARLY_WORDS;
+        early_bad_bl[9] ^= 0x0400_0000;
+        assert!(!template_matches_words(early, &early_bad_bl));
+        let mut early_bad_offset = DRAWER_EARLY_WORDS;
+        early_bad_offset[7] ^= 0x0020_0000;
+        assert!(!template_matches_words(early, &early_bad_offset));
+        let mut early_bad_fixed = DRAWER_EARLY_WORDS;
+        early_bad_fixed[0] ^= 0x1;
+        assert!(!template_matches_words(early, &early_bad_fixed));
+
+        let config = &AOT_SIGNATURES[HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX];
+        for words in [&DRAWER_CONFIG_WORDS, &DRAWER_CONFIG_WORDS_8244] {
+            assert!(template_matches_words(config, words));
+        }
+        let mut config_volatile = DRAWER_CONFIG_WORDS;
+        config_volatile[1] ^= 0x001f_f000;
+        config_volatile[6] ^= 0x0007_ffe0;
+        assert!(template_matches_words(config, &config_volatile));
+        let mut config_bad_offset = DRAWER_CONFIG_WORDS;
+        config_bad_offset[1] ^= 0x0020_0000;
+        assert!(!template_matches_words(config, &config_bad_offset));
+        let mut config_bad_bit = DRAWER_CONFIG_WORDS;
+        config_bad_bit[6] ^= 0x0008_0000;
+        assert!(!template_matches_words(config, &config_bad_bit));
+        let mut config_bad_fixed = DRAWER_CONFIG_WORDS;
+        config_bad_fixed[0] ^= 0x1;
+        assert!(!template_matches_words(config, &config_bad_fixed));
+
+        let third = &AOT_SIGNATURES[HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX];
+        for words in [
+            &DRAWER_THIRD_WORDS,
+            &DRAWER_THIRD_WORDS_1029,
+            &DRAWER_THIRD_WORDS_8244,
+        ] {
+            assert!(template_matches_words(third, words));
+        }
+        let mut third_volatile = DRAWER_THIRD_WORDS;
+        third_volatile[3] ^= 0x03ff_ffff;
+        third_volatile[5] ^= 0x03ff_ffff;
+        assert!(template_matches_words(third, &third_volatile));
+        let mut third_bad_bl = DRAWER_THIRD_WORDS;
+        third_bad_bl[3] ^= 0x0400_0000;
+        assert!(!template_matches_words(third, &third_bad_bl));
+        let mut third_bad_fixed = DRAWER_THIRD_WORDS;
+        third_bad_fixed[0] ^= 0x1;
+        assert!(!template_matches_words(third, &third_bad_fixed));
+    }
+
+    #[test]
+    fn derived_replacement_helpers_derive_offsets_and_retarget_branches() {
+        let top = &AOT_SIGNATURES[HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX];
+        let copy_patch = top.patches.iter().find(|p| p.offset == 40).unwrap();
+        let word = DRAWER_TOP_WORDS[10];
+        assert!(patch_word_matches(copy_patch, word));
+        assert!(patch_word_matches(copy_patch, 0xb84ef001));
+        assert!(!patch_word_matches(copy_patch, word ^ 0x1));
+        assert_eq!(
+            patch_replacement_with_source(copy_patch, word, Some(word)),
+            Some(0xb84ff022)
+        );
+        assert_eq!(
+            patch_replacement_with_source(copy_patch, 0xb84ef001, Some(0xb84ef001)),
+            Some(0xb84ef022)
+        );
+        assert_eq!(patch_replacement_with_source(copy_patch, word, None), None);
+
+        let tbz_patch = top.patches.iter().find(|p| p.offset == 60).unwrap();
+        assert_eq!(
+            patch_replacement_with_source(tbz_patch, 0x372000a1, Some(0x372000a1)),
+            Some(0x372000a2)
+        );
+        assert_eq!(
+            patch_replacement_with_source(tbz_patch, 0x3727ffe1, Some(0x3727ffe1)),
+            Some(0x3727ffe2)
+        );
+        assert_eq!(patch_replacement_with_source(tbz_patch, 0x372000a1, None), None);
+        assert_eq!(
+            patch_replacement_with_source(tbz_patch, 0x382000a1, Some(0x382000a1)),
+            None
+        );
+
+        let early = &AOT_SIGNATURES[HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX];
+        let eq_patch = early.patches.iter().find(|p| p.offset == 28).unwrap();
+        let eq_orig = DRAWER_EARLY_WORDS[18];
+        assert_eq!(
+            patch_replacement_with_source(eq_patch, DRAWER_EARLY_WORDS[7], Some(eq_orig)),
+            Some(0x54003840)
+        );
+        assert_eq!(
+            patch_replacement_with_source(
+                eq_patch,
+                DRAWER_EARLY_WORDS_8244[7],
+                Some(DRAWER_EARLY_WORDS_8244[18])
+            ),
+            Some(0x540034a0)
+        );
+        assert_eq!(patch_replacement_with_source(eq_patch, DRAWER_EARLY_WORDS[7], None), None);
+
+        let empty_patch = early.patches.iter().find(|p| p.offset == 48).unwrap();
+        assert_eq!(
+            patch_replacement_with_source(
+                empty_patch,
+                DRAWER_EARLY_WORDS[12],
+                Some(DRAWER_EARLY_WORDS[19])
+            ),
+            Some(0x372001c4)
+        );
+        assert_eq!(
+            patch_replacement_with_source(
+                empty_patch,
+                DRAWER_EARLY_WORDS_1029[12],
+                Some(DRAWER_EARLY_WORDS_1029[19])
+            ),
+            Some(0x37200224)
+        );
+
+        let bl_patch = early.patches.iter().find(|p| p.offset == 56).unwrap();
+        assert_eq!(
+            patch_replacement_with_source(
+                bl_patch,
+                DRAWER_EARLY_WORDS[14],
+                Some(DRAWER_EARLY_WORDS[9])
+            ),
+            Some(0x941ff160)
+        );
+        assert_eq!(
+            patch_replacement_with_source(
+                bl_patch,
+                DRAWER_EARLY_WORDS_1029[14],
+                Some(DRAWER_EARLY_WORDS_1029[9])
+            ),
+            Some(0x941ff0b9)
+        );
+        assert_eq!(
+            patch_replacement_with_source(
+                bl_patch,
+                DRAWER_EARLY_WORDS_8244[14],
+                Some(DRAWER_EARLY_WORDS_8244[9])
+            ),
+            Some(0x941ca16b)
+        );
+        assert_eq!(patch_replacement_with_source(bl_patch, DRAWER_EARLY_WORDS[14], None), None);
+
+        assert_eq!(extract_branch_offset_words(0x14000005), Some(5));
+        assert_eq!(extract_branch_offset_words(0x3707ffe1), Some(-1));
+        assert_eq!(extract_branch_offset_words(0x54000000), Some(0));
+        assert_eq!(extract_branch_offset_words(0xd503201f), None);
+        assert_eq!(encode_branch_offset_words(0x54000000, 1 << 18), None);
+        assert_eq!(encode_branch_offset_words(0x37200004, 1 << 13), None);
+        assert_eq!(encode_branch_offset_words(0x94000000, 1 << 25), None);
+        assert_eq!(encode_branch_offset_words(0x14000001, 0), None);
+        assert_eq!(copy_bits_from(0xb8400022, 0xb84ff001, 0x001f_f000), Some(0xb84ff022));
+        assert_eq!(copy_bits_from(0xb8400022, 0xb84ff001, 0), None);
+        assert_eq!(copy_bits_from(0xb8400022, 0xb84ff001, 0x0000_0022), None);
+        assert!(is_a64_b_cond(0x54000000));
+        assert!(!is_a64_b_cond(0x14000000));
+        assert!(is_a64_bl(0x94000000));
+        assert!(!is_a64_bl(0x14000000));
+        assert!(is_a64_tbz_tbnz(0x362000e1));
+        assert!(!is_a64_tbz_tbnz(0xd503201f));
+    }
+
+    #[test]
     fn restore_failure_rolls_back_written_instructions() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
-        write_word(base + 4, sig.patches[1].expected);
-        // 加写成功；恢复首次与重试均失败；回滚阶段重新写回原指令后恢复权限成功。
+        let patches = concrete_world_primary(base);
+        write_word(base, patches[0].original);
+        write_word(base + 4, patches[1].original);
+        // 加写成功；恢复首次与重试均失败；回滚阶段重新加写并写回原指令，最后恢复权限成功。
         let backend = FakeBackend::new(PAGE, base, 24, vec![0, -1, -1]);
 
-        assert!(!apply_signature_patches(
-            sig,
-            base as *mut u8,
+        assert!(!rewrite_concrete_patches(
+            "world_circulate",
+            &patches,
+            1,
             base,
             24,
-            &backend
+            &backend,
+            true
         ));
 
-        assert_eq!(read_word(base), sig.patches[0].expected);
-        assert_eq!(read_word(base + 4), sig.patches[1].expected);
+        assert_eq!(read_word(base), patches[0].original);
+        assert_eq!(read_word(base + 4), patches[1].original);
         backend.with_state(|st| {
-            assert_eq!(st.mprotect_calls.len(), 4);
+            assert_eq!(st.mprotect_calls.len(), 5);
             assert_eq!(*st.mprotect_calls.last().unwrap(), (base, PAGE, RX));
             let values: Vec<u32> = st.write_calls.iter().map(|(_, value)| *value).collect();
             assert_eq!(
                 values,
                 vec![
-                    sig.patches[0].replacement,
-                    sig.patches[1].replacement,
-                    sig.patches[1].expected,
-                    sig.patches[0].expected,
+                    patches[0].replacement,
+                    patches[1].replacement,
+                    patches[1].original,
+                    patches[0].original,
                 ]
             );
             assert_eq!(st.flush_calls.len(), 4);
             assert!(st.logs.iter().any(|l| l.contains("retrying")));
-            assert!(st.logs.iter().any(|l| l.contains("restore") && l.contains("failed")));
+            assert!(st
+                .logs
+                .iter()
+                .any(|l| l.contains("rollback restored original instructions")));
         });
     }
 
     #[test]
     fn rollback_restore_failure_still_restores_instructions() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
-        write_word(base + 4, sig.patches[1].expected);
-        // 加写成功；恢复与回滚后的再次恢复均失败：原指令必须全部回写，只允许残留可写权限。
-        let backend = FakeBackend::new(PAGE, base, 24, vec![0, -1, -1, -1, -1]);
+        let patches = concrete_world_primary(base);
+        write_word(base, patches[0].original);
+        write_word(base + 4, patches[1].original);
+        // 加写成功；恢复与重试失败；回滚时加写与重试也失败，但页仍可写，原指令必须全部回写。
+        let backend = FakeBackend::new(PAGE, base, 24, vec![0, -1, -1, -1, -1, -1, -1]);
 
-        assert!(!apply_signature_patches(
-            sig,
-            base as *mut u8,
+        assert!(!rewrite_concrete_patches(
+            "world_circulate",
+            &patches,
+            1,
             base,
             24,
-            &backend
+            &backend,
+            true
         ));
 
-        assert_eq!(read_word(base), sig.patches[0].expected);
-        assert_eq!(read_word(base + 4), sig.patches[1].expected);
+        assert_eq!(read_word(base), patches[0].original);
+        assert_eq!(read_word(base + 4), patches[1].original);
         backend.with_state(|st| {
-            assert_eq!(st.mprotect_calls.len(), 5);
+            assert_eq!(st.mprotect_calls.len(), 7);
             let values: Vec<u32> = st.write_calls.iter().map(|(_, value)| *value).collect();
             assert_eq!(
                 values,
                 vec![
-                    sig.patches[0].replacement,
-                    sig.patches[1].replacement,
-                    sig.patches[1].expected,
-                    sig.patches[0].expected,
+                    patches[0].replacement,
+                    patches[1].replacement,
+                    patches[1].original,
+                    patches[0].original,
                 ]
             );
             assert_eq!(st.flush_calls.len(), 4);
             assert!(st
                 .logs
                 .iter()
-                .any(|l| l.contains("rollback restored instructions") && l.contains("writable")));
+                .any(|l| l.contains("page remains writable, continuing")));
+            assert!(st
+                .logs
+                .iter()
+                .any(|l| l.contains("permissions remain writable")));
         });
     }
 
     #[test]
     fn transient_restore_failure_retries_and_succeeds() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
-        write_word(base + 4, sig.patches[1].expected);
+        let patches = concrete_world_primary(base);
+        write_word(base, patches[0].original);
+        write_word(base + 4, patches[1].original);
         // 加写成功；恢复首次失败、重试成功，不应回滚。
         let backend = FakeBackend::new(PAGE, base, 24, vec![0, -1, 0]);
 
-        assert!(apply_signature_patches(
-            sig,
-            base as *mut u8,
+        assert!(rewrite_concrete_patches(
+            "world_circulate",
+            &patches,
+            1,
             base,
             24,
-            &backend
+            &backend,
+            true
         ));
 
-        assert_eq!(read_word(base), sig.patches[0].replacement);
-        assert_eq!(read_word(base + 4), sig.patches[1].replacement);
+        assert_eq!(read_word(base), patches[0].replacement);
+        assert_eq!(read_word(base + 4), patches[1].replacement);
         backend.with_state(|st| {
             assert_eq!(st.write_calls.len(), 2);
             assert_eq!(st.mprotect_calls.len(), 3);
@@ -3933,11 +6230,11 @@ mod tests {
 
     #[test]
     fn duplicate_call_applies_once() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
-        write_word(base + 4, sig.patches[1].expected);
+        write_word(base, 0xa9bf79fd);
+        write_word(base + 4, 0xaa0f03fd);
         let (lock, flags) = new_local_state();
         let backend = FakeBackend::new(PAGE, base, 24, vec![]);
         let mut resolved = 0usize;
@@ -3945,7 +6242,7 @@ mod tests {
         let first = execute_aot_signature_with(
             &lock,
             &flags,
-            HOME_AOT_INDEX,
+            HOME_AOT_WORLD_TEMPLATE_INDEX,
             sig,
             || {
                 resolved += 1;
@@ -3955,12 +6252,12 @@ mod tests {
         );
         assert!(first);
         assert_eq!(resolved, 1);
-        assert!(flags[HOME_AOT_INDEX].load(Ordering::Acquire));
+        assert!(flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
 
         let second = execute_aot_signature_with(
             &lock,
             &flags,
-            HOME_AOT_INDEX,
+            HOME_AOT_WORLD_TEMPLATE_INDEX,
             sig,
             || {
                 resolved += 1;
@@ -3970,27 +6267,24 @@ mod tests {
         );
         assert!(!second);
         assert_eq!(resolved, 1);
-        assert_eq!(read_word(base), sig.patches[0].replacement);
-        assert_eq!(read_word(base + 4), sig.patches[1].replacement);
+        assert_eq!(read_word(base), 0x9100c2c0);
+        assert_eq!(read_word(base + 4), 0xd65f03c0);
         backend.with_state(|st| {
             assert_eq!(st.write_calls.len(), 2);
             assert_eq!(
                 st.mprotect_calls,
-                vec![
-                    (base, PAGE, RX | PROT_WRITE),
-                    (base, PAGE, RX)
-                ]
+                vec![(base, PAGE, RX | PROT_WRITE), (base, PAGE, RX)]
             );
         });
     }
 
     #[test]
     fn concurrent_calls_apply_once() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
-        write_word(base + 4, sig.patches[1].expected);
+        write_word(base, 0xa9bf79fd);
+        write_word(base + 4, 0xaa0f03fd);
         let backend = Arc::new(FakeBackend::new(PAGE, base, 24, vec![]));
         let lock = Arc::new(Mutex::new(()));
         let flags = Arc::new([
@@ -4012,7 +6306,7 @@ mod tests {
                 execute_aot_signature_with(
                     &lock,
                     flags.as_slice(),
-                    HOME_AOT_INDEX,
+                    HOME_AOT_WORLD_TEMPLATE_INDEX,
                     sig,
                     || {
                         resolved.fetch_add(1, Ordering::SeqCst);
@@ -4030,9 +6324,9 @@ mod tests {
         }
         assert_eq!(successes, 1);
         assert_eq!(resolved.load(Ordering::SeqCst), 1);
-        assert!(flags[HOME_AOT_INDEX].load(Ordering::Acquire));
-        assert_eq!(read_word(base), sig.patches[0].replacement);
-        assert_eq!(read_word(base + 4), sig.patches[1].replacement);
+        assert!(flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
+        assert_eq!(read_word(base), 0x9100c2c0);
+        assert_eq!(read_word(base + 4), 0xd65f03c0);
         backend.with_state(|st| {
             assert_eq!(st.write_calls.len(), 2);
             assert_eq!(st.mprotect_calls.len(), 2);
@@ -4041,11 +6335,11 @@ mod tests {
 
     #[test]
     fn unresolved_signature_is_not_marked_applied() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
-        write_word(base + 4, sig.patches[1].expected);
+        write_word(base, 0xa9bf79fd);
+        write_word(base + 4, 0xaa0f03fd);
         let (lock, flags) = new_local_state();
         let backend = FakeBackend::new(PAGE, base, 24, vec![]);
         let mut resolved = 0usize;
@@ -4053,7 +6347,7 @@ mod tests {
         let first = execute_aot_signature_with(
             &lock,
             &flags,
-            HOME_AOT_INDEX,
+            HOME_AOT_WORLD_TEMPLATE_INDEX,
             sig,
             || {
                 resolved += 1;
@@ -4063,7 +6357,7 @@ mod tests {
         );
         assert!(!first);
         assert_eq!(resolved, 1);
-        assert!(!flags[HOME_AOT_INDEX].load(Ordering::Acquire));
+        assert!(!flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
         backend.with_state(|st| {
             assert!(st.write_calls.is_empty());
             assert!(st.mprotect_calls.is_empty());
@@ -4072,7 +6366,7 @@ mod tests {
         let second = execute_aot_signature_with(
             &lock,
             &flags,
-            HOME_AOT_INDEX,
+            HOME_AOT_WORLD_TEMPLATE_INDEX,
             sig,
             || {
                 resolved += 1;
@@ -4082,85 +6376,247 @@ mod tests {
         );
         assert!(second);
         assert_eq!(resolved, 2);
-        assert!(flags[HOME_AOT_INDEX].load(Ordering::Acquire));
+        assert!(flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
     }
 
     #[test]
-    fn home_signatures_are_registered() {
-        assert_eq!(AOT_SIGNATURES.len(), 3);
-        assert_eq!(AOT_APPLIED.len(), AOT_SIGNATURES.len());
-        assert_eq!(
-            HOME_AOT_INDICES,
-            [HOME_AOT_INDEX, HOME_AOT_LEGACY_INDEX, HOME_AOT_1036_INDEX]
-        );
-        let current = &AOT_SIGNATURES[HOME_AOT_INDEX];
-        let legacy = &AOT_SIGNATURES[HOME_AOT_LEGACY_INDEX];
-        let pad_1036 = &AOT_SIGNATURES[HOME_AOT_1036_INDEX];
-        assert_ne!(current.bytes, legacy.bytes);
-        assert_ne!(current.bytes, pad_1036.bytes);
-        assert_ne!(legacy.bytes, pad_1036.bytes);
-        assert!(current.name.contains("8.01.03.1029"));
-        assert!(legacy.name.contains("8.01.02.8244"));
-        assert!(pad_1036.name.contains("8.01.03.1036"));
-        for idx in [HOME_AOT_INDEX, HOME_AOT_LEGACY_INDEX] {
-            assert_eq!(AOT_SIGNATURES[idx].module, HOME_APP_LIB);
-            assert!(core::ptr::eq(
-                AOT_SIGNATURES[idx].patches,
-                HOME_WORLD_CIRCULATE_PATCHES
-            ));
+    fn home_signatures_are_registered_as_templates() {
+        assert_eq!(AOT_SIGNATURES.len(), 5);
+        assert_eq!(HOME_AOT_WORLD_TEMPLATE_INDEX, 0);
+        assert_eq!(HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX, 1);
+        assert_eq!(HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX, 2);
+        assert_eq!(HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX, 3);
+        assert_eq!(HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX, 4);
+        for sig in AOT_SIGNATURES {
+            assert_eq!(sig.module, HOME_APP_LIB);
+            assert!(validate_signature(sig).is_ok());
+            assert!(sig.name.contains("template"));
+            assert!(!sig.name.contains("8.01."));
+            assert_eq!(sig.bytes.len() % 4, 0);
+            assert_eq!(sig.mask.len(), sig.bytes.len());
+            if sig.validation_only {
+                assert!(sig.patches.is_empty(), "{}", sig.name);
+                assert!(sig.fallback_patches.is_empty(), "{}", sig.name);
+            } else {
+                assert!(!sig.patches.is_empty(), "{}", sig.name);
+            }
         }
-        assert_eq!(pad_1036.module, HOME_APP_LIB);
-        assert!(core::ptr::eq(
-            pad_1036.patches,
-            HOME_WORLD_CIRCULATE_1036_PATCHES
-        ));
-        assert_eq!(pad_1036.patches.len(), 1);
-        assert_eq!(pad_1036.patches[0].offset, 12);
-        assert_eq!(pad_1036.patches[0].expected, 0x372001e0);
-        assert_eq!(pad_1036.patches[0].replacement, 0x1400000b);
+
+        let world = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
+        assert_eq!(world.name, "home-world-circulate-template");
+        assert!(!world.validation_only);
+        assert_eq!(world.bytes.len(), 24);
+        assert_eq!(world.patches, HOME_WORLD_PRIMARY_PATCHES);
+        assert_eq!(world.patches.len(), 2);
+        assert_eq!(world.patches[0].offset, 0);
+        assert_eq!(world.patches[0].expected_mask, PATCH_MASK_EXACT);
+        assert_eq!(world.patches[0].derive, PatchDerive::Fixed);
+        assert_eq!(world.patches[0].replacement, 0x9100c2c0);
+        assert_eq!(world.patches[1].offset, 4);
+        assert_eq!(world.patches[1].replacement, 0xd65f03c0);
+        assert_eq!(world.fallback_patches, HOME_WORLD_FALLBACK_PATCHES);
+        assert_eq!(world.fallback_patches.len(), 1);
+        assert_eq!(world.fallback_patches[0].offset, 12);
+        assert_eq!(world.fallback_patches[0].expected, 0x372001e0);
+        assert_eq!(world.fallback_patches[0].expected_mask, PATCH_MASK_EXACT);
+        assert_eq!(world.fallback_patches[0].derive, PatchDerive::Fixed);
+        assert_eq!(world.fallback_patches[0].replacement, 0x1400000b);
+        assert_eq!(world.mask[8..12], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(world.mask[20..24], [0xff, 0x03, 0xc0, 0xff]);
+
+        let top = &AOT_SIGNATURES[HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX];
+        assert_eq!(top.name, "home-drawer-top-padding-template");
+        assert!(!top.validation_only);
+        assert_eq!(top.bytes.len(), 80);
+        assert_eq!(top.mask[12..16], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(top.mask[16..20], [0x1f, 0x00, 0xf8, 0xff]);
+        assert_eq!(top.mask[40..44], [0xff, 0x0f, 0xe0, 0xff]);
+        assert_eq!(top.mask[56..60], [0x1f, 0x00, 0x00, 0xff]);
+        assert_eq!(top.mask[60..64], [0x1f, 0x00, 0xf8, 0xff]);
+        assert_eq!(top.patches.len(), 10);
+        assert_eq!(top.patches[0].offset, 0);
+        assert_eq!(top.patches[0].replacement, 0xf81f03a1);
+        let top_copy_offset = top.patches.iter().find(|p| p.offset == 40).unwrap();
+        assert_eq!(top_copy_offset.expected, 0xb84ff001);
+        assert_eq!(top_copy_offset.expected_mask, A64_UNSCALED_OFFSET_STRUCT_MASK);
+        assert_eq!(
+            top_copy_offset.derive,
+            PatchDerive::CopyBitsFrom {
+                source_offset: 40,
+                copy_mask: A64_UNSCALED_OFFSET_IMM9_MASK,
+            }
+        );
+        let top_copy_branch = top.patches.iter().find(|p| p.offset == 60).unwrap();
+        assert_eq!(top_copy_branch.expected, 0x372000a1);
+        assert_eq!(top_copy_branch.expected_mask, A64_TBZ_TBNZ_STRUCT_MASK);
+        assert_eq!(
+            top_copy_branch.derive,
+            PatchDerive::CopyBitsFrom {
+                source_offset: 60,
+                copy_mask: A64_TBZ_TBNZ_IMM14_MASK,
+            }
+        );
+        assert_eq!(
+            patch_replacement_with_source(top_copy_branch, 0x372000a1, Some(0x372000a1)),
+            Some(0x372000a2)
+        );
+        assert!(top.fallback_patches.is_empty());
+
+        let early = &AOT_SIGNATURES[HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX];
+        assert_eq!(early.name, "home-drawer-text-early-template");
+        assert!(!early.validation_only);
+        assert_eq!(early.bytes.len(), 84);
+        assert_eq!(early.mask[28..32], [0xff, 0x0f, 0xe0, 0xff]);
+        assert_eq!(early.mask[36..40], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(early.mask[56..60], [0xff, 0x0f, 0xe0, 0xff]);
+        assert_eq!(early.mask[72..76], [0x1f, 0x00, 0x00, 0xff]);
+        assert_eq!(early.mask[76..80], [0x1f, 0x00, 0xf8, 0xff]);
+        assert_eq!(early.patches.len(), 21);
+        let early_stack = early.patches.iter().find(|p| p.offset == 8).unwrap();
+        assert_eq!(
+            early_stack.derive,
+            PatchDerive::CopyBitsFrom {
+                source_offset: 28,
+                copy_mask: A64_UNSCALED_OFFSET_IMM9_MASK,
+            }
+        );
+        let early_offset = early.patches.iter().find(|p| p.offset == 12).unwrap();
+        assert_eq!(
+            early_offset.derive,
+            PatchDerive::CopyBitsFrom {
+                source_offset: 56,
+                copy_mask: A64_UNSCALED_OFFSET_IMM9_MASK,
+            }
+        );
+        let early_eq = early.patches.iter().find(|p| p.offset == 28).unwrap();
+        assert_eq!(
+            early_eq.derive,
+            PatchDerive::RetargetBranch { source_offset: 72 }
+        );
+        assert_eq!(early_eq.replacement, 0x54000000);
+        let early_empty = early.patches.iter().find(|p| p.offset == 48).unwrap();
+        assert_eq!(
+            early_empty.derive,
+            PatchDerive::RetargetBranch { source_offset: 76 }
+        );
+        assert_eq!(early_empty.replacement, 0x37200004);
+        let early_bl = early.patches.iter().find(|p| p.offset == 56).unwrap();
+        assert_eq!(
+            early_bl.derive,
+            PatchDerive::RetargetBranch { source_offset: 36 }
+        );
+        assert_eq!(early_bl.replacement, 0x94000000);
+        let early_move = early.patches.iter().find(|p| p.offset == 72).unwrap();
+        assert_eq!(early_move.expected_mask, A64_B_COND_STRUCT_MASK);
+        assert_eq!(early_move.replacement, 0xaa0303e1);
+        let early_nop = early.patches.iter().find(|p| p.offset == 76).unwrap();
+        assert_eq!(early_nop.expected_mask, A64_TBZ_TBNZ_STRUCT_MASK);
+        assert_eq!(early_nop.replacement, A64_NOP);
+        assert!(early.fallback_patches.is_empty());
+
+        let third = &AOT_SIGNATURES[HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX];
+        assert_eq!(third.name, "home-drawer-text-third-template");
+        assert!(!third.validation_only);
+        assert_eq!(third.bytes.len(), 24);
+        assert_eq!(third.mask[12..16], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(third.mask[20..24], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(third.patches[0].offset, 0);
+        assert_eq!(third.patches[0].expected, 0xd27c0020);
+        assert_eq!(third.patches[0].expected_mask, PATCH_MASK_EXACT);
+        assert_eq!(third.patches[0].replacement, 0x910082c0);
+        assert_eq!(third.patches[0].derive, PatchDerive::Fixed);
+
+        let config = &AOT_SIGNATURES[HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX];
+        assert_eq!(config.name, "home-drawer-config-template");
+        assert!(config.validation_only);
+        assert_eq!(config.bytes.len(), 36);
+        assert_eq!(config.mask[4..8], [0xff, 0x0f, 0xe0, 0xff]);
+        assert_eq!(config.mask[24..28], [0x1f, 0x00, 0xf8, 0xff]);
+        assert!(config.patches.is_empty());
+        assert!(config.fallback_patches.is_empty());
+
+        assert_eq!(HOME_FEATURE_SPECS.len(), HOME_FEATURE_COUNT);
+        assert_eq!(HOME_FEATURE_SPECS[HOME_FEATURE_WORLD].name, "world_circulate");
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_WORLD].config_key,
+            HOME_CONFIG_KEY
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_WORLD].sites,
+            &HOME_WORLD_SITES
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_WORLD].sites,
+            &[HOME_AOT_WORLD_TEMPLATE_INDEX]
+        );
+        assert_eq!(HOME_FEATURE_SPECS[HOME_FEATURE_DRAWER].name, "drawer_titles");
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DRAWER].config_key,
+            HOME_CONFIG_DRAWER_KEY
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DRAWER].sites,
+            &HOME_DRAWER_SITES
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DRAWER].sites,
+            &[
+                HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX,
+                HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX,
+                HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX,
+                HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX,
+            ]
+        );
+        for feature in &HOME_FEATURE_SPECS {
+            assert!(!feature.sites.is_empty());
+            assert!(feature.sites.len() <= HOME_FEATURE_MAX_SITES);
+            for &idx in feature.sites {
+                let sig = &AOT_SIGNATURES[idx];
+                assert_eq!(sig.module, HOME_APP_LIB);
+                assert!(validate_signature(sig).is_ok());
+            }
+        }
     }
 
     #[test]
     fn restore_roundtrip_restores_original_instructions() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_LEGACY_INDEX];
+        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
-        write_word(base + 4, sig.patches[1].expected);
-        let (lock, flags) = new_local_state();
+        write_word(base, 0xa9bf79fd);
+        write_word(base + 4, 0xaa0f03fd);
         let backend = FakeBackend::new(PAGE, base, 24, vec![]);
-
-        let applied = execute_aot_signature_with(
-            &lock,
-            &flags,
-            HOME_AOT_LEGACY_INDEX,
+        let plan = select_signature_plan(sig, base, PAGE).unwrap();
+        let site = TemplateSite {
             sig,
-            || Some((base as *mut u8, base, 24)),
-            &backend,
+            hit: base,
+            plan,
+        };
+        let patches = apply_template_sites("world_circulate", &[site], base, 24, &backend)
+            .expect("template apply should succeed");
+        assert_eq!(
+            patches,
+            concrete_world_primary(base)
         );
-        assert!(applied);
-        assert_eq!(read_word(base), sig.patches[0].replacement);
-        assert_eq!(read_word(base + 4), sig.patches[1].replacement);
+        assert_eq!(read_word(base), 0x9100c2c0);
+        assert_eq!(read_word(base + 4), 0xd65f03c0);
 
-        assert!(restore_signature_patches(
-            sig,
-            base as *mut u8,
+        assert!(rewrite_concrete_patches(
+            "world_circulate",
+            &patches,
+            1,
             base,
             24,
-            &backend
+            &backend,
+            false
         ));
-        assert_eq!(read_word(base), sig.patches[0].expected);
-        assert_eq!(read_word(base + 4), sig.patches[1].expected);
+        assert_eq!(read_word(base), 0xa9bf79fd);
+        assert_eq!(read_word(base + 4), 0xaa0f03fd);
         backend.with_state(|st| {
             let values: Vec<u32> = st.write_calls.iter().map(|(_, value)| *value).collect();
             assert_eq!(
                 values,
-                vec![
-                    sig.patches[0].replacement,
-                    sig.patches[1].replacement,
-                    sig.patches[0].expected,
-                    sig.patches[1].expected,
-                ]
+                vec![0x9100c2c0, 0xd65f03c0, 0xa9bf79fd, 0xaa0f03fd]
             );
             assert_eq!(st.mprotect_calls.len(), 4);
         });
@@ -4219,7 +6675,11 @@ mod tests {
         let outcome = read_home_native_config(&[missing.as_str(), path_str.as_str()]);
         let _ = std::fs::remove_file(&path);
         match outcome {
-            HomeConfigRead::Enabled(found) => assert_eq!(found, path_str),
+            HomeConfigRead::Loaded { path: found, config } => {
+                assert_eq!(found, path_str);
+                assert!(config.enabled);
+                assert!(!config.show_drawer_titles);
+            }
             _ => panic!("expected enabled config from readable candidate"),
         }
     }
@@ -4278,6 +6738,7 @@ mod tests {
             ),
             Ok(Some(HomeNativeConfig {
                 enabled: true,
+                show_drawer_titles: false,
                 updated_at: 42,
             }))
         );
@@ -4285,8 +6746,37 @@ mod tests {
             parse_home_native_config_entry("home_hide_recents_world_circulate=0\n"),
             Ok(Some(HomeNativeConfig {
                 enabled: false,
+                show_drawer_titles: false,
                 updated_at: 0,
             }))
+        );
+        assert_eq!(
+            parse_home_native_config_entry("home_show_drawer_titles_in_no_word=1\n"),
+            Ok(Some(HomeNativeConfig {
+                enabled: false,
+                show_drawer_titles: true,
+                updated_at: 0,
+            }))
+        );
+        assert_eq!(
+            parse_home_native_config_entry(
+                "home_hide_recents_world_circulate=1\nhome_show_drawer_titles_in_no_word=true\nupdated_at=7\n"
+            ),
+            Ok(Some(HomeNativeConfig {
+                enabled: true,
+                show_drawer_titles: true,
+                updated_at: 7,
+            }))
+        );
+        assert_eq!(
+            parse_home_native_config_entry(
+                "home_show_drawer_titles_in_no_word=1\nhome_show_drawer_titles_in_no_word=0\n"
+            ),
+            Err("duplicate key")
+        );
+        assert_eq!(
+            parse_home_native_config_entry("home_show_drawer_titles_in_no_word=maybe\n"),
+            Err("invalid boolean value")
         );
         assert_eq!(
             parse_home_native_config_entry(
@@ -4330,7 +6820,10 @@ mod tests {
         )
         .unwrap();
         match read_home_native_config(&[device_str.as_str(), external_str.as_str()]) {
-            HomeConfigRead::Disabled(found) => assert_eq!(found, external_str),
+            HomeConfigRead::Loaded { path: found, config } => {
+                assert_eq!(found, external_str);
+                assert!(!config.enabled);
+            }
             _ => panic!("newer external copy must override stale device-protected copy"),
         }
 
@@ -4340,7 +6833,10 @@ mod tests {
         )
         .unwrap();
         match read_home_native_config(&[device_str.as_str(), external_str.as_str()]) {
-            HomeConfigRead::Enabled(found) => assert_eq!(found, device_str),
+            HomeConfigRead::Loaded { path: found, config } => {
+                assert_eq!(found, device_str);
+                assert!(config.enabled);
+            }
             _ => panic!("equal timestamp must keep device-protected priority"),
         }
 
@@ -4355,7 +6851,10 @@ mod tests {
         )
         .unwrap();
         match read_home_native_config(&[device_str.as_str(), external_str.as_str()]) {
-            HomeConfigRead::Enabled(found) => assert_eq!(found, device_str),
+            HomeConfigRead::Loaded { path: found, config } => {
+                assert_eq!(found, device_str);
+                assert!(config.enabled);
+            }
             _ => panic!("newer device-protected copy must win"),
         }
 
@@ -4365,7 +6864,10 @@ mod tests {
         )
         .unwrap();
         match read_home_native_config(&[device_str.as_str(), external_str.as_str()]) {
-            HomeConfigRead::Enabled(found) => assert_eq!(found, device_str),
+            HomeConfigRead::Loaded { path: found, config } => {
+                assert_eq!(found, device_str);
+                assert!(config.enabled);
+            }
             _ => panic!("invalid later candidate must not invalidate earlier valid config"),
         }
         let _ = std::fs::remove_file(&device);
@@ -4610,47 +7112,44 @@ mod tests {
 
     #[test]
     fn patch_word_classification_covers_applied_reverted_mixed_unknown() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
-        assert_eq!(sig.patches.len(), 2);
+        let world = concrete_world_primary(0x1000);
+        assert_eq!(world.len(), 2);
         assert_eq!(
-            classify_patch_words(
-                sig.patches,
-                &[sig.patches[0].replacement, sig.patches[1].replacement]
+            classify_concrete_words(
+                &world,
+                &[world[0].replacement, world[1].replacement]
             ),
             PatchWordState::Applied
         );
         assert_eq!(
-            classify_patch_words(
-                sig.patches,
-                &[sig.patches[0].expected, sig.patches[1].expected]
-            ),
+            classify_concrete_words(&world, &[world[0].original, world[1].original]),
             PatchWordState::Reverted
         );
         assert_eq!(
-            classify_patch_words(
-                sig.patches,
-                &[sig.patches[0].replacement, sig.patches[1].expected]
-            ),
+            classify_concrete_words(&world, &[world[0].replacement, world[1].original]),
             PatchWordState::Mixed
         );
         assert_eq!(
-            classify_patch_words(sig.patches, &[sig.patches[0].replacement, 0xdead_beef]),
+            classify_concrete_words(&world, &[world[0].replacement, 0xdead_beef]),
             PatchWordState::Unknown
         );
-        assert_eq!(classify_patch_words(sig.patches, &[]), PatchWordState::Unknown);
+        assert_eq!(classify_concrete_words(&world, &[]), PatchWordState::Unknown);
 
-        let pad = &AOT_SIGNATURES[HOME_AOT_1036_INDEX];
-        assert_eq!(pad.patches.len(), 1);
+        let derived = vec![ConcretePatch {
+            addr: 0x2000,
+            original: 0x372000a1,
+            replacement: 0x14000005,
+        }];
         assert_eq!(
-            classify_patch_words(pad.patches, &[pad.patches[0].expected]),
-            PatchWordState::Reverted
-        );
-        assert_eq!(
-            classify_patch_words(pad.patches, &[pad.patches[0].replacement]),
+            classify_concrete_words(&derived, &[0x14000005]),
             PatchWordState::Applied
         );
         assert_eq!(
-            classify_patch_words(pad.patches, &[0xdead_beef]),
+            classify_concrete_words(&derived, &[0x372000a1]),
+            PatchWordState::Reverted
+        );
+        assert_eq!(
+            classify_concrete_words(&derived, &[0xdead_beef]),
             PatchWordState::Unknown
         );
     }
@@ -4671,23 +7170,23 @@ mod tests {
 
     #[test]
     fn probe_outcome_reports_detailed_failure_reasons() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
-        write_word(base + 4, sig.patches[1].expected);
+        let patches = concrete_world_primary(base);
+        write_word(base, patches[0].original);
+        write_word(base + 4, patches[1].original);
         let backend = FakeBackend::new(PAGE, base, 24, vec![]);
         assert_eq!(
-            probe_signature_outcome(sig, base, base, 24, &backend),
+            probe_concrete_outcome(&patches, base, 24, &backend),
             Ok(ProbeOutcome::Reverted)
         );
         assert!(matches!(
-            probe_signature_outcome(sig, base, base, 4, &backend),
+            probe_concrete_outcome(&patches, base, 4, &backend),
             Err(ProbeFailure::OutsideExec { .. })
         ));
         write_word(base, 0xdead_beef);
         assert!(matches!(
-            probe_signature_outcome(sig, base, base, 24, &backend),
+            probe_concrete_outcome(&patches, base, 24, &backend),
             Ok(ProbeOutcome::Unknown {
                 addr,
                 expected: 0xa9bf79fd,
@@ -4702,22 +7201,22 @@ mod tests {
             .page_prot
             .insert(base, PROT_EXEC);
         assert!(matches!(
-            probe_signature_outcome(sig, base, base, 24, &backend),
+            probe_concrete_outcome(&patches, base, 24, &backend),
             Err(ProbeFailure::MappingNotReadable { .. })
         ));
     }
 
     #[test]
-    fn probe_signature_state_is_read_only_and_rejects_unsafe_reads() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_INDEX];
+    fn probe_concrete_state_is_read_only_and_rejects_unsafe_reads() {
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, sig.patches[0].expected);
-        write_word(base + 4, sig.patches[1].expected);
+        let patches = concrete_world_primary(base);
+        write_word(base, patches[0].original);
+        write_word(base + 4, patches[1].original);
         let backend = FakeBackend::new(PAGE, base, 24, vec![]);
 
         assert_eq!(
-            probe_signature_state(sig, base, base, 24, &backend),
+            probe_concrete_state(&patches, base, 24, &backend),
             Some(PatchWordState::Reverted)
         );
         backend.with_state(|st| {
@@ -4726,28 +7225,29 @@ mod tests {
             assert!(st.flush_calls.is_empty());
         });
 
-        write_word(base, sig.patches[0].replacement);
-        write_word(base + 4, sig.patches[1].replacement);
+        write_word(base, patches[0].replacement);
+        write_word(base + 4, patches[1].replacement);
         assert_eq!(
-            probe_signature_state(sig, base, base, 24, &backend),
+            probe_concrete_state(&patches, base, 24, &backend),
             Some(PatchWordState::Applied)
         );
 
-        write_word(base + 4, sig.patches[1].expected);
+        write_word(base + 4, patches[1].original);
         assert_eq!(
-            probe_signature_state(sig, base, base, 24, &backend),
+            probe_concrete_state(&patches, base, 24, &backend),
             Some(PatchWordState::Mixed)
         );
 
         write_word(base, 0xdead_beef);
         assert_eq!(
-            probe_signature_state(sig, base, base, 24, &backend),
+            probe_concrete_state(&patches, base, 24, &backend),
             Some(PatchWordState::Unknown)
         );
 
-        assert_eq!(probe_signature_state(sig, base, base, 4, &backend), None);
+        assert_eq!(probe_concrete_state(&patches, base, 4, &backend), None);
+        let unmapped = concrete_world_primary(base + PAGE);
         assert_eq!(
-            probe_signature_state(sig, base + PAGE, base, PAGE * 2, &backend),
+            probe_concrete_state(&unmapped, base, PAGE * 2, &backend),
             None
         );
 
@@ -4757,7 +7257,7 @@ mod tests {
             .unwrap()
             .page_prot
             .insert(base, PROT_EXEC);
-        assert_eq!(probe_signature_state(sig, base, base, 24, &backend), None);
+        assert_eq!(probe_concrete_state(&patches, base, 24, &backend), None);
         backend.with_state(|st| {
             assert!(st.write_calls.is_empty());
             assert!(st.flush_calls.is_empty());
@@ -4820,13 +7320,17 @@ mod tests {
     static SCAN_A_PATCHES: &[AotPatch] = &[AotPatch {
         offset: 0,
         expected: 0x1234_5678,
+        expected_mask: PATCH_MASK_EXACT,
         replacement: 0x0000_0001,
+        derive: PatchDerive::Fixed,
     }];
     static SCAN_B_BYTES: &[u8] = &[0x21, 0x43, 0x65, 0x87];
     static SCAN_B_PATCHES: &[AotPatch] = &[AotPatch {
         offset: 0,
         expected: 0x8765_4321,
+        expected_mask: PATCH_MASK_EXACT,
         replacement: 0x0000_0002,
+        derive: PatchDerive::Fixed,
     }];
     static SCAN_BYTES3: &[u8] = &[1, 2, 3];
     static SCAN_MASK3: &[u8] = &[0xff, 0xff, 0xff];
@@ -4834,17 +7338,23 @@ mod tests {
     static SCAN_SAME_PATCHES: &[AotPatch] = &[AotPatch {
         offset: 0,
         expected: 0x1234_5678,
+        expected_mask: PATCH_MASK_EXACT,
         replacement: 0x1234_5678,
+        derive: PatchDerive::Fixed,
     }];
     static SCAN_UNALIGNED_PATCHES: &[AotPatch] = &[AotPatch {
         offset: 1,
         expected: 0x1234_5678,
+        expected_mask: PATCH_MASK_EXACT,
         replacement: 0x0000_0001,
+        derive: PatchDerive::Fixed,
     }];
     static SCAN_OOB_PATCHES: &[AotPatch] = &[AotPatch {
         offset: 4,
         expected: 0x1234_5678,
+        expected_mask: PATCH_MASK_EXACT,
         replacement: 0x0000_0001,
+        derive: PatchDerive::Fixed,
     }];
     static SCAN_OVERLAP_BYTES: &[u8] = &[1, 2, 3, 4, 5, 6, 7, 8];
     static SCAN_OVERLAP_MASK: &[u8] = &[0xff; 8];
@@ -4852,19 +7362,173 @@ mod tests {
         AotPatch {
             offset: 0,
             expected: 0x0403_0201,
+            expected_mask: PATCH_MASK_EXACT,
             replacement: 0x0000_0001,
+            derive: PatchDerive::Fixed,
         },
         AotPatch {
             offset: 0,
             expected: 0x0403_0201,
+            expected_mask: PATCH_MASK_EXACT,
             replacement: 0x0000_0002,
+            derive: PatchDerive::Fixed,
         },
     ];
+    static SCAN_UNSUPPORTED_MASK_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x1234_5678,
+        expected_mask: 0x00ff_ffff,
+        replacement: 0x0000_0001,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_STRUCT_NOT_TBZ_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x1234_5678,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: A64_NOP,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_STRUCT_BAD_REPLACEMENT_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3620_00e1,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_STRUCT_TBZ_REPLACEMENT_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_00a1,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: 0x3720_00a2,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_STRUCT_BCOND_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x5400_0000,
+        expected_mask: A64_B_COND_STRUCT_MASK,
+        replacement: 0xaa03_03e1,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_STRUCT_BCOND_NOT_COND_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x1234_5678,
+        expected_mask: A64_B_COND_STRUCT_MASK,
+        replacement: 0xaa03_03e1,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_STRUCT_BL_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x9400_0000,
+        expected_mask: A64_BL_STRUCT_MASK,
+        replacement: 0xf81f_03a1,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_STRUCT_BL_NOT_BL_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x1400_0000,
+        expected_mask: A64_BL_STRUCT_MASK,
+        replacement: 0xf81f_03a1,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_RETARGET_NONZERO_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x5400_0000,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0005,
+        derive: PatchDerive::RetargetBranch { source_offset: 0 },
+    }];
+    static SCAN_RETARGET_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x5400_0000,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::RetargetBranch { source_offset: 0 },
+    }];
+    static SCAN_RETARGET_BAD_MASK_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x5400_0000,
+        expected_mask: 0x00ff_ffff,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::RetargetBranch { source_offset: 0 },
+    }];
+    static SCAN_RETARGET_UNALIGNED_SOURCE_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x5400_0000,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::RetargetBranch { source_offset: 1 },
+    }];
+    static SCAN_RETARGET_OOB_SOURCE_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x5400_0000,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::RetargetBranch { source_offset: 4 },
+    }];
+    static SCAN_COPY_BITS_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_00a1,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: 0x3720_0002,
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 0,
+            copy_mask: A64_TBZ_TBNZ_IMM14_MASK,
+        },
+    }];
+    static SCAN_COPY_BITS_ZERO_MASK_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_00a1,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: 0x3720_0002,
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 0,
+            copy_mask: 0,
+        },
+    }];
+    static SCAN_COPY_BITS_REPLACEMENT_OVERLAP_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_00a1,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: 0x3720_0022,
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 0,
+            copy_mask: A64_TBZ_TBNZ_IMM14_MASK,
+        },
+    }];
+    static SCAN_COPY_BITS_MASK_OVERLAP_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_00a1,
+        expected_mask: 0x00ff_ffe0,
+        replacement: 0x3720_0002,
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 0,
+            copy_mask: A64_TBZ_TBNZ_IMM14_MASK,
+        },
+    }];
+    static SCAN_COPY_BITS_OOB_SOURCE_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_00a1,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: 0x3720_0002,
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 4,
+            copy_mask: A64_TBZ_TBNZ_IMM14_MASK,
+        },
+    }];
 
     fn test_sig(
         bytes: &'static [u8],
         mask: &'static [u8],
         patches: &'static [AotPatch],
+    ) -> AotSignature {
+        test_sig_with_fallback(bytes, mask, patches, &[])
+    }
+
+    fn test_sig_with_fallback(
+        bytes: &'static [u8],
+        mask: &'static [u8],
+        patches: &'static [AotPatch],
+        fallback_patches: &'static [AotPatch],
     ) -> AotSignature {
         AotSignature {
             name: "test-signature",
@@ -4872,6 +7536,8 @@ mod tests {
             bytes,
             mask,
             patches,
+            fallback_patches,
+            validation_only: false,
         }
     }
 
@@ -4918,6 +7584,8 @@ mod tests {
             bytes: SCAN_A_BYTES,
             mask: SCAN_A_MASK,
             patches: SCAN_A_PATCHES,
+            fallback_patches: &[],
+            validation_only: false,
         };
         assert_eq!(
             validate_signature(&wrong_module),
@@ -4958,6 +7626,177 @@ mod tests {
                 SCAN_OVERLAP_PATCHES
             )),
             Err("overlapping patches")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_UNSUPPORTED_MASK_PATCHES
+            )),
+            Err("unsupported patch mask/derive")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_STRUCT_NOT_TBZ_PATCHES
+            )),
+            Err("structural patch expected must be TBZ/TBNZ")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_STRUCT_BAD_REPLACEMENT_PATCHES
+            )),
+            Err("structural fixed patch replacement must be NOP or TBZ/TBNZ")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_STRUCT_TBZ_REPLACEMENT_PATCHES
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_STRUCT_BCOND_PATCHES
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_STRUCT_BCOND_NOT_COND_PATCHES
+            )),
+            Err("structural patch expected must be B.cond")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(SCAN_A_BYTES, SCAN_A_MASK, SCAN_STRUCT_BL_PATCHES)),
+            Ok(())
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_STRUCT_BL_NOT_BL_PATCHES
+            )),
+            Err("structural patch expected must be BL")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_RETARGET_PATCHES
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_RETARGET_NONZERO_PATCHES
+            )),
+            Err("retarget branch replacement must be zero-imm branch")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_RETARGET_BAD_MASK_PATCHES
+            )),
+            Err("unsupported patch mask/derive")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_RETARGET_UNALIGNED_SOURCE_PATCHES
+            )),
+            Err("unaligned derive source offset")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_RETARGET_OOB_SOURCE_PATCHES
+            )),
+            Err("derive source offset outside signature")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(SCAN_A_BYTES, SCAN_A_MASK, SCAN_COPY_BITS_PATCHES)),
+            Ok(())
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_COPY_BITS_ZERO_MASK_PATCHES
+            )),
+            Err("copy bits mask must be nonzero")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_COPY_BITS_REPLACEMENT_OVERLAP_PATCHES
+            )),
+            Err("copy bits replacement overlaps copy mask")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_COPY_BITS_MASK_OVERLAP_PATCHES
+            )),
+            Err("copy bits expected mask overlaps copy mask")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_COPY_BITS_OOB_SOURCE_PATCHES
+            )),
+            Err("derive source offset outside signature")
+        );
+        let validation_only = AotSignature {
+            name: "validation-only",
+            module: HOME_APP_LIB,
+            bytes: SCAN_A_BYTES,
+            mask: SCAN_A_MASK,
+            patches: &[],
+            fallback_patches: &[],
+            validation_only: true,
+        };
+        assert_eq!(validate_signature(&validation_only), Ok(()));
+        let validation_only_with_patches = AotSignature {
+            patches: SCAN_A_PATCHES,
+            ..validation_only
+        };
+        assert_eq!(
+            validate_signature(&validation_only_with_patches),
+            Err("validation-only signature must not have patches")
+        );
+        let validation_only_with_fallback = AotSignature {
+            fallback_patches: SCAN_A_PATCHES,
+            ..validation_only
+        };
+        assert_eq!(
+            validate_signature(&validation_only_with_fallback),
+            Err("validation-only signature must not have fallback patches")
+        );
+        assert_eq!(
+            validate_signature(&test_sig_with_fallback(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_A_PATCHES,
+                SCAN_OOB_PATCHES
+            )),
+            Err("patch offset outside signature")
         );
         for sig in AOT_SIGNATURES {
             assert_eq!(validate_signature(sig), Ok(()), "sig={}", sig.name);
@@ -5152,27 +7991,29 @@ mod tests {
     fn fail_closed_latch_blocks_restore_and_clears_protected_ranges() {
         let _guard = GLOBAL_STATE_TEST_LOCK.lock().unwrap();
         HOME_FAILED_CLOSED.store(false, Ordering::Release);
-        HOME_STATUS.store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+        let world = &HOME_FEATURE_STATES[HOME_FEATURE_WORLD];
+        world
+            .status
+            .store(HOME_STATUS_APPLIED as usize, Ordering::Release);
         replace_protected_ranges(vec![ProtectedRange {
             start: 0x1000,
             end: 0x2000,
         }]);
         mark_home_failed_closed("test mixed target instruction", None);
         assert!(HOME_FAILED_CLOSED.load(Ordering::Acquire));
-        assert_eq!(
-            HOME_STATUS.load(Ordering::Acquire) as i32,
-            HOME_STATUS_PATCH_FAILED
-        );
+        assert_eq!(feature_status(HOME_FEATURE_WORLD), HOME_STATUS_PATCH_FAILED);
         let ranges = HOME_PROTECTED_RANGES.lock().unwrap();
         assert!(ranges.is_empty());
         drop(ranges);
-        assert_eq!(restore_home_aot_locked(), HOME_STATUS_PATCH_FAILED);
         assert_eq!(
-            HOME_STATUS.load(Ordering::Acquire) as i32,
+            restore_home_feature_locked(HOME_FEATURE_WORLD),
             HOME_STATUS_PATCH_FAILED
         );
+        assert_eq!(feature_status(HOME_FEATURE_WORLD), HOME_STATUS_PATCH_FAILED);
         HOME_FAILED_CLOSED.store(false, Ordering::Release);
-        HOME_STATUS.store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+        world
+            .status
+            .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
     }
 
     #[test]
@@ -5202,7 +8043,7 @@ mod tests {
         );
 
         MADVISE_ORIGINAL.store(fake_madvise as *mut c_void, Ordering::Release);
-        let ranges = build_protected_ranges(&AOT_SIGNATURES[HOME_AOT_INDEX], 0x4000, 4096);
+        let ranges = build_concrete_protected_ranges(&concrete_world_primary(0x4000), 4096);
         assert_eq!(
             ranges,
             vec![ProtectedRange {
@@ -5210,10 +8051,14 @@ mod tests {
                 end: 0x5000
             }]
         );
-        let pad_ranges =
-            build_protected_ranges(&AOT_SIGNATURES[HOME_AOT_1036_INDEX], 0x1ffc, 4096);
+        let derived = [ConcretePatch {
+            addr: 0x2000,
+            original: 0x3720_00a1,
+            replacement: 0x1400_0005,
+        }];
+        let derived_ranges = build_concrete_protected_ranges(&derived, 4096);
         assert_eq!(
-            pad_ranges,
+            derived_ranges,
             vec![ProtectedRange {
                 start: 0x2000,
                 end: 0x3000
@@ -5272,6 +8117,895 @@ mod tests {
     #[test]
     fn native_init_rejects_null_entries_without_panicking() {
         assert!(native_init(core::ptr::null()).is_none());
+    }
+
+    fn template_site(sig: &'static AotSignature, hit: usize) -> TemplateSite<'static> {
+        let plan = select_signature_plan(sig, hit, 4096).expect("expected single-page plan");
+        TemplateSite { sig, hit, plan }
+    }
+
+    fn drawer_template_sites(hits: [usize; 4]) -> [TemplateSite<'static>; 4] {
+        [
+            template_site(
+                &AOT_SIGNATURES[HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX],
+                hits[0],
+            ),
+            template_site(
+                &AOT_SIGNATURES[HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX],
+                hits[1],
+            ),
+            template_site(
+                &AOT_SIGNATURES[HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX],
+                hits[2],
+            ),
+            template_site(
+                &AOT_SIGNATURES[HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX],
+                hits[3],
+            ),
+        ]
+    }
+
+    fn stamp_drawer_original_words(hits: [usize; 4]) {
+        stamp_words(hits[0], &DRAWER_TOP_WORDS);
+        stamp_words(hits[1], &DRAWER_EARLY_WORDS);
+        stamp_words(hits[2], &DRAWER_THIRD_WORDS);
+        stamp_words(hits[3], &DRAWER_CONFIG_WORDS);
+    }
+
+    #[test]
+    fn feature_selection_matches_template_windows_across_build_variants() {
+        let world = &HOME_FEATURE_SPECS[HOME_FEATURE_WORLD];
+        let mut world_volatile = WORLD_WORDS;
+        world_volatile[2] ^= 0x03ff_ffff;
+        world_volatile[5] ^= 0x003f_fc00;
+        let world_cases = [
+            &WORLD_WORDS,
+            &WORLD_WORDS_1029,
+            &WORLD_WORDS_8244,
+            &world_volatile,
+        ];
+        for words in world_cases {
+            let mem = PageAlignedMemory::new();
+            let base = mem.0.as_ptr() as usize;
+            let hit = base + 0x100;
+            stamp_words(hit, words);
+            let backend = FakeBackend::new(4096, base, 8192, vec![]);
+            assert_eq!(
+                select_unique_feature_sites(world, AOT_SIGNATURES, base, 8192, &backend),
+                FeatureChoice::One { hits: vec![hit] }
+            );
+        }
+
+        let mut top_volatile = DRAWER_TOP_WORDS;
+        top_volatile[3] ^= 0x0000_0004;
+        top_volatile[4] ^= 0x0000_0020;
+        top_volatile[10] ^= 0x0000_1000;
+        top_volatile[14] ^= 0x0000_0020;
+        top_volatile[15] ^= 0x0000_0020;
+        let mut early_volatile = DRAWER_EARLY_WORDS;
+        early_volatile[7] ^= 0x0000_1000;
+        early_volatile[9] ^= 0x0000_0004;
+        early_volatile[14] ^= 0x0000_1000;
+        early_volatile[18] ^= 0x0000_0020;
+        early_volatile[19] ^= 0x0000_0020;
+        let mut config_volatile = DRAWER_CONFIG_WORDS;
+        config_volatile[1] ^= 0x0000_1000;
+        config_volatile[6] ^= 0x0000_0020;
+        let mut third_volatile = DRAWER_THIRD_WORDS;
+        third_volatile[3] ^= 0x0000_0004;
+        third_volatile[5] ^= 0x0000_0004;
+        let drawer_cases = [
+            (
+                &DRAWER_TOP_WORDS,
+                &DRAWER_EARLY_WORDS,
+                &DRAWER_THIRD_WORDS,
+                &DRAWER_CONFIG_WORDS,
+            ),
+            (
+                &DRAWER_TOP_WORDS_1029,
+                &DRAWER_EARLY_WORDS_1029,
+                &DRAWER_THIRD_WORDS_1029,
+                &DRAWER_CONFIG_WORDS,
+            ),
+            (
+                &DRAWER_TOP_WORDS_8244,
+                &DRAWER_EARLY_WORDS_8244,
+                &DRAWER_THIRD_WORDS_8244,
+                &DRAWER_CONFIG_WORDS_8244,
+            ),
+            (
+                &top_volatile,
+                &early_volatile,
+                &third_volatile,
+                &config_volatile,
+            ),
+        ];
+        let drawer = &HOME_FEATURE_SPECS[HOME_FEATURE_DRAWER];
+        for (top, early, third, config) in drawer_cases {
+            let mem = PageAlignedMemory::new();
+            let base = mem.0.as_ptr() as usize;
+            let hits = [base + 0x100, base + 0x300, base + 0x500, base + 0x700];
+            stamp_words(hits[0], top);
+            stamp_words(hits[1], early);
+            stamp_words(hits[2], third);
+            stamp_words(hits[3], config);
+            let backend = FakeBackend::new(4096, base, 8192, vec![]);
+            assert_eq!(
+                select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+                FeatureChoice::One {
+                    hits: hits.to_vec()
+                }
+            );
+        }
+
+        // 未知构建的固定骨架不匹配时必须跳过，不能靠版本号或邻近指令强行写入。
+        let mut unrecognized = WORLD_WORDS;
+        unrecognized[0] ^= 0x1;
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x100, &unrecognized);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(world, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::None
+        );
+    }
+
+    #[test]
+    fn feature_selection_rejects_partial_shared_and_ambiguous_matches() {
+        let drawer = &HOME_FEATURE_SPECS[HOME_FEATURE_DRAWER];
+
+        // 共享的 top / early / third 命中但缺少 config 校验站点：功能级站点不完整，必须拒绝。
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x100, &DRAWER_TOP_WORDS);
+        stamp_words(base + 0x300, &DRAWER_EARLY_WORDS);
+        stamp_words(base + 0x500, &DRAWER_THIRD_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+
+        // 仅 config 校验站点命中：同样视为部分命中冲突。
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x700, &DRAWER_CONFIG_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+
+        // 空内存：没有任何站点命中。
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::None
+        );
+
+        // 同一站点模板出现两次：多命中冲突。
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x100, &DRAWER_TOP_WORDS);
+        stamp_words(base + 0x180, &DRAWER_TOP_WORDS);
+        stamp_words(base + 0x300, &DRAWER_EARLY_WORDS);
+        stamp_words(base + 0x500, &DRAWER_THIRD_WORDS);
+        stamp_words(base + 0x700, &DRAWER_CONFIG_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+        backend.with_state(|st| {
+            assert!(st.logs.iter().any(|l| l.contains("multiple locations")));
+        });
+
+        // config 站点多命中：整功能冲突。
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x100, &DRAWER_TOP_WORDS);
+        stamp_words(base + 0x300, &DRAWER_EARLY_WORDS);
+        stamp_words(base + 0x500, &DRAWER_THIRD_WORDS);
+        stamp_words(base + 0x700, &DRAWER_CONFIG_WORDS);
+        stamp_words(base + 0x780, &DRAWER_CONFIG_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+
+        // 功能站点表重复指向同一模板且命中同一地址：重复站点地址冲突。
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x100, &DRAWER_TOP_WORDS);
+        static DUPLICATE_SITES: [usize; 2] = [
+            HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX,
+            HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX,
+        ];
+        static EMPTY_SITES: [usize; 0] = [];
+        let duplicate_spec = HomeFeatureSpec {
+            name: "duplicate_site",
+            config_key: "duplicate_site",
+            sites: &DUPLICATE_SITES,
+        };
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(&duplicate_spec, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+        backend.with_state(|st| {
+            assert!(st
+                .logs
+                .iter()
+                .any(|l| l.contains("duplicate site address")));
+        });
+
+        let empty_spec = HomeFeatureSpec {
+            name: "empty_site",
+            config_key: "empty_site",
+            sites: &EMPTY_SITES,
+        };
+        assert_eq!(
+            select_unique_feature_sites(&empty_spec, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Invalid("feature has no sites")
+        );
+    }
+
+    #[test]
+    fn template_multisite_transaction_applies_and_captures_concrete_originals() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let hits = [base + 0x100, base + 0x300, base + 0x1100, base + 0x500];
+        stamp_words(hits[0], &DRAWER_TOP_WORDS);
+        stamp_words(hits[1], &DRAWER_EARLY_WORDS_1029);
+        stamp_words(hits[2], &DRAWER_THIRD_WORDS_1029);
+        stamp_words(hits[3], &DRAWER_CONFIG_WORDS);
+        let sites = drawer_template_sites(hits);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+
+        let concrete =
+            apply_template_sites("drawer_titles", &sites, base, 8192, &backend).expect("apply");
+        assert_eq!(concrete.len(), 32);
+        assert_eq!(
+            concrete[0],
+            ConcretePatch {
+                addr: hits[0],
+                original: 0xaa01_03e0,
+                replacement: 0xf81f_03a1,
+            }
+        );
+        assert_eq!(
+            concrete[2],
+            ConcretePatch {
+                addr: hits[0] + 40,
+                original: 0xb84f_f001,
+                replacement: 0xb84f_f022,
+            }
+        );
+        assert_eq!(
+            concrete[5],
+            ConcretePatch {
+                addr: hits[0] + 60,
+                original: 0x3720_00a1,
+                replacement: 0x3720_00a2,
+            }
+        );
+        assert_eq!(
+            concrete[10],
+            ConcretePatch {
+                addr: hits[1],
+                original: 0xaa02_03e0,
+                replacement: 0xa93f_07a2,
+            }
+        );
+        assert_eq!(
+            concrete[12],
+            ConcretePatch {
+                addr: hits[1] + 8,
+                original: 0xaa01_03e2,
+                replacement: 0xfc1a_03a0,
+            }
+        );
+        assert_eq!(
+            concrete[13],
+            ConcretePatch {
+                addr: hits[1] + 12,
+                original: 0xf81f_83a1,
+                replacement: 0xb84f_f064,
+            }
+        );
+        assert_eq!(
+            concrete[17],
+            ConcretePatch {
+                addr: hits[1] + 28,
+                original: 0xfc1a_03a0,
+                replacement: 0x5400_3840,
+            }
+        );
+        assert_eq!(
+            concrete[22],
+            ConcretePatch {
+                addr: hits[1] + 48,
+                original: 0xf81e_03a2,
+                replacement: 0x3720_0224,
+            }
+        );
+        assert_eq!(
+            concrete[24],
+            ConcretePatch {
+                addr: hits[1] + 56,
+                original: 0xb84f_f001,
+                replacement: 0x941f_f0b9,
+            }
+        );
+        assert_eq!(
+            concrete[29],
+            ConcretePatch {
+                addr: hits[1] + 76,
+                original: 0x3620_0141,
+                replacement: A64_NOP,
+            }
+        );
+        assert_eq!(
+            concrete[30],
+            ConcretePatch {
+                addr: hits[1] + 80,
+                original: 0xaa00_03e1,
+                replacement: A64_NOP,
+            }
+        );
+        assert_eq!(
+            concrete[31],
+            ConcretePatch {
+                addr: hits[2],
+                original: 0xd27c_0020,
+                replacement: 0x9100_82c0,
+            }
+        );
+        assert_eq!(read_word(hits[0]), 0xf81f_03a1);
+        assert_eq!(read_word(hits[0] + 40), 0xb84f_f022);
+        assert_eq!(read_word(hits[0] + 60), 0x3720_00a2);
+        assert_eq!(read_word(hits[1] + 28), 0x5400_3840);
+        assert_eq!(read_word(hits[1] + 48), 0x3720_0224);
+        assert_eq!(read_word(hits[1] + 56), 0x941f_f0b9);
+        assert_eq!(read_word(hits[1] + 76), A64_NOP);
+        assert_eq!(read_word(hits[2]), 0x9100_82c0);
+        assert_eq!(read_word(hits[3]), 0xf85f_83a0);
+        backend.with_state(|st| {
+            assert_eq!(st.write_calls.len(), 32);
+            assert_eq!(st.flush_calls.len(), 32);
+            assert_eq!(st.mprotect_calls.len(), 4);
+            assert_eq!(st.page_prot.get(&base).copied(), Some(RX));
+            assert_eq!(st.page_prot.get(&(base + 0x1000)).copied(), Some(RX));
+            assert!(st.logs.iter().any(|l| {
+                l.contains("patched & verified 32/32")
+                    && l.contains("across 4 site(s) on 2 page(s)")
+            }));
+        });
+
+        assert!(rewrite_concrete_patches(
+            "drawer_titles",
+            &concrete,
+            4,
+            base,
+            8192,
+            &backend,
+            false
+        ));
+        for (hit, words) in [
+            (hits[0], &DRAWER_TOP_WORDS[..]),
+            (hits[1], &DRAWER_EARLY_WORDS_1029[..]),
+            (hits[2], &DRAWER_THIRD_WORDS_1029[..]),
+            (hits[3], &DRAWER_CONFIG_WORDS[..]),
+        ] {
+            for (i, &word) in words.iter().enumerate() {
+                assert_eq!(read_word(hit + i * 4), word);
+            }
+        }
+        backend.with_state(|st| {
+            assert_eq!(st.write_calls.len(), 64);
+            assert_eq!(st.flush_calls.len(), 64);
+            assert_eq!(st.mprotect_calls.len(), 8);
+            assert_eq!(st.page_prot.get(&base).copied(), Some(RX));
+            assert_eq!(st.page_prot.get(&(base + 0x1000)).copied(), Some(RX));
+            assert!(st.logs.iter().any(|l| {
+                l.contains("restored & verified 32/32")
+                    && l.contains("across 4 site(s) on 2 page(s)")
+            }));
+        });
+    }
+
+    #[test]
+    fn multisite_preflight_mismatch_aborts_without_any_write() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let hits = [base + 0x100, base + 0x300, base + 0x1100, base + 0x500];
+        stamp_drawer_original_words(hits);
+        write_word(hits[2], 0xdead_beef);
+        let sites = drawer_template_sites(hits);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+
+        assert!(apply_template_sites("drawer_titles", &sites, base, 8192, &backend).is_none());
+        assert_eq!(read_word(hits[2]), 0xdead_beef);
+        assert_eq!(read_word(hits[0]), 0xaa01_03e0);
+        assert_eq!(read_word(hits[0] + 40), 0xb84f_f001);
+        assert_eq!(read_word(hits[1]), 0xaa02_03e0);
+        assert_eq!(read_word(hits[1] + 76), 0x3620_00e1);
+        assert_eq!(read_word(hits[3]), 0xf85f_83a0);
+        backend.with_state(|st| {
+            assert!(st.write_calls.is_empty());
+            assert!(st.flush_calls.is_empty());
+            assert!(st.mprotect_calls.is_empty());
+            assert!(st.logs.iter().any(|l| l.contains("validation failed")));
+        });
+    }
+
+    #[test]
+    fn multisite_config_site_missing_aborts_without_any_write() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let hits = [base + 0x100, base + 0x300, base + 0x1100, base + 0x500];
+        stamp_words(hits[0], &DRAWER_TOP_WORDS);
+        stamp_words(hits[1], &DRAWER_EARLY_WORDS);
+        stamp_words(hits[2], &DRAWER_THIRD_WORDS);
+        // 配置校验站点模板不匹配：整功能拒绝且不写入任何字节。
+        write_word(hits[3], 0xdead_beef);
+        let sites = drawer_template_sites(hits);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+
+        assert!(apply_template_sites("drawer_titles", &sites, base, 8192, &backend).is_none());
+        assert_eq!(read_word(hits[3]), 0xdead_beef);
+        assert_eq!(read_word(hits[0]), 0xaa01_03e0);
+        assert_eq!(read_word(hits[1]), 0xaa02_03e0);
+        assert_eq!(read_word(hits[2]), 0xd27c_0020);
+        backend.with_state(|st| {
+            assert!(st.write_calls.is_empty());
+            assert!(st.flush_calls.is_empty());
+            assert!(st.mprotect_calls.is_empty());
+            assert!(st.logs.iter().any(|l| l.contains("validation failed")));
+        });
+    }
+
+    #[test]
+    fn multisite_add_write_failure_restores_writable_page_without_writing() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let hits = [base + 0x100, base + 0x300, base + 0x1100, base + 0x500];
+        stamp_drawer_original_words(hits);
+        let sites = drawer_template_sites(hits);
+        // 第 1 页加写成功；第 2 页加写失败；第 1 页恢复权限成功。
+        let backend = FakeBackend::new(4096, base, 8192, vec![0, -1]);
+
+        assert!(apply_template_sites("drawer_titles", &sites, base, 8192, &backend).is_none());
+        assert_eq!(read_word(hits[0]), 0xaa01_03e0);
+        assert_eq!(read_word(hits[0] + 40), 0xb84f_f001);
+        assert_eq!(read_word(hits[1]), 0xaa02_03e0);
+        assert_eq!(read_word(hits[1] + 76), 0x3620_00e1);
+        assert_eq!(read_word(hits[2]), 0xd27c_0020);
+        assert_eq!(read_word(hits[3]), 0xf85f_83a0);
+        backend.with_state(|st| {
+            assert!(st.write_calls.is_empty());
+            assert!(st.flush_calls.is_empty());
+            assert_eq!(st.mprotect_calls.len(), 3);
+            assert_eq!(st.mprotect_calls[0], (base, 4096, RX | PROT_WRITE));
+            assert_eq!(
+                st.mprotect_calls[1],
+                (base + 0x1000, 4096, RX | PROT_WRITE)
+            );
+            assert_eq!(st.mprotect_calls[2], (base, 4096, RX));
+            assert_eq!(st.page_prot.get(&base).copied(), Some(RX));
+            assert_eq!(st.page_prot.get(&(base + 0x1000)).copied().unwrap_or(RX), RX);
+            assert!(st
+                .logs
+                .iter()
+                .any(|l| l.contains("mprotect add-write") && l.contains("failed")));
+        });
+    }
+
+    #[test]
+    fn multisite_permission_restore_failure_rolls_back_all_sites() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let hits = [base + 0x100, base + 0x300, base + 0x1100, base + 0x500];
+        stamp_drawer_original_words(hits);
+        let sites = drawer_template_sites(hits);
+        // 加写两页成功；恢复第二页首次与重试均失败，第一页恢复成功；
+        // 回滚重新加写两页并恢复两页权限均成功。
+        let backend = FakeBackend::new(
+            4096,
+            base,
+            8192,
+            vec![0, 0, -1, -1, 0, 0, 0, 0, 0],
+        );
+
+        assert!(apply_template_sites("drawer_titles", &sites, base, 8192, &backend).is_none());
+        assert_eq!(read_word(hits[0]), 0xaa01_03e0);
+        assert_eq!(read_word(hits[0] + 40), 0xb84f_f001);
+        assert_eq!(read_word(hits[1]), 0xaa02_03e0);
+        assert_eq!(read_word(hits[1] + 76), 0x3620_00e1);
+        assert_eq!(read_word(hits[2]), 0xd27c_0020);
+        assert_eq!(read_word(hits[3]), 0xf85f_83a0);
+        backend.with_state(|st| {
+            assert_eq!(st.write_calls.len(), 64);
+            assert_eq!(st.flush_calls.len(), 64);
+            assert_eq!(st.mprotect_calls.len(), 9);
+            assert_eq!(st.page_prot.get(&base).copied(), Some(RX));
+            assert_eq!(st.page_prot.get(&(base + 0x1000)).copied(), Some(RX));
+            assert!(st
+                .logs
+                .iter()
+                .any(|l| l.contains("rolling back 4 site(s)")));
+            assert!(st
+                .logs
+                .iter()
+                .any(|l| l.contains("rollback restored original instructions and page permissions")));
+        });
+    }
+
+    #[test]
+    fn probe_concrete_outcome_aggregates_multisite_word_states() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let patches = vec![
+            ConcretePatch {
+                addr: base + 0x104,
+                original: 0x3720_00a1,
+                replacement: 0x1400_0005,
+            },
+            ConcretePatch {
+                addr: base + 0x300,
+                original: 0x3620_0141,
+                replacement: A64_NOP,
+            },
+            ConcretePatch {
+                addr: base + 0x500,
+                original: 0xd27c_0020,
+                replacement: 0x9100_82c0,
+            },
+        ];
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+
+        for patch in &patches {
+            write_word(patch.addr, patch.original);
+        }
+        assert_eq!(
+            probe_concrete_outcome(&patches, base, 8192, &backend),
+            Ok(ProbeOutcome::Reverted)
+        );
+
+        for patch in &patches {
+            write_word(patch.addr, patch.replacement);
+        }
+        assert_eq!(
+            probe_concrete_outcome(&patches, base, 8192, &backend),
+            Ok(ProbeOutcome::Applied)
+        );
+
+        write_word(patches[2].addr, patches[2].original);
+        assert_eq!(
+            probe_concrete_outcome(&patches, base, 8192, &backend),
+            Ok(ProbeOutcome::Mixed {
+                expected: 1,
+                replaced: 2,
+                total: 3,
+            })
+        );
+
+        write_word(patches[1].addr, 0x1234_5678);
+        assert_eq!(
+            probe_concrete_outcome(&patches, base, 8192, &backend),
+            Ok(ProbeOutcome::Unknown {
+                addr: patches[1].addr,
+                expected: patches[1].original,
+                replacement: patches[1].replacement,
+                actual: 0x1234_5678,
+            })
+        );
+    }
+
+    #[test]
+    fn feature_applied_state_protection_and_cleanup_are_per_feature() {
+        let _guard = GLOBAL_STATE_TEST_LOCK.lock().unwrap();
+        for feature in 0..HOME_FEATURE_COUNT {
+            clear_feature_applied_locked(feature);
+            clear_feature_unsupported(&HOME_FEATURE_STATES[feature]);
+            HOME_FEATURE_STATES[feature]
+                .enabled
+                .store(false, Ordering::Release);
+            HOME_FEATURE_STATES[feature]
+                .from_jni
+                .store(false, Ordering::Release);
+            HOME_FEATURE_STATES[feature]
+                .status
+                .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+        }
+        HOME_FAILED_CLOSED.store(false, Ordering::Release);
+        unlock_home_pages();
+        let fake_page = 0x4000_0000usize;
+        let world_patches = concrete_world_primary(fake_page);
+        let drawer_patches = vec![
+            ConcretePatch {
+                addr: fake_page + 0x1100,
+                original: 0x3720_00a1,
+                replacement: 0x1400_0005,
+            },
+            ConcretePatch {
+                addr: fake_page + 0x1200,
+                original: 0x3620_0141,
+                replacement: A64_NOP,
+            },
+            ConcretePatch {
+                addr: fake_page + 0x1300,
+                original: 0xd27c_0020,
+                replacement: 0x9100_82c0,
+            },
+        ];
+
+        // 抽屉功能必须记录 4 个站点；站点数错误、空补丁或超限补丁都必须拒绝。
+        assert!(!record_feature_applied_locked(
+            HOME_FEATURE_DRAWER,
+            &drawer_patches,
+            0,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        assert!(!record_feature_applied_locked(
+            HOME_FEATURE_DRAWER,
+            &drawer_patches,
+            3,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        assert!(!record_feature_applied_locked(
+            HOME_FEATURE_DRAWER,
+            &drawer_patches,
+            HOME_FEATURE_MAX_SITES + 1,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        assert!(!record_feature_applied_locked(
+            HOME_FEATURE_WORLD,
+            &[],
+            1,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        let too_many: Vec<ConcretePatch> = (0..=HOME_FEATURE_MAX_PATCHES)
+            .map(|i| ConcretePatch {
+                addr: fake_page + 0x40 * i,
+                original: 0x1000 + i as u32,
+                replacement: 0x2000 + i as u32,
+            })
+            .collect();
+        assert!(!record_feature_applied_locked(
+            HOME_FEATURE_WORLD,
+            &too_many,
+            1,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        let overlapping = vec![
+            ConcretePatch {
+                addr: fake_page,
+                original: 1,
+                replacement: 2,
+            },
+            ConcretePatch {
+                addr: fake_page,
+                original: 3,
+                replacement: 4,
+            },
+        ];
+        assert!(!record_feature_applied_locked(
+            HOME_FEATURE_WORLD,
+            &overlapping,
+            1,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        let outside = vec![ConcretePatch {
+            addr: fake_page + 0x2000,
+            original: 1,
+            replacement: 2,
+        }];
+        assert!(!record_feature_applied_locked(
+            HOME_FEATURE_WORLD,
+            &outside,
+            1,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        let same_word = vec![ConcretePatch {
+            addr: fake_page,
+            original: 1,
+            replacement: 1,
+        }];
+        assert!(!record_feature_applied_locked(
+            HOME_FEATURE_WORLD,
+            &same_word,
+            1,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        assert!(!is_feature_applied(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD]));
+        assert!(!is_feature_applied(&HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]));
+
+        assert!(record_feature_applied_locked(
+            HOME_FEATURE_WORLD,
+            &world_patches,
+            1,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        assert!(is_feature_applied(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD]));
+        assert_eq!(
+            feature_applied_site_count(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD]),
+            1
+        );
+        assert_eq!(
+            snapshot_feature_patches(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD]),
+            world_patches
+        );
+        // 已应用后再次提交非法记录不得破坏现有状态。
+        assert!(!record_feature_applied_locked(
+            HOME_FEATURE_WORLD,
+            &overlapping,
+            1,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        assert!(is_feature_applied(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD]));
+        assert_eq!(
+            snapshot_feature_patches(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD]),
+            world_patches
+        );
+
+        assert!(record_feature_applied_locked(
+            HOME_FEATURE_DRAWER,
+            &drawer_patches,
+            4,
+            fake_page,
+            fake_page,
+            0x2000,
+        ));
+        assert!(is_feature_applied(&HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]));
+        assert_eq!(
+            feature_applied_site_count(&HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]),
+            4
+        );
+        assert_eq!(
+            snapshot_feature_patches(&HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]),
+            drawer_patches
+        );
+        refresh_home_protection_locked();
+        {
+            let ranges = HOME_PROTECTED_RANGES.lock().unwrap();
+            assert_eq!(
+                *ranges,
+                vec![
+                    ProtectedRange {
+                        start: fake_page,
+                        end: fake_page + 0x1000,
+                    },
+                    ProtectedRange {
+                        start: fake_page + 0x1000,
+                        end: fake_page + 0x2000,
+                    },
+                ]
+            );
+        }
+        assert_eq!(HOME_LOCKED_PAGES.lock().unwrap().len(), 2);
+
+        clear_feature_applied_locked(HOME_FEATURE_WORLD);
+        refresh_home_protection_locked();
+        assert!(!is_feature_applied(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD]));
+        assert!(snapshot_feature_patches(&HOME_FEATURE_STATES[HOME_FEATURE_WORLD]).is_empty());
+        assert!(is_feature_applied(&HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]));
+        assert_eq!(
+            snapshot_feature_patches(&HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]),
+            drawer_patches
+        );
+        {
+            let ranges = HOME_PROTECTED_RANGES.lock().unwrap();
+            assert_eq!(
+                *ranges,
+                vec![ProtectedRange {
+                    start: fake_page + 0x1000,
+                    end: fake_page + 0x2000,
+                }]
+            );
+        }
+        {
+            let locked = HOME_LOCKED_PAGES.lock().unwrap();
+            assert_eq!(locked.len(), 1);
+            assert_eq!(locked[0].start, fake_page + 0x1000);
+        }
+
+        clear_feature_applied_locked(HOME_FEATURE_DRAWER);
+        refresh_home_protection_locked();
+        assert!(!is_feature_applied(&HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]));
+        assert!(snapshot_feature_patches(&HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]).is_empty());
+        assert!(HOME_PROTECTED_RANGES.lock().unwrap().is_empty());
+        assert!(HOME_LOCKED_PAGES.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn home_native_config_reads_both_feature_keys_and_keeps_newer_override() {
+        let device = temp_config_path("dual-device");
+        let external = temp_config_path("dual-external");
+        let device_str = device.to_string_lossy().into_owned();
+        let external_str = external.to_string_lossy().into_owned();
+
+        std::fs::write(
+            &device,
+            "version=1\nupdated_at=100\nhome_hide_recents_world_circulate=1\nhome_show_drawer_titles_in_no_word=1\n",
+        )
+        .unwrap();
+        match read_home_native_config(&[device_str.as_str()]) {
+            HomeConfigRead::Loaded { path, config } => {
+                assert_eq!(path, device_str);
+                assert_eq!(
+                    config,
+                    HomeNativeConfig {
+                        enabled: true,
+                        show_drawer_titles: true,
+                        updated_at: 100,
+                    }
+                );
+            }
+            _ => panic!("expected dual-key config"),
+        }
+
+        // 较新的仅含新键的外部副本覆盖旧设备副本，旧键缺省按关闭处理。
+        std::fs::write(
+            &external,
+            "version=1\nupdated_at=200\nhome_show_drawer_titles_in_no_word=0\n",
+        )
+        .unwrap();
+        match read_home_native_config(&[device_str.as_str(), external_str.as_str()]) {
+            HomeConfigRead::Loaded { path, config } => {
+                assert_eq!(path, external_str);
+                assert_eq!(
+                    config,
+                    HomeNativeConfig {
+                        enabled: false,
+                        show_drawer_titles: false,
+                        updated_at: 200,
+                    }
+                );
+            }
+            _ => panic!("newer external copy must override stale device copy"),
+        }
+
+        // 等时间戳保持设备副本优先。
+        std::fs::write(
+            &external,
+            "version=1\nupdated_at=100\nhome_show_drawer_titles_in_no_word=0\n",
+        )
+        .unwrap();
+        match read_home_native_config(&[device_str.as_str(), external_str.as_str()]) {
+            HomeConfigRead::Loaded { path, config } => {
+                assert_eq!(path, device_str);
+                assert!(config.enabled);
+                assert!(config.show_drawer_titles);
+            }
+            _ => panic!("equal timestamp must keep device priority"),
+        }
+        let _ = std::fs::remove_file(&device);
+        let _ = std::fs::remove_file(&external);
     }
 
 }

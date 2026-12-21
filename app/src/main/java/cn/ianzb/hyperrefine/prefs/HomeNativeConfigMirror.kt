@@ -36,9 +36,9 @@ internal class MirrorSyncCoordinator {
         synchronized(lock) { running = false }
     }
 
-    fun drain(
-        readValue: () -> Boolean,
-        sync: (Boolean) -> Unit,
+    fun <T> drain(
+        readValue: () -> T,
+        sync: (T) -> Unit,
         onError: (Throwable) -> Unit,
     ) {
         try {
@@ -190,8 +190,8 @@ internal object RootProcessRunner {
  * 把纯原生桌面进程无法通过 Java 偏好读取的开关镜像到原生可读文件。
  *
  * 纯原生桌面（无 classes.dex）只会加载 `libnativehook.so`，不会运行 Java Xposed 入口。
- * 原生库默认关闭，只在配置文件中读到 `home_hide_recents_world_circulate=1` 时才启用补丁；
- * 任何缺文件/非法值都按关闭处理。
+ * 原生库默认关闭，只在配置文件中读到 `home_hide_recents_world_circulate=1` 或
+ * `home_show_drawer_titles_in_no_word=1` 时才启用对应补丁；任何缺文件/非法值都按关闭处理。
  *
  * 桌面是 directBootAware 进程，可能在首次解锁前就启动，此时外部媒体存储不可读。
  * 因此额外通过 Root 把同一配置原子写入 `/data/user_de/0/com.miui.home/files/`（设备保护
@@ -204,16 +204,25 @@ object HomeNativeConfigMirror {
         "/data/user_de/0/com.miui.home/files/$FILE_NAME"
     private const val TAG = "HyperRefineNativeConfig"
     private const val KEY = HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE
+    private const val KEY_DRAWER = HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD
     private const val VERSION_PREFS_NAME = "hyperrefine_native_config"
     private const val VERSION_PREFS_KEY = "updated_at"
     private const val VERSION_ENABLED_KEY = "enabled"
+    private const val VERSION_DRAWER_TITLES_KEY = "drawer_titles"
     private const val MAX_EXISTING_CONFIG_BYTES = 4096
 
-    internal data class MirrorVersion(val updatedAt: Long, val enabled: Boolean)
+    internal data class MirrorTarget(val enabled: Boolean, val drawerTitles: Boolean)
+
+    internal data class MirrorVersion(
+        val updatedAt: Long,
+        val enabled: Boolean,
+        val drawerTitles: Boolean = false,
+    )
 
     internal data class MirrorSyncPlan(
         val updatedAt: Long,
         val enabled: Boolean,
+        val drawerTitles: Boolean,
         val content: String,
         val reusedVersion: Boolean,
         val persistVersion: Boolean,
@@ -237,6 +246,7 @@ object HomeNativeConfigMirror {
             desiredEnabled: Boolean,
             nowMs: Long,
             existingLocalContent: String?,
+            desiredDrawerTitles: Boolean = false,
         ): MirrorSyncPlan {
             val floor = maxOf(persistedUpdatedAt, currentVersion?.updatedAt ?: 0L)
             val plan = HomeNativeConfigMirror.planSync(
@@ -245,14 +255,15 @@ object HomeNativeConfigMirror {
                 persisted = persistedVersion,
                 existingLocalContent = existingLocalContent,
                 storedUpdatedAt = floor,
+                desiredDrawerTitles = desiredDrawerTitles,
             )
-            currentVersion = MirrorVersion(plan.updatedAt, plan.enabled)
+            currentVersion = MirrorVersion(plan.updatedAt, plan.enabled, plan.drawerTitles)
             return plan
         }
 
         fun markPersisted(plan: MirrorSyncPlan, committed: Boolean) {
             if (!committed) return
-            persistedVersion = MirrorVersion(plan.updatedAt, plan.enabled)
+            persistedVersion = MirrorVersion(plan.updatedAt, plan.enabled, plan.drawerTitles)
             persistedUpdatedAt = plan.updatedAt
         }
     }
@@ -289,7 +300,7 @@ object HomeNativeConfigMirror {
 
     fun init(context: Context) {
         appContext = context.applicationContext
-        Log.i(TAG, "init key=$KEY")
+        Log.i(TAG, "init keys=$KEY,$KEY_DRAWER")
         requestSync()
     }
 
@@ -309,7 +320,12 @@ object HomeNativeConfigMirror {
     /** 偏好变更后调用；重活全部投递到后台单线程串行执行。 */
     fun onPrefsChanged(storageKey: String? = null) {
         // 仅批量同步或桌面开关变更时访问文件，避免滑块拖动触发外部存储查询。
-        if (storageKey != null && storageKey != PrefsStore.key(KEY)) return
+        if (storageKey != null &&
+            storageKey != PrefsStore.key(KEY) &&
+            storageKey != PrefsStore.key(KEY_DRAWER)
+        ) {
+            return
+        }
         requestSync()
     }
 
@@ -325,23 +341,28 @@ object HomeNativeConfigMirror {
 
     private fun drainSyncRequests() {
         coordinator.drain(
-            readValue = { PrefsStore.getBoolean(KEY, false) },
-            sync = { enabled -> syncToAllCopies(enabled) },
+            readValue = {
+                MirrorTarget(
+                    enabled = PrefsStore.getBoolean(KEY, false),
+                    drawerTitles = PrefsStore.getBoolean(KEY_DRAWER, false),
+                )
+            },
+            sync = { target -> syncToAllCopies(target.enabled, target.drawerTitles) },
             onError = { t -> Log.w(TAG, "config sync failed", t) },
         )
     }
 
-    private fun syncToAllCopies(desiredEnabled: Boolean) {
+    private fun syncToAllCopies(desiredEnabled: Boolean, desiredDrawerTitles: Boolean) {
         val now = System.currentTimeMillis()
         val plan = if (!workerInitialized) {
             workerInitialized = true
             val existing = readExistingLocalContent()
             val stored = readPersistedVersion()
             versionState = MirrorVersionState(stored.version, stored.updatedAt)
-            versionState.plan(desiredEnabled, now, existing)
+            versionState.plan(desiredEnabled, now, existing, desiredDrawerTitles)
         } else {
             val existingLocal = synchronized(lock) { lastLocalContent }
-            versionState.plan(desiredEnabled, now, existingLocal)
+            versionState.plan(desiredEnabled, now, existingLocal, desiredDrawerTitles)
         }
         synchronized(lock) {
             if (plan.updatedAt > latestVersion) latestVersion = plan.updatedAt
@@ -351,23 +372,39 @@ object HomeNativeConfigMirror {
             channels = listOf(
                 "version" to {
                     if (plan.persistVersion) {
-                        val committed = persistVersion(plan.updatedAt, plan.enabled)
+                        val committed = persistVersion(
+                            plan.updatedAt,
+                            plan.enabled,
+                            plan.drawerTitles,
+                        )
                         versionState.markPersisted(plan, committed)
                     }
                 },
-                "local" to { syncLocal(plan.content, plan.enabled) },
-                "remote" to { syncRemote(plan.content, plan.enabled) },
-                "device-protected" to { syncDeviceProtected(plan.content, plan.enabled, plan.updatedAt) },
+                "local" to { syncLocal(plan.content, plan.enabled, plan.drawerTitles) },
+                "remote" to { syncRemote(plan.content, plan.enabled, plan.drawerTitles) },
+                "device-protected" to {
+                    syncDeviceProtected(
+                        plan.content,
+                        plan.enabled,
+                        plan.drawerTitles,
+                        plan.updatedAt,
+                    )
+                },
             ),
             onError = { channel, t -> Log.w(TAG, "config sync channel=$channel failed", t) },
         )
     }
 
-    internal fun render(enabled: Boolean, updatedAt: Long = System.currentTimeMillis()): String =
+    internal fun render(
+        enabled: Boolean,
+        updatedAt: Long = System.currentTimeMillis(),
+        drawerTitles: Boolean = false,
+    ): String =
         "# HyperRefine native config (auto-generated)\n" +
             "version=1\n" +
             "updated_at=$updatedAt\n" +
-            "$KEY=${if (enabled) "1" else "0"}\n"
+            "$KEY=${if (enabled) "1" else "0"}\n" +
+            "$KEY_DRAWER=${if (drawerTitles) "1" else "0"}\n"
 
     internal fun parseUpdatedAt(content: String?): Long {
         if (content.isNullOrEmpty()) return 0L
@@ -390,6 +427,7 @@ object HomeNativeConfigMirror {
         if (content.isNullOrEmpty()) return null
         var updatedAt: Long? = null
         var enabled: Boolean? = null
+        var drawerTitles: Boolean? = null
         for (raw in content.lineSequence()) {
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) continue
@@ -406,17 +444,23 @@ object HomeNativeConfigMirror {
                 }
                 KEY -> {
                     if (enabled != null) return null
-                    enabled = when (value.lowercase()) {
-                        "1", "true", "on" -> true
-                        "0", "false", "off" -> false
-                        else -> return null
-                    }
+                    enabled = parseConfigBool(value) ?: return null
+                }
+                KEY_DRAWER -> {
+                    if (drawerTitles != null) return null
+                    drawerTitles = parseConfigBool(value) ?: return null
                 }
             }
         }
         val at = updatedAt ?: return null
-        val state = enabled ?: return null
-        return MirrorVersion(at, state)
+        if (enabled == null && drawerTitles == null) return null
+        return MirrorVersion(at, enabled ?: false, drawerTitles ?: false)
+    }
+
+    private fun parseConfigBool(value: String): Boolean? = when (value.lowercase()) {
+        "1", "true", "on" -> true
+        "0", "false", "off" -> false
+        else -> null
     }
 
     internal fun seedUpdatedAt(storedPrefs: Long, existingLocalContent: String?): Long =
@@ -434,6 +478,7 @@ object HomeNativeConfigMirror {
         persisted: MirrorVersion?,
         existingLocalContent: String?,
         storedUpdatedAt: Long = persisted?.updatedAt ?: 0L,
+        desiredDrawerTitles: Boolean = false,
     ): MirrorSyncPlan {
         val existing = parseExistingVersion(existingLocalContent)
         val storedFloor = maxOf(
@@ -441,35 +486,44 @@ object HomeNativeConfigMirror {
             persisted?.updatedAt ?: 0L,
         )
         val floor = maxOf(storedFloor, existing?.updatedAt ?: 0L)
+        val existingMatchesDesired = existing != null &&
+            existing.enabled == desiredEnabled &&
+            existing.drawerTitles == desiredDrawerTitles
+        val persistedMatchesDesired = persisted != null &&
+            persisted.enabled == desiredEnabled &&
+            persisted.drawerTitles == desiredDrawerTitles
         val persistedReusable = persisted != null &&
             persisted.updatedAt > 0L &&
             persisted.updatedAt >= storedFloor &&
-            persisted.enabled == desiredEnabled &&
+            persistedMatchesDesired &&
             when {
                 existing == null -> true
-                existing.enabled == desiredEnabled -> persisted.updatedAt >= existing.updatedAt
+                existingMatchesDesired -> persisted.updatedAt >= existing.updatedAt
                 else -> persisted.updatedAt > existing.updatedAt
             }
         val existingReusable = existing != null &&
             existing.updatedAt > 0L &&
             existing.updatedAt >= storedFloor &&
-            existing.enabled == desiredEnabled &&
+            existingMatchesDesired &&
             (persisted == null ||
                 existing.updatedAt > persisted.updatedAt ||
-                (existing.updatedAt == persisted.updatedAt && persisted.enabled == existing.enabled))
+                (existing.updatedAt == persisted.updatedAt && persisted.updatedAt > 0L &&
+                    persisted.enabled == existing.enabled &&
+                    persisted.drawerTitles == existing.drawerTitles))
         val reusedVersion = when {
             existingReusable -> existing.updatedAt
             persistedReusable -> persisted.updatedAt
             else -> null
         }
         val updatedAt = reusedVersion ?: nextUpdatedAt(floor, nowMs)
-        val content = render(desiredEnabled, updatedAt)
+        val content = render(desiredEnabled, updatedAt, desiredDrawerTitles)
         return MirrorSyncPlan(
             updatedAt = updatedAt,
             enabled = desiredEnabled,
+            drawerTitles = desiredDrawerTitles,
             content = content,
             reusedVersion = reusedVersion != null,
-            persistVersion = persisted != MirrorVersion(updatedAt, desiredEnabled),
+            persistVersion = persisted != MirrorVersion(updatedAt, desiredEnabled, desiredDrawerTitles),
             localWriteNeeded = existingLocalContent != content,
         )
     }
@@ -480,7 +534,11 @@ object HomeNativeConfigMirror {
             val prefs = context.getSharedPreferences(VERSION_PREFS_NAME, Context.MODE_PRIVATE)
             val updatedAt = prefs.getLong(VERSION_PREFS_KEY, 0L).coerceAtLeast(0L)
             val version = if (updatedAt > 0L && prefs.contains(VERSION_ENABLED_KEY)) {
-                MirrorVersion(updatedAt, prefs.getBoolean(VERSION_ENABLED_KEY, false))
+                MirrorVersion(
+                    updatedAt,
+                    prefs.getBoolean(VERSION_ENABLED_KEY, false),
+                    prefs.getBoolean(VERSION_DRAWER_TITLES_KEY, false),
+                )
             } else {
                 null
             }
@@ -488,13 +546,14 @@ object HomeNativeConfigMirror {
         }.getOrDefault(StoredVersion(null, 0L))
     }
 
-    private fun persistVersion(updatedAt: Long, enabled: Boolean): Boolean {
+    private fun persistVersion(updatedAt: Long, enabled: Boolean, drawerTitles: Boolean): Boolean {
         val context = appContext ?: return false
         return try {
             val committed = context.getSharedPreferences(VERSION_PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putLong(VERSION_PREFS_KEY, updatedAt)
                 .putBoolean(VERSION_ENABLED_KEY, enabled)
+                .putBoolean(VERSION_DRAWER_TITLES_KEY, drawerTitles)
                 .commit()
             if (!committed) Log.w(TAG, "config version persist not committed")
             committed
@@ -555,7 +614,12 @@ object HomeNativeConfigMirror {
         return (elapsedNs / 1_000_000L).coerceAtLeast(1L)
     }
 
-    private fun syncDeviceProtected(content: String, enabled: Boolean, version: Long) {
+    private fun syncDeviceProtected(
+        content: String,
+        enabled: Boolean,
+        drawerTitles: Boolean,
+        version: Long,
+    ) {
         val now = monotonicNowMs()
         val dispatch = synchronized(lock) {
             val samePending = deviceSyncPending && lastDeviceContent == content
@@ -592,7 +656,8 @@ object HomeNativeConfigMirror {
                     }
                     Log.i(
                         TAG,
-                        "device-protected config synced enabled=$enabled path=$DEVICE_PROTECTED_CONFIG_PATH",
+                        "device-protected config synced enabled=$enabled drawerTitles=$drawerTitles " +
+                            "path=$DEVICE_PROTECTED_CONFIG_PATH",
                     )
                 } else {
                     Log.w(TAG, "device-protected config sync failed; external media channel remains active")
@@ -656,7 +721,7 @@ object HomeNativeConfigMirror {
         }
     }
 
-    private fun syncLocal(content: String, enabled: Boolean) {
+    private fun syncLocal(content: String, enabled: Boolean, drawerTitles: Boolean) {
         val context = appContext ?: return
         val dir = LocalMirrorSyncPolicy.resolveDirectory { context.getExternalMediaDirs() }
         if (dir == null) {
@@ -706,13 +771,13 @@ object HomeNativeConfigMirror {
                 lastLocalContent = content
                 lastLocalVerifiedAtMs = verifiedAt
             }
-            Log.i(TAG, "local config synced enabled=$enabled path=${file.absolutePath}")
+            Log.i(TAG, "local config synced enabled=$enabled drawerTitles=$drawerTitles path=${file.absolutePath}")
         } catch (t: Throwable) {
             Log.w(TAG, "local config sync failed", t)
         }
     }
 
-    private fun syncRemote(content: String, enabled: Boolean) {
+    private fun syncRemote(content: String, enabled: Boolean, drawerTitles: Boolean) {
         val target = service ?: return
         val alreadySynced = synchronized(lock) { lastRemoteContent == content }
         if (alreadySynced) return
@@ -724,7 +789,7 @@ object HomeNativeConfigMirror {
             synchronized(lock) {
                 if (service === target) lastRemoteContent = content
             }
-            Log.i(TAG, "remote config synced enabled=$enabled file=$FILE_NAME")
+            Log.i(TAG, "remote config synced enabled=$enabled drawerTitles=$drawerTitles file=$FILE_NAME")
         } catch (t: Throwable) {
             Log.w(TAG, "remote config sync failed (local channel remains active)", t)
         }

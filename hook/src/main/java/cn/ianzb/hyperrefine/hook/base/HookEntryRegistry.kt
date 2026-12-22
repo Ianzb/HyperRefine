@@ -1,24 +1,73 @@
 package cn.ianzb.hyperrefine.hook.base
 
+import cn.ianzb.hyperrefine.hook.aivision.AiVisionLoad
+import cn.ianzb.hyperrefine.hook.analytics.AnalyticsLoad
+import cn.ianzb.hyperrefine.hook.barrage.BarrageLoad
 import cn.ianzb.hyperrefine.hook.connect.MiLinkLoad
 import cn.ianzb.hyperrefine.hook.connect.BluetoothAudioLoad
 import cn.ianzb.hyperrefine.hook.connect.XiaomiMirrorLoad
 import cn.ianzb.hyperrefine.hook.appfont.AppFontLoad
+import cn.ianzb.hyperrefine.hook.assistant.AssistantB3Load
 import cn.ianzb.hyperrefine.hook.assistant.AssistantLoad
+import cn.ianzb.hyperrefine.hook.browser.BrowserB3Load
 import cn.ianzb.hyperrefine.hook.browser.BrowserLoad
+import cn.ianzb.hyperrefine.hook.calendar.CalendarLoad
+import cn.ianzb.hyperrefine.hook.contacts.ContactsLoad
+import cn.ianzb.hyperrefine.hook.downloads.DownloadsLoad
+import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiLoad
+import cn.ianzb.hyperrefine.hook.fileexplorer.FileExplorerLoad
+import cn.ianzb.hyperrefine.hook.fido.FidoLoad
 import cn.ianzb.hyperrefine.hook.home.HomeLoad
+import cn.ianzb.hyperrefine.hook.incallui.InCallLoad
 import cn.ianzb.hyperrefine.hook.misound.MiSoundLoad
 import cn.ianzb.hyperrefine.hook.miuix.MiuixAppLoad
 import cn.ianzb.hyperrefine.hook.notification.NotificationLoad
 import cn.ianzb.hyperrefine.hook.passkey.PasskeyLoad
+import cn.ianzb.hyperrefine.hook.packageinstaller.B3PackageInstallerLoad
 import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerLoad
+import cn.ianzb.hyperrefine.hook.passwords.PasswordsLoad
+import cn.ianzb.hyperrefine.hook.phrase.PhraseLimitLoad
 import cn.ianzb.hyperrefine.hook.phrase.PhraseLoad
+import cn.ianzb.hyperrefine.hook.quicksearch.QuickSearchLoad
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterLoad
 import cn.ianzb.hyperrefine.hook.sogou.SogouImeLoad
+import cn.ianzb.hyperrefine.hook.soundrecorder.SoundRecorderLoad
 import cn.ianzb.hyperrefine.hook.systemserver.SystemServerLoad
 import cn.ianzb.hyperrefine.hook.systemui.SystemUiLoad
+import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistB3Load
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeLoad
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistLoad
+import cn.ianzb.hyperrefine.hook.voicetrigger.VoiceTriggerLoad
+import cn.ianzb.hyperrefine.hook.wallet.WalletLoad
+import cn.ianzb.hyperrefine.hook.xmsf.XmsfLoad
+import cn.ianzb.hyperrefine.hook.aod.AodLoad
+import cn.ianzb.hyperrefine.hook.backup.BackupLoad
+import cn.ianzb.hyperrefine.hook.camera.CameraLoad
+import cn.ianzb.hyperrefine.hook.carlink.CarLinkLoad
+import cn.ianzb.hyperrefine.hook.cloudservice.CloudServiceLoad
+import cn.ianzb.hyperrefine.hook.contentextension.ContentExtensionLoad
+import cn.ianzb.hyperrefine.hook.community.CommunityB3Load
+import cn.ianzb.hyperrefine.hook.creation.CreationLoad
+import cn.ianzb.hyperrefine.hook.guardprovider.GuardProviderLoad
+import cn.ianzb.hyperrefine.hook.health.HealthLoad
+import cn.ianzb.hyperrefine.hook.huanji.HuanjiLoad
+import cn.ianzb.hyperrefine.hook.joyose.JoyoseLoad
+import cn.ianzb.hyperrefine.hook.milink.MiLinkB3Load
+import cn.ianzb.hyperrefine.hook.mediaeditor.MediaEditorLoad
+import cn.ianzb.hyperrefine.hook.market.MarketLoad
+import cn.ianzb.hyperrefine.hook.mishare.MiShareLoad
+import cn.ianzb.hyperrefine.hook.miwallpaper.MiWallpaperLoad
+import cn.ianzb.hyperrefine.hook.mms.MmsLoad
+import cn.ianzb.hyperrefine.hook.nfc.NfcLoad
+import cn.ianzb.hyperrefine.hook.phone.PhoneLoad
+import cn.ianzb.hyperrefine.hook.powerkeeper.PowerKeeperLoad
+import cn.ianzb.hyperrefine.hook.remotecontroller.RemoteControllerLoad
+import cn.ianzb.hyperrefine.hook.screenrecorder.ScreenRecorderLoad
+import cn.ianzb.hyperrefine.hook.screenshot.ScreenshotLoad
+import cn.ianzb.hyperrefine.hook.securityadd.SecurityAddB3Load
+import cn.ianzb.hyperrefine.hook.thememanager.ThemeManagerLoad
+import cn.ianzb.hyperrefine.hook.trustservice.TrustServiceLoad
+import cn.ianzb.hyperrefine.hook.updater.UpdaterLoad
 
 /**
  * 目标 Load 注册表。
@@ -33,6 +82,7 @@ object HookEntryRegistry {
     private val loads: List<BaseLoad> = listOf(
         AppFontLoad(),
         AssistantLoad(),
+        AssistantB3Load(),
         HomeLoad(),
         SystemUiLoad(),
         BluetoothAudioLoad(),
@@ -40,16 +90,64 @@ object HookEntryRegistry {
         NotificationLoad(),
         SecurityCenterLoad(),
         PackageInstallerLoad(),
+        B3PackageInstallerLoad(),
+        MarketLoad(),
+        UpdaterLoad(),
+        ScreenshotLoad(),
+        ScreenRecorderLoad(),
         MiLinkLoad(),
         XiaomiMirrorLoad(),
         MiSoundLoad(),
         MiuixAppLoad(),
         PasskeyLoad(),
+        PasswordsLoad(),
         BrowserLoad(),
+        BrowserB3Load(),
         PhraseLoad(),
         VoiceAssistLoad(),
+        VoiceAssistB3Load(),
         VoiceAssistImeLoad(),
         SogouImeLoad(),
+        SoundRecorderLoad(),
+        FileExplorerLoad(),
+        FidoLoad(),
+        XmsfLoad(),
+        InCallLoad(),
+        CalendarLoad(),
+        WalletLoad(),
+        QuickSearchLoad(),
+        AnalyticsLoad(),
+        PhraseLimitLoad(),
+        BarrageLoad(),
+        ContactsLoad(),
+        DownloadsLoad(),
+        DownloadsUiLoad(),
+        AiVisionLoad(),
+        VoiceTriggerLoad(),
+        AodLoad(),
+        BackupLoad(),
+        CameraLoad(),
+        CarLinkLoad(),
+        CloudServiceLoad(),
+        CommunityB3Load(),
+        ContentExtensionLoad(),
+        CreationLoad(),
+        GuardProviderLoad(),
+        HealthLoad(),
+        HuanjiLoad(),
+        JoyoseLoad(),
+        MediaEditorLoad(),
+        MiLinkB3Load(),
+        MiShareLoad(),
+        MiWallpaperLoad(),
+        MmsLoad(),
+        NfcLoad(),
+        PhoneLoad(),
+        PowerKeeperLoad(),
+        RemoteControllerLoad(),
+        SecurityAddB3Load(),
+        ThemeManagerLoad(),
+        TrustServiceLoad(),
     )
 
     fun loadsFor(packageName: String): List<BaseLoad> =

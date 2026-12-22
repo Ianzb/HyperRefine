@@ -33,6 +33,9 @@ class WallpaperDimLevelHook : BaseHook() {
     /** 仅用于 hook 状态与日志，没有对应的 UI 选项。 */
     override val key: String = HOOK_KEY
 
+    // 与 SystemUI 侧共用压暗总开关，作为该开关在 system_server 的生效证据。
+    override val keys: List<String> get() = listOf(WallpaperDimKeys.ENABLED)
+
     override fun init() {
         val cl = target.classLoader ?: return
         val connector = Reflect.findClassIfExists(DISPLAY_CONNECTOR, cl)

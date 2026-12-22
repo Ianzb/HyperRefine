@@ -28,7 +28,9 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
 ) : BaseHook() {
     override val key = "packageinstaller_business"
     private val installedOptions = mutableListOf<String>()
-    override val keys: List<String> get() = installedOptions.toList()
+    @Volatile
+    private var discoveryComplete = false
+    override val keys: List<String> get() = if (discoveryComplete) installedOptions.toList() else enabled.distinct()
     private val reported = ConcurrentHashMap.newKeySet<String>()
     private class Point(
         val id: String,
@@ -144,6 +146,7 @@ internal class InstallerBusinessHook @JvmOverloads constructor(
                 partialOptions++
             }
         }
+        discoveryComplete = true
         val summary = "summary installed=${installedOptions.size}/${enabled.size} partial=$partialOptions points=${installed.values.sorted().joinToString()}"
         HookHelper.log("PackageInstaller[r10]: $summary")
         if (installed.isEmpty()) throw HookSkippedException("no verified installer capability installed")

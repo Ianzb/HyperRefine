@@ -66,8 +66,10 @@ abstract class BaseLoad {
 
     private fun install(hook: BaseHook) {
         val target = currentTarget ?: return
-        val keys = hook.keys
-        keys.forEach { HookStatusReporter.markEvaluated(it) }
+        // 安装前声明的键用于标记「本进程已尝试」；安装后再次读取实际生效键，
+        // 以覆盖安装期间才确定动态键的 hook（如按开关决定覆盖范围或多开关共用挂载）。
+        val plannedKeys = hook.keys.distinct()
+        plannedKeys.forEach { HookStatusReporter.markEvaluated(it) }
         try {
             if (hook.useDexKit()) {
                 hook.dexKitInitInProgress = true
@@ -78,20 +80,25 @@ abstract class BaseLoad {
                 }
                 if (!ok) {
                     HookHelper.log("${hook.tag} skipped: initDexKit returned false")
-                    keys.forEach { HookStatusReporter.markFailed(it) }
+                    plannedKeys.forEach { HookStatusReporter.markFailed(it) }
                     return
                 }
             }
             val variant = hook.apply(target)
+            val activeKeys = hook.keys.distinct()
+            val activeSet = activeKeys.toSet()
+            plannedKeys.forEach { key ->
+                if (key !in activeSet) HookStatusReporter.markFailed(key)
+            }
+            activeKeys.forEach { HookStatusReporter.markInstalled(it) }
             HookHelper.log("${hook.tag} hook success${variant?.let { " [$it]" } ?: ""} @ ${target.packageName}")
-            keys.forEach { HookStatusReporter.markInstalled(it) }
         } catch (t: HookSkippedException) {
             // 版本 / 设备筛选未命中属于主动跳过。
             HookHelper.log("${hook.tag} skipped @ ${target.packageName}: ${t.message}")
-            keys.forEach { HookStatusReporter.markFailed(it) }
+            plannedKeys.forEach { HookStatusReporter.markFailed(it) }
         } catch (t: Throwable) {
             HookHelper.log("${hook.tag} hook failed @ ${target.packageName}", t)
-            keys.forEach { HookStatusReporter.markFailed(it) }
+            plannedKeys.forEach { HookStatusReporter.markFailed(it) }
         }
     }
 

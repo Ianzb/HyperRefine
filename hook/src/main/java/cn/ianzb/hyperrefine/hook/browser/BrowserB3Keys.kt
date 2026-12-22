@@ -1,0 +1,21 @@
+package cn.ianzb.hyperrefine.hook.browser
+
+/**
+ * 小米浏览器（`com.android.browser`）B3 扩展功能的配置键。
+ *
+ * Hook 侧 [cn.ianzb.hyperrefine.hook.base.BaseHook.key] 与 App 侧 `OptionSpec.key` 共用本常量。
+ */
+object BrowserB3Keys {
+
+    /** 浏览器宿主应用。 */
+    const val TARGET_PACKAGE = "com.android.browser"
+
+    /** 解锁开发者选项：让开发者选项入口可见，并允许调试相关判定通过。 */
+    const val UNLOCK_DEVELOPER_OPTIONS = "b3_browser_unlock_developer_options"
+
+    /** 启用预发环境：把默认生产环境切换到预发环境。 */
+    const val ENABLE_STAGING = "b3_browser_enable_staging"
+
+    /** 禁用网址黑名单：不向 WebView 提供云端下发的网址黑名单规则文件。 */
+    const val DISABLE_URL_BLACKLIST = "b3_browser_disable_url_blacklist"
+}

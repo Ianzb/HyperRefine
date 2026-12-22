@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import cn.ianzb.hyperrefine.hook.base.BaseHook
+import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
 
@@ -17,6 +18,14 @@ import cn.ianzb.hyperrefine.hook.xposed.Reflect
 class BrowserFrameworkHook : BaseHook() {
 
     override val key: String = BrowserKeys.INTENT_INTERCEPT
+
+    // 路由器设置拦截共用本次框架挂载，随开关一起上报，避免该开关永远等待生效。
+    override val keys: List<String>
+        get() = if (HookPrefs.getBoolean(BrowserKeys.ROUTER_SETTINGS, true)) {
+            listOf(key, BrowserKeys.ROUTER_SETTINGS)
+        } else {
+            listOf(key)
+        }
 
     override fun init() {
         val loader = target.classLoader ?: return

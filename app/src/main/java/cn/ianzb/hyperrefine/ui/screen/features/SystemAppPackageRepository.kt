@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Handler
 import android.os.Looper
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -17,12 +16,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import cn.ianzb.hyperrefine.ui.icons.AppIconPlaceholder
+import cn.ianzb.hyperrefine.ui.util.loadIconOrNull
 import java.util.concurrent.Executors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -31,6 +31,7 @@ internal data class SystemAppState(
     val loading: Boolean = true,
     val installed: Boolean = false,
     val icon: ImageBitmap? = null,
+    val label: String = "",
 )
 
 /**
@@ -47,21 +48,18 @@ internal object SystemAppPackages {
 
     fun request(context: Context, packageName: String) {
         if (packageName.isBlank() || states.containsKey(packageName) || !inFlight.add(packageName)) return
-        val appContext = context.applicationContext
-        executor.execute {
-            val resolved = resolve(appContext, packageName)
-            mainHandler.post {
-                inFlight.remove(packageName)
-                states[packageName] = resolved
-            }
-        }
+        enqueueResolve(context.applicationContext, packageName)
     }
 
     fun refresh(context: Context, packageName: String) {
         if (packageName.isBlank() || !inFlight.add(packageName)) return
-        val appContext = context.applicationContext
+        enqueueResolve(context.applicationContext, packageName)
+    }
+
+    private fun enqueueResolve(appContext: Context, packageName: String) {
         executor.execute {
-            val resolved = resolve(appContext, packageName)
+            val resolved = loadIconOrNull { resolve(appContext, packageName) }
+                ?: SystemAppState(loading = false, installed = false)
             mainHandler.post {
                 inFlight.remove(packageName)
                 states[packageName] = resolved
@@ -73,13 +71,14 @@ internal object SystemAppPackages {
         val packageManager = context.packageManager
         val info = runCatching { packageManager.getApplicationInfo(packageName, 0) }.getOrNull()
             ?: return SystemAppState(loading = false, installed = false)
-        val sizePx = with(context.resources.displayMetrics) { (40f * density).toInt() }.coerceAtLeast(40)
-        val icon = runCatching {
+        val sizePx = systemAppIconSizePx(context.resources.displayMetrics.density)
+        val icon = loadIconOrNull {
             packageManager.getApplicationIcon(info)
                 .toBitmap(sizePx, sizePx)
                 .asImageBitmap()
-        }.getOrNull()
-        return SystemAppState(loading = false, installed = true, icon = icon)
+        }
+        val label = runCatching { info.loadLabel(packageManager).toString().trim() }.getOrDefault("")
+        return SystemAppState(loading = false, installed = true, icon = icon, label = label)
     }
 
     fun state(packageName: String): SystemAppState =
@@ -182,24 +181,26 @@ private fun rememberLifecycleOwner(context: Context): LifecycleOwner? {
     }
 }
 
+internal fun systemAppIconSizePx(density: Float): Int =
+    (40f * density).toInt().coerceAtLeast(40)
+
 @Composable
 internal fun SystemAppIcon(state: SystemAppState, size: Dp) {
     val colors = MiuixTheme.colorScheme
+    val iconModifier = Modifier.size(size).alpha(if (state.installed) 1f else 0.45f)
     if (state.icon != null) {
         Icon(
             bitmap = state.icon,
             contentDescription = null,
             tint = Color.Unspecified,
-            modifier = Modifier.size(size).alpha(if (state.installed) 1f else 0.45f),
+            modifier = iconModifier,
         )
     } else {
-        Box(modifier = Modifier.size(size).alpha(if (state.installed) 1f else 0.45f)) {
-            Icon(
-                painter = painterResource(android.R.drawable.sym_def_app_icon),
-                contentDescription = null,
-                tint = if (state.installed) colors.onSurface else colors.disabledOnSecondaryVariant,
-                modifier = Modifier.size(size),
-            )
-        }
+        Icon(
+            imageVector = AppIconPlaceholder,
+            contentDescription = null,
+            tint = if (state.installed) colors.onSurface else colors.disabledOnSecondaryVariant,
+            modifier = iconModifier,
+        )
     }
 }

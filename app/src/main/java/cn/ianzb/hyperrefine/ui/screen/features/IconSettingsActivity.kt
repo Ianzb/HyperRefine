@@ -2,11 +2,9 @@ package cn.ianzb.hyperrefine.ui.screen.features
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +37,7 @@ import cn.ianzb.hyperrefine.ui.component.pref.HookSliderCard
 import cn.ianzb.hyperrefine.ui.component.pref.HookSwitchCard
 import cn.ianzb.hyperrefine.ui.component.pref.HookTextCard
 import cn.ianzb.hyperrefine.ui.component.pref.rememberEffectiveDeviceType
-import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarIconPreview
+import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarIconDetailPreviewBar
 import cn.ianzb.hyperrefine.ui.component.statusbar.categoryTitleRes
 import cn.ianzb.hyperrefine.ui.component.statusbar.componentTitleRes
 import cn.ianzb.hyperrefine.ui.component.statusbar.conditionTitleRes
@@ -183,10 +181,12 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
                 BasicComponent(
                     title = stringResource(componentTitleRes(id)),
                     summary = detailSummary,
-                    startAction = {
-                        Box(modifier = Modifier.padding(end = 12.dp)) {
-                            StatusBarIconPreview(component)
-                        }
+                    bottomAction = {
+                        StatusBarIconDetailPreviewBar(
+                            component = component,
+                            config = config,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
                     },
                 )
             }

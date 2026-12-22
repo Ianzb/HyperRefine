@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.ProvidableCompositionLocal
@@ -11,14 +13,13 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 /**
  * 全局搜索的展开状态。
  *
- * 搜索界面（[AppSearchOverlay]）挂在主页的导航容器上，而不是某一页里：
- * 因此底部玻璃底栏的搜索按钮、任意主页面顶栏的搜索按钮都能唤起同一个搜索界面，
- * 搜索界面也始终绘制在底栏 / 侧栏之上（与 miuix 示例 GlassPage 的搜索层级一致）。
+ * 搜索界面（[AppSearchOverlay]）由主界面容器统一承载：底部玻璃底栏的搜索按钮、主页面顶栏的
+ * 搜索按钮共用同一个状态。从搜索结果进入目标页后搜索会话保持展开，返回时原样恢复关键词与滚动位置。
  */
 @Stable
-class AppSearchState {
+class AppSearchState(initialExpanded: Boolean = false) {
 
-    var expanded by mutableStateOf(false)
+    var expanded by mutableStateOf(initialExpanded)
         private set
 
     fun open() {
@@ -28,6 +29,16 @@ class AppSearchState {
     fun close() {
         expanded = false
     }
+}
+
+@Composable
+fun rememberAppSearchState(): AppSearchState = rememberSaveable(
+    saver = Saver(
+        save = { it.expanded },
+        restore = { AppSearchState(it) },
+    ),
+) {
+    AppSearchState()
 }
 
 /**

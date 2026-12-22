@@ -14,6 +14,7 @@ composeBom = "2026.09.00"
 # OS4 玻璃组件和 Symbol 图标由 Maven Central 提供。
 miuix = "0.9.5-rc05"
 materialIcons = "1.7.8"
+navigationevent = "1.2.0"
 
 libxposed = "102.0.0"
 dexkit = "2.3.0"
@@ -48,6 +49,8 @@ miuix-navigation = { group = "top.yukonga.miuix.kmp", name = "miuix-nav-android"
 miuix-material = { group = "top.yukonga.miuix.kmp", name = "miuix-material-android", version.ref = "miuix" }
 miuix-glass = { group = "top.yukonga.miuix.kmp", name = "miuix-glass-android", version.ref = "miuix" }
 miuix-icons-symbol = { group = "top.yukonga.miuix.kmp", name = "miuix-icons-symbol-android", version.ref = "miuix" }
+androidx-navigationevent = { group = "androidx.navigationevent", name = "navigationevent-android", version.ref = "navigationevent" }
+androidx-navigationevent-compose = { group = "androidx.navigationevent", name = "navigationevent-compose-android", version.ref = "navigationevent" }
 material-icons = { group = "androidx.compose.material", name = "material-icons-core", version.ref = "materialIcons" }
 
 

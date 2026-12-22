@@ -4,7 +4,7 @@
 
 ## 1. 组件与分组
 
-组件注册表包含 47 个组件，按用途分为 5 组：`时间与文字`、`网络与连接`、`电量与充电`、`系统状态`、`隐私与提示`。左侧宿主包含运营商、时间、平板日期与通知图标 4 个固定位置，不提供拖拽；其他组件位于右侧 `statusIcons` 宿主，按组内顺序排列并可拖动排序。主页面与详情页均按组件实际宿主能力展示选项。
+组件注册表包含 47 个组件，按用途分为 5 组：`时间与文字`、`网络与连接`、`电量与充电`、`系统状态`、`隐私与提示`；用途分组仅用于摘要与详情检索，不限制排序范围。左侧宿主包含运营商、时间、平板日期与通知图标 4 个固定位置，不提供拖拽；其他组件位于右侧 `statusIcons` 宿主，全部可重排组件共享同一份全局顺序，可跨用途分组任意拖动排序，电池与隐私指示等系统固定位置项保持在列表首尾。主页面与详情页均按组件实际宿主能力展示选项。
 
 | 分组 | 组件 ID |
 |---|---|
@@ -82,16 +82,16 @@
 ### 主页面 `NetworkIconsActivity`
 
 1. 总开关卡片：副标题说明统一管理显示、状态条件与布局，拖动行末手柄排序；首次启用和排序需重启系统界面，其余设置即时生效。页面不显示搜索栏，避免与拖拽手势冲突。
-2. 实时预览：预览状态栏左右两侧的图标顺序与当前显示条件。
-3. 组件分组：按 `时间与文字` / `网络与连接` / `电量与充电` / `系统状态` / `隐私与提示` 五组展示；左侧固定行（运营商、时间、平板日期、通知图标）无拖拽手柄并标注系统固定位置；右侧可重排行按当前保存顺序显示，行末手柄仅允许组内重排（`moveWithinGroup`）。
+2. 实时预览：状态栏样式预览条使用固定浅色壁纸渐变背景与圆角边界；按当前显示条件实时筛选左侧固定图标与右侧图标，并按当前保存顺序排列。右侧可横向滑动并初始靠右对齐；缩放、透明度、上下偏移、左右间距、字号字重、时钟格式、网速样式、电池电量/充电状态、隐私指示与总开关灰显均实时反映。拖动排序时当前图标高亮并自动滚入可视区域；全部隐藏时显示空态文案。
+3. 左右分区卡片：顶部为左侧固定卡片，列出运营商、时间、平板日期（平板/折叠设备）与通知图标，无拖拽手柄；其下为右侧单一列表卡片，依次为固定前置项、全部可重排图标、固定尾部项（电池、隐私指示）与启用时的恢复默认顺序项。可重排图标每行带手柄，拖动可在整个右侧列表内跨用途分组调整全局顺序（`moveStatusBarOrder`），不按用途拆成多张卡片。
 4. 恢复默认顺序：写入空 `statusbar_icon_order`，运行时回到捕获的宿主原生顺序；重启系统界面后由宿主按原生顺序加载。
-5. 行内容使用 Miuix `BasicComponent` + `HookSectionCard`，包含预览图标、标题、分组与状态摘要、箭头。
+5. 行内容使用 Miuix `BasicComponent` + `HookSectionCard`，包含抓手、图标预览、标题、用途分组与显示状态摘要、箭头。
 
 ### 详情页 `IconSettingsActivity`
 
 统一顺序：**实时预览 → 显示方式 → 图标样式 → 文字样式 → 尺寸与间距 → 位置偏移 → 特殊行为**，仅展示当前组件支持的分组与控件：
 
-1. 实时预览：使用组件当前预览渲染。
+1. 实时预览：卡片底部为迷你状态栏预览条，目标组件高亮并位于所属侧，另一侧保留少量上下文图标；预览应用目标组件当前样式配置与状态自绘。列表行的图标预览同样反映时钟格式、网速样式等即时变化，文字预览按内容动态宽度避免裁切。
 2. 显示方式：唯一互斥的「显示条件」下拉菜单；闹钟选中「闹钟前显示」后在本组显示阈值滑条。
 3. 图标样式：仅 `StatusBarIconArtwork.supports` 的 38 个右侧图标显示导入图像、恢复系统图标与说明。
 4. 文字样式：仅 textual 组件显示字重开关 + 100..900 滑条、字号开关 + 字号滑条；网速字号独立 6..24sp，与时钟同位置逻辑；时钟与平板日期包含各场景格式自定义开关、格式输入框、AM/PM 替换，顶栏提供官方格式说明入口。
@@ -112,17 +112,17 @@
 
 1. **注册键与组件模型**：`StatusBarIconKeys`、`StatusBarIconRegistry`、`StatusBarIconConfig`、`StatusBarIconArtwork` 定义 47 个组件、五组归类、统一显示条件、兼容迁移键与本地图标引用规则。
 2. **运行时宿主**：`StatusBarIconHook` 挂在 `MiuiPhoneStatusBarView.onFinishInflate/onAttachedToWindow/updateCutoutLocation/setNotificationIconAreaInnner`、`StatusBarIconControllerImpl.addIconGroup`、`IconManager.onSetIcon/onRemoveIcon`、`DarkIconManager.onIconAdded`、`NetworkSpeedView.setNetworkSpeed/updateNetworkSpeed$1`、`StatusBarIconView.onDraw/getIcon`、`MiuiBatteryMeterView.onFinishInflate`、`Clock.getSmallTime`、`MiuiClock.updateTime`，以及可选 `Handler.sendEmptyMessageDelayed` 调整网速采样间隔。
-3. **排序**：首次 `addIconGroup` 前按 `mViewOnlySlots.mName` 重排并同步重排 `mSlots`；`StatusBarIconControllerImpl` 构造器捕获 controller，兼容模块晚于图标组加载的情况。配置变化后 120ms 合并一次，先校验两个 slot 列表，再对每个 `IconManager` 走官方 `removeIconGroup` + `addIconGroup` 重建子 View，不直接搬动子 View。组件 ID 先映射为真实 slot（如 `alarm` → `alarm_clock`），只交换同组组件。
+3. **排序**：首次 `addIconGroup` 前按 `mViewOnlySlots.mName` 重排并同步重排 `mSlots`；`StatusBarIconControllerImpl` 构造器捕获 controller，兼容模块晚于图标组加载的情况。配置变化后 120ms 合并一次，先校验两个 slot 列表，再对每个 `IconManager` 走官方 `removeIconGroup` + `addIconGroup` 重建子 View，不直接搬动子 View。组件 ID 先映射为真实 slot（如 `alarm` → `alarm_clock`），在右侧可重排 slot 集合内按全局顺序重排，未暴露的 slot 保持原位。
 4. **显示与控制中心**：系统 slot 通过 `MiuiStatusIconContainer.setIgnoredSlots` + `requestLayout` + 子 View 显隐控制；`always`/`cc_only_show`/`cc_only_hide` 额外强制 `VISIBLE` 并解除 `blocked`。控制中心过渡使用的 `ControlCenterFakeStatusIcons` 是独立临时组件，沿用 `RIGHT_BLOCK_LIST`；蓝牙设备电量在该 `IconManager` 的 block list 里，运行时通过过滤 `setBlockList` 与重新下发生效。时钟、平板日期、电池、通知、隐私、运营商是独立宿主，直接控制各自 View/容器；隐私指示的控制中心宿主从每个 `iconGroups` 的 `rootView` 额外发现并在原生更新后重新套用。状态栏与「控制中心顶部假图标组」是两个独立容器，隐藏/仅控制中心模式同步 `StatusBarIconControllerImpl.mIconHideList` 并 `refreshIconGroups`，同时处理 `ModernStatusBarWifiView` 等将 `setBlocked` 实现为空的图标。控制中心展开状态优先读 `NotificationIconContainerInject.controlCenterPanelExpanded`，回退 `notificationPanelExpanded`，再回退 `animatorController.controlPanelExpand`。
 5. **条件**：`StatusBarIconConditionEvaluator` 使用 `ConnectivityManager`、`BluetoothManager`、`AlarmManager`、电池 sticky intent、通知容器计数与网速字段；不可判定时不强行隐藏。
 6. **几何**：偏移/大小缩放/透明度在 `OnPreDraw` 中只对自定义项复写；间距通过增加子 View 最小宽度并用 `scrollX` 移动绘制内容，避免与原生 translationX 叠加冲突；对齐按组件内可用宽度计算文字水平位移。明暗切换不重设 `imageTintList`，保留主题图标着色。
 7. **时间/网速**：按 `clock` / `big_time` / `date_time` / `normal_control_center_date_view` / `horizontal_time` / `pad_clock` 分场景套用 `SimpleDateFormat`。每个场景先检查独立自定义开关，关闭时完全不干预宿主；开启后格式为空回退到系统时间/日期语法，横屏补空格。含秒自动启动 1s ticker；`clock_lock_width` 写入 `clock_width` dp，关闭恢复原宽度；字重同时写入 `Typeface` 与可变字体 `wght` 轴（静态字体回退就近字重），字号缓存原始 px。网速支持系统双行、仅数字、单行、上下行双排；单行使用降采样值拼接数字与单位，默认字号为普通数值两倍；双排支持箭头样式、箭头位置、上行优先与行间距；更新间隔通过 `Handler.sendEmptyMessageDelayed(200001)` 改写 `NetworkSpeedController` 的采样延时，失败时回退原生节奏。
 8. **图标样式**：`StatusBarIconArtwork` 仅支持右侧可排序 slot 图标；运行时在 `getIcon` 返回替换 Drawable，不修改宿主资源；引用按本地文件名校验后加载，缺失或校验失败时回退原生图标。
-9. **UI**：主页面与详情页使用 Miuix `HookSectionCard` / `BasicComponent` / `WindowDropdownPreference` / `SliderPreference` / `WindowDialog`；入口与搜索由 `FeatureCatalog.kt` 登记，经 `CatalogPageActivity.kt` 路由。
+9. **UI**：主页面与详情页使用 Miuix `HookSectionCard` / `BasicComponent` / `WindowDropdownPreference` / `SliderPreference` / `WindowDialog`；实时预览条与详情预览在 `StatusBarPreview.kt`，预览纯逻辑（顺序加载与移动、显示筛选、时钟与网速样例、字号推导）在 `StatusBarIconOrdering.kt` 与 `StatusBarPreviewModel.kt`，图标渲染在 `StatusBarIconUi.kt`；入口与搜索由 `FeatureCatalog.kt` 登记，经 `CatalogPageActivity.kt` 路由。
 
 ## 7. 明确的边界
 
-1. **跨宿主拖动不实现**：左侧 `phone_status_bar_left_container` 与右侧 `MiuiStatusIconContainer` 是不同 ViewGroup，直接搬动单个 `StatusBarIconView` 会破坏 `StatusBarIconControllerImpl` 的 slot 索引、动画与 `onRemoveIcon(index)`；主页面只做组内排序，不提供跨宿主拖拽。
+1. **跨宿主拖动不实现**：左侧 `phone_status_bar_left_container` 与右侧 `MiuiStatusIconContainer` 是不同 ViewGroup，直接搬动单个 `StatusBarIconView` 会破坏 `StatusBarIconControllerImpl` 的 slot 索引、动画与 `onRemoveIcon(index)`；主页面右侧列表只提供同一宿主内的全局排序，不提供左右宿主之间的拖拽。
 2. **右侧 slot 排序经官方重建**：运行时重排 `mViewOnlySlots`/`mSlots` 后用 `removeIconGroup`/`addIconGroup` 重建图标组；若宿主 `mGroup` 结构不同则失败关闭、保持原生顺序。
 3. **不能凭空创建图标**：`always` 只能解除模块隐藏/原生 ignored/`blocked`，并在 View 已存在时保持 `VISIBLE`；没有 SIM、没有连接、没有通知或 VPN 关闭时，对应图标仍可能不存在。
 4. **控制中心状态依赖宿主字段**：若宿主不更新 `controlCenterPanelExpanded` / `notificationPanelExpanded` / `controlPanelExpand`，`cc_only` 模式会退化为按状态栏显示。
@@ -135,7 +135,7 @@
 
 ## 8. 验证状态
 
-- 单元测试覆盖 `StatusBarIconRegistryTest`（47 个组件 ID/slot 唯一、五分组完整性、左侧固定顺序、排序去重与组内约束、枚举回退）、`StatusBarIconConfigTest`（默认值、范围 clamp、旧键迁移、网速样式与字号兼容）以及搜索/路由归属测试。
+- 单元测试覆盖 `StatusBarIconRegistryTest`（47 个组件 ID/slot 唯一、五分组完整性、左侧固定顺序、排序去重、枚举回退）、`StatusBarIconConfigTest`（默认值、范围 clamp、旧键迁移、网速样式与字号兼容）、`StatusBarIconOrderingTest`（全局顺序加载、非法项过滤、跨用途分组移动与首尾边界）、`StatusBarPreviewModelTest`（预览显示筛选、左侧控制中心模式归一、时钟样例格式、字号推导与网速样式行）以及搜索/路由归属测试。
 - 图标详情页使用独立中性页面类，避免窗口被控制中心 PassBlur 按类名误判为系统状态栏；页面内容、配置读写与窗口结构与其他二级页一致。
-- 网速样式/字号/慢速隐藏/更新间隔、通知圆点数量、字重 10 档、右侧组内拖拽与对齐位移需在重启系统界面后的真机上逐项确认；构建与单测通过不代表具体 ROM 的运行时行为已验证。
+- 主页面实时预览、详情页预览与右侧全局拖拽顺序需在真机上逐项确认；排序在重启系统界面后的运行时生效，构建与单测通过不代表具体 ROM 的运行时行为已验证。
 - 静态核对基于目标 HyperOS 4 设备的 SystemUI 私有成员与 View 结构；其他 ROM 的私有接口兼容性不做推断，失败时保持原生表现。

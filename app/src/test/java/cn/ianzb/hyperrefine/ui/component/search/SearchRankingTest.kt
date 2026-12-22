@@ -156,7 +156,7 @@ class SearchRankingTest {
 
     @Test
     fun sameDestinationKeepsAppEntryAndDropsDuplicateFeatureEntry() {
-        val pageDestination = CatalogDestination("app.barrage", "")
+        val pageDestination = CatalogDestination("app.barrage")
         val app = app(
             title = "通知栏弹幕",
             pageId = "app.barrage",
@@ -228,7 +228,7 @@ class SearchRankingTest {
                     title = "下载管理",
                     pageId = "app.downloads",
                     packageNames = appPackages,
-                    destination = CatalogDestination("app.downloads", ""),
+                    destination = CatalogDestination("app.downloads"),
                 ),
             ),
             features = listOf(
@@ -245,6 +245,61 @@ class SearchRankingTest {
         assertEquals(2, results.size)
         assertEquals(appPackages, results.single { it.kind == SearchResultKind.APP }.availabilityPackages)
         assertEquals(featurePackages, results.single { it.kind == SearchResultKind.FEATURE }.availabilityPackages)
+    }
+
+    @Test
+    fun breadcrumbTrimsOnlyTrailingTitleRepeats() {
+        assertEquals(
+            listOf("系统界面"),
+            breadcrumbWithoutTrailingTitle(
+                listOf("系统界面", "界面外观", "界面外观"),
+                "界面外观",
+            ),
+        )
+        assertEquals(
+            listOf("系统界面"),
+            breadcrumbWithoutTrailingTitle(
+                listOf("系统界面", "界面外观"),
+                "界面外观",
+            ),
+        )
+        assertEquals(
+            listOf("系统界面", "锁屏与息屏"),
+            breadcrumbWithoutTrailingTitle(
+                listOf("系统界面", "锁屏与息屏", "壁纸"),
+                "壁纸",
+            ),
+        )
+        assertEquals(
+            listOf("设置", "显示", "其他"),
+            breadcrumbWithoutTrailingTitle(listOf("设置", "显示", "其他"), "设置"),
+        )
+        assertEquals(
+            listOf("系统界面"),
+            breadcrumbWithoutTrailingTitle(
+                listOf("", " 系统界面 ", "界面外观", " "),
+                "界面外观",
+            ),
+        )
+        assertEquals(
+            listOf("界面外观"),
+            breadcrumbWithoutTrailingTitle(listOf("界面外观"), " "),
+        )
+        assertTrue(breadcrumbWithoutTrailingTitle(listOf("界面外观"), "界面外观").isEmpty())
+
+        val trimmed = breadcrumbWithoutTrailingTitle(
+            listOf("系统界面", "界面外观"),
+            "界面外观",
+        ).joinToString(" / ")
+        val results = AppSearchRanking.rank(
+            "界面外观",
+            apps = emptyList(),
+            features = listOf(
+                FeatureSearchCandidate("feature_appearance", "界面外观", trimmed),
+            ),
+        )
+        assertEquals(1, results.size)
+        assertEquals("系统界面", results.single().summary)
     }
 
     @Test
@@ -274,7 +329,7 @@ class SearchRankingTest {
                     app(
                         title = "设置",
                         packageNames = listOf("com.android.settings"),
-                        destination = CatalogDestination("app.settings", ""),
+                        destination = CatalogDestination("app.settings"),
                     ),
                 ),
                 featureCandidates = listOf(
@@ -360,7 +415,7 @@ class SearchRankingTest {
                 iconPackage = "com.example.app$index",
                 summary = "系统应用 · 1 项功能",
                 featureCount = 1,
-                destination = CatalogDestination("app.$index", ""),
+                destination = CatalogDestination("app.$index"),
                 availabilityPackages = listOf("com.example.app$index"),
             )
         }

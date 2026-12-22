@@ -50,6 +50,7 @@ HyperRefine 是基于 MiuixGuiTemplate 的 LSPosed 模块（libxposed API 102 + 
 - **作用域三处同步**：`scope.list` + `BaseLoad.targetPackages`；原生库名写入 `native_init.list`。
 - **可见性**：依赖 / 设备不满足时灰显，不隐藏；显隐动画统一用 `MiuixExpandSpec`。
 - **功能目录**：`FeatureCatalog.kt` 是页面、分区、系统应用行与搜索路径的唯一数据源。一级分组保持系统界面 / 系统功能 / 应用 / 实验性 4 组共 16 个根入口；页面层级不超过 4 级，不保留单入口穿透中间页；新增根分组或一级分类前先更新目录规范与测试。新功能优先归入现有页面分区或系统应用行。显式区分 `iconPackage`（仅图标来源）、页面可用性目标、功能实际作用域与重启目标；系统应用列表、搜索、详情及跨页跳转入口统一按最终目标页面 / 实际作用域判定安装可用性。细则见 [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §6.6 与 [`docs/API.md`](docs/API.md) §5.10。
+- **二级页导航**：返回栈按实际访问历史维护，统一经 `openCatalogDestination` / `openAppSubPage` 与 `AppNavigationPolicy.kt` 入栈 / 出栈；`parentId` 只用于目录归属与搜索路径，不用于拼接父级链；普通导航 `searchTarget = null` 不触发首卡高亮。细则见 [`docs/API.md`](docs/API.md) §6.4。
 - **视觉类 Hook**：优先改官方状态谓词与渲染入口，禁止自建悬浮窗 / `RenderEffect` / 输入注入；解析失败必须 fail-closed。
 - **NativeHook 红线**：新增 / 修改原生库必须遵守 [`docs/NATIVE_HOOK_SPEC.md`](docs/NATIVE_HOOK_SPEC.md)：先验证后写入、未知即停写、事务写入、有预算看护、默认关闭。
 - **合规**：任何 adb 操作逐次取得用户同意；逆向产物永不提交；第三方代码先查许可证并保留声明。

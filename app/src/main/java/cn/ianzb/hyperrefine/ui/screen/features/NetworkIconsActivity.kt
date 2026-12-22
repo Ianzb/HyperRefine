@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,9 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,10 +33,8 @@ import androidx.compose.ui.zIndex
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconComponent
-import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconGroup
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
-import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconSide
 import cn.ianzb.hyperrefine.prefs.ConfigState
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
@@ -47,9 +42,13 @@ import cn.ianzb.hyperrefine.ui.component.pref.HookSwitchCard
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.rememberEffectiveDeviceType
 import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
-import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarIconPreview
 import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarIconRow
-import cn.ianzb.hyperrefine.ui.component.statusbar.statusBarIconGroupTitleRes
+import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarPreviewBar
+import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarPreviewItem
+import cn.ianzb.hyperrefine.ui.component.statusbar.currentComponentConfig
+import cn.ianzb.hyperrefine.ui.component.statusbar.isStatusBarPreviewVisible
+import cn.ianzb.hyperrefine.ui.component.statusbar.loadStatusBarOrder
+import cn.ianzb.hyperrefine.ui.component.statusbar.moveStatusBarOrder
 import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.OpenAppSubPage
@@ -57,11 +56,14 @@ import cn.ianzb.hyperrefine.ui.screen.subpage.openAppSubPage
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 状态栏图标主页面内容（由目录页面 [CatalogPageActivity] 承载）。
  *
- * 图标按用途稳定分组；只有可重排的右侧图标可拖动排序，左侧与特殊宿主保持原位。
+ * 左侧固定区与右侧系统图标区按本机 SystemUI 实际布局展示；右侧所有可重排图标在
+ * 同一列表中按全局顺序排列并可跨组拖动，系统固定位置项保持在列表首尾。
  */
 @Composable
 internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
@@ -82,16 +84,30 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
     val rightComponents = remember { StatusBarIconRegistry.right }
     val movable = remember(rightComponents) { rightComponents.filter { it.reorderable } }
     val movableById = remember(movable) { movable.associateBy { it.id } }
-    val movableIdsByGroup = remember(movable) {
-        movable.groupBy { it.group }.mapValues { (_, components) -> components.map { it.id }.toSet() }
+    val movableIds = remember(movable) { movable.map { it.id } }
+    val defaultOrder = movableIds
+    val firstMovable = remember(rightComponents) { rightComponents.indexOfFirst { it.reorderable } }
+    val lastMovable = remember(rightComponents) { rightComponents.indexOfLast { it.reorderable } }
+    val pinnedBefore = remember(rightComponents) {
+        if (firstMovable > 0) {
+            rightComponents.take(firstMovable).filter { !it.reorderable }
+        } else {
+            emptyList()
+        }
     }
-    val defaultOrder = remember(movable) { movable.map { it.id } }
+    val pinnedAfter = remember(rightComponents) {
+        if (lastMovable >= 0) {
+            rightComponents.drop(lastMovable + 1).filter { !it.reorderable }
+        } else {
+            emptyList()
+        }
+    }
     val saved = ConfigState.string(StatusBarIconKeys.ORDER, "")
-    var order by remember { mutableStateOf(loadOrder(saved, movable)) }
+    var order by remember { mutableStateOf(loadStatusBarOrder(saved, movableIds)) }
     val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(saved) {
-        if (dragId == null) order = loadOrder(saved, movable)
+        if (dragId == null) order = loadStatusBarOrder(saved, movableIds)
     }
 
     fun persistOrder() {
@@ -99,9 +115,19 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
         ConfigState.set(StatusBarIconKeys.ORDER, value)
     }
 
+    fun openComponent(component: StatusBarIconComponent) {
+        if (enabled) {
+            openDetail(context, openInHost, component.id)
+        } else {
+            toast(context, R.string.sb_icon_disabled)
+        }
+    }
+
     val masterSpec = remember { featureSpec(StatusBarIconKeys.ENABLED) }
     val masterSection = remember(masterSpec) { HookSection(specs = listOf(masterSpec)) }
     val previewSection = remember { HookSection(titleRes = R.string.sb_icon_preview, specs = emptyList()) }
+    val leftSection = remember { HookSection(titleRes = R.string.sb_icon_left, specs = emptyList()) }
+    val rightSection = remember { HookSection(titleRes = R.string.sb_icon_right, specs = emptyList()) }
     val scroll = LocalSubPageScrollBehavior.current
     val listState = rememberLazyListState()
 
@@ -131,138 +157,128 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
         }
         searchSectionItem(previewSection) {
             HookSectionCard(previewSection) {
-                StatusBarIconsPreview(enabled = enabled, supportsPadClock = supportsPadClock)
+                StatusBarIconsPreview(
+                    enabled = enabled,
+                    leftComponents = leftComponents,
+                    order = order,
+                    movableById = movableById,
+                    pinnedBefore = pinnedBefore,
+                    pinnedAfter = pinnedAfter,
+                    draggingId = dragId,
+                )
             }
         }
-        for (group in StatusBarIconGroup.entries) {
-            val groupSection = HookSection(
-                titleRes = statusBarIconGroupTitleRes(group),
-                specs = emptyList(),
-            )
-            val groupMovableIds = movableIdsByGroup[group].orEmpty()
-            searchSectionItem(groupSection) {
-                HookSectionCard(groupSection) {
-                    Column {
-                        leftComponents.filter { it.group == group }.forEach { component ->
-                            IconRow(
-                                component = component,
-                                enabled = enabled,
-                                dragging = false,
-                                dragOffset = 0f,
-                                onHeight = {},
-                                dragHandle = null,
-                                onOpen = {
-                                    if (enabled) openDetail(context, openInHost, component.id)
-                                    else toast(context, R.string.sb_icon_disabled)
-                                },
-                            )
-                        }
-                        order.mapNotNull { movableById[it] }
-                            .filter { it.group == group }
-                            .forEach { component ->
-                                val dragHandle = if (!enabled) {
-                                    null
-                                } else {
-                                    Modifier.pointerInput(component.id, enabled, groupMovableIds) {
-                                        awaitEachGesture {
-                                            val down = awaitFirstDown(requireUnconsumed = false)
-                                            down.consume()
-                                            dragId = component.id
-                                            dragOffset = 0f
-                                            dragging = true
-                                            var moved = false
-                                            try {
-                                                drag(down.id) { change ->
-                                                    change.consume()
-                                                    moved = true
-                                                    dragOffset += change.position.y - change.previousPosition.y
-                                                    val threshold = rowHeight * 0.55f
-                                                    while (dragOffset > threshold) {
-                                                        val next = moveWithinGroup(
-                                                            order,
-                                                            component.id,
-                                                            1,
-                                                            groupMovableIds,
-                                                        )
-                                                        if (next == order) {
-                                                            dragOffset = threshold
-                                                            break
-                                                        }
-                                                        order = next
-                                                        dragOffset -= rowHeight
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                    while (dragOffset < -threshold) {
-                                                        val next = moveWithinGroup(
-                                                            order,
-                                                            component.id,
-                                                            -1,
-                                                            groupMovableIds,
-                                                        )
-                                                        if (next == order) {
-                                                            dragOffset = -threshold
-                                                            break
-                                                        }
-                                                        order = next
-                                                        dragOffset += rowHeight
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                }
-                                            } finally {
-                                                dragId = null
-                                                dragOffset = 0f
-                                                dragging = false
-                                                if (moved) persistOrder()
-                                            }
-                                        }
-                                    }
-                                }
-                                val isDragging = dragId == component.id
-                                IconRow(
-                                    component = component,
-                                    enabled = enabled,
-                                    dragging = isDragging,
-                                    dragOffset = if (isDragging) dragOffset else 0f,
-                                    onHeight = { rowHeight = it },
-                                    dragHandle = dragHandle,
-                                    onOpen = {
-                                        if (enabled) openDetail(context, openInHost, component.id)
-                                        else toast(context, R.string.sb_icon_disabled)
-                                    },
-                                )
-                            }
-                        rightComponents
-                            .filter { it.group == group && !it.reorderable && it.side == StatusBarIconSide.RIGHT }
-                            .forEach { component ->
-                                IconRow(
-                                    component = component,
-                                    enabled = enabled,
-                                    dragging = false,
-                                    dragOffset = 0f,
-                                    onHeight = {},
-                                    dragHandle = null,
-                                    onOpen = {
-                                        if (enabled) openDetail(context, openInHost, component.id)
-                                        else toast(context, R.string.sb_icon_disabled)
-                                    },
-                                )
-                            }
+        searchSectionItem(leftSection) {
+            HookSectionCard(leftSection) {
+                Column {
+                    leftComponents.forEach { component ->
+                        IconRow(
+                            component = component,
+                            enabled = enabled,
+                            dragging = false,
+                            dragOffset = 0f,
+                            onHeight = {},
+                            dragHandle = null,
+                            onOpen = { openComponent(component) },
+                        )
                     }
                 }
             }
         }
-        if (enabled) {
-            val resetSection = HookSection(specs = emptyList())
-            searchSectionItem(resetSection) {
-                HookSectionCard(resetSection) {
-                    BasicComponent(
-                        title = stringResource(R.string.sb_icon_reset_order),
-                        summary = stringResource(R.string.sb_icon_reset_order_summary),
-                        onClick = {
-                            order = defaultOrder
-                            ConfigState.set(StatusBarIconKeys.ORDER, "")
-                        },
-                    )
+        searchSectionItem(rightSection) {
+            HookSectionCard(rightSection) {
+                Column {
+                    pinnedBefore.forEach { component ->
+                        IconRow(
+                            component = component,
+                            enabled = enabled,
+                            dragging = false,
+                            dragOffset = 0f,
+                            onHeight = {},
+                            dragHandle = null,
+                            onOpen = { openComponent(component) },
+                        )
+                    }
+                    order.mapNotNull { movableById[it] }.forEach { component ->
+                        val dragHandle = if (!enabled) {
+                            null
+                        } else {
+                            Modifier.pointerInput(component.id, enabled) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    dragId = component.id
+                                    dragOffset = 0f
+                                    dragging = true
+                                    var moved = false
+                                    try {
+                                        drag(down.id) { change ->
+                                            change.consume()
+                                            moved = true
+                                            dragOffset += change.position.y - change.previousPosition.y
+                                            val threshold = rowHeight * 0.55f
+                                            while (dragOffset > threshold) {
+                                                val next = moveStatusBarOrder(order, component.id, 1)
+                                                if (next == order) {
+                                                    dragOffset = threshold
+                                                    break
+                                                }
+                                                order = next
+                                                dragOffset -= rowHeight
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            while (dragOffset < -threshold) {
+                                                val next = moveStatusBarOrder(order, component.id, -1)
+                                                if (next == order) {
+                                                    dragOffset = -threshold
+                                                    break
+                                                }
+                                                order = next
+                                                dragOffset += rowHeight
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        }
+                                    } finally {
+                                        dragId = null
+                                        dragOffset = 0f
+                                        dragging = false
+                                        if (moved) persistOrder()
+                                    }
+                                }
+                            }
+                        }
+                        val isDragging = dragId == component.id
+                        IconRow(
+                            component = component,
+                            enabled = enabled,
+                            dragging = isDragging,
+                            dragOffset = if (isDragging) dragOffset else 0f,
+                            onHeight = { rowHeight = it },
+                            dragHandle = dragHandle,
+                            onOpen = { openComponent(component) },
+                        )
+                    }
+                    pinnedAfter.forEach { component ->
+                        IconRow(
+                            component = component,
+                            enabled = enabled,
+                            dragging = false,
+                            dragOffset = 0f,
+                            onHeight = {},
+                            dragHandle = null,
+                            onOpen = { openComponent(component) },
+                        )
+                    }
+                    if (enabled) {
+                        BasicComponent(
+                            title = stringResource(R.string.sb_icon_reset_order),
+                            summary = stringResource(R.string.sb_icon_reset_order_summary),
+                            onClick = {
+                                order = defaultOrder
+                                ConfigState.set(StatusBarIconKeys.ORDER, "")
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -270,41 +286,51 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
 }
 
 @Composable
-private fun StatusBarIconsPreview(enabled: Boolean, supportsPadClock: Boolean) {
-    val previewComponents = buildList {
-        add(StatusBarIconRegistry.byId(StatusBarIconRegistry.OPERATOR))
-        add(StatusBarIconRegistry.byId(StatusBarIconRegistry.CLOCK))
-        if (supportsPadClock) add(StatusBarIconRegistry.byId(StatusBarIconRegistry.PAD_CLOCK))
-        add(StatusBarIconRegistry.byId(StatusBarIconRegistry.NOTIFICATIONS))
-        add(StatusBarIconRegistry.byId(StatusBarIconRegistry.WIFI))
-        add(StatusBarIconRegistry.byId(StatusBarIconRegistry.MOBILE))
-        add(StatusBarIconRegistry.byId(StatusBarIconRegistry.BATTERY))
-        add(StatusBarIconRegistry.byId(StatusBarIconRegistry.PRIVACY))
-    }.filterNotNull()
-    Row(
+private fun StatusBarIconsPreview(
+    enabled: Boolean,
+    leftComponents: List<StatusBarIconComponent>,
+    order: List<String>,
+    movableById: Map<String, StatusBarIconComponent>,
+    pinnedBefore: List<StatusBarIconComponent>,
+    pinnedAfter: List<StatusBarIconComponent>,
+    draggingId: String?,
+) {
+    val leftItems = leftComponents.mapNotNull { component ->
+        val config = currentComponentConfig(component.id)
+        if (isStatusBarPreviewVisible(component, config)) {
+            StatusBarPreviewItem(component, config)
+        } else {
+            null
+        }
+    }
+    val rightItems = buildList {
+        fun addComponent(component: StatusBarIconComponent) {
+            val config = currentComponentConfig(component.id)
+            if (isStatusBarPreviewVisible(component, config)) {
+                add(StatusBarPreviewItem(component, config))
+            }
+        }
+        pinnedBefore.forEach(::addComponent)
+        order.forEach { id -> movableById[id]?.let(::addComponent) }
+        pinnedAfter.forEach(::addComponent)
+    }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .alpha(if (enabled) 1f else 0.45f),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            previewComponents.filter { it.side == StatusBarIconSide.LEFT }.forEach { component ->
-                StatusBarIconPreview(component)
-            }
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            previewComponents.filter { it.side == StatusBarIconSide.RIGHT }.forEach { component ->
-                StatusBarIconPreview(component)
-            }
-        }
+        StatusBarPreviewBar(
+            leftItems = leftItems,
+            rightItems = rightItems,
+            dimmed = !enabled,
+            focusId = draggingId,
+        )
+        MiuixText(
+            text = stringResource(R.string.sb_icon_preview_hint),
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
     }
 }
 
@@ -348,30 +374,4 @@ internal fun openDetail(context: Context, openInHost: OpenAppSubPage?, id: Strin
 
 private fun toast(context: Context, res: Int) {
     Toast.makeText(context, context.getString(res), Toast.LENGTH_SHORT).show()
-}
-
-private fun loadOrder(saved: String, movable: List<StatusBarIconComponent>): List<String> {
-    val available = movable.map { it.id }
-    val parsed = saved.split(',').map(String::trim).filter { it in available }
-    return (parsed + available.filter { it !in parsed }).distinct()
-}
-
-private fun moveWithinGroup(
-    order: List<String>,
-    id: String,
-    delta: Int,
-    groupIds: Set<String>,
-): List<String> {
-    val current = order.indexOf(id)
-    if (current < 0) return order
-    var target = current + delta
-    while (target in order.indices && order[target] !in groupIds) {
-        target += delta
-    }
-    if (target !in order.indices) return order
-    val other = order[target]
-    val result = order.toMutableList()
-    result[current] = other
-    result[target] = id
-    return result
 }

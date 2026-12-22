@@ -84,13 +84,13 @@
 | `prefs/` | 配置声明、持久化、迁移、导入导出 | `OptionSpec.kt`、`OptionType.kt`、`OptionRegistry.kt`、`ConfigState.kt`、`PrefsStore.kt`、`PrefsMigrations.kt`、`ConfigBackup.kt` |
 | `ui/screen/features/` | 功能目录、配置声明与页面内容 | `FeatureCatalog.kt`（目录单一数据源）、`FeaturesPage.kt`、`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt`、`CatalogPageActivity.kt`、自定义内容页 `CapsuleActivity.kt` / `ImeActivity.kt` / `AppFontActivity.kt` / `PercentStyleActivity.kt` / `NetworkIconsActivity.kt` / `IconSettingsActivity.kt` |
 | `ui/component/pref/` | 通用配置组件与 `HookOptionsPage` | `HookOptionsPage.kt`、`HookTextCard.kt` 等 |
-| `ui/screen/subpage/` | 二级页路由与模板 | `AppSubPage.kt`、`BaseSubPageActivity.kt`、`SubPageScaffold` |
+| `ui/screen/subpage/` | 二级页路由、返回栈策略与模板 | `AppSubPage.kt`、`AppNavigationPolicy.kt`、`BaseSubPageActivity.kt`、`SubPageScaffold` |
 | `ui/screen/{home,settings,about,scope,safemode}/` | 主页、设置、关于、作用域、安全模式 | 按页面定位 |
 | `ui/theme/`、`ui/icons/`、`ui/util/` | 主题、图标、模糊等 UI 工具 | 只在改视觉基础设施时读 |
 | `xposed/` | 模块服务、Hook 状态、Root、重启、安全模式读取 | `XposedServiceManager.kt`、`HookStatus*.kt`、`AppRestarter.kt`、`RootHelper.kt` |
 | `util/` | 通用工具 | 按引用定位 |
 
-`FeatureCatalog.kt` 是功能目录的单一数据源：维护一级分组、页面归属、标题、父子关系、分区顺序、搜索路径、系统应用分组、页面可用性目标与页面重启目标。`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt` 声明 `OptionSpec`；`FeaturesPage.kt` 只按 `rootGroups` 渲染一级入口，二级页统一由 `AppSubPage` 映射到 `CatalogPageScreen`（独立启动时由 `CatalogPageActivity` 承载）。**新增普通开关或新页面优先改目录与 specs，不要为每页新建 Activity 或平行注册表。** 目录分组与层级、四类包语义及统一可用性规则见 §6.6。
+`FeatureCatalog.kt` 是功能目录的单一数据源：维护一级分组、页面归属、标题、父子关系、分区顺序、搜索路径、系统应用分组、页面可用性目标与页面重启目标。`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt` 声明 `OptionSpec`；`FeaturesPage.kt` 只按 `rootGroups` 渲染一级入口，二级页统一由 `AppSubPage` 映射到 `CatalogPageScreen`（独立启动时由 `CatalogPageActivity` 承载）。返回栈由 `AppNavigationPolicy.kt` 按实际访问历史维护，与 `parentId` 目录层级分离（接口契约见 [`API.md`](API.md) §6.4）。**新增普通开关或新页面优先改目录与 specs，不要为每页新建 Activity 或平行注册表。** 目录分组与层级、四类包语义及统一可用性规则见 §6.6。
 
 ### 3.2 `:hook`（`hook/src/main/java/cn/ianzb/hyperrefine/hook/`）
 
@@ -248,7 +248,7 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 
 - 组件出现 / 隐藏统一用 `MiuixExpandSpec`（`expandVertically` / `shrinkVertically`），不要默认动画参数或自定时长。
 - 新增文案必须同时写 `values/strings.xml` 与 `values-en/strings.xml`；不要硬编码中文。
-- 目录二级页由 `FeatureCatalog` 统一登记，经 `AppSubPage` 与 `CatalogPageScreen` 路由；独立页面才使用 `BaseSubPageActivity` 并在 Manifest 注册。
+- 目录二级页由 `FeatureCatalog` 统一登记，经 `AppSubPage` 与 `CatalogPageScreen` 路由；独立页面才使用 `BaseSubPageActivity` 并在 Manifest 注册。二级页跳转统一走 `openCatalogDestination` / `openAppSubPage`（宿主内交给 `LocalOpenAppSubPage`），不要直接操作 `backStack` 或按 `parentId` 拼接父级链。普通页面 / 系统应用 / 图标详情跳转 `searchTarget` 传 `null`，只有定位具体配置项或跨页依赖时才传配置键。
 - 页面重启菜单只汇总本页直接叶子配置项的真实目标，不汇总子页面或系统应用行。
 - 跨页跳转入口的安装可用性按最终目标页面判定；应用详情页只刷新自身关联包，列表与搜索执行整体刷新。
 - 二级页自身不放搜索栏；搜索路径由 `FeatureCatalog.searchLabels` 与 `CatalogRuntimeDestinations` 统一提供。
@@ -265,7 +265,7 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 - **单一数据源**：页面、分区、父子关系、标题、搜索路径、系统应用行与重启目标只登记在 `FeatureCatalog.kt`；`OptionSpec` 只声明配置，不在页面硬编码目录。
 - **分组与层级**：一级分组为系统界面（7 入口）、系统功能（6 入口）、应用（2 入口）、实验性（1 入口）共 16 个根入口。新增根分组或一级分类前先更新本节与目录测试。页面层级不超过 4 级；非根页不得只有一个 `ARROW` 子入口充当穿透中间页。
 - **归类原则**：新增功能优先归入现有页面分区或系统应用行；只有形成独立领域且现有页面无法承载时才新增页面，不按单个功能随意扩张顶层分类。
-- **页面与搜索**：每个 `OptionSpec.key` 只归属一次；父子关系由 `parentId` 构成可达树；搜索路径由导航标题链派生；系统应用行统一使用 `CatalogAppRow`；动态目标通过 `CatalogRuntimeDestinations` 登记；搜索结果按最终 `CatalogDestination` 去重并保留应用入口与页内功能定位。
+- **页面与搜索**：每个 `OptionSpec.key` 只归属一次；父子关系由 `parentId` 构成可达树，只用于目录归属、面包屑与搜索路径，不用于改写返回栈；搜索路径由导航标题链派生；系统应用行统一使用 `CatalogAppRow`；动态目标通过 `CatalogRuntimeDestinations` 登记；搜索结果按最终 `CatalogDestination` 去重并保留应用入口与页内功能定位。
 - **四类包语义**：
   1. 图标来源 `iconPackage`：只用于加载与回退图标，不参与页面或功能可用性判定。
   2. 页面可用性目标 `availabilityPackages`：页面功能实际作用域的并集；显式 `appPackages` 优先，否则由组件分区与叶子真实目标推导；任一包已安装即可用。
@@ -273,7 +273,7 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
   4. 重启目标 `restartPackages`：只取本页直接叶子真实目标，不汇总子页面、系统应用行或图标包。
 - **统一安装可用性**：系统应用列表、搜索、详情与页内选项共用 `AppInstallStatus` 聚合规则：任一真实目标包已安装即立即可用；检测未完成保持等待态；全部未安装时灰显并禁止点击。跨页跳转 `ARROW`（目标页不同于所属页）统一按最终目标页面的可用性目标判断；同页 `ARROW` 按自身实际作用域判断。多包页面支持部分安装：页面可进入，未安装组件或功能项单独灰显。
 - **刷新范围**：系统应用列表与全局搜索刷新全部可用性目标和图标包（`appTrackingPackages`）；单个应用详情页只刷新自身关联的可用性目标与图标包（`pageTrackingPackages(pageId)`）；普通页面只刷新自身关联项。
-- **同步测试**：改动目录、页面归属、包名或搜索路径时同步更新 `FeatureCatalogTest` / `SearchRankingTest`，覆盖根分组与层级、单入口中间页、跨页跳转目标页可用性、图标来源与作用域分离、详情刷新范围、重启目标及搜索去重缓存。
+- **同步测试**：改动目录、页面归属、包名或搜索路径时同步更新 `FeatureCatalogTest` / `SearchRankingTest`，覆盖根分组与层级、单入口中间页、跨页跳转目标页可用性、图标来源与作用域分离、详情刷新范围、重启目标及搜索去重缓存；改动跨页 `ARROW`、相关设置、跨页依赖或路由身份时同步更新 `CatalogNavigationReturnTest` / `AppNavigationPolicyTest`（返回栈契约见 [`API.md`](API.md) §6.4）。
 
 ## 7. 上下文预算操作手册
 

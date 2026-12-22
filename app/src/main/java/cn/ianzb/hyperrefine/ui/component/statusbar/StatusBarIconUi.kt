@@ -9,12 +9,18 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -25,13 +31,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import cn.ianzb.hyperrefine.R
@@ -51,7 +61,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
 @StringRes
 fun componentTitleRes(id: String): Int = when (id) {
@@ -242,75 +251,226 @@ fun currentComponentConfig(id: String): StatusBarIconComponentConfig {
     )
 }
 
-/** 与 SystemUI 状态栏图标同风格的 28dp 预览，避免在设置页引入额外的大卡片。 */
+/**
+ * 状态栏图标预览。
+ *
+ * 列表行使用默认尺寸与简短样例；`applyConfig = true` 时按当前配置应用缩放、透明度、
+ * 偏移、字号字重、时间格式和网速样式，供实时状态栏预览条与详情页使用。
+ */
 @Composable
 fun StatusBarIconPreview(
     component: StatusBarIconComponent,
     modifier: Modifier = Modifier,
+    config: StatusBarIconComponentConfig? = null,
+    contentColor: Color? = null,
+    applyConfig: Boolean = false,
+    baseSize: Dp = 24.dp,
 ) {
     val context = LocalContext.current
-    Box(modifier = modifier.size(28.dp), contentAlignment = Alignment.Center) {
+    val resolved = config ?: currentComponentConfig(component.id)
+    val color = contentColor ?: MiuixTheme.colorScheme.onSurface
+    val scale = if (applyConfig) resolved.scale.coerceIn(0.3f, 3f) else 1f
+    val alpha = if (applyConfig) resolved.alpha.coerceIn(0f, 1f) else 1f
+    val offsetY = if (applyConfig) resolved.offsetY.coerceIn(-24f, 24f) else 0f
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = baseSize + 4.dp, minHeight = baseSize + 4.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+                translationY = offsetY * density
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         when (component.id) {
-            StatusBarIconRegistry.CLOCK -> MiuixText(
-                text = "12:30",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
+            StatusBarIconRegistry.CLOCK -> {
+                val patternKey = StatusBarIconKeys.CLOCK_PATTERN_STATUS
+                PreviewText(
+                    text = clockPreviewText(
+                        componentId = component.id,
+                        customEnabled = ConfigState.bool(StatusBarIconKeys.clockCustom(patternKey), false),
+                        pattern = ConfigState.string(patternKey, ""),
+                    ),
+                    componentId = component.id,
+                    config = resolved,
+                    applyConfig = applyConfig,
+                    color = color,
+                )
+            }
+
+            StatusBarIconRegistry.PAD_CLOCK -> {
+                val patternKey = StatusBarIconKeys.CLOCK_PATTERN_PAD
+                PreviewText(
+                    text = clockPreviewText(
+                        componentId = component.id,
+                        customEnabled = ConfigState.bool(StatusBarIconKeys.clockCustom(patternKey), false),
+                        pattern = ConfigState.string(patternKey, ""),
+                    ),
+                    componentId = component.id,
+                    config = resolved,
+                    applyConfig = applyConfig,
+                    color = color,
+                )
+            }
+
+            StatusBarIconRegistry.NETWORK_SPEED -> NetworkSpeedPreview(
+                componentId = component.id,
+                config = resolved,
+                applyConfig = applyConfig,
+                color = color,
             )
 
-            StatusBarIconRegistry.PAD_CLOCK -> MiuixText(
-                text = "10/24",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-
-            StatusBarIconRegistry.NETWORK_SPEED -> MiuixText(
-                text = "1.2M",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-
-            StatusBarIconRegistry.OPERATOR -> MiuixText(
+            StatusBarIconRegistry.OPERATOR -> PreviewText(
                 text = "5G",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
+                componentId = component.id,
+                config = resolved,
+                applyConfig = applyConfig,
+                color = color,
             )
 
-            StatusBarIconRegistry.BATTERY -> BatteryPreview()
+            StatusBarIconRegistry.BATTERY -> BatteryPreview(color, Modifier.size(baseSize))
 
-            StatusBarIconRegistry.PRIVACY -> PrivacyPreview()
+            StatusBarIconRegistry.PRIVACY -> PrivacyPreview(Modifier.size(baseSize))
 
             else -> {
                 val iconRes = remember(component.id) { xiaomiIconRes(component.id) }
-                val bitmap = remember(component.id) {
-                    loadLocalBitmap(context, iconRes)
+                val bitmap = remember(component.id, iconRes) {
+                    iconRes?.let { loadLocalBitmap(context, it) }
                 }
                 if (bitmap != null) {
                     Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = stringResource(componentTitleRes(component.id)),
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(baseSize),
                     )
                 } else {
-                    MiuixText(
-                        text = component.id.take(2).uppercase(),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                    )
+                    MonogramIcon(component.id, baseSize)
                 }
             }
         }
     }
 }
 
+@Composable
+private fun PreviewText(
+    text: String,
+    componentId: String,
+    config: StatusBarIconComponentConfig,
+    applyConfig: Boolean,
+    color: Color,
+) {
+    val baseStyle = MiuixTheme.textStyles.footnote2
+    val style = if (applyConfig) {
+        val size = statusBarPreviewTextSize(componentId, config).sp
+        baseStyle.copy(
+            color = color,
+            fontSize = size,
+            lineHeight = (size.value * 1.18f).sp,
+            fontWeight = previewFontWeight(componentId, config),
+        )
+    } else {
+        baseStyle.copy(color = color)
+    }
+    BasicText(
+        text = text,
+        maxLines = 1,
+        softWrap = false,
+        style = style,
+    )
+}
+
+@Composable
+private fun NetworkSpeedPreview(
+    componentId: String,
+    config: StatusBarIconComponentConfig,
+    applyConfig: Boolean,
+    color: Color,
+) {
+    if (!applyConfig) {
+        BasicText(
+            text = "1.2M",
+            maxLines = 1,
+            softWrap = false,
+            style = MiuixTheme.textStyles.footnote2.copy(color = color),
+        )
+        return
+    }
+    val lines = networkSpeedPreviewLines(config)
+    val size = statusBarPreviewTextSize(componentId, config).sp
+    val style = MiuixTheme.textStyles.footnote2.copy(
+        color = color,
+        fontSize = size,
+        lineHeight = (size.value * 1.12f).sp,
+        fontWeight = previewFontWeight(componentId, config),
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(config.speedRowGap.coerceIn(0f, 12f).dp),
+    ) {
+        lines.forEach { line ->
+            BasicText(
+                text = line,
+                maxLines = 1,
+                softWrap = false,
+                style = style,
+            )
+        }
+    }
+}
+
+private fun previewFontWeight(
+    componentId: String,
+    config: StatusBarIconComponentConfig,
+): FontWeight {
+    val weight = if (config.fontWeight in 100..900) {
+        config.fontWeight
+    } else {
+        StatusBarIconRegistry.recommendedFontWeight(componentId)
+    }
+    return FontWeight(weight)
+}
+
+@Composable
+private fun MonogramIcon(componentId: String, baseSize: Dp) {
+    val label = remember(componentId) {
+        when (componentId) {
+            StatusBarIconRegistry.ETHERNET -> "ETH"
+            StatusBarIconRegistry.IME -> "IME"
+            StatusBarIconRegistry.TTY -> "TTY"
+            else -> componentId.split('_')
+                .mapNotNull { part -> part.firstOrNull()?.uppercaseChar() }
+                .take(2)
+                .joinToString("")
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(baseSize)
+            .background(Color(0xFFE6E6E6), RoundedCornerShape(percent = 30)),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = label,
+            maxLines = 1,
+            softWrap = false,
+            style = MiuixTheme.textStyles.footnote2.copy(
+                color = Color(0xFF393939),
+                fontSize = (if (label.length > 2) 6 else 8).sp,
+                lineHeight = 9.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+        )
+    }
+}
+
 /** 状态栏电池使用原生比例图形自绘预览。 */
 @Composable
-private fun BatteryPreview() {
+private fun BatteryPreview(
+    color: Color = MiuixTheme.colorScheme.onSurface,
+    modifier: Modifier = Modifier.size(24.dp),
+) {
     val context = LocalContext.current
     val state = remember {
         runCatching {
@@ -330,9 +490,8 @@ private fun BatteryPreview() {
                 status == BatteryManager.BATTERY_STATUS_FULL)
         }.getOrDefault(0.72f to false)
     }
-    val color = MiuixTheme.colorScheme.onSurface
     val fillColor = if (state.second) Color(0xFF34C759) else color
-    Canvas(Modifier.size(24.dp)) {
+    Canvas(modifier) {
         val stroke = 1.5.dp.toPx()
         val left = 1.5.dp.toPx()
         val top = 6.dp.toPx()
@@ -366,9 +525,9 @@ private fun BatteryPreview() {
 
 /** 隐私指示是相机/麦克风组合，独立自绘预览。 */
 @Composable
-private fun PrivacyPreview() {
+private fun PrivacyPreview(modifier: Modifier = Modifier.size(24.dp)) {
     val green = Color(0xFF28D244)
-    Canvas(Modifier.size(24.dp)) {
+    Canvas(modifier) {
         val cameraLeft = 1.5.dp.toPx()
         val cameraTop = 7.dp.toPx()
         val cameraWidth = 10.dp.toPx()
@@ -495,7 +654,7 @@ fun StatusBarIconRow(
  * `stat_sys_*`（后者在部分版本是 AOSP 风格或带信号底的合成图）；隐私/电池单独按原生状态自绘。
  */
 @DrawableRes
-private fun xiaomiIconRes(id: String): Int = when (id) {
+private fun xiaomiIconRes(id: String): Int? = when (id) {
     StatusBarIconRegistry.NOTIFICATIONS -> R.drawable.ic_stat_sys_compound
     StatusBarIconRegistry.NETWORK_SPEED -> R.drawable.ic_stat_sys_net_speed
     StatusBarIconRegistry.WIFI -> R.drawable.ic_stat_sys_wifi
@@ -503,6 +662,7 @@ private fun xiaomiIconRes(id: String): Int = when (id) {
     StatusBarIconRegistry.BLUETOOTH -> R.drawable.ic_stat_sys_bluetooth
     StatusBarIconRegistry.ALARM -> R.drawable.ic_stat_sys_alarm_clock
     StatusBarIconRegistry.LOCATION -> R.drawable.ic_stat_sys_location
+    StatusBarIconRegistry.GPS -> R.drawable.ic_stat_sys_location
     StatusBarIconRegistry.HEADSET -> R.drawable.ic_stat_sys_headset
     StatusBarIconRegistry.VPN -> R.drawable.ic_stat_sys_vpn
     StatusBarIconRegistry.ZEN -> R.drawable.ic_stat_sys_zen
@@ -511,6 +671,7 @@ private fun xiaomiIconRes(id: String): Int = when (id) {
     StatusBarIconRegistry.AIRPLANE -> R.drawable.ic_stat_sys_airplane
     StatusBarIconRegistry.HOTSPOT -> R.drawable.ic_stat_sys_hotspot
     StatusBarIconRegistry.NFC -> R.drawable.ic_stat_sys_nfc
+    StatusBarIconRegistry.PRIVACY_MODE -> R.drawable.ic_stat_sys_privacy_notice
     StatusBarIconRegistry.HD -> R.drawable.ic_stat_sys_speech_hd
     StatusBarIconRegistry.MICPHONE -> R.drawable.ic_stat_sys_micphone
     StatusBarIconRegistry.SECOND_SPACE -> R.drawable.ic_stat_sys_second_space
@@ -531,12 +692,18 @@ private fun xiaomiIconRes(id: String): Int = when (id) {
     StatusBarIconRegistry.PAD -> R.drawable.ic_stat_sys_pad
     StatusBarIconRegistry.PHONE -> R.drawable.ic_stat_sys_phone
     StatusBarIconRegistry.NO_SIM -> R.drawable.ic_stat_sys_no_sim
-    else -> R.drawable.ic_stat_sys_unknown
+    else -> null
 }
 
-private fun loadLocalBitmap(context: Context, @DrawableRes res: Int): Bitmap? = runCatching {
-    val drawable = ContextCompat.getDrawable(context, res) ?: return null
-    val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 64
-    val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 64
-    drawable.toBitmap(width, height, Bitmap.Config.ARGB_8888)
-}.getOrNull()
+private val localBitmapCache = HashMap<Int, Bitmap>()
+
+private fun loadLocalBitmap(context: Context, @DrawableRes res: Int): Bitmap? {
+    localBitmapCache[res]?.let { return it }
+    val target = (32f * context.resources.displayMetrics.density).toInt().coerceAtLeast(72)
+    val bitmap = runCatching {
+        val drawable = ContextCompat.getDrawable(context, res) ?: return@runCatching null
+        drawable.toBitmap(target, target, Bitmap.Config.ARGB_8888)
+    }.getOrNull() ?: return null
+    localBitmapCache[res] = bitmap
+    return bitmap
+}

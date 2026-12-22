@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.prefs.OptionRegistry
 import cn.ianzb.hyperrefine.ui.component.appTopBarSafeInsets
+import cn.ianzb.hyperrefine.ui.screen.features.CatalogDestination
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogRuntimeDestinations
 import cn.ianzb.hyperrefine.ui.screen.features.FeatureCatalog
 import cn.ianzb.hyperrefine.ui.screen.features.SystemAppIcon
@@ -82,12 +83,12 @@ private val globalSearchCache = SearchCandidateCache()
  * 候选与本地化文本按语言 / 配置版本缓存，结果按最终目的页去重并分项懒加载。
  *
  * @param query 搜索关键词。
- * @param onPick 点击结果时回调，参数为配置键或目录页面 id。
+ * @param onPick 点击结果时回调，参数为该结果对应的完整目录目标（含定位键与参数）。
  */
 @Composable
-fun AppSearchResults(
+internal fun AppSearchResults(
     query: String,
-    onPick: (String) -> Unit,
+    onPick: (CatalogDestination) -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     searchTopPadding: () -> Dp = { 0.dp },
@@ -185,9 +186,13 @@ private fun buildSearchSnapshot(context: Context): SearchCandidateSnapshot {
     val appEntries = FeatureCatalog.appSearchEntries
     val appCandidates = appEntries.map { entry ->
         val title = context.getString(entry.titleRes)
-        val path = FeatureCatalog.pageTitlePath(entry.destination.pageId)
-            .dropLast(1)
-            .joinToString(" / ") { context.getString(it) }
+        val pathSegments = breadcrumbWithoutTrailingTitle(
+            FeatureCatalog.pageTitlePath(entry.destination.pageId)
+                .dropLast(1)
+                .map { context.getString(it) },
+            title,
+        )
+        val path = pathSegments.joinToString(" / ")
         val count = context.getString(R.string.catalog_app_feature_count, entry.featureCount)
         AppSearchCandidate(
             pageId = entry.destination.pageId,
@@ -203,10 +208,12 @@ private fun buildSearchSnapshot(context: Context): SearchCandidateSnapshot {
     }
     val featureCandidates = OptionRegistry.all().mapNotNull { spec ->
         val path = AppSearchIndex.labelFor(spec.key) ?: return@mapNotNull null
+        val title = context.getString(spec.titleRes)
         FeatureSearchCandidate(
             key = spec.key,
-            title = context.getString(spec.titleRes),
-            breadcrumb = path.joinToString(" / ") { context.getString(it) },
+            title = title,
+            breadcrumb = breadcrumbWithoutTrailingTitle(path.map { context.getString(it) }, title)
+                .joinToString(" / "),
             description = spec.summaryRes.takeIf { it != 0 }?.let { context.getString(it) }.orEmpty(),
             destination = CatalogRuntimeDestinations.find(spec.key)
                 ?: FeatureCatalog.destinationFor(spec.key),
@@ -223,7 +230,7 @@ private fun buildSearchSnapshot(context: Context): SearchCandidateSnapshot {
 private fun SearchResultRow(
     result: RankedSearchItem,
     keyword: String,
-    onPick: (String) -> Unit,
+    onPick: (CatalogDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (result.kind == SearchResultKind.APP) {
@@ -237,7 +244,7 @@ private fun SearchResultRow(
 private fun AppSearchResultRow(
     result: RankedSearchItem,
     keyword: String,
-    onPick: (String) -> Unit,
+    onPick: (CatalogDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -248,7 +255,7 @@ private fun AppSearchResultRow(
     val installed = !state.loading && state.installed
     BasicComponent(
         modifier = modifier,
-        onClick = { if (installed) onPick(result.key) },
+        onClick = { if (installed) onPick(result.destination ?: CatalogDestination(result.key)) },
         enabled = installed,
     ) {
         Row(
@@ -287,7 +294,7 @@ private fun AppSearchResultRow(
 private fun FeatureSearchResultRow(
     result: RankedSearchItem,
     keyword: String,
-    onPick: (String) -> Unit,
+    onPick: (CatalogDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -295,7 +302,9 @@ private fun FeatureSearchResultRow(
     val available = !state.loading && state.installed
     BasicComponent(
         modifier = modifier,
-        onClick = { if (available) onPick(result.key) },
+        onClick = {
+            if (available) onPick(result.destination ?: CatalogDestination(result.key))
+        },
         enabled = available,
     ) {
         Row(

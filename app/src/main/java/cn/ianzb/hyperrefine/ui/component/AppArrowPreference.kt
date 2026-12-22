@@ -9,6 +9,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -20,6 +21,7 @@ internal fun AppArrowPreference(
     enabled: Boolean = true,
     startAction: @Composable (() -> Unit)? = null,
     bottomAction: (@Composable () -> Unit)? = null,
+    isRelatedJump: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
     BasicComponent(
@@ -32,9 +34,13 @@ internal fun AppArrowPreference(
         bottomAction = bottomAction,
         endActions = {
             Icon(
-                imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
+                imageVector = if (isRelatedJump) {
+                    MiuixIcons.Symbol.Link.toImageVector()
+                } else {
+                    MiuixIcons.Symbol.ChevronForward.toImageVector()
+                },
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(if (isRelatedJump) 18.dp else 16.dp),
                 tint = if (enabled) colors.onSurfaceVariantActions else colors.disabledOnSecondaryVariant,
             )
         },

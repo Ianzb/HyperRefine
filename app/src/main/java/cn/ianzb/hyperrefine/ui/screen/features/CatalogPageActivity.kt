@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.LocalOptionAvailability
 import cn.ianzb.hyperrefine.ui.component.pref.LocalSearchTarget
 import cn.ianzb.hyperrefine.ui.component.pref.SEARCH_TARGET_EXTRA
+import cn.ianzb.hyperrefine.ui.component.pref.normalizeSearchTarget
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.icons.SettingsOutlineIcon
@@ -73,13 +75,13 @@ class CatalogPageActivity : ComponentActivity() {
 
         val pageId = intent.getStringExtra(EXTRA_PAGE_ID).orEmpty()
         val argument = intent.getStringExtra(EXTRA_ARGUMENT)
-        val searchTarget = intent.getStringExtra(SEARCH_TARGET_EXTRA)
+        val searchTarget = normalizeSearchTarget(intent.getStringExtra(SEARCH_TARGET_EXTRA))
 
         setContent {
             AppTheme(themeMode = themeMode, monetColor = settings.monetColor) {
                 val page = remember(pageId) { FeatureCatalog[pageId] }
                 if (page == null) {
-                    finish()
+                    LaunchedEffect(pageId) { finish() }
                 } else {
                     CatalogPageScreen(
                         page = page,
@@ -113,7 +115,7 @@ internal fun CatalogPageScreen(
         onBack = onBack,
         topBarActions = { CatalogPageActions(page, argument) },
     ) { padding ->
-        CompositionLocalProvider(LocalSearchTarget provides searchTarget) {
+        CompositionLocalProvider(LocalSearchTarget provides normalizeSearchTarget(searchTarget)) {
             CatalogPageContent(page, argument, padding)
         }
     }
@@ -165,7 +167,11 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
     val listState = rememberLazyListState()
     val sections = remember(page.id) {
         page.sections.map { section ->
-            HookSection(titleRes = section.titleRes, specs = section.specs)
+            HookSection(
+                titleRes = section.titleRes,
+                specs = section.specs,
+                isRelatedJump = section.isRelatedJump,
+            )
         }
     }
     val appEntry = remember(page.id) {
@@ -176,6 +182,16 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
     }
     val componentPackages = remember(page.id) {
         page.sections.mapNotNull { it.componentPackage }.distinct()
+    }
+    val componentTitleResByPackage = remember(page.id) {
+        buildMap {
+            page.sections.forEach { section ->
+                val packageName = section.componentPackage?.takeIf { it.isNotBlank() } ?: return@forEach
+                if (section.titleRes != 0 && packageName !in this) {
+                    put(packageName, section.titleRes)
+                }
+            }
+        }
     }
     SystemAppInstallRefresh(trackedPackages)
 
@@ -199,7 +215,7 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
     ) {
         if (appEntry != null) {
             item(key = "app_detail") {
-                SystemAppDetailCard(appEntry, componentPackages)
+                SystemAppDetailCard(appEntry, componentPackages, componentTitleResByPackage)
             }
         }
         sections.forEach { section ->
@@ -227,7 +243,11 @@ private fun CatalogSectionCard(
             val packages = remember(spec.key) { FeatureCatalog.availabilityPackages(spec.key) }
             val available = rememberOptionAvailability(packages)
             CompositionLocalProvider(LocalOptionAvailability provides available) {
-                HookOptionView(spec = spec, onArrowClick = { onArrowClick(spec) })
+                HookOptionView(
+                    spec = spec,
+                    onArrowClick = { onArrowClick(spec) },
+                    isRelatedJump = section.isRelatedJump,
+                )
             }
         }
     }
@@ -237,18 +257,47 @@ private fun CatalogSectionCard(
 private fun SystemAppDetailCard(
     entry: CatalogAppSearchEntry,
     componentPackages: List<String>,
+    componentTitleResByPackage: Map<String, Int>,
 ) {
     val appState = rememberAppInstallState(
         packages = entry.availabilityPackages,
         preferredIconPackage = entry.iconPackage,
     )
     val statusPackages = remember(entry, componentPackages) {
-        (componentPackages + entry.availabilityPackages).distinct()
+        realTargetPackages(componentPackages + entry.packageNames + entry.availabilityPackages)
     }
+    val componentStates = statusPackages.map { packageName ->
+        packageName to rememberSystemAppState(packageName)
+    }
+    val missingPackages = partialMissingPackages(
+        componentStates.map { (packageName, state) ->
+            packageName to AppInstallStatus(state.loading, state.installed)
+        },
+    )
+    val missingComponentNames = if (missingPackages.isEmpty()) {
+        emptyList()
+    } else {
+        missingComponentDisplayNames(
+            missingPackages = missingPackages,
+            sectionTitleByPackage = missingPackages.mapNotNull { packageName ->
+                componentTitleResByPackage[packageName]?.let { titleRes ->
+                    packageName to stringResource(titleRes)
+                }
+            }.toMap(),
+            appLabelByPackage = componentStates.associate { (packageName, state) ->
+                packageName to state.label
+            },
+        )
+    }
+    val packageText = statusPackages.joinToString(", ")
+    val statusAndCount = listOf(
+        appStatusText(appState),
+        stringResource(R.string.catalog_app_feature_count, entry.featureCount),
+    ).joinToString(" · ")
     val colors = MiuixTheme.colorScheme
     AppSectionCard(topSpace = 4.dp) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SystemAppIcon(state = appState, size = 48.dp)
@@ -259,43 +308,24 @@ private fun SystemAppDetailCard(
                     color = colors.onSurface,
                 )
                 MiuixText(
-                    text = appStatusText(appState),
+                    text = statusAndCount,
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurfaceVariantSummary,
                     modifier = Modifier.padding(top = 2.dp),
                 )
-                MiuixText(
-                    text = stringResource(R.string.catalog_app_feature_count, entry.featureCount),
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                MiuixText(
-                    text = stringResource(
-                        R.string.catalog_app_package_names,
-                        entry.packageNames.joinToString(", "),
-                    ),
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                for (packageName in statusPackages) {
-                    val state = rememberSystemAppState(packageName)
+                if (packageText.isNotEmpty()) {
+                    MiuixText(
+                        text = packageText,
+                        style = MiuixTheme.textStyles.body2,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (missingComponentNames.isNotEmpty()) {
                     MiuixText(
                         text = stringResource(
-                            R.string.catalog_app_component_status,
-                            packageName,
-                            if (state.loading) {
-                                stringResource(R.string.catalog_app_status_checking)
-                            } else {
-                                stringResource(
-                                    if (state.installed) {
-                                        R.string.catalog_app_status_installed
-                                    } else {
-                                        R.string.catalog_app_not_installed
-                                    },
-                                )
-                            },
+                            R.string.catalog_app_partial_missing,
+                            missingComponentNames.joinToString(", "),
                         ),
                         style = MiuixTheme.textStyles.body2,
                         color = colors.onSurfaceVariantSummary,
@@ -384,7 +414,7 @@ private fun SystemAppRow(row: CatalogAppRow) {
             openCatalogDestination(
                 context = context,
                 openInHost = openInHost,
-                destination = CatalogDestination(row.pageId, FeatureCatalog.FIRST_SECTION),
+                destination = CatalogDestination(row.pageId),
             )
         },
     )

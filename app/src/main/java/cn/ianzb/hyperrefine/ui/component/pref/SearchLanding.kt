@@ -27,13 +27,22 @@ import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
-internal const val FIRST_SEARCH_SECTION = ""
 internal const val SEARCH_TARGET_EXTRA = "cn.ianzb.hyperrefine.search_target"
 internal val LocalSearchTarget = staticCompositionLocalOf<String?> { null }
 internal val LocalSearchFlash = staticCompositionLocalOf<(() -> Boolean)?> { null }
 
-internal fun Intent.withSearchTarget(key: String?): Intent =
-    if (key == null) this else putExtra(SEARCH_TARGET_EXTRA, key)
+internal fun normalizeSearchTarget(target: String?): String? =
+    target?.trim()?.takeIf { it.isNotEmpty() }
+
+internal fun sectionMatchesSearchTarget(section: HookSection, target: String?): Boolean {
+    val key = normalizeSearchTarget(target) ?: return false
+    return section.specs.any { it.key == key || it.masterKey == key }
+}
+
+internal fun Intent.withSearchTarget(key: String?): Intent {
+    val target = normalizeSearchTarget(key) ?: return this
+    return putExtra(SEARCH_TARGET_EXTRA, target)
+}
 
 @Composable
 internal fun SearchLandingLazyColumn(
@@ -44,7 +53,7 @@ internal fun SearchLandingLazyColumn(
     userScrollEnabled: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
-    val key = LocalSearchTarget.current
+    val key = normalizeSearchTarget(LocalSearchTarget.current)
     val landing = remember(key) { SectionLanding() }
     var handled by rememberSaveable(key) { mutableStateOf(false) }
     var flashedIndex by remember(key) { mutableIntStateOf(-1) }
@@ -130,7 +139,7 @@ private class SectionLandingScope(
         private set
 
     fun markSection(section: HookSection) {
-        if (targetIndex < 0 && (key == FIRST_SEARCH_SECTION || section.specs.any { it.key == key || it.masterKey == key })) {
+        if (targetIndex < 0 && sectionMatchesSearchTarget(section, key)) {
             targetIndex = nextIndex
         }
     }

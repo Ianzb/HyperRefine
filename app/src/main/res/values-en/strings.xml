@@ -672,6 +672,8 @@
     <string name="sb_icon_disabled">Enable status bar icon customization first.</string>
     <string name="sb_icon_network_section">Network icon enhancement</string>
     <string name="sb_icon_preview">Live preview</string>
+    <string name="sb_icon_preview_hint">Swipe to see every icon; display, style and drag-order changes appear here live</string>
+    <string name="sb_icon_preview_empty">No icons under the current display settings</string>
     <string name="sb_icon_system_default">System default</string>
     <string name="sb_icon_custom_value">Custom</string>
 
@@ -1183,8 +1185,7 @@
     <string name="wallpaper_section_dark_mode">Dark mode</string>
     <string name="wallpaper_section_features">Wallpaper features</string>
     <string name="catalog_app_feature_count">%1$d features</string>
-    <string name="catalog_app_package_names">Packages: %1$s</string>
-    <string name="catalog_app_component_status">%1$s: %2$s</string>
+    <string name="catalog_app_partial_missing">Some components not installed: %1$s</string>
     <string name="catalog_app_status_installed">Installed</string>
     <string name="catalog_app_status_checking">Checking install status…</string>
     <string name="option_dependency_enable_first">Turn on “%1$s” first</string>

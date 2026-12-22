@@ -1,14 +1,18 @@
 package cn.ianzb.hyperrefine.ui.screen.features
 
+import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.aod.AodKeys
 import cn.ianzb.hyperrefine.hook.downloads.DownloadsKeys
 import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiKeys
+import cn.ianzb.hyperrefine.hook.home.HomeKeys
+import cn.ianzb.hyperrefine.hook.mishare.MiShareKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
 import cn.ianzb.hyperrefine.hook.voicetrigger.VoiceTriggerKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
+import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -112,7 +116,7 @@ class FeatureCatalogTest {
             val destination = FeatureCatalog.destinationFor(key)
             assertNotNull(key, destination)
             assertEquals(key, destination!!.pageId)
-            assertEquals(key, FeatureCatalog.FIRST_SECTION, destination.searchTarget)
+            assertNull(key, destination.searchTarget)
         }
 
         listOf(
@@ -236,7 +240,7 @@ class FeatureCatalogTest {
             val row = rows.first { it.pageId == entry.destination.pageId }
             assertEquals(row.titleRes, entry.titleRes)
             assertEquals(row.iconPackage, entry.iconPackage)
-            assertEquals(FeatureCatalog.FIRST_SECTION, entry.destination.searchTarget)
+            assertNull("${entry.destination.pageId} app entry should open page root", entry.destination.searchTarget)
             assertEquals(child!!.aliases, entry.aliases)
             assertEquals(FeatureCatalog.featureCountByPage[child.id] ?: 0, entry.featureCount)
             val expectedScope = pageScopePackages(child.appPackages, child.sections)
@@ -366,6 +370,11 @@ class FeatureCatalogTest {
                 FeatureCatalog.ownerOf(dependencyKey)?.id,
                 destination.pageId,
             )
+            assertEquals(
+                "${spec.key} dependency jump must target exact key",
+                dependencyKey,
+                destination.searchTarget,
+            )
             val targetContainsDependency = targetPage!!.sections.any { section ->
                 section.specs.any { it.key == dependencyKey }
             }
@@ -373,6 +382,54 @@ class FeatureCatalogTest {
                 "page ${targetPage.id} does not own dependency $dependencyKey",
                 targetContainsDependency,
             )
+        }
+    }
+
+    @Test
+    fun ordinaryPageDestinationsDoNotTriggerSearchLanding() {
+        FeatureCatalog.pages
+            .filter { it.kind != CatalogPageKind.ICON_SETTINGS }
+            .forEach { page ->
+                assertEquals(
+                    "page ${page.id} should open without search landing",
+                    CatalogDestination(page.id),
+                    FeatureCatalog.destinationFor(page.id),
+                )
+            }
+        FeatureCatalog.appSearchEntries.forEach { entry ->
+            assertNull("${entry.destination.pageId} app entry should not target a section", entry.destination.searchTarget)
+            assertEquals(
+                entry.destination,
+                FeatureCatalog.appSearchEntry(entry.destination.pageId)?.destination,
+            )
+        }
+    }
+
+    @Test
+    fun featureDestinationsKeepSpecificTargetAndNeverUseBlankTarget() {
+        val ordinaryPageIds = FeatureCatalog.pages
+            .filter { it.kind != CatalogPageKind.ICON_SETTINGS }
+            .map { it.id }
+            .toSet()
+        val destinations = buildList {
+            specs.forEach { spec ->
+                val destination = FeatureCatalog.destinationFor(spec.key)
+                assertNotNull(spec.key, destination)
+                add(spec.key to destination!!)
+            }
+            FeatureCatalog.rootGroups.flatMap { it.entryKeys }.forEach { key ->
+                FeatureCatalog.destinationFor(key)?.let { add(key to it) }
+            }
+            FeatureCatalog.appSearchEntries.forEach { add(it.destination.pageId to it.destination) }
+        }
+        val blankTargets = destinations.filter { (_, destination) ->
+            destination.searchTarget != null && destination.searchTarget.isBlank()
+        }
+        assertTrue("blank search targets: $blankTargets", blankTargets.isEmpty())
+        destinations.forEach { (key, destination) ->
+            if (key !in ordinaryPageIds && key != KEY_AOD) {
+                assertEquals("$key should locate its concrete section", key, destination.searchTarget)
+            }
         }
     }
 
@@ -432,6 +489,186 @@ class FeatureCatalogTest {
             listOf("com.a", "com.b"),
             realTargetPackages(listOf("", "  ", "*", "system", "com.a", "com.a", "com.b")),
         )
+    }
+
+    @Test
+    fun partialMissingPackagesOnlyReportsPartiallyMissingComponents() {
+        val installed = AppInstallStatus(loading = false, installed = true)
+        val missing = AppInstallStatus(loading = false, installed = false)
+        val loading = AppInstallStatus(loading = true, installed = false)
+
+        assertTrue(partialMissingPackages(emptyList()).isEmpty())
+        assertTrue(partialMissingPackages(listOf("com.a" to installed)).isEmpty())
+        assertTrue(partialMissingPackages(listOf("com.a" to missing)).isEmpty())
+        assertTrue(
+            partialMissingPackages(listOf("com.a" to installed, "com.b" to installed)).isEmpty(),
+        )
+        assertTrue(
+            partialMissingPackages(listOf("com.a" to missing, "com.b" to missing)).isEmpty(),
+        )
+        assertTrue(
+            partialMissingPackages(listOf("com.a" to installed, "com.b" to loading)).isEmpty(),
+        )
+        assertEquals(
+            listOf("com.b"),
+            partialMissingPackages(listOf("com.a" to installed, "com.b" to missing)),
+        )
+        assertEquals(
+            listOf("com.b", "com.d"),
+            partialMissingPackages(
+                listOf(
+                    "com.a" to installed,
+                    "com.b" to missing,
+                    "com.c" to installed,
+                    "com.d" to missing,
+                ),
+            ),
+        )
+
+        val phone = FeatureCatalog["app.phone"]!!
+        val componentPackages = phone.sections.mapNotNull { it.componentPackage }.distinct()
+        assertTrue(
+            partialMissingPackages(componentPackages.map { it to installed }).isEmpty(),
+        )
+        val partialPhone = componentPackages.mapIndexed { index, pkg ->
+            pkg to if (index == 0) installed else missing
+        }
+        assertEquals(
+            componentPackages.drop(1),
+            partialMissingPackages(partialPhone),
+        )
+    }
+
+    @Test
+    fun compactGroupingKeepsRelatedEntriesTogetherWithoutChangingScope() {
+        val multitask = FeatureCatalog[KEY_MULTITASK_HOME]!!
+        assertEquals(1, multitask.sections.size)
+        assertEquals(0, multitask.sections.single().titleRes)
+        assertEquals(
+            listOf(HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD, HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
+            multitask.sections.single().specs.map { it.key },
+        )
+
+        val connect = FeatureCatalog[KEY_DEVICE_CONNECT]!!
+        assertEquals(2, connect.sections.size)
+        assertEquals(0, connect.sections[0].titleRes)
+        assertEquals(
+            listOf(KEY_CROSS_DEVICE, KEY_MIRROR, KEY_DEVICE_CENTER, KEY_CARLINK),
+            connect.sections[0].specs.map { it.key },
+        )
+        assertTrue(connect.sections[0].specs.all { it.type == OptionType.ARROW })
+        assertEquals(
+            listOf(MiShareKeys.NO_AUTO_TURN_OFF),
+            connect.sections[1].specs.map { it.key },
+        )
+
+        val appearance = FeatureCatalog[KEY_APPEARANCE]!!
+        assertEquals(1, appearance.sections.size)
+        assertEquals(listOf(KEY_GLASS, KEY_CC_RADIUS), appearance.sections.single().specs.map { it.key })
+    }
+
+    @Test
+    fun missingComponentDisplayNamesPreferSectionTitleThenAppLabelThenPackage() {
+        assertEquals(
+            listOf("通话服务"),
+            missingComponentDisplayNames(
+                missingPackages = listOf("com.android.phone"),
+                sectionTitleByPackage = mapOf("com.android.phone" to " 通话服务 "),
+                appLabelByPackage = mapOf("com.android.phone" to "电话服务"),
+            ),
+        )
+        assertEquals(
+            listOf("下载管理界面"),
+            missingComponentDisplayNames(
+                missingPackages = listOf("com.android.providers.downloads.ui"),
+                sectionTitleByPackage = mapOf("com.android.providers.downloads.ui" to "  "),
+                appLabelByPackage = mapOf("com.android.providers.downloads.ui" to " 下载管理界面 "),
+            ),
+        )
+        assertEquals(
+            listOf("com.a", "com.b"),
+            missingComponentDisplayNames(
+                missingPackages = listOf("com.a", "com.b"),
+                sectionTitleByPackage = emptyMap(),
+                appLabelByPackage = mapOf("com.a" to "", "com.b" to " com.b "),
+            ),
+        )
+        assertEquals(
+            listOf("电话服务", "com.c"),
+            missingComponentDisplayNames(
+                missingPackages = listOf("com.a", "com.b", "com.c", "com.a"),
+                sectionTitleByPackage = mapOf("com.b" to "电话服务"),
+                appLabelByPackage = mapOf("com.a" to "电话服务", "com.c" to "  "),
+            ),
+        )
+
+        val phone = FeatureCatalog["app.phone"]!!
+        val titleByPackage = buildMap<String, Int> {
+            phone.sections.forEach { section ->
+                val packageName = section.componentPackage?.takeIf { it.isNotBlank() } ?: return@forEach
+                if (section.titleRes != 0 && packageName !in this) put(packageName, section.titleRes)
+            }
+        }
+        assertEquals(
+            mapOf(
+                "com.android.phone" to R.string.phone_section_call_service,
+                "com.android.incallui" to R.string.phone_section_incall_ui,
+            ),
+            titleByPackage,
+        )
+    }
+
+    @Test
+    fun relatedJumpIsExplicitSectionAttributeIndependentOfTitle() {
+        assertFalse(
+            CatalogSection(
+                titleRes = R.string.section_related_settings,
+                specs = emptyList(),
+            ).isRelatedJump,
+        )
+        assertTrue(
+            CatalogSection(
+                titleRes = 12345,
+                specs = emptyList(),
+                isRelatedJump = true,
+            ).isRelatedJump,
+        )
+        assertFalse(
+            HookSection(
+                titleRes = R.string.section_related_settings,
+                specs = emptyList(),
+            ).isRelatedJump,
+        )
+        assertTrue(
+            HookSection(
+                titleRes = 12345,
+                specs = emptyList(),
+                isRelatedJump = true,
+            ).isRelatedJump,
+        )
+
+        val relatedSections = FeatureCatalog.pages.flatMap { page ->
+            page.sections.filter { it.isRelatedJump }.map { page.id to it }
+        }
+        assertEquals(
+            setOf(KEY_CONTROL_CENTER, KEY_VOLUME_SOUND, KEY_VOICE_TRIGGER),
+            relatedSections.map { it.first }.toSet(),
+        )
+        assertEquals(3, relatedSections.size)
+        assertTrue(relatedSections.all { it.second.titleRes == R.string.section_related_settings })
+
+        assertTrue(
+            FeatureCatalog[KEY_APPEARANCE]!!.sections.none { it.isRelatedJump },
+        )
+        val ccVolumeKey = PercentLocation.entryKey(PercentLocation.CC_VOLUME)
+        val volumeSliderSections = FeatureCatalog[KEY_CONTROL_CENTER]!!.sections.filter { section ->
+            !section.isRelatedJump && section.specs.any { it.key == ccVolumeKey }
+        }
+        assertTrue(volumeSliderSections.isNotEmpty())
+        val voiceNormalSections = FeatureCatalog[KEY_VOICE_TRIGGER]!!.sections.filter { !it.isRelatedJump }
+        assertTrue(voiceNormalSections.isNotEmpty())
+        val connectSections = FeatureCatalog[KEY_DEVICE_CONNECT]!!.sections
+        assertTrue(connectSections.none { it.isRelatedJump })
     }
 
     @Test
@@ -579,7 +816,7 @@ class FeatureCatalogTest {
         )
 
         val entry = CatalogAppSearchEntry(
-            destination = CatalogDestination(page.id, FeatureCatalog.FIRST_SECTION),
+            destination = CatalogDestination(page.id),
             titleRes = 1,
             iconPackage = iconPackage,
             packageNames = scope,

@@ -767,7 +767,7 @@ fun rememberHookStatus(spec: OptionSpec): HookStatus   // 见 5.3
 |---|---|---|
 | `HookSwitchCard` | `BasicComponent` + `Switch` | 关不 hook、开 hook |
 | `HookCheckboxCard` | `BasicComponent` + `Checkbox` | 复选框卡片 |
-| `HookArrowCard` | `ArrowPreference` | 跳转二级页面 |
+| `HookArrowCard` | `ArrowPreference` | 跳转二级页面；`isRelatedJump` 为 `true` 时右侧显示关联跳转（Link）图标 |
 | `HookDropdownCard` | `GlassDropdownPreference` | 第一项为默认（不 hook），其余按值 hook |
 | `HookRadioCard` | `RadioButtonPreference` | 右侧单选按钮表示选中项 |
 | `HookSliderCard` | `SliderPreference` | 主开关控制显隐与生效，支持整数/小数/范围，数值类型说明居左、当前值紧邻箭头，点击弹出输入对话框 |
@@ -783,7 +783,12 @@ fun rememberHookStatus(spec: OptionSpec): HookStatus   // 见 5.3
 ```kotlin
 @Composable fun HookSwitchCard(spec: OptionSpec, modifier: Modifier = Modifier)
 @Composable fun HookCheckboxCard(spec: OptionSpec, modifier: Modifier = Modifier)
-@Composable fun HookArrowCard(spec: OptionSpec, modifier: Modifier = Modifier, onClick: () -> Unit)
+@Composable fun HookArrowCard(
+    spec: OptionSpec,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    isRelatedJump: Boolean = false,
+)
 @Composable fun HookDropdownCard(
     spec: OptionSpec,
     modifier: Modifier = Modifier,
@@ -798,6 +803,7 @@ fun rememberHookStatus(spec: OptionSpec): HookStatus   // 见 5.3
     modifier: Modifier = Modifier,
     backdrop: LayerBackdrop? = LocalPreferenceBackdrop.current,
     onArrowClick: () -> Unit = {},
+    isRelatedJump: Boolean = false,
 )
 ```
 
@@ -840,6 +846,7 @@ data class HookSection(
     val titleRes: Int,               // 分区标题字符串资源（默认单语言）
     val specs: List<OptionSpec>,     // 分区内配置项（按顺序渲染）
     val titleEn: String = "",        // 可选英文组件名；非空时拼成「中文（English）」，仅示例展示用
+    val isRelatedJump: Boolean = false, // 关联跳转分区：内部箭头入口显示关联图标而非 Chevron
 )
 
 data class HookSubPage(
@@ -882,9 +889,9 @@ fun HookSectionCard(
 行为：
 - 自动把本页分区与 `subPages`（**含多级嵌套 `HookSubPage.subPages`**）内的全部 `OptionSpec` 注册到 `OptionRegistry`，标题接入全局搜索。
 - `AppSearchOverlay` 参考 Miuix 官方示例，覆盖导航栏，支持键盘、清除和返回退出。
-- 搜索结果为可点击列表项（标题 = 配置项标题，摘要 = 所属分区 / 子页面多级路径「父 / 子」）；点击后收起搜索、清空输入：本页分区则滚动定位，子页面功能则调用对应层级 `HookSubPage.onOpen(key)` **直接打开目标页面**，**不内联渲染组件**。
-- 搜索按配置项列出结果，可匹配标题、功能说明和页面路径，并在结果中高亮关键词。命中分区时滚动定位、折叠顶栏并闪烁两次。命中子页面功能时，通过 `AppPageRoute.SubPage.searchTarget` 或独立页面的 `Intent.withSearchTarget(key)` 转发命中键，目标页使用 `SearchLandingLazyColumn` 与 `searchSectionItem` 定位并播放相同反馈。
-- 箭头卡片点击回调 `onArrowClick(spec)`。
+- 搜索结果为可点击列表项（标题 = 配置项标题，摘要 = 所属分区 / 子页面多级路径「父 / 子」）；命中具体配置项或跨页依赖时通过 `CatalogDestination.searchTarget`（或独立页面的 `Intent.withSearchTarget(key)`）**直接打开目标页面**并定位，**不内联渲染组件**。普通页面入口、系统应用行、相关设置箭头与状态栏图标详情点击均传 `searchTarget = null`，只导航不触发首卡定位或高亮。
+- 搜索按配置项列出结果，可匹配标题、功能说明和页面路径，并在结果中高亮关键词。目标页收到非空 `searchTarget`（经 `normalizeSearchTarget` 去除首尾空白，空白归一为 `null`）时，由 `SearchLandingLazyColumn` 与 `searchSectionItem` 按分区 `spec.key` / `masterKey` 匹配目标分区，滚动定位、折叠顶栏并闪烁两次；`searchTarget == null` 时只渲染普通列表，不执行任何落地逻辑。
+- 箭头卡片点击回调 `onArrowClick(spec)`。关联跳转由分区显式属性声明：目录页在 `CatalogSection.isRelatedJump` 设置（`keySection(..., isRelatedJump = true)`），映射到 `HookSection.isRelatedJump`；`HookOptionsPage` 与目录页 `CatalogSectionCard` 读取 `HookSection.isRelatedJump` 向 `HookOptionView` / `HookArrowCard` 传值，与分区 `titleRes` 无关。为 `true` 时分区内箭头入口右侧使用 `MiuixIcons.Symbol.Link`（18 dp）替代普通 `ChevronForward`（16 dp），颜色与禁用灰显规则不变。
 - **重启应用**：当分区内存在 `PACKAGE_LIST` 选项，或传入 `customActionPackages` 时，顶栏右上角出现「重启」图标按钮。点击弹出 `QuickActionDialog`：每行右侧勾选应用（默认全选），底部左侧「全选 / 全不选」、右侧「重启」（无勾选时禁用），对选中包批量结束进程（需 Root；普通应用不会自动重新打开，系统界面由系统自动拉起），完成后弹出成功提示（`quick_action_restart_success`；缺少 Root 时为 `scope_restart_need_root`）。
   - 包名来源 = 全部 `PACKAGE_LIST` 选项解析结果 + `customActionPackages`，去重。
   - 二次开发可通过 `customActionPackages` 直接暴露任意自定义应用，无需用户手动输入。
@@ -1118,27 +1125,40 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
 - `imePadding` 跟随键盘；点击空白只收起键盘，`返回键` / 取消按钮才退出；
 - 结果由 `content` 槽提供，本项目使用 `AppSearchResults`。
 
-层级：宽屏搜索与页面一起录入导航栏的玻璃采样层。点击导航项会关闭搜索并进入对应页面。
+层级：宽屏搜索与页面一起录入导航栏的玻璃采样层。搜索浮层在主界面只有一个常驻组合位置，不随二级页面入栈出栈而销毁重组：
+
+- `AppSearchOverlay` 位于 `Scaffold`（`zIndex(1f)`、`containerColor = Color.Transparent`）之后的同级层。根页面无二级页时浮层 `zIndex(2f)`，覆盖主页与底栏；从搜索结果进入二级页后（`searchSessionBelowPages = searchState.expanded && (isSubPage || presentedSubPageCount > 0)`），浮层切到 `zIndex(0f)` 置于二级页下方，正文容器背景同步切为透明，`AppPageRoute.Main` 以 `graphicsLayer { alpha = 0f }` 隐藏并拦截底层误触。
+- `presentedSubPageCount` 由各已组合二级页的 `DisposableEffect` 增减：退场二级页完全滑出（离开组合窗口）后才归零，浮层在页面已不透明覆盖或已完全离屏的时机切回 `zIndex(2f)`，切换前后都是不透明 `surface` 底色，不会闪出底层搜索列表。
+- 点击导航项（底栏 / 侧栏）调用 `onItemSelected`：执行 `searchState.close()` 与 `applyAppSubPages(backStack, emptyList())` 清空二级页栈，再切换 Pager 标签；宽屏侧栏从二级页切回主标签时使用 `skipRouteTransition` 即时退出二级路由。
+
+**返回事件隔离**
+
+`GlassSearchOverlay` 内部通过 `NavigationEventHandler` 拦截返回键关闭搜索。`MainActivity` 用 `SearchBackScope` 包裹搜索浮层，为其提供子 `NavigationEventDispatcher`（父级为 `LocalNavigationEventDispatcherOwner`），仅当 `searchState.expanded && !isSubPage && presentedSubPageCount == 0` 时启用：
+
+- 根页面打开搜索时，返回手势 / 返回键交给搜索浮层执行 `onDismissRequest`（`searchState.close()`）；
+- 进入二级页后及二级页退场滑出期间子分发器停用，返回手势 / 返回键由 `NavDisplay` 的预测返回处理，保证跟手滑动返回且不会误关底层搜索会话。
 
 **结果与跳转**
 
-- 结果来源：`OptionRegistry.search(context, query)`（`TemplateApp` 启动时注册全部 `featureSpecs()`；自定义页或动态项在进入页面时补注册）。
-- 结果摘要：`AppSearchIndex`（`TemplateApp` 写入 `FeatureCatalog.searchLabels`，路径与导航标题链一致；动态状态栏图标项由 `IconSettingsContent` 补充登记）。
-- 点击结果：`MainActivity` 关闭搜索、切到「功能」页并把配置键作为 `pendingSearchKey` 传给 `FeaturesPageView`，由 `CatalogRuntimeDestinations.find(key) ?: FeatureCatalog.destinationFor(key)` 解析目标页面与分区，经 `openCatalogDestination` 打开准确页面并传递 `searchTarget`（动态图标项同时带 `argument`）。
+- 结果来源：`OptionRegistry.search(context, query)`（`TemplateApp` 启动时注册全部 `featureSpecs()`；自定义页或动态项在进入页面时补注册），并合并 `FeatureCatalog.appSearchEntries` 系统应用候选。
+- 结果摘要：`AppSearchIndex`（`TemplateApp` 写入 `FeatureCatalog.searchLabels`，路径与导航标题链一致；动态状态栏图标项由 `IconSettingsActivity` 补充登记）。构建搜索候选时 `buildSearchSnapshot` 用 `breadcrumbWithoutTrailingTitle` 省略路径 / 面包屑末尾与结果标题相同的段落，保留上级分组与页面层级。
+- 点击结果：`AppSearchResults` 回调完整 `CatalogDestination`（含 `pageId`、`searchTarget`、`argument`），`MainActivity` 直接调用 `openSubPage` 压入 `AppPageRoute.SubPage`（`searchTarget` 经 `normalizeSearchTarget` 规范化），同时清除输入焦点并收起键盘。**不关闭搜索会话、不清空关键词、不切换 Pager 标签**：搜索浮层（`rememberTextFieldState` 与共享 `searchListState`）在二级页下方保持展开，返回时原样恢复关键词、结果列表与滚动位置。系统应用结果与普通页面结果 `searchTarget == null`，具体配置项结果带 `searchTarget` 用于定位并闪烁一次。
 - 目录搜索、可用性与重启约定（`FeatureCatalogTest` / `SearchRankingTest` 覆盖；目录规范见 [`STRUCTURE.md`](STRUCTURE.md) §6.6）：
   - 每个配置项在目录中只归属一次；页面标题 / 分区构成搜索路径，最多 4 级，且与导航标题链一致；
   - 系统应用条目只来自系统应用行：`iconPackage` 仅用于图标来源，`packageNames` 为功能实际作用域（包名搜索与详情展示），`availabilityPackages` 为页面可用性目标；三者不混用；
+  - 应用详情页顶部 `SystemAppDetailCard` 统一为三行结构：48 dp 图标与文字块垂直居中，右侧依次为应用名称（主标题）、「安装状态 · N 项功能」、无前缀包名列表（后两者为 `body2` + `onSurfaceVariantSummary`）；文字列使用 `weight(1f)` 自然换行。多组件应用仅在组件检测完成且部分已安装、部分缺失时（`partialMissingPackages`）追加一行 `catalog_app_partial_missing` 提示；缺失项由 `missingComponentDisplayNames` 解析为组件显示名（优先该包对应的命名组件分区标题，其次 PackageManager 应用标签 `SystemAppState.label`，为空或与包名相同时回退包名，结果去重），与第三行包名列表区分；`rememberAppInstallState`、`rememberSystemAppState`、`SystemAppInstallRefresh` 与 `LocalOptionAvailability` 灰显机制保持不变；
   - `FeatureCatalog.availabilityPackages(specKey)`：跨页跳转入口取最终目标页的 `pageAvailabilityPackages(destination.pageId)`；页内配置项依次取组件分区包、自身 `targetPackages`、所属应用页可用性目标；非应用页叶子按自身真实目标判定，空目标或 `*` / `system` 不门控；
   - `FeatureCatalog.appAvailabilityPackages` 只含系统应用可用性目标，`appIconPackages` 只含图标来源，`appTrackingPackages` 为两者并集；系统应用列表与全局搜索刷新 `appTrackingPackages`，单个应用详情页只刷新 `pageTrackingPackages(pageId)`；
   - `FeatureCatalog.restartPackages(pageId)` 只汇总本页直接叶子配置项的真实目标，不汇总子页面、系统应用行或图标包，排除 `*` / `system` / 空值；
-  - 根入口与跨页 `ARROW` 指向的二级页通过 `parentId` 形成可达树，不允许重复键、孤立页面或错误的父子关系；
+  - 根入口与跨页 `ARROW` 指向的二级页通过 `parentId` 形成可达树，不允许重复键、孤立页面或错误的父子关系；`parentId` 只用于目录归属、`childrenOf`、面包屑与搜索路径标题链（`pageTitlePath`），导航跳转只压入实际目标页，不按 `parentId` 重建父级链或裁剪历史；
   - 搜索结果按最终 `CatalogDestination` 去重，同一目的页优先保留应用入口并保留指向具体配置项的功能结果；候选与本地化文本按语言、屏幕配置、注册版本、索引版本、动态目标版本与目录版本缓存；结果列表使用 `LazyColumn` 分项渲染并保留 Miuix 分组圆角。
-- 跳转后的收尾（`FeaturesPageView` / `CatalogPageScreen` 与 `HookOptionsPage`）：
+- 定位落地与一次性高亮（`SearchLandingLazyColumn`、`CatalogPageScreen` 与 `HookOptionsPage`）：
+  - `SearchLandingLazyColumn` 以规范化后的 `LocalSearchTarget.current` 为 key，`handled` 使用 `rememberSaveable(key)` 记录：同一目标页实例在栈内被压到后台再返回（经 `SaveableStateHolder` 恢复）时不会重复滚动或重复闪烁；原地更新为新的非空 `searchTarget` 时 key 改变，重新落地一次。普通导航 `searchTarget == null` 不进入落地分支。
   - **顶栏收起 + 渐变模糊**：`animateScrollToItem` 是程序化滚动、不经过 `nestedScroll`，顶栏不会像手指下滑那样自动收起；
     因此落位后按「手动滑到该位置」的结果补写 `TopAppBarState.heightOffset = heightOffsetLimit`（收起大标题）
     与 `contentOffset = -饱和距离`（出现带区 / 渐进模糊）。
   - **强调目标位置**：目标分区卡片播放两次「变灰闪烁」（`Card` 底色在 `surfaceContainer` 与 `onSurface` 之间插值，
-    每轮 160ms 渐入 + 300ms 渐出），由 `HookSectionCard(flashToken)` 触发，递增 token 即可重放。
+    每轮 160ms 渐入 + 300ms 渐出），由 `HookSectionCard(flashToken)` 与 `LocalSearchFlash` 触发，递增 token 即可重放。
 
 ```kotlin
 @Composable fun AppSearchOverlay(
@@ -1151,15 +1171,21 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
     searchTopPadding: () -> Dp = { 0.dp },
     content: @Composable ColumnScope.(String) -> Unit,
 )
-@Composable fun AppSearchResults(
+@Composable internal fun AppSearchResults(
     query: String,
-    onPick: (String) -> Unit,
+    onPick: (CatalogDestination) -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     searchTopPadding: () -> Dp = { 0.dp },
 )
 
-@Stable class AppSearchState { var expanded: Boolean; fun open(); fun close() }
+@Stable class AppSearchState(initialExpanded: Boolean = false) {
+    var expanded: Boolean
+        private set
+    fun open()
+    fun close()
+}
+@Composable fun rememberAppSearchState(): AppSearchState   // rememberSaveable 持久化 expanded
 val LocalAppSearchState: ProvidableCompositionLocal<AppSearchState?>
 @Composable fun rememberAppSearchOpen(): (() -> Unit)?
 ```
@@ -1182,7 +1208,7 @@ val width = if (available > 400.dp) 344.dp + actionWidth else maxWidth
 
 包名：`cn.ianzb.hyperrefine.ui.component` / `...ui.screen.subpage` / `...ui.screen.features`
 
-当前功能目录统一由 `FeatureCatalog` 驱动：`AppSubPage` 将目录页面 id 与标题、父级链、独立启动入口绑定，主导航内通过 `AppSubPageContent` 渲染 `CatalogPageScreen`，独立启动由共享的 `CatalogPageActivity` 承载。搜索落地、返回栈与重启菜单都从目录读取；独立功能页统一由共享的 `CatalogPageActivity` 承载，不再各自声明入口 Activity。`HookSubPage` 与 `BaseSubPageActivity` 仍保留给独立定制页面或模板示例。
+当前功能目录统一由 `FeatureCatalog` 驱动：`AppSubPage` 将目录页面 id 与标题、独立启动入口绑定，主导航内通过 `AppSubPageContent` 渲染 `CatalogPageScreen`，独立启动由共享的 `CatalogPageActivity` 承载。目录页的 `CatalogPage.parentId` 只用于目录归属与路径展示，页面返回栈由 `AppNavigationPolicy.kt` 按实际访问历史维护（见 §6.4）。独立功能页统一由共享的 `CatalogPageActivity` 承载；`HookSubPage` 与 `BaseSubPageActivity` 仍保留给独立定制页面或模板示例。
 
 ### 6.1 `SubPageScaffold`
 
@@ -1199,7 +1225,7 @@ fun SubPageScaffold(
 
 使用 `AppPageScaffold` 提供玻璃顶栏和统一的页面采样层。玻璃对话框与下拉从 `LocalPreferenceBackdrop` 获取页面内容采样源，关闭背景模糊时使用不透明材质。顶栏位于采样层之外，主页面弹层统一挂到根 Scaffold。应用顶栏采用 miuix Glass 材质的渐进模糊参数；「顶栏渐变」功能的强度和不透明度设置用于被 Hook 的应用。二级页列表应把自己的 `LazyListState` 传给 `pageScrollModifiers(contentState = ...)`，使短列表也能正常回弹。
 
-主导航通过 miuix `NavDisplay` 展示 `AppSubPage`，侧栏在路由宿主外持续显示。列表直接使用 `SubPageScaffold` 提供的 `contentPadding`，侧栏起始留白在测量阶段读取。独立的二级页入口可继续使用 `BaseSubPageActivity`。
+主导航通过 miuix `NavDisplay` 展示 `AppPageRoute.SubPage`（`contentKey = { route -> route.entryKey() }`），侧栏在路由宿主外持续显示。列表直接使用 `SubPageScaffold` 提供的 `contentPadding`，侧栏起始留白在测量阶段读取。独立的二级页入口可继续使用 `BaseSubPageActivity`。
 
 #### 页面安全区与侧栏留白
 
@@ -1303,6 +1329,45 @@ class MySubPageActivity : BaseSubPageActivity() {
 fun setSafeMode(packageName: String, enabled: Boolean)  // 手动开关
 fun reset(packageName: String)                          // = setSafeMode(pkg, false)
 ```
+
+### 6.4 导航栈策略与路由身份
+
+包名：`cn.ianzb.hyperrefine.ui.screen.subpage`（`AppNavigationPolicy.kt`、`AppSubPage.kt`）
+
+**核心原则**：目录层级（`CatalogPage.parentId`）与用户实际导航历史分离。所有应用内二级页跳转（普通入口、跨分类入口、相关设置、跨页依赖、状态栏图标详情、全局搜索结果）统一走 `openCatalogDestination` / `openAppSubPage` → `LocalOpenAppSubPage`（宿主内为 `MainActivity` 的 `openSubPage`）→ `applyAppSubPagePush(backStack, route)`，不根据 `parentId` 插入未访问的父级页面，也不截断已有历史。`LocalOpenAppSubPage` 为空（独立 `CatalogPageActivity` / `BaseSubPageActivity` 或外部 Intent 场景）时，`openAppSubPage` 向 `page.standaloneActivity ?: CatalogPageActivity` 发起 `startActivity`（附带 `EXTRA_PAGE_ID`、`EXTRA_ARGUMENT` 与经 `withSearchTarget` 写入的 `SEARCH_TARGET_EXTRA`），由系统 Activity 任务栈保留来源并在返回时 `finish()` 回到来源。`CatalogPageActivity` 遇到未知 `pageId` 时在 `LaunchedEffect` 中 `finish()`。
+
+**路由与页面身份**
+
+```kotlin
+internal sealed interface AppPageRoute : NavKey {
+    data object Main : AppPageRoute
+    data class SubPage(
+        val page: AppSubPage,
+        val searchTarget: String? = null,
+        val argument: String? = null,
+    ) : AppPageRoute
+}
+
+internal data class AppSubPageEntryKey(val pageId: String, val argument: String?)
+internal fun AppPageRoute.SubPage.entryKey(): AppSubPageEntryKey
+```
+
+- `entryKey` 由 `pageId` 与业务参数 `argument` 组成，不含 `searchTarget`。`NavDisplay` 的 `entry<AppPageRoute.SubPage>(contentKey = { route -> route.entryKey() })` 因此满足「`contentKey` 唯一且 `toString()` 唯一」，同时同一页面的定位目标变化不会被视为替换新页面。
+- 状态栏图标详情页（`FeatureCatalog.SB_ICON_DETAIL_ID`）依靠 `argument = component.id` 区分不同图标：Wi-Fi、移动网络、时钟等详情各自独立入栈、互不覆盖；普通点击图标打开详情时 `searchTarget = null`（不触发首卡高亮）。
+- `Scope`、`SafeMode`、`Licenses` 是 `AppSubPage` 的特殊页面 id（`AppSubPage.isKnown` 包含它们，`standaloneActivity` 分别指向对应独立 Activity），既可在宿主栈内压栈返回，也可通过独立 Activity 启动。
+
+**入栈与出栈规则**（`pushAppSubPage(current, route)` / `popAppSubPage(current)`，只处理 `Main` 根之上的二级页序列）：
+
+1. 入参先经 `normalized()` 规范化 `searchTarget`；`page.id` 不在 `AppSubPage.isKnown` 中时原样返回 `current`。
+2. 栈顶与目标 `entryKey` 相同（重复点击当前页）：未携带新的非空 `searchTarget`（或为相同 `searchTarget`）时返回原列表实例，不重复入栈、不清除已有定位；携带不同非空 `searchTarget` 时原地替换栈顶路由。
+3. 目标 `entryKey` 已存在于栈内非栈顶位置（循环 / 交叉跳转）：弹出其上方的所有页面并复用原位置的 `route` 实例（保留原页面滚动位置与展开状态）；仅当显式给出与当前不同的非空 `searchTarget` 时，在该实例上原地更新 `searchTarget`。
+4. 其余情况直接 `current + target` 压入栈顶。因此跨分类连续交替跳转有界收敛，不会无限堆积。
+
+`applyAppSubPages(stack: NavBackStack, target: List<AppPageRoute.SubPage>)` 把目标二级页序列写入栈底固定为 `AppPageRoute.Main` 的 `NavBackStack`：先对重叠槽位逐个写入变化的 `route`（`entryKey` 不变，`NavEntry` 身份不变，仅 `searchTarget` 等字段原地刷新，`navReconcile` 判定为 `None`），再裁剪尾部（`Pop` / `MultiPop`），最后追加尾部（`Push`）。由 `pushAppSubPage` / `popAppSubPage` 产生的目标保证 `contentKey` 列表始终前缀相关，不会触发 `Replace` / `ReplaceAll` 替换转场。
+
+- 返回键 / 返回手势：栈内返回统一走 `closeSubPage`（`applyAppSubPagePop`）或 `NavDisplay(onBack = closeSubPage)`，严格弹出栈顶回到上一个实际访问页面。切换主标签（`onItemSelected`）是明确的「回到主标签」操作，调用 `applyAppSubPages(backStack, emptyList())` 清空二级页栈。
+- 状态保存与恢复：`rememberAppPageBackStack()` 使用 `appPageBackStackSaver` 保存全部二级页（`encodeAppSubPageRoute` 编码为 `pageId|argument|searchTarget`），恢复时经 `decodeAppSubPageRoute` 过滤未知页面与畸形项后交给 `canonicalAppSubPageHistory`（按上述入栈策略折叠重复与循环条目，保证 `entryKey` 唯一），再放入以 `AppPageRoute.Main` 为栈底的 `navBackStackOf`。横竖屏切换与配置变化由同一 Saver 处理。
+- 自动化测试：`AppNavigationPolicyTest` 覆盖普通父子、跨分类、多层连续跳转、重复点击、栈顶原地更新、循环复用、`argument` 身份、特殊页、根保护与随机序列 reconcile 类型；`CatalogNavigationReturnTest` 遍历全目录跨页 / 跨父级 `ARROW`、相关设置、跨页 `dependsOn` 依赖、系统应用行、状态栏图标与搜索结果目标，验证直接压入与精确返回来源实例。
 
 ---
 

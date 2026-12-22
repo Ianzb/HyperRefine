@@ -27,6 +27,36 @@ internal fun realTargetPackages(packages: List<String>): List<String> =
     packages.filter { it.isNotBlank() && it != "*" && it != "system" }.distinct()
 
 /**
+ * 多组件应用的部分缺失提示：仅在多个组件检测完毕、部分已安装而另一部分缺失时返回缺失包名；
+ * 单组件、全部已装、全部未装（聚合状态已表达“未安装”）或仍在检测时返回空列表。
+ */
+internal fun partialMissingPackages(
+    statuses: List<Pair<String, AppInstallStatus>>,
+): List<String> {
+    if (statuses.size < 2 || statuses.any { it.second.loading }) return emptyList()
+    val missing = statuses.filterNot { it.second.installed }.map { it.first }
+    return if (missing.isEmpty() || missing.size == statuses.size) emptyList() else missing
+}
+
+/**
+ * 部分缺失提示的组件显示名：优先取该包对应的组件分区名称（与下方灰显分区同名），
+ * 无命名组件分区时取系统应用标签，仍为空才回退包名；结果保持顺序并去重。
+ */
+internal fun missingComponentDisplayNames(
+    missingPackages: List<String>,
+    sectionTitleByPackage: Map<String, String>,
+    appLabelByPackage: Map<String, String>,
+): List<String> = missingPackages.map { packageName ->
+    val sectionTitle = sectionTitleByPackage[packageName]?.trim().orEmpty()
+    val appLabel = appLabelByPackage[packageName]?.trim().orEmpty()
+    when {
+        sectionTitle.isNotEmpty() -> sectionTitle
+        appLabel.isNotEmpty() && appLabel != packageName -> appLabel
+        else -> packageName
+    }
+}.distinct()
+
+/**
  * 页面功能实际作用域的并集：
  * - 显式 `appPackages` 优先；
  * - 否则由分区的组件包与叶子配置项目标包推导；

@@ -43,6 +43,18 @@ internal data class RankedSearchItem(
 internal fun parseSearchAliases(raw: String): List<String> =
     raw.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
 
+/** 去掉路径末尾与结果标题重复的段落，保留上级分组/页面层级上下文。 */
+internal fun breadcrumbWithoutTrailingTitle(
+    segments: List<String>,
+    title: String,
+): List<String> {
+    val trimmedTitle = title.trim()
+    if (trimmedTitle.isEmpty()) return segments.map { it.trim() }.filter { it.isNotEmpty() }
+    return segments.map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .dropLastWhile { it == trimmedTitle }
+}
+
 internal object AppSearchRanking {
 
     private const val APP_TITLE_EXACT = 0

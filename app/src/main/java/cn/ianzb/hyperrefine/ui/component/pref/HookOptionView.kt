@@ -14,11 +14,12 @@ fun HookOptionView(
     modifier: Modifier = Modifier,
     backdrop: LayerBackdrop? = LocalPreferenceBackdrop.current,
     onArrowClick: () -> Unit = {},
+    isRelatedJump: Boolean = false,
 ) {
     when (spec.type) {
         OptionType.SWITCH -> HookSwitchCard(spec, modifier)
         OptionType.CHECKBOX -> HookCheckboxCard(spec, modifier)
-        OptionType.ARROW -> HookArrowCard(spec, modifier, onArrowClick)
+        OptionType.ARROW -> HookArrowCard(spec, modifier, onArrowClick, isRelatedJump)
         OptionType.DROPDOWN -> HookDropdownCard(spec, modifier, backdrop)
         OptionType.RADIO -> HookRadioCard(spec, modifier)
         OptionType.SLIDER -> HookSliderCard(spec, modifier)

@@ -1,7 +1,6 @@
 package cn.ianzb.hyperrefine.ui.screen.features
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -19,8 +18,6 @@ import cn.ianzb.hyperrefine.ui.screen.subpage.openCatalogDestination
 fun FeaturesPageView(
     isBlurEnabled: Boolean = true,
     extraBottomPadding: Dp = 0.dp,
-    pendingSearchKey: String? = null,
-    onSearchKeyHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val openInHost = LocalOpenAppSubPage.current
@@ -31,13 +28,6 @@ fun FeaturesPageView(
                 specs = group.entryKeys.map(::featureSpec),
             )
         }
-    }
-
-    LaunchedEffect(pendingSearchKey) {
-        val key = pendingSearchKey ?: return@LaunchedEffect
-        val destination = CatalogRuntimeDestinations.find(key) ?: FeatureCatalog.destinationFor(key)
-        if (destination != null) openCatalogDestination(context, openInHost, destination)
-        onSearchKeyHandled()
     }
 
     HookOptionsPage(

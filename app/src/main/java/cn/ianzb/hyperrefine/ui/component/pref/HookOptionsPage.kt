@@ -45,11 +45,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * @param specs 分区内包含的配置项，按顺序渲染。
  * @param titleEn 英文组件名，非空时以「中文（English）」拼接。**仅用于模板示例展示 API 英文名**；
  *   实际功能页应省略该参数，保持单语言小标题。
+ * @param isRelatedJump 关联跳转分区标记：分区内的箭头入口显示关联图标而非普通 Chevron，
+ *   由声明方显式指定，与分区标题文案无关。
  */
 data class HookSection(
     val titleRes: Int = 0,
     val specs: List<OptionSpec>,
     val titleEn: String = "",
+    val isRelatedJump: Boolean = false,
 )
 
 /**
@@ -296,6 +299,7 @@ fun HookOptionsPage(
                             spec = spec,
                             onArrowClick = { onArrowClick(spec) },
                             backdrop = LocalPreferenceBackdrop.current,
+                            isRelatedJump = section.isRelatedJump,
                         )
                     }
                 }

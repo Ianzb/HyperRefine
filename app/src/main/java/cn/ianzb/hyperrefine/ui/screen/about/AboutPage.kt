@@ -44,11 +44,14 @@ import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.ui.component.AppPageScaffold
 import cn.ianzb.hyperrefine.ui.component.effect.BgEffectBackground
 import cn.ianzb.hyperrefine.ui.component.isGlassTopBarAvailable
+import cn.ianzb.hyperrefine.ui.icons.AppIconPlaceholder
 import cn.ianzb.hyperrefine.ui.util.isInDarkTheme
+import cn.ianzb.hyperrefine.ui.util.loadIconOrNull
 import cn.ianzb.hyperrefine.ui.component.appPageListPadding
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import cn.ianzb.hyperrefine.ui.util.rememberBlurBackdrop
 import kotlin.math.abs
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
@@ -163,12 +166,14 @@ private fun AboutContent(
     var viewportHeightDp by remember { mutableStateOf(0.dp) }
     val appName = stringResource(R.string.app_name)
     val ctx = LocalContext.current
-    // 直接读取应用启动图标，保证与桌面图标始终一致。
+    // 直接读取应用启动图标，保证与桌面图标始终一致；解码失败时退回 Compose 矢量占位。
     val appIcon = remember(ctx, density) {
         val iconSizePx = with(density) { 100.dp.roundToPx() }
-        ctx.packageManager.getApplicationIcon(ctx.applicationInfo)
-            .toBitmap(iconSizePx, iconSizePx)
-            .asImageBitmap()
+        loadIconOrNull {
+            ctx.packageManager.getApplicationIcon(ctx.applicationInfo)
+                .toBitmap(iconSizePx, iconSizePx)
+                .asImageBitmap()
+        }
     }
     val versionName = try {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "1.0"
@@ -205,11 +210,20 @@ private fun AboutContent(
                     }
                     .squircleClip(cornerRadius = 28.dp),
             ) {
-                Image(
-                    modifier = Modifier.size(100.dp),
-                    bitmap = appIcon,
-                    contentDescription = null,
-                )
+                if (appIcon != null) {
+                    Image(
+                        modifier = Modifier.size(100.dp),
+                        bitmap = appIcon,
+                        contentDescription = null,
+                    )
+                } else {
+                    MiuixIcon(
+                        modifier = Modifier.size(64.dp),
+                        imageVector = AppIconPlaceholder,
+                        contentDescription = null,
+                        tint = colorScheme.onSurface,
+                    )
+                }
             }
             MiuixText(
                 modifier = Modifier

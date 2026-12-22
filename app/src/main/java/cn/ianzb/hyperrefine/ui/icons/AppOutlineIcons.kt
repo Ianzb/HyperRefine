@@ -3,6 +3,8 @@
 
 package cn.ianzb.hyperrefine.ui.icons
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBox
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
@@ -10,6 +12,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.unit.dp
+
+internal val AppIconPlaceholder: ImageVector = Icons.Rounded.AccountBox
 
 internal val HomeOutlineIcon: ImageVector by lazy {
     buildHyperOSIcon(

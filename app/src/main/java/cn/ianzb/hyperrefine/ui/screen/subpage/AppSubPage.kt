@@ -16,6 +16,7 @@ import cn.ianzb.hyperrefine.LicenseActivity
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.ui.component.SubPageScaffold
 import cn.ianzb.hyperrefine.ui.component.pref.LocalSearchTarget
+import cn.ianzb.hyperrefine.ui.component.pref.normalizeSearchTarget
 import cn.ianzb.hyperrefine.ui.component.pref.withSearchTarget
 import cn.ianzb.hyperrefine.ui.screen.about.LicensePageContent
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogDestination
@@ -39,9 +40,6 @@ internal data class AppSubPage(val id: String) {
 
     val catalogPage: CatalogPage?
         get() = FeatureCatalog[id]
-
-    val parent: AppSubPage?
-        get() = catalogPage?.parentId?.let(::AppSubPage)
 
     @get:StringRes
     val titleRes: Int
@@ -81,21 +79,28 @@ internal sealed interface AppPageRoute : NavKey {
     data class SubPage(val page: AppSubPage, val searchTarget: String? = null, val argument: String? = null) : AppPageRoute
 }
 
+internal fun encodeAppSubPageRoute(route: AppPageRoute.SubPage): String =
+    "${route.page.id}|${route.argument.orEmpty()}|${normalizeSearchTarget(route.searchTarget).orEmpty()}"
+
+internal fun decodeAppSubPageRoute(entry: String): AppPageRoute.SubPage? {
+    val fields = entry.split("|", limit = 3)
+    val id = fields.getOrNull(0).orEmpty()
+    if (fields.size != 3 || !AppSubPage.isKnown(id)) return null
+    return AppPageRoute.SubPage(
+        page = AppSubPage(id),
+        searchTarget = normalizeSearchTarget(fields[2]),
+        argument = fields[1].ifEmpty { null },
+    )
+}
+
 private val appPageBackStackSaver = Saver<NavBackStack, ArrayList<String>>(
     save = { stack ->
-        ArrayList(stack.filterIsInstance<AppPageRoute.SubPage>().map {
-            "${it.page.id}|${it.argument.orEmpty()}|${it.searchTarget.orEmpty()}"
-        })
+        ArrayList(stack.filterIsInstance<AppPageRoute.SubPage>().map(::encodeAppSubPageRoute))
     },
     restore = { entries ->
+        val restored = canonicalAppSubPageHistory(entries.mapNotNull(::decodeAppSubPageRoute))
         navBackStackOf(AppPageRoute.Main).apply {
-            entries.forEach { entry ->
-                val fields = entry.split("|", limit = 3)
-                val id = fields.getOrNull(0).orEmpty()
-                if (fields.size == 3 && AppSubPage.isKnown(id)) {
-                    add(AppPageRoute.SubPage(AppSubPage(id), fields[2].ifEmpty { null }, fields[1].ifEmpty { null }))
-                }
-            }
+            addAll(restored)
         }
     },
 )
@@ -124,15 +129,16 @@ internal fun openAppSubPage(
     searchTarget: String? = null,
     argument: String? = null,
 ) {
+    val target = normalizeSearchTarget(searchTarget)
     if (openInHost != null) {
-        openInHost(AppPageRoute.SubPage(page, searchTarget, argument))
+        openInHost(AppPageRoute.SubPage(page, target, argument))
         return
     }
     val activity = page.standaloneActivity ?: CatalogPageActivity::class.java
     val intent = Intent(context, activity)
         .putExtra(CatalogPageActivity.EXTRA_PAGE_ID, page.id)
         .putExtra(CatalogPageActivity.EXTRA_ARGUMENT, argument)
-        .withSearchTarget(searchTarget)
+        .withSearchTarget(target)
     context.startActivity(intent)
 }
 
@@ -162,13 +168,14 @@ internal fun AppSubPageContent(
         LicensePageContent(onBack = onBack, isBlurEnabled = isBlurEnabled)
         return
     }
+    val target = normalizeSearchTarget(searchTarget)
     if (page.id == AppSubPage.Scope.id || page.id == AppSubPage.SafeMode.id) {
         SubPageScaffold(
             title = stringResource(page.titleRes),
             isBlurEnabled = isBlurEnabled,
             onBack = onBack,
         ) { padding ->
-            CompositionLocalProvider(LocalSearchTarget provides searchTarget) {
+            CompositionLocalProvider(LocalSearchTarget provides target) {
                 if (page.id == AppSubPage.Scope.id) ScopeListContent(padding) else SafeModeContent(padding)
             }
         }
@@ -180,6 +187,6 @@ internal fun AppSubPageContent(
         isBlurEnabled = isBlurEnabled,
         onBack = onBack,
         argument = argument,
-        searchTarget = searchTarget,
+        searchTarget = target,
     )
 }

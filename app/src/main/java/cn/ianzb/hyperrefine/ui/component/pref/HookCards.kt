@@ -178,6 +178,7 @@ fun HookArrowCard(
     spec: OptionSpec,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    isRelatedJump: Boolean = false,
 ) {
     val enabled = rememberOptionEnabled(spec)
     val dependency = rememberCrossPageDependency(spec)
@@ -192,5 +193,6 @@ fun HookArrowCard(
         enabled = enabled,
         modifier = modifier,
         bottomAction = dependency?.let { { HookDependencyHint(it) } },
+        isRelatedJump = isRelatedJump,
     )
 }

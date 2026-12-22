@@ -15,6 +15,7 @@ import cn.ianzb.hyperrefine.LocaleHelper
 import cn.ianzb.hyperrefine.ui.component.SubPageScaffold
 import cn.ianzb.hyperrefine.ui.component.pref.LocalSearchTarget
 import cn.ianzb.hyperrefine.ui.component.pref.SEARCH_TARGET_EXTRA
+import cn.ianzb.hyperrefine.ui.component.pref.normalizeSearchTarget
 import cn.ianzb.hyperrefine.ui.theme.AppTheme
 import cn.ianzb.hyperrefine.ui.util.applyWindowBackground
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -72,7 +73,11 @@ abstract class BaseSubPageActivity : ComponentActivity() {
                         onBack = { finish() },
                         topBarActions = topBarActions,
                     ) { padding ->
-                        CompositionLocalProvider(LocalSearchTarget provides intent.getStringExtra(SEARCH_TARGET_EXTRA)) {
+                        CompositionLocalProvider(
+                            LocalSearchTarget provides normalizeSearchTarget(
+                                intent.getStringExtra(SEARCH_TARGET_EXTRA),
+                            ),
+                        ) {
                             SubPageContent(settings.isBlurEnabled, padding)
                         }
                     }

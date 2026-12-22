@@ -63,9 +63,9 @@ enum class StatusBarIconGroup {
  * HyperOS 4 状态栏中可由本模块安全枚举的组件。
  *
  * - [slot] 是 `StatusBarIconList` 的 slot 名；为 null 表示该组件由独立 View 承载。
- * - [side] 表示组件在原生布局中的归属；跨组移动会破坏 SystemUI 的索引和动画，
- *   因此不宣称支持跨组拖拽。
- * - [group] 是设置页用途分组，与 [components] 的原生顺序无关。
+ * - [side] 表示组件在原生布局中的归属；左侧固定宿主与右侧图标宿主分属不同容器，
+ *   只有右侧可重排组件参与全局顺序，左侧与特殊宿主保持原位。
+ * - [group] 是用途归类，仅用于标题、摘要与详情检索，不限制右侧排序范围。
  * - [conditions] 只列出该组件自身有意义的条件。
  */
 data class StatusBarIconComponent(

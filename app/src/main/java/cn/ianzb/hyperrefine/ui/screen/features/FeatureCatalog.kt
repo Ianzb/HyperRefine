@@ -55,6 +55,7 @@ internal data class CatalogSection(
     val titleRes: Int,
     val specs: List<OptionSpec>,
     val componentPackage: String? = null,
+    val isRelatedJump: Boolean = false,
 )
 
 internal data class CatalogAppRow(
@@ -88,7 +89,8 @@ internal data class CatalogRootGroup(
 
 internal data class CatalogDestination(
     val pageId: String,
-    val searchTarget: String?,
+    /** 具体功能或依赖跳转的目标键；普通页面导航为 null。 */
+    val searchTarget: String? = null,
     val argument: String? = null,
 )
 
@@ -126,7 +128,6 @@ internal object CatalogRuntimeDestinations {
     fun find(key: String): CatalogDestination? = destinations[key]
 }
 
-private const val CATALOG_FIRST_SECTION = ""
 private const val CATALOG_SB_ICON_DETAIL_ID = "sb_icon_detail"
 
 /**
@@ -237,7 +238,7 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
                 val scopePackages = pageScopePackagesById[page.id].orEmpty()
                 add(
                     CatalogAppSearchEntry(
-                        destination = CatalogDestination(page.id, CATALOG_FIRST_SECTION),
+                        destination = CatalogDestination(page.id),
                         titleRes = row.titleRes,
                         iconPackage = row.iconPackage,
                         packageNames = scopePackages,
@@ -354,7 +355,7 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
         if (key == KEY_AOD) return CatalogDestination(KEY_LOCK_DISPLAY, KEY_AOD_FULL)
         val page = pagesById[key]
         if (page != null && page.kind != CatalogPageKind.ICON_SETTINGS) {
-            return CatalogDestination(page.id, CATALOG_FIRST_SECTION)
+            return CatalogDestination(page.id)
         }
         val owner = ownerByKey[key] ?: return null
         if (key in networkIconLeaves) {
@@ -387,8 +388,11 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
 
     private fun canonical(source: List<OptionSpec>): List<OptionSpec> = source.map { spec(it.key) }
 
-    private fun keySection(titleRes: Int, vararg keys: String): CatalogSection =
-        CatalogSection(titleRes, keys.map(::spec))
+    private fun keySection(
+        titleRes: Int,
+        vararg keys: String,
+        isRelatedJump: Boolean = false,
+    ): CatalogSection = CatalogSection(titleRes, keys.map(::spec), isRelatedJump = isRelatedJump)
 
     private fun componentSection(
         componentPackage: String,
@@ -434,7 +438,12 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
                     CcGlassKeys.CARD_PRESS_LIGHT,
                 ),
                 keySection(R.string.cc_section_sliders, ccBrightnessArrow, ccVolumeArrow),
-                keySection(R.string.section_related_settings, KEY_GLASS, KEY_CC_RADIUS),
+                keySection(
+                    R.string.section_related_settings,
+                    KEY_GLASS,
+                    KEY_CC_RADIUS,
+                    isRelatedJump = true,
+                ),
             ),
         ),
         CatalogPage(
@@ -474,7 +483,12 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
                 ),
                 keySection(R.string.volume_sound_section_silent, VolumeTimerHook.KEY, VolumeTimerHook.MINUTES),
                 keySection(R.string.section_audio, BluetoothHighestSampleRateHook.KEY),
-                keySection(R.string.section_related_settings, ccVolumeArrow, KEY_CC_RADIUS),
+                keySection(
+                    R.string.section_related_settings,
+                    ccVolumeArrow,
+                    KEY_CC_RADIUS,
+                    isRelatedJump = true,
+                ),
             ),
         ),
         CatalogPage(
@@ -490,8 +504,7 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
             id = KEY_MULTITASK_HOME,
             titleRes = R.string.category_multitask_home,
             sections = listOf(
-                keySection(R.string.home_section_desktop, HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD),
-                keySection(R.string.home_section_recents, HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
+                keySection(0, HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD, HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
             ),
         ),
         CatalogPage(
@@ -557,14 +570,8 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
             id = KEY_DEVICE_CONNECT,
             titleRes = R.string.device_connect,
             sections = listOf(
-                keySection(
-                    R.string.connect_section_cross,
-                    KEY_CROSS_DEVICE,
-                    KEY_MIRROR,
-                    KEY_DEVICE_CENTER,
-                ),
+                keySection(0, KEY_CROSS_DEVICE, KEY_MIRROR, KEY_DEVICE_CENTER, KEY_CARLINK),
                 keySection(R.string.connect_section_share, MiShareKeys.NO_AUTO_TURN_OFF),
-                keySection(R.string.section_carlink, KEY_CARLINK),
             ),
         ),
 
@@ -1063,7 +1070,11 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
             parentId = KEY_APP_ENHANCEMENTS,
             sections = listOf(
                 specSection(0, AppExtrasSpecs.voiceTriggerSpecs()),
-                keySection(R.string.section_related_settings, KEY_VOICE_ASSIST_PAGE),
+                keySection(
+                    R.string.section_related_settings,
+                    KEY_VOICE_ASSIST_PAGE,
+                    isRelatedJump = true,
+                ),
             ),
         ),
         CatalogPage(
@@ -1411,7 +1422,6 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
 }
 
 internal object FeatureCatalog {
-    const val FIRST_SECTION = CATALOG_FIRST_SECTION
     const val SB_ICON_DETAIL_ID = CATALOG_SB_ICON_DETAIL_ID
     const val CATALOG_VERSION = 1
 

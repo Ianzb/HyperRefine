@@ -23,7 +23,9 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,13 +37,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import cn.ianzb.hyperrefine.ui.component.AppPageContentWindowInsets
 import cn.ianzb.hyperrefine.ui.component.LocalAppTopBarCompact
 import cn.ianzb.hyperrefine.ui.component.LocalAppTopBarCenterObstructionStart
@@ -49,10 +58,11 @@ import cn.ianzb.hyperrefine.ui.component.LocalAppTopBarTitleAlpha
 import cn.ianzb.hyperrefine.ui.component.UpdateDialog
 import cn.ianzb.hyperrefine.ui.component.appPageHorizontalInsets
 import cn.ianzb.hyperrefine.ui.component.liquid.IosLiquidGlassNavigationBar
+import cn.ianzb.hyperrefine.ui.component.pref.normalizeSearchTarget
 import cn.ianzb.hyperrefine.ui.component.search.AppSearchOverlay
 import cn.ianzb.hyperrefine.ui.component.search.AppSearchResults
-import cn.ianzb.hyperrefine.ui.component.search.AppSearchState
 import cn.ianzb.hyperrefine.ui.component.search.LocalAppSearchState
+import cn.ianzb.hyperrefine.ui.component.search.rememberAppSearchState
 import cn.ianzb.hyperrefine.ui.screen.about.AboutPageContent
 import cn.ianzb.hyperrefine.ui.screen.features.FeaturesPageView
 import cn.ianzb.hyperrefine.ui.screen.home.HomePageView
@@ -62,6 +72,10 @@ import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPageContent
 import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.OpenAppSubPage
+import cn.ianzb.hyperrefine.ui.screen.subpage.applyAppSubPagePop
+import cn.ianzb.hyperrefine.ui.screen.subpage.applyAppSubPagePush
+import cn.ianzb.hyperrefine.ui.screen.subpage.applyAppSubPages
+import cn.ianzb.hyperrefine.ui.screen.subpage.entryKey
 import cn.ianzb.hyperrefine.ui.screen.subpage.rememberAppPageBackStack
 import cn.ianzb.hyperrefine.ui.screen.subpage.rememberOpenAppSubPage
 import cn.ianzb.hyperrefine.ui.icons.HomeOutlineIcon
@@ -272,20 +286,13 @@ private fun MainScreen(
     var selectedIndex by rememberSaveable { mutableIntStateOf(pagerState.currentPage) }
     val backStack = rememberAppPageBackStack()
     val isSubPage = backStack.size > 1
-    val closeSubPage: () -> Unit = { if (backStack.size > 1) backStack.removeLastOrNull() }
-    val openSubPage: OpenAppSubPage = remember(backStack) {
-        { route ->
-            if (backStack.lastOrNull() != route) {
-                val parents = generateSequence(route.page.parent) { it.parent }.toList().asReversed()
-                val sharedDepth = backStack.drop(1).zip(parents).takeWhile { (entry, parent) ->
-                    (entry as? AppPageRoute.SubPage)?.page == parent
-                }.size
-                while (backStack.size > sharedDepth + 1) backStack.removeLastOrNull()
-                parents.drop(sharedDepth).forEach { backStack.add(AppPageRoute.SubPage(it)) }
-                backStack.add(route)
-            }
-        }
+    val closeSubPage: () -> Unit = remember(backStack) {
+        { applyAppSubPagePop(backStack) }
     }
+    val openSubPage: OpenAppSubPage = remember(backStack) {
+        { route -> applyAppSubPagePush(backStack, route) }
+    }
+    var presentedSubPageCount by remember { mutableIntStateOf(0) }
     var isNavigating by remember { mutableStateOf(false) }
     var navJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var homeRefreshKey by remember { mutableIntStateOf(0) }
@@ -312,8 +319,11 @@ private fun MainScreen(
 
     val surfaceColor = MiuixTheme.colorScheme.surface
     // 全局搜索：状态挂在导航容器上，底栏搜索按钮与各主页面顶栏搜索按钮共用同一份状态。
-    val searchState = remember { AppSearchState() }
-    var pendingFeatureSearchKey by remember { mutableStateOf<String?>(null) }
+    // 搜索会话在从搜索结果跳入页面后保持展开并置于页面下方，返回时原样露出关键词与滚动位置。
+    val searchState = rememberAppSearchState()
+    val searchSessionBelowPages = searchState.expanded && (isSubPage || presentedSubPageCount > 0)
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val backdrop = if (isBlurEnabled) rememberBlurBackdrop() else null
     val blurActive = backdrop != null
 
@@ -358,7 +368,7 @@ private fun MainScreen(
     val onItemSelected: (Int) -> Unit = select@{ index ->
         searchState.close()
         if (useRail && isSubPage) skipRouteTransition = true
-        while (backStack.size > 1) closeSubPage()
+        applyAppSubPages(backStack, emptyList())
         if (index == selectedIndex) return@select
         homeRefreshKey++
         navJob?.cancel()
@@ -415,8 +425,6 @@ private fun MainScreen(
                     1 -> FeaturesPageView(
                         isBlurEnabled = isBlurEnabled,
                         extraBottomPadding = navBarHeight,
-                        pendingSearchKey = pendingFeatureSearchKey,
-                        onSearchKeyHandled = { pendingFeatureSearchKey = null },
                     )
                     2 -> SettingsPageView(
                         currentMode = themeMode,
@@ -469,6 +477,8 @@ private fun MainScreen(
                     .then(if (useRail && backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
             ) {
                 Scaffold(
+                    modifier = Modifier.zIndex(1f),
+                    containerColor = Color.Transparent,
                     bottomBar = {
                         if (!useRail && !isSubPage) {
                             BottomNavigationBar(
@@ -489,7 +499,7 @@ private fun MainScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .then(if (!useRail && backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-                            .background(surfaceColor),
+                            .background(if (searchSessionBelowPages) Color.Transparent else surfaceColor),
                     ) {
                         NavDisplay(
                             backStack = backStack,
@@ -498,9 +508,19 @@ private fun MainScreen(
                             effects = if (useRail) NavDisplayEffects(cornerClipRadius = 0.dp) else NavDisplayEffects(),
                         ) {
                             entry<AppPageRoute.Main> {
-                                pagerContent(navigationBarHeight)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { alpha = if (searchSessionBelowPages) 0f else 1f },
+                                ) {
+                                    pagerContent(navigationBarHeight)
+                                }
                             }
-                            entry<AppPageRoute.SubPage> { route ->
+                            entry<AppPageRoute.SubPage>(contentKey = { route -> route.entryKey() }) { route ->
+                                DisposableEffect(Unit) {
+                                    presentedSubPageCount++
+                                    onDispose { presentedSubPageCount-- }
+                                }
                                 val pageVisible = remember(backStack, route) {
                                     { backStack.lastOrNull() == route }
                                 }
@@ -519,25 +539,37 @@ private fun MainScreen(
                     }
                 }
                 val searchListState = rememberLazyListState()
-                AppSearchOverlay(
-                    expanded = searchState.expanded,
-                    onDismissRequest = { searchState.close() },
-                    label = stringResource(R.string.search_hint),
-                    blurEnabled = blurActive,
-                    searchTopPadding = searchTopPadding,
-                    scrollOffset = { searchListState.firstVisibleItemScrollOffset.toFloat() },
-                ) { query ->
-                    LaunchedEffect(query) { searchListState.scrollToItem(0) }
-                    AppSearchResults(
-                        query = query,
-                        listState = searchListState,
+                SearchBackScope(
+                    enabled = searchState.expanded && !isSubPage && presentedSubPageCount == 0,
+                ) {
+                    AppSearchOverlay(
+                        expanded = searchState.expanded,
+                        onDismissRequest = { searchState.close() },
+                        label = stringResource(R.string.search_hint),
+                        blurEnabled = blurActive,
                         searchTopPadding = searchTopPadding,
-                        onPick = { key ->
-                            pendingFeatureSearchKey = key
-                            onItemSelected(1)
-                        },
-                        modifier = Modifier.appPageHorizontalInsets(),
-                    )
+                        scrollOffset = { searchListState.firstVisibleItemScrollOffset.toFloat() },
+                        modifier = Modifier.zIndex(if (searchSessionBelowPages) 0f else 2f),
+                    ) { query ->
+                        LaunchedEffect(query) { searchListState.scrollToItem(0) }
+                        AppSearchResults(
+                            query = query,
+                            listState = searchListState,
+                            searchTopPadding = searchTopPadding,
+                            onPick = { destination ->
+                                openSubPage(
+                                    AppPageRoute.SubPage(
+                                        page = AppSubPage(destination.pageId),
+                                        searchTarget = normalizeSearchTarget(destination.searchTarget),
+                                        argument = destination.argument,
+                                    ),
+                                )
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                            },
+                            modifier = Modifier.appPageHorizontalInsets(),
+                        )
+                    }
                 }
             }
             if (useRail) {
@@ -552,6 +584,45 @@ private fun MainScreen(
             CompositionLocalProvider(LocalPreferenceBackdrop provides backdrop, content = modalContent)
         }
     }
+}
+
+/**
+ * 搜索浮层的返回事件作用域：仅在搜索浮层直接可见（无二级页面在栈或退场）时启用子分发器，
+ * 避免搜索内部返回回调在二级页面上方或退场动画期间抢占 NavDisplay 的预测返回。
+ */
+@Composable
+private fun SearchBackScope(
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val parentOwner = LocalNavigationEventDispatcherOwner.current
+    if (parentOwner == null) {
+        content()
+        return
+    }
+    val dispatcher = remember(parentOwner) {
+        NavigationEventDispatcher(parent = parentOwner.navigationEventDispatcher).also { it.isEnabled = enabled }
+    }
+    SideEffect {
+        try {
+            dispatcher.isEnabled = enabled
+        } catch (_: IllegalStateException) {
+        }
+    }
+    DisposableEffect(dispatcher) {
+        onDispose {
+            try {
+                dispatcher.dispose()
+            } catch (_: IllegalStateException) {
+            }
+        }
+    }
+    val owner = remember(dispatcher) {
+        object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher: NavigationEventDispatcher = dispatcher
+        }
+    }
+    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner, content = content)
 }
 
 @Composable

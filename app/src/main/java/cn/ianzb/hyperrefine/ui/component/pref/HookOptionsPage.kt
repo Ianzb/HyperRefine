@@ -125,6 +125,7 @@ fun hookSectionTitle(section: HookSection): String = when {
  * @param externalSearchKey 由全局搜索（底栏 / 顶栏搜索入口）命中的配置键：本页据此滚动到对应分区，
  *   或直接打开对应子页面；为 null 表示没有待处理项。
  * @param onExternalSearchHandled [externalSearchKey] 处理完毕后的回调（父级据此清空状态）。
+ * @param registerSearchLabels 是否用本页分区覆盖写入全局搜索摘要；由统一目录登记时传 `false`。
  */
 @Composable
 fun HookOptionsPage(
@@ -143,6 +144,7 @@ fun HookOptionsPage(
     externalSearchKey: String? = null,
     onExternalSearchHandled: () -> Unit = {},
     onSearchEntryClick: ((OptionSpec) -> Unit)? = null,
+    registerSearchLabels: Boolean = true,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
@@ -194,8 +196,8 @@ fun HookOptionsPage(
     }
 
     // 搜索结果摘要：把「配置键 → 分区 / 子页面路径」登记给全局搜索界面。
-    LaunchedEffect(sections, flatSubPages, showSearch) {
-        if (!showSearch) return@LaunchedEffect
+    LaunchedEffect(sections, flatSubPages, showSearch, registerSearchLabels) {
+        if (!showSearch || !registerSearchLabels) return@LaunchedEffect
         val labels = buildMap<String, List<Int>> {
             sections.forEach { section ->
                 section.specs.forEach { spec ->
@@ -313,6 +315,7 @@ fun HookSectionCard(
     section: HookSection,
     modifier: Modifier = Modifier,
     flashToken: Int = 0,
+    topSpace: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     val landed = LocalSearchFlash.current
@@ -334,6 +337,7 @@ fun HookSectionCard(
     AppSectionCard(
         title = hookSectionTitle(section),
         modifier = modifier,
+        topSpace = topSpace,
         colors = CardDefaults.defaultColors(color = cardColor),
     ) {
         content()

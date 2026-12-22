@@ -7,38 +7,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import cn.ianzb.hyperrefine.R
-import cn.ianzb.hyperrefine.hook.sogou.SogouImeKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeKeys
 import cn.ianzb.hyperrefine.prefs.ConfigState
-import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
 import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
-import cn.ianzb.hyperrefine.ui.screen.subpage.BaseSubPageActivity
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import cn.ianzb.hyperrefine.xposed.XposedServiceManager
 
-class ImeActivity : BaseSubPageActivity() {
-
-    override val titleRes: Int = R.string.ime_title
-
-    override val topBarActions: @Composable () -> Unit = ImeActions
-
-    @Composable
-    override fun SubPageContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
-        ImeContent(isBlurEnabled, contentPadding)
-    }
-}
-
-internal val ImeActions: @Composable () -> Unit = {
-    QuickActionsAction(listOf(VoiceAssistImeKeys.PKG_VOICE_ASSIST_IME, SogouImeKeys.PKG_SOGOU_IME))
-}
-
 @Composable
-internal fun ImeContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
+internal fun ImeContent(contentPadding: PaddingValues) {
     val scrollBehavior = LocalSubPageScrollBehavior.current
     val voiceSpec = featureSpec(KEY_VOICE_ASSIST_IME_GLOBAL_MATERIAL)
     val activated = XposedServiceManager.isActivated
@@ -68,7 +49,10 @@ internal fun ImeContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
     )
     val phraseSection = HookSection(
         titleRes = R.string.phrase_reorder_section,
-        specs = listOf(featureSpec(KEY_PHRASE_REORDER)),
+        specs = listOf(
+            featureSpec(KEY_PHRASE_REORDER),
+            featureSpec(KEY_PHRASE_UNLOCK_LIMIT),
+        ),
     )
 
     val listState = rememberLazyListState()

@@ -9,7 +9,7 @@
 >
 > 配套文档：接口与接入细节见 [`API.md`](API.md)，Rust Hook 见 [`NATIVE_HOOK.md`](NATIVE_HOOK.md)（契约 / 构建 / 接入）与 [`NATIVE_HOOK_SPEC.md`](NATIVE_HOOK_SPEC.md)（行为规范），真机 / 逆向 / 合规见 [`WORKFLOW.md`](WORKFLOW.md)，包名与二次开发清单见 [`CUSTOMIZE.md`](CUSTOMIZE.md)。
 >
-> 快照：`1.16.0`（`versionCode = 25`）。目录和文件数量会随版本变化，结构约定保持稳定。
+> 快照：`1.18.0`（`versionCode = 31`）。目录和文件数量会随版本变化，结构约定保持稳定。
 
 ## 0. 本文导航
 
@@ -82,15 +82,15 @@
 | 路径 | 职责 | 关键文件 |
 |---|---|---|
 | `prefs/` | 配置声明、持久化、迁移、导入导出 | `OptionSpec.kt`、`OptionType.kt`、`OptionRegistry.kt`、`ConfigState.kt`、`PrefsStore.kt`、`PrefsMigrations.kt`、`ConfigBackup.kt` |
-| `ui/screen/features/` | 各功能域页面与二级页 | `FeaturesPage.kt`（顶层功能注册）、`CategoryPages.kt`、`packageinstaller/PackageInstallerActivity.kt` 等 |
+| `ui/screen/features/` | 功能目录、配置声明与页面内容 | `FeatureCatalog.kt`（目录单一数据源）、`FeaturesPage.kt`、`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt`、`CatalogPageActivity.kt`、自定义内容页 `CapsuleActivity.kt` / `ImeActivity.kt` / `AppFontActivity.kt` / `PercentStyleActivity.kt` / `NetworkIconsActivity.kt` / `IconSettingsActivity.kt` |
 | `ui/component/pref/` | 通用配置组件与 `HookOptionsPage` | `HookOptionsPage.kt`、`HookTextCard.kt` 等 |
-| `ui/screen/subpage/` | 二级页基类与脚手架 | `BaseSubPageActivity.kt`、`SubPageScaffold` |
+| `ui/screen/subpage/` | 二级页路由与模板 | `AppSubPage.kt`、`BaseSubPageActivity.kt`、`SubPageScaffold` |
 | `ui/screen/{home,settings,about,scope,safemode}/` | 主页、设置、关于、作用域、安全模式 | 按页面定位 |
 | `ui/theme/`、`ui/icons/`、`ui/util/` | 主题、图标、模糊等 UI 工具 | 只在改视觉基础设施时读 |
 | `xposed/` | 模块服务、Hook 状态、Root、重启、安全模式读取 | `XposedServiceManager.kt`、`HookStatus*.kt`、`AppRestarter.kt`、`RootHelper.kt` |
 | `util/` | 通用工具 | 按引用定位 |
 
-`FeaturesPage.kt` 是顶层功能清单的单一入口：`featureSpecs()` 声明 `OptionSpec`，页面再把 spec 交给 `HookOptionsPage` 渲染。**新增普通开关优先改这里，不要新建一套平行注册表。**
+`FeatureCatalog.kt` 是功能目录的单一数据源：维护一级分组、页面归属、标题、父子关系、分区顺序、搜索路径、系统应用分组与页面重启目标。`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt` 声明 `OptionSpec`；`FeaturesPage.kt` 只按 `rootGroups` 渲染一级入口，二级页统一由 `AppSubPage` 映射到 `CatalogPageScreen`（独立启动时由 `CatalogPageActivity` 承载）。**新增普通开关或新页面优先改目录与 specs，不要为每页新建 Activity 或平行注册表。**
 
 ### 3.2 `:hook`（`hook/src/main/java/cn/ianzb/hyperrefine/hook/`）
 
@@ -124,12 +124,12 @@
 | `app/src/main/res/values-en/strings.xml` | 英文文案；新增中文键必须同步 |
 | `hook/src/main/resources/META-INF/xposed/java_init.list` | Java 入口，当前为 `cn.ianzb.hyperrefine.hook.xposed.XposedEntry` |
 | `hook/src/main/resources/META-INF/xposed/module.prop` | `minApiVersion=102`、`targetApiVersion=102`、`staticScope=false` |
-| `hook/src/main/resources/META-INF/xposed/scope.list` | 允许的作用域包（当前 50 个），新增目标包必须同步 |
+| `hook/src/main/resources/META-INF/xposed/scope.list` | 允许的作用域包（当前 77 个），新增目标包必须同步 |
 | `hook/src/main/resources/META-INF/xposed/native_init.list` | 原生库名，当前 `libnativehook.so` |
 | `hook/src/main/jniLibs/arm64-v8a/` | 预编译原生库 |
 | `hook/src/main/rust/nativehook/` | Rust 源码与 `Cargo.toml` |
 
-`AndroidManifest.xml` 中，功能页 Activity 默认不导出；只有 `MainActivity`（模块设置入口）和启动图标 alias 对外。新增二级页必须同时注册 Activity 并在父页登记，详见 §5.3。
+`AndroidManifest.xml` 中，功能页面 Activity 默认不导出；只有 `MainActivity`（模块设置入口）和启动图标 alias 对外。目录二级页统一由 `.ui.screen.features.CatalogPageActivity` 承载（`exported=false`），新增目录页只改 `FeatureCatalog`，无需逐页注册 Activity；独立页面使用 `BaseSubPageActivity` 时仍需单独注册。目录接线详见 §5.3。
 
 ## 4. 一条功能的完整链路
 
@@ -139,13 +139,13 @@
 OptionSpec(key = X)                 BaseHook(key = X)
         │                                  │
         ▼                                  ▼
-FeaturesPage / 二级页              BaseLoad.targetPackages
+FeatureSpecs / AppSpecs             BaseLoad.targetPackages
         │                                  │
         ▼                                  ▼
-ConfigState / PrefsStore  ───────►  HookPrefs.getBoolean(X)
+FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
         │                                  │
         ▼                                  ▼
-HookOptionsPage 渲染              目标进程 BaseHook.init()
+目录页面渲染                       目标进程 BaseHook.init()
 ```
 
 必须按顺序检查的 7 个连接点：
@@ -155,7 +155,7 @@ HookOptionsPage 渲染              目标进程 BaseHook.init()
 3. **Load**：在对应 `BaseLoad.onPackageLoaded` 中用 `HookPrefs.getBoolean(key, false)` 决定是否初始化，并加入 `targetPackages`。
 4. **注册**：`HookEntryRegistry` 登记该 Load；`system_server` 目标还要进入 `systemServerLoads()` 的过滤范围。
 5. **作用域**：目标包写入 `scope.list`；原生库写入 `native_init.list`。
-6. **UI**：`OptionSpec` 加入 `featureSpecs()` 或领域页；需要二级页时按 §5.3 登记。
+6. **UI**：`OptionSpec` 加入 `featureSpecs()` 或 `AppSpecs` / `AppExtrasSpecs`，并在 `FeatureCatalog` 登记到所属页面分区或系统应用行；需要二级页时按 §5.3 登记。
 7. **文案与记录**：中英文 `strings.xml`、`changelog.md`；涉及许可证 / 致谢时同步 `LicensePage.kt` 等。
 
 > `OptionSpec.key` 与 `BaseHook.key` 不一致，或 `scope.list` 漏包，是最常见的“开关无效”原因。先查这两处，再查 Hook 逻辑。
@@ -170,7 +170,7 @@ HookOptionsPage 渲染              目标进程 BaseHook.init()
 |---|---|---|
 | 1 | `hook/.../<domain>/*Keys.kt` | 新增 `const val` |
 | 2 | `hook/.../<domain>/*Hook.kt` | 读取 `HookPrefs.getBoolean`，在 `init()` 中分支 |
-| 3 | `app/.../ui/screen/features/FeaturesPage.kt`（或领域页） | 新增 `OptionSpec(type = SWITCH)` |
+| 3 | `app/.../ui/screen/features/FeatureSpecs.kt`（或 `AppSpecs.kt` / `AppExtrasSpecs.kt`） | 新增 `OptionSpec(type = SWITCH)`，并在 `FeatureCatalog.kt` 对应页面分区登记 |
 | 4 | `res/values/strings.xml` + `values-en` | 标题 / 描述 |
 | 5 | `changelog.md` | 当前未发布版本段落 |
 
@@ -186,18 +186,20 @@ HookOptionsPage 渲染              目标进程 BaseHook.init()
 
 | 顺序 | 文件 | 动作 |
 |---|---|---|
-| 1 | `app/.../ui/screen/features/<Domain>Activity.kt` | 继承 `BaseSubPageActivity`，用 `HookOptionsPage(sections = ...)` |
-| 2 | `app/src/main/AndroidManifest.xml` | 注册 Activity，`exported=false` |
-| 3 | 父页 `FeaturesPage.kt` / 领域页 | `HookSubPage(..., subPages = listOf(...))` 登记，供搜索直达 |
-| 4 | `res/values/strings.xml` + `values-en` | 页面标题、分区标题 |
-| 5 | `FeaturesPageView` | 确认一级入口能打开该页 |
+| 1 | `app/.../ui/screen/features/FeatureCatalog.kt` | 添加 `CatalogPage(id, titleRes, parentId, sections = ...)`；入口 `OptionSpec` 声明为 `ARROW`，key 与页面 id 一致并放入父页分区 |
+| 2 | 自定义内容页（可选） | 纯配置列表直接使用 `CatalogPageKind.GENERIC`；需要专属交互时新增 `CatalogPageKind` 并在 `CatalogPageActivity.kt` 的 `CatalogPageContent` 分发 |
+| 3 | `res/values/strings.xml` + `values-en` | 页面标题、分区标题 |
+| 4 | 搜索与重启 | `FeatureCatalog` 自动派生搜索路径与 `restartPackages`；运行时动态键通过 `CatalogRuntimeDestinations` 登记 |
+| 5 | `app/src/test/.../FeatureCatalogTest.kt` | 确认页面归属、路径层级、搜索与重启目标测试通过 |
+
+目录页共用 `.ui.screen.features.CatalogPageActivity`（已在 Manifest 注册），新增普通二级页无需修改 Manifest；仅独立启动的非目录页面才使用 `BaseSubPageActivity` 并在 Manifest 注册。
 
 ### 5.4 新增一个目标包 / 新领域
 
 1. 在 `hook/.../<domain>/` 新建 `*Keys.kt`、`*Hook.kt`、`*Load.kt`。
 2. `HookEntryRegistry` 注册 Load，`targetPackages` 写目标包。
 3. `scope.list` 加同一包名；如果是原生库，`native_init.list` 加库名。
-4. App 侧建领域页或复用现有页；`featureSpecs()` 加 `targetPackages`。
+4. App 侧在 `FeatureSpecs.kt` / `AppSpecs.kt` / `AppExtrasSpecs.kt` 声明 `OptionSpec` 并写 `targetPackages`，在 `FeatureCatalog.kt` 登记页面分区或系统应用行。
 5. 更新本文 §3 的目录表（新增领域包时）。
 
 ### 5.5 新增 Native Hook
@@ -246,8 +248,9 @@ HookOptionsPage 渲染              目标进程 BaseHook.init()
 
 - 组件出现 / 隐藏统一用 `MiuixExpandSpec`（`expandVertically` / `shrinkVertically`），不要默认动画参数或自定时长。
 - 新增文案必须同时写 `values/strings.xml` 与 `values-en/strings.xml`；不要硬编码中文。
-- 二级页继承 `BaseSubPageActivity`，在 Manifest 注册，并在父页 `HookSubPage(..., subPages = ...)` 登记；多级页面逐层登记。
-- 二级页自身不放搜索栏；搜索由父级注册表统一处理。
+- 目录二级页由 `FeatureCatalog` 统一登记，经 `AppSubPage` 与 `CatalogPageScreen` 路由；独立页面才使用 `BaseSubPageActivity` 并在 Manifest 注册。
+- 页面重启菜单只汇总本页直接叶子配置项的真实目标，不汇总子页面或系统应用行。
+- 二级页自身不放搜索栏；搜索路径由 `FeatureCatalog.searchLabels` 与 `CatalogRuntimeDestinations` 统一提供。
 
 ### 6.5 文档与合规
 
@@ -275,7 +278,7 @@ HookOptionsPage 渲染              目标进程 BaseHook.init()
 | 配置键定义 | `grep -RIn --include='*.kt' 'const val .*KEY' app hook` |
 | 某个 key 的使用 | `grep -RIn --include='*.kt' 'the_key_name' app hook` |
 | Hook 注册 | `grep -RIn --include='*.kt' 'class .*Load' hook` / `HookEntryRegistry` |
-| 页面入口 | `grep -RIn --include='*.kt' 'HookSubPage' app` |
+| 页面入口 | `grep -RIn --include='*.kt' 'CatalogPage(\\|destinationFor(\\|parentId' app` |
 | 字符串资源 | `grep -RIn 'name="the_string"' app/src/main/res` |
 | 构建产物 / 版本 | `grep -n 'versionCode\\|versionName' app/build.gradle.kts` |
 
@@ -308,7 +311,8 @@ HookOptionsPage 渲染              目标进程 BaseHook.init()
 - [ ] 新 Load 已加入 `HookEntryRegistry`，`system` 目标进入 `systemServerLoads()`
 - [ ] 依赖 / 设备条件用 `dependsOn` / `deviceScope` 灰显，没有条件隐藏
 - [ ] 新文案同时写中文与英文资源
-- [ ] 二级页已在 Manifest 注册并在父页 `HookSubPage` 登记
+- [ ] 新页面已在 `FeatureCatalog` 登记归属、父级与搜索路径，入口 `ARROW` key 与页面 id 一致，测试通过
+- [ ] 页面重启菜单目标只包含本页真实叶子目标，不包含子页或 `system_server` 误汇总
 - [ ] 动画使用 `MiuixExpandSpec`
 - [ ] 反射 / 混淆成员失败时 fail-closed
 - [ ] `changelog.md` 写在未发布版本段

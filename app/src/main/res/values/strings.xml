@@ -170,7 +170,7 @@
     <!-- Features -->
     <string name="experimental_badge">（实验）</string>
     <string name="feature_system_ui">系统界面</string>
-    <string name="feature_group_device_apps">设备与应用</string>
+
     <string name="category_status_notifications">状态栏与通知</string>
     <string name="category_volume_sound">音量与声音</string>
     <string name="category_lock_display">锁屏与显示</string>
@@ -382,6 +382,11 @@
  <string name="voice_assist_long_press_intent_ball_summary">开启后，长按底部手势条会打开超级小爱灵感球，替代原有的长按识屏；关闭则保持系统识屏</string>
  <string name="voice_assist_double_click_chat_full_effect">双击小白条聊天满血光效</string>
  <string name="voice_assist_double_click_chat_full_effect_summary">双击底部手势条打开超级小爱聊天时，使用与长按电源键相同的满血波纹光效</string>
+ <string name="voice_assist_section_b3">屏幕翻译</string>
+ <string name="voice_assist_b3_remove_ai_mark">移除屏幕翻译「AI 生成」水印</string>
+ <string name="voice_assist_b3_remove_ai_mark_summary">把屏幕翻译结果中的「AI 生成」标记替换为空格，其他文本保持不变；修改后需重启超级小爱</string>
+ <string name="voice_assist_b3_unlock_blacklist">解除屏幕翻译应用黑名单</string>
+ <string name="voice_assist_b3_unlock_blacklist_summary">让原本禁止屏幕翻译的应用也可以使用翻译服务；服务启动后按开关生效，修改后需重启超级小爱</string>
  <string name="ime_title">输入法</string>
  <string name="voice_assist_ime_title">超级小爱输入法</string>
  <string name="voice_assist_ime_global_material">全局高级材质</string>
@@ -391,6 +396,8 @@
  <string name="phrase_reorder_section">剪贴板与常用语</string>
 <string name="phrase_reorder_enabled">常用语拖动排序</string>
 <string name="phrase_reorder_enabled_summary">在常用语列表中拖动右侧手柄调整顺序，仅影响本机显示顺序</string>
+<string name="phrase_unlock_limit">解除常用语限制</string>
+<string name="phrase_unlock_limit_summary">解除常用语与剪贴板候选的条数上限和过期清理，并放宽常用语编辑框字数限制。</string>
 <string name="sogou_ime_title">搜狗输入法</string>
  <string name="sogou_ime_glass">键盘玻璃材质</string>
  <string name="sogou_ime_glass_summary">为搜狗键盘添加背景模糊和工具栏顶部圆角</string>
@@ -417,6 +424,9 @@
  <string name="assistant_travel_glass_summary">为出行卡片与授权卡片添加柔光玻璃，跟随深浅色与壁纸，需系统开启背景模糊与高级材质</string>
  <string name="assistant_remote_anim_permission">放行远程动画权限</string>
  <string name="assistant_remote_anim_permission_summary">系统服务侧放行负一屏的远程动画，重启后生效</string>
+ <string name="assistant_section_widgets">小部件</string>
+ <string name="assistant_unlock_widget_limit">解除小部件数量限制</string>
+ <string name="assistant_unlock_widget_limit_summary">放行负一屏小部件的总量上限校验，允许继续添加更多小部件；修改后需重启负一屏。</string>
 
     <string name="section_cc_glass">柔光玻璃</string>
     <string name="cc_glass_master">更多场景启用柔光玻璃</string>
@@ -615,6 +625,13 @@
     <string name="browser_copy_direct_summary">复制直达的文案、图标与跳转都使用默认浏览器。</string>
     <string name="browser_router_settings">管理小米路由器</string>
     <string name="browser_router_settings_summary">用默认浏览器打开小米路由器管理页。</string>
+    <string name="browser_section_b3">浏览器增强</string>
+    <string name="browser_b3_unlock_developer_options">解锁开发者选项</string>
+    <string name="browser_b3_unlock_developer_options_summary">强制开发者选项相关开关判定为已开启，使入口可见并允许调试相关功能；修改后需重启小米浏览器。</string>
+    <string name="browser_b3_enable_staging">启用预发环境</string>
+    <string name="browser_b3_enable_staging_summary">在未显式指定环境时把浏览器切换到预发/预览通道；登录、同步或页面行为可能不同于正式版，修改后需重启小米浏览器。</string>
+    <string name="browser_b3_disable_url_blacklist">禁用网址黑名单</string>
+    <string name="browser_b3_disable_url_blacklist_summary">不再向网页组件提供云端下发的网址黑名单规则文件，白名单规则保持不变；修改后需重启小米浏览器。</string>
 
     <string name="licenses_section_passkey">通行密钥</string>
     <string name="licenses_section_browser">浏览器</string>
@@ -890,9 +907,9 @@
     <string name="app_font_status">%1$s · 字体 %2$d%% · 字重 %3$d</string>
     <string name="app_font_status_default">%1$s · 默认</string>
     <string name="app_font_restore_default">恢复默认</string>
-    <string name="app_font_restart_hint">重启应用后生效</string>
+
     <string name="app_font_remove">移除</string>
-    <string name="app_font_hint">修改后需重启对应应用生效；添加应用时如提示作用域，请允许授权。WebView、Flutter 等自绘渲染方式可能不受影响。</string>
+
 
     <!-- 状态栏胶囊 -->
     <string name="capsule_title">状态栏胶囊</string>
@@ -991,7 +1008,7 @@
     <string name="capsule_preview_monet_hint">「跟随莫奈取色」的预览使用本应用可读取的系统强调色，设备上的实际颜色以系统界面实时主题为准。</string>
     <string name="capsule_reset_title">恢复默认配置</string>
     <string name="capsule_reset_summary">将除总开关外的全部胶囊设置恢复为默认值，不影响其他功能。</string>
-    <string name="capsule_footer_hint">偏好会实时同步到系统界面；首次启用未生效时，可点击右上角刷新按钮重启系统界面。快捷磁贴选择器需要系统界面已开启胶囊；开关类手势优先通过控制中心活体磁贴的官方路径切换并同步图标，首次使用前请先展开一次控制中心以捕获活体磁贴（未捕获时回退系统服务）。</string>
+
     <string name="capsule_tile_not_selected">未选择（点击选择）</string>
     <string name="capsule_tile_picker_title">选择快捷磁贴</string>
     <string name="capsule_tile_search_hint">搜索名称、Spec 或类名</string>
@@ -1006,4 +1023,56 @@
     <string name="capsule_tile_manual_title">手动输入快捷磁贴</string>
     <string name="capsule_tile_manual_summary">可填写精确 TileSpec（如 wifi 或 custom(pkg/.Tile)）、磁贴名称或类名关键字。运行时优先精确匹配；匹配到多个候选会拒绝执行并提示重新选择。</string>
     <string name="capsule_tile_manual_placeholder">磁贴 Spec / 名称 / 类名</string>
+    <string name="feature_group_system_ui">系统界面</string>
+    <string name="feature_group_system_features">系统功能</string>
+    <string name="feature_group_apps">应用</string>
+    <string name="feature_group_experimental">实验性功能</string>
+    <string name="feature_system_performance">系统与性能</string>
+    <string name="feature_network_communication">网络与通信</string>
+    <string name="feature_security_privacy">安全与隐私</string>
+    <string name="feature_system_apps">系统应用</string>
+    <string name="generic_enhance_title">通用增强</string>
+    <string name="section_status_bar">状态栏</string>
+    <string name="section_capsule">胶囊</string>
+    <string name="section_control_center">控制中心</string>
+    <string name="section_home">桌面</string>
+    <string name="section_multitask">多任务</string>
+    <string name="section_mobile_network">移动网络</string>
+    <string name="section_nfc">NFC</string>
+    <string name="section_joyose">游戏性能</string>
+    <string name="section_system_updater">系统更新</string>
+    <string name="section_powerkeeper">电量与性能</string>
+    <string name="section_milink">应用流转与协同</string>
+    <string name="section_carlink">CarWith</string>
+    <string name="section_mishare">小米互传</string>
+    <string name="section_network_misc">网络与通信</string>
+    <string name="section_auth">认证与密码</string>
+    <string name="section_installer">安装器</string>
+    <string name="section_browser_app">浏览器</string>
+    <string name="section_theme_wallpaper">主题壁纸</string>
+    <string name="app_creation_title">小米创作</string>
+    <string name="app_remote_controller_title">万能遥控器</string>
+    <string name="app_content_extension_title">传送门</string>
+    <string name="app_voice_assist_title">超级小爱</string>
+    <string name="app_browser_title">浏览器</string>
+    <string name="app_theme_wallpaper_title">主题壁纸</string>
+    <string name="app_wallet_title">小米钱包</string>
+    <string name="app_health_title">小米运动健康</string>
+    <string name="app_community_title">小米社区</string>
+    <string name="app_game_center_title">游戏中心</string>
+    <string name="app_backup_title">本地备份</string>
+    <string name="app_cloudservice_title">小米云服务</string>
+    <string name="app_huanji_title">小米换机</string>
+    <string name="app_security_center_title">安全服务</string>
+    <string name="app_trustservice_title">信任服务</string>
+    <string name="app_camera_title">相机</string>
+    <string name="system_apps_group_media">影像与创作</string>
+    <string name="system_apps_group_tools">系统工具</string>
+    <string name="system_apps_group_comm">通讯</string>
+    <string name="system_apps_group_services">智能服务</string>
+    <string name="system_apps_group_life">内容与生活</string>
+    <string name="system_apps_group_games">应用与游戏</string>
+    <string name="system_apps_group_backup">备份与迁移</string>
+    <string name="system_apps_group_components">系统组件</string>
+    <string name="catalog_app_not_installed">未安装</string>
 </resources>

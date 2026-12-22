@@ -46,7 +46,7 @@ import cn.ianzb.hyperrefine.ui.component.statusbar.conditionTitleRes
 import cn.ianzb.hyperrefine.ui.component.statusbar.currentComponentConfig
 import cn.ianzb.hyperrefine.ui.component.statusbar.displayTitleRes
 import cn.ianzb.hyperrefine.ui.component.statusbar.effectiveDisplay
-import cn.ianzb.hyperrefine.ui.screen.subpage.BaseSubPageActivity
+import cn.ianzb.hyperrefine.ui.component.search.AppSearchIndex
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -55,27 +55,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.icon.symbol.Help
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-/** 单个组件的二级设置：已验证正常的窗口结构承载全部组件内容。 */
-class IconSettingsActivity : BaseSubPageActivity() {
-    override val titleRes = R.string.sb_icon_detail
-
-    private val componentId: String
-        get() = intent.getStringExtra(EXTRA_COMPONENT)
-            ?.takeIf { StatusBarIconRegistry.byId(it) != null }
-            ?: StatusBarIconRegistry.CLOCK
-
-    override val topBarActions: @Composable () -> Unit = { IconSettingsActions(componentId) }
-
-    @Composable
-    override fun SubPageContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
-        IconSettingsContent(componentId, contentPadding)
-    }
-
-    companion object {
-        const val EXTRA_COMPONENT = "statusbar_icon_component"
-    }
-}
 
 @Composable
 internal fun IconSettingsActions(id: String) {
@@ -111,40 +90,68 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
     val deviceType = rememberEffectiveDeviceType()
     val supportsPad = deviceType == DeviceType.PAD || deviceType == DeviceType.FOLD
     val supportsHorizontalClock = deviceType == DeviceType.PHONE
-
-    LaunchedEffect(id, supportsPad, supportsHorizontalClock) {
-        // 自定义二级页不会经过 HookOptionsPage 的自动注册路径，必须把本页
-        // 实际渲染的 OptionSpec 全部登记，否则搜索/状态与标准页面不一致。
-        OptionRegistry.register(masterSpec())
-        OptionRegistry.register(displaySpec(component))
-        alarmWithinSpec(component)?.let(OptionRegistry::register)
-        layoutSpecs(id).forEach(OptionRegistry::register)
+    val displayOption = remember(component) { displaySpec(component) }
+    val alarmOption = remember(component) { alarmWithinSpec(component) }
+    val layoutOptions = remember(id) { layoutSpecs(id) }
+    val clockPatterns = remember(id, supportsPad, supportsHorizontalClock) {
         if (id == StatusBarIconRegistry.CLOCK) {
-            clockPatternSpecs(
-                context = context,
-                includePad = supportsPad,
-                includeHorizontal = supportsHorizontalClock,
-            ).forEach(OptionRegistry::register)
-            OptionRegistry.register(alignSpec(id))
-            OptionRegistry.register(clockRefreshSpec())
-            OptionRegistry.register(clockWidthSpec())
+            clockPatternSpecs(context, includePad = supportsPad, includeHorizontal = supportsHorizontalClock)
+        } else {
+            emptyList()
         }
+    }
+    val clockAmPm = remember(id) { if (id == StatusBarIconRegistry.CLOCK) clockAmPmSpec() else null }
+    val clockAlign = remember(id) { if (id == StatusBarIconRegistry.CLOCK) alignSpec(id) else null }
+    val clockRefresh = remember(id) { if (id == StatusBarIconRegistry.CLOCK) clockRefreshSpec() else null }
+    val clockWidth = remember(id) { if (id == StatusBarIconRegistry.CLOCK) clockWidthSpec() else null }
+    val padClockSpec = remember(id) {
         if (id == StatusBarIconRegistry.PAD_CLOCK) {
             clockPatternSpecs(context, includePad = true, includeHorizontal = false)
                 .firstOrNull { it.key == StatusBarIconKeys.CLOCK_PATTERN_PAD }
-                ?.let(OptionRegistry::register)
+        } else {
+            null
         }
-        if (id == StatusBarIconRegistry.NETWORK_SPEED) {
-            speedDropdownSpecs(id).forEach(OptionRegistry::register)
-        }
+    }
+    val speedSpecs = remember(id) {
+        if (id == StatusBarIconRegistry.NETWORK_SPEED) speedDropdownSpecs(id) else emptyList()
+    }
+    val notificationSpecs = remember(id) {
         if (id == StatusBarIconRegistry.NOTIFICATIONS) {
-            val multiDot = notificationMultiDotSpec(id)
-            val max = maxNotificationSpec(id)
-            OptionRegistry.register(multiDot)
-            OptionRegistry.register(max)
+            listOf(notificationMultiDotSpec(id), maxNotificationSpec(id))
+        } else {
+            emptyList()
         }
-        wifiSpecs.forEach(OptionRegistry::register)
-        mobileSpecs.forEach(OptionRegistry::register)
+    }
+    val displaySectionSpecs = listOfNotNull(displayOption, alarmOption)
+    val clockSectionSpecs = if (id == StatusBarIconRegistry.CLOCK) {
+        clockPatterns + listOfNotNull(clockAmPm, clockAlign, clockRefresh, clockWidth)
+    } else {
+        emptyList()
+    }
+    val allSpecs = buildList {
+        add(masterSpec())
+        addAll(displaySectionSpecs)
+        addAll(layoutOptions)
+        addAll(clockSectionSpecs)
+        padClockSpec?.let(::add)
+        addAll(speedSpecs)
+        addAll(notificationSpecs)
+        addAll(wifiSpecs)
+        addAll(mobileSpecs)
+    }.distinctBy { it.key }
+
+    LaunchedEffect(allSpecs, id) {
+        // 自定义二级页不会经过 HookOptionsPage 的自动注册路径，必须把本页
+        // 实际渲染的 OptionSpec 全部登记，否则搜索/状态与标准页面不一致。
+        allSpecs.forEach(OptionRegistry::register)
+        val dynamicSpecs = allSpecs.filter { FeatureCatalog.ownerOf(it.key) == null }
+        val labels = FeatureCatalog.pageTitlePath(FeatureCatalog.SB_ICON_DETAIL_ID)
+        AppSearchIndex.putAll(dynamicSpecs.associate { it.key to labels })
+        CatalogRuntimeDestinations.register(
+            dynamicSpecs.associate {
+                it.key to CatalogDestination(FeatureCatalog.SB_ICON_DETAIL_ID, it.key, id)
+            },
+        )
     }
 
     val listState = rememberLazyListState()
@@ -160,13 +167,12 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         ),
         contentPadding = contentPadding,
     ) {
-        item {
-            HookSectionCard(
-                HookSection(
-                    titleRes = R.string.sb_icon_preview,
-                    specs = emptyList(),
-                ),
-            ) {
+        val previewSection = HookSection(
+            titleRes = R.string.sb_icon_preview,
+            specs = emptyList(),
+        )
+        searchSectionItem(previewSection) {
+            HookSectionCard(previewSection) {
                 BasicComponent(
                     title = stringResource(componentTitleRes(id)),
                     summary = detailSummary,
@@ -180,100 +186,75 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         }
 
         if (StatusBarIconArtwork.supports(component)) {
-            item { StatusBarArtworkOptions(id) }
-        }
-
-        item {
-            val display = displaySpec(component)
-            val alarm = alarmWithinSpec(component)
-            val specs = listOfNotNull(display, alarm)
-            HookSectionCard(
-                HookSection(
-                    titleRes = R.string.sb_icon_display,
-                    specs = specs,
-                ),
-            ) {
-                HookDropdownCard(display)
-                if (alarm != null) HookSliderCard(alarm)
+            searchSectionItem(HookSection(titleRes = R.string.sb_icon_artwork, specs = emptyList())) {
+                StatusBarArtworkOptions(id)
             }
         }
 
-        item {
-            HookSectionCard(
-                HookSection(
-                    titleRes = R.string.sb_icon_layout,
-                    specs = layoutSpecs(id),
-                ),
-            ) {
-                layoutSpecs(id).forEach { spec -> HookSliderCard(spec) }
+        val displaySection = HookSection(
+            titleRes = R.string.sb_icon_display,
+            specs = displaySectionSpecs,
+        )
+        searchSectionItem(displaySection) {
+            HookSectionCard(displaySection) {
+                HookDropdownCard(displayOption)
+                alarmOption?.let { HookSliderCard(it) }
+            }
+        }
+
+        val layoutSection = HookSection(
+            titleRes = R.string.sb_icon_layout,
+            specs = layoutOptions,
+        )
+        searchSectionItem(layoutSection) {
+            HookSectionCard(layoutSection) {
+                layoutOptions.forEach { spec -> HookSliderCard(spec) }
             }
         }
 
         if (id == StatusBarIconRegistry.CLOCK) {
-            item {
-                val patterns = clockPatternSpecs(
-                    context = context,
-                    includePad = supportsPad,
-                    includeHorizontal = supportsHorizontalClock,
-                )
-                val amPm = clockAmPmSpec()
-                val align = alignSpec(id)
-                val refresh = clockRefreshSpec()
-                val width = clockWidthSpec()
-                HookSectionCard(
-                    HookSection(
-                        titleRes = R.string.sb_icon_clock,
-                        specs = patterns + amPm + align + refresh + width,
-                    ),
-                ) {
-                    patterns.forEach { spec -> HookTextCard(spec) }
-                    HookSwitchCard(amPm)
-                    HookDropdownCard(align)
-                    HookSwitchCard(refresh)
-                    HookSliderCard(width)
+            val section = HookSection(
+                titleRes = R.string.sb_icon_clock,
+                specs = clockSectionSpecs,
+            )
+            searchSectionItem(section) {
+                HookSectionCard(section) {
+                    clockPatterns.forEach { spec -> HookTextCard(spec) }
+                    clockAmPm?.let { HookSwitchCard(it) }
+                    clockAlign?.let { HookDropdownCard(it) }
+                    clockRefresh?.let { HookSwitchCard(it) }
+                    clockWidth?.let { HookSliderCard(it) }
                 }
             }
         }
 
         if (id == StatusBarIconRegistry.PAD_CLOCK) {
-            item {
-                val spec = clockPatternSpecs(
-                    context,
-                    includePad = true,
-                    includeHorizontal = false,
-                ).firstOrNull { it.key == StatusBarIconKeys.CLOCK_PATTERN_PAD }
-                HookSectionCard(
-                    HookSection(
-                        titleRes = R.string.sb_icon_pad_clock,
-                        specs = listOfNotNull(spec),
-                    ),
-                ) {
-                    spec?.let { HookTextCard(it) }
+            val section = HookSection(
+                titleRes = R.string.sb_icon_pad_clock,
+                specs = listOfNotNull(padClockSpec),
+            )
+            searchSectionItem(section) {
+                HookSectionCard(section) {
+                    padClockSpec?.let { HookTextCard(it) }
                 }
             }
         }
 
         if (id == StatusBarIconRegistry.NETWORK_SPEED) {
-            item {
-                val specs = speedDropdownSpecs(id)
-                HookSectionCard(HookSection(titleRes = R.string.sb_icon_network_speed, specs = specs)) {
-                    specs.forEach { spec -> HookOptionView(spec) }
+            val section = HookSection(titleRes = R.string.sb_icon_network_speed, specs = speedSpecs)
+            searchSectionItem(section) {
+                HookSectionCard(section) {
+                    speedSpecs.forEach { spec -> HookOptionView(spec) }
                 }
             }
         }
 
         if (id == StatusBarIconRegistry.NOTIFICATIONS) {
-            item {
-                val multiDot = notificationMultiDotSpec(id)
-                val spec = maxNotificationSpec(id)
-                HookSectionCard(
-                    HookSection(
-                        titleRes = R.string.sb_icon_notifications,
-                        specs = listOf(multiDot, spec),
-                    ),
-                ) {
-                    HookSwitchCard(multiDot)
-                    HookSliderCard(spec)
+            val section = HookSection(titleRes = R.string.sb_icon_notifications, specs = notificationSpecs)
+            searchSectionItem(section) {
+                HookSectionCard(section) {
+                    HookSwitchCard(notificationSpecs[0])
+                    HookSliderCard(notificationSpecs[1])
                 }
             }
         }

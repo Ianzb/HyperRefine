@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import cn.ianzb.hyperrefine.hook.device.DeviceContext
 import cn.ianzb.hyperrefine.hook.device.DeviceType
+import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import cn.ianzb.hyperrefine.prefs.ConfigState
 import cn.ianzb.hyperrefine.prefs.OptionRegistry
 import cn.ianzb.hyperrefine.prefs.OptionSpec
@@ -83,7 +84,7 @@ fun rememberHookStatus(spec: OptionSpec): HookStatus {
     val snapshot by HookStatusStore.snapshot.collectAsState()
     val grantedScope = XposedServiceManager.scope
     val deviceSupported = rememberDeviceScopeEnabled(spec)
-    val scopeGranted = spec.targetPackages.isEmpty() || spec.targetPackages.all { it in grantedScope }
+    val scopeGranted = HookStatusTargets.isScopeGranted(spec.targetPackages, grantedScope)
     // 订阅快照 / 作用域 / 设备形态以触发重组；状态判定统一走 statusFor，避免 UI 与存储两套规则漂移。
     return remember(snapshot, spec, deviceSupported, scopeGranted) {
         when {

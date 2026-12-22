@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+
+
+    <string name="b3_page_mediaeditor_title">相册编辑</string>
+    <string name="b3_page_screenshot_title">截屏</string>
+    <string name="b3_page_screenrecorder_title">录屏</string>
+    <string name="b3_page_mms_title">短信</string>
+    <string name="b3_page_market_title">应用商店</string>
+    <string name="b3_page_guardprovider_title">安全守护</string>
+
+    <string name="b3_section_camera_watermark">水印设置</string>
+    <string name="b3_section_camera_quality">画质与功能</string>
+    <string name="b3_section_theme_cleanup">主题壁纸</string>
+    <string name="b3_section_wallpaper_aod">壁纸与息屏</string>
+    <string name="b3_section_phone_network">网络与双卡</string>
+    <string name="b3_section_phone_call">通话</string>
+    <string name="b3_section_milink_cast">应用流转与协同</string>
+    <string name="b3_section_milink_camera">摄像头与文件</string>
+    <string name="b3_section_carlink_apps">体验应用</string>
+    <string name="b3_section_carlink_map">导航</string>
+
+    <string name="b3_camera_custom_watermark_enable">自定义机型水印</string>
+    <string name="b3_camera_custom_watermark_enable_summary">开启后可填写厂商与机型名称，替换相机水印中的默认设备信息；留空时保持原始水印。</string>
+    <string name="b3_camera_custom_watermark_brand">水印厂商</string>
+    <string name="b3_camera_custom_watermark_brand_summary">显示在相机水印中的厂商名称，留空使用系统默认值；修改后需重启相机。</string>
+    <string name="b3_camera_custom_watermark_model">水印机型</string>
+    <string name="b3_camera_custom_watermark_model_summary">显示在相机水印中的机型名称，留空使用系统默认值；修改后需重启相机。</string>
+    <string name="b3_camera_force_cloud_watermark">强制云端下发水印</string>
+    <string name="b3_camera_force_cloud_watermark_summary">让相机接受云端水印配置，显示未在本地预置的节日与联名水印；实际内容取决于云端。</string>
+    <string name="b3_camera_unlock_ultra_quality">解锁超高照片质量</string>
+    <string name="b3_camera_unlock_ultra_quality_summary">解除机型限制，在照片设置中显示「超高」画质选项；成片效果取决于硬件与当前版本。</string>
+    <string name="b3_camera_enable_lab">启用相机实验室</string>
+    <string name="b3_camera_enable_lab_summary">显示相机实验室选项入口，解锁依赖实验室模式的功能。</string>
+    <string name="b3_camera_unlock_eye_tracking">解锁人眼追焦</string>
+    <string name="b3_camera_unlock_eye_tracking_summary">解除人眼追焦的设备与实验室限制，需配合启用相机实验室；修改后需重启相机。</string>
+
+    <string name="b3_mediaeditor_unlock_aigc">解锁 AIGC 能力</string>
+    <string name="b3_mediaeditor_unlock_aigc_summary">解除相册编辑 AIGC 能力的设备白名单限制，显示生成式消除、扩图等功能入口；可用性取决于云端。</string>
+    <string name="b3_mediaeditor_unlock_min_crop">移除最小裁切限制</string>
+    <string name="b3_mediaeditor_unlock_min_crop_summary">允许在相册编辑裁切时将图片裁到小于默认阈值的区域。</string>
+    <string name="b3_mediaeditor_custom_watermark_enable">自定义机型水印</string>
+    <string name="b3_mediaeditor_custom_watermark_enable_summary">开启后可填写厂商与机型名称，替换相册编辑器生成图片时的默认水印文字。</string>
+    <string name="b3_mediaeditor_custom_watermark_brand">水印厂商</string>
+    <string name="b3_mediaeditor_custom_watermark_brand_summary">显示在相册编辑水印中的厂商名称，留空保持默认。</string>
+    <string name="b3_mediaeditor_custom_watermark_model">水印机型</string>
+    <string name="b3_mediaeditor_custom_watermark_model_summary">显示在相册编辑水印中的机型名称，留空保持默认。</string>
+    <string name="b3_mediaeditor_force_cloud_watermark">强制云端下发水印与画框</string>
+    <string name="b3_mediaeditor_force_cloud_watermark_summary">让相册编辑接受云端自定义水印与画框配置，实际内容取决于云端。</string>
+    <string name="b3_mediaeditor_unlock_disney">解锁 Disney 定制功能</string>
+    <string name="b3_mediaeditor_unlock_disney_summary">解除 Disney 定制水印与贴纸的设备白名单限制，并按下方子项显示对应主题；当前版本（2.12）未找到对应判定入口，开启后不会改变宿主行为。</string>
+    <string name="b3_section_mediaeditor_editing">编辑与画质</string>
+    <string name="b3_section_mediaeditor_watermark">水印与云控</string>
+    <string name="b3_section_mediaeditor_frames">定制画框</string>
+    <string name="b3_section_mediaeditor_disney">Disney 定制</string>
+    <string name="b3_mediaeditor_unlock_custom_frames">解锁定制画框</string>
+    <string name="b3_mediaeditor_unlock_custom_frames_summary">解除 Leica、Redmi、POCO 等定制画框的机型限制，并按下方子项放行对应品牌画框；当前版本（2.12）未找到对应判定入口，开启后不会改变宿主行为。</string>
+    <string name="b3_mediaeditor_frame_leica">徕卡画框</string>
+    <string name="b3_mediaeditor_frame_leica_summary">放行徕卡品牌定制画框，需同时开启解锁定制画框；实际内容取决于云端与当前版本。</string>
+    <string name="b3_mediaeditor_frame_redmi">Redmi 画框</string>
+    <string name="b3_mediaeditor_frame_redmi_summary">放行 Redmi 品牌定制画框，需同时开启解锁定制画框；实际内容取决于云端与当前版本。</string>
+    <string name="b3_mediaeditor_frame_poco">POCO 画框</string>
+    <string name="b3_mediaeditor_frame_poco_summary">放行 POCO 品牌定制画框，需同时开启解锁定制画框；实际内容取决于云端与当前版本。</string>
+    <string name="b3_mediaeditor_frame_other">其他机型画框</string>
+    <string name="b3_mediaeditor_frame_other_summary">放行非小米系机型的定制画框判定，需同时开启解锁定制画框；实际内容取决于云端与当前版本。</string>
+    <string name="b3_mediaeditor_disney_mickey">米奇主题</string>
+    <string name="b3_mediaeditor_disney_mickey_summary">放行米奇角色相关的定制素材与玩法入口，需同时开启解锁 Disney 定制。</string>
+    <string name="b3_mediaeditor_disney_lotso">草莓熊主题</string>
+    <string name="b3_mediaeditor_disney_lotso_summary">放行草莓熊角色相关的定制素材与玩法入口，需同时开启解锁 Disney 定制。</string>
+    <string name="b3_mediaeditor_disney_princess">迪士尼公主主题</string>
+    <string name="b3_mediaeditor_disney_princess_summary">放行公主系列角色相关的定制素材与玩法入口，需同时开启解锁 Disney 定制。</string>
+
+    <string name="b3_thememanager_disable_ads">禁用主题壁纸广告</string>
+    <string name="b3_thememanager_disable_ads_summary">隐藏字体铃声推荐中的广告卡片与广告内容，不影响正常主题资源列表。</string>
+    <string name="b3_thememanager_allow_download_more">允许未登录下载超过 10 个资源</string>
+    <string name="b3_thememanager_allow_download_more_summary">解除未登录状态下的匿名资源数量限制；能否下载仍取决于服务端校验。</string>
+    <string name="b3_thememanager_unlock_ai_wallpaper">解锁 AI 壁纸入口</string>
+    <string name="b3_thememanager_unlock_ai_wallpaper_summary">解除主题壁纸 AI 壁纸入口的设备白名单限制；实际可用性取决于云端。</string>
+    <string name="b3_thememanager_force_video_wallpaper_loop">视频壁纸强制循环</string>
+    <string name="b3_thememanager_force_video_wallpaper_loop_summary">忽略文件名中的循环标记，让视频壁纸始终循环播放。</string>
+    <string name="b3_miwallpaper_unlock_super_wallpaper">解锁超级壁纸</string>
+    <string name="b3_miwallpaper_unlock_super_wallpaper_summary">在已安装超级壁纸资源组件时解除设备限制并显示入口；未安装资源时保持原判定。</string>
+    <string name="b3_aod_unlock_ai_wallpaper">解锁息屏 AI 壁纸入口</string>
+    <string name="b3_aod_unlock_ai_wallpaper_summary">解除息屏显示 AI 壁纸的设备白名单限制，显示对应入口；实际可用性取决于云端。</string>
+
+    <string name="b3_mms_disable_ad">禁用推广</string>
+    <string name="b3_mms_disable_ad_summary">隐藏短信会话页底部推广按钮与消息下方推广卡片，不影响短信收发。</string>
+    <string name="b3_mms_old_device">禁止识别为新设备</string>
+    <string name="b3_mms_old_device_summary">始终按旧设备处理，避免新设备登录或换机时触发额外引导与同步流程。</string>
+    <string name="b3_mms_auto_copy_verification_code">验证码自动写入剪贴板</string>
+    <string name="b3_mms_auto_copy_verification_code_summary">收到验证码短信时仅把验证码写入剪贴板并去重，不写入整条短信内容。</string>
+
+    <string name="b3_phone_network_mode_menu">启用网络类型选择菜单</string>
+    <string name="b3_phone_network_mode_menu_summary">解除隐藏判定，在移动网络设置中显示 5G/4G/3G 网络类型选择菜单。</string>
+    <string name="b3_phone_smart_dual_sim">解锁智能双卡切换</string>
+    <string name="b3_phone_smart_dual_sim_summary">在插入双卡时显示并允许开启智能双卡切换；单卡设备保持原行为。</string>
+    <string name="b3_phone_vice_slot_volte_data">副卡 VoLTE 通话时可联网</string>
+    <string name="b3_phone_vice_slot_volte_data_summary">仅在双卡设备上解除入口隐藏并尝试开启副卡 VoLTE 通话时使用数据开关，需要系统允许电话进程写入设置。</string>
+    <string name="b3_phone_unlock_voice_link">解锁通话辅助</string>
+    <string name="b3_phone_unlock_voice_link_summary">解除通话辅助能力与跨 SIM 配置限制，并尝试同步系统跨 SIM 通话开关；需要运营商与设备支持。</string>
+
+    <string name="b3_milink_unlock_send_app">解锁全部应用流转</string>
+    <string name="b3_milink_unlock_send_app_summary">解除协同 SDK、副屏白名单与流转应用限制，可把任意已安装应用流转到电脑、平板或其他屏幕。</string>
+    <string name="b3_milink_disable_pc_manager_clipboard_region_check">关闭电脑管家剪贴板地区校验</string>
+    <string name="b3_milink_disable_pc_manager_clipboard_region_check_summary">忽略手机与电脑管家地区不一致的校验，修复跨地区剪贴板同步失败。</string>
+    <string name="b3_milink_allow_camera_devices">强制支持摄像头流转</string>
+    <string name="b3_milink_allow_camera_devices_summary">解除摄像头流转设备白名单限制，需外设与系统硬件支持。</string>
+    <string name="b3_milink_block_hpplay_files">阻止生成投屏相关文件</string>
+    <string name="b3_milink_block_hpplay_files_summary">阻止互联服务在内部存储创建投屏 SDK 目录，并把相关路径重定向到 MIUI 目录。</string>
+
+    <string name="b3_carlink_experience_apps_enable">自定义 CarWith 体验应用</string>
+    <string name="b3_carlink_experience_apps_enable_summary">允许在下方填写已安装应用包名并指定 appMode，需重启 CarWith；部分应用可能无法正常显示。</string>
+    <string name="b3_carlink_experience_apps_mode_4">appMode 4 应用列表</string>
+    <string name="b3_carlink_experience_apps_mode_4_summary">填写已安装应用包名，以 appMode 4 写入体验应用列表；多个包名用逗号或换行分隔。</string>
+    <string name="b3_carlink_experience_apps_mode_6">appMode 6 应用列表</string>
+    <string name="b3_carlink_experience_apps_mode_6_summary">填写已安装应用包名，以 appMode 6 写入体验应用列表；多个包名用逗号或换行分隔。</string>
+    <string name="b3_carlink_experience_apps_mode_7">appMode 7 应用列表</string>
+    <string name="b3_carlink_experience_apps_mode_7_summary">填写已安装应用包名，以 appMode 7 写入体验应用列表；多个包名用逗号或换行分隔。</string>
+    <string name="b3_carlink_prefer_phone_map">强制使用手机版地图</string>
+    <string name="b3_carlink_prefer_phone_map_summary">在已安装对应手机版地图时隐藏车机版地图候选，并把导航启动重定向到手机版地图；需重启 CarWith。</string>
+
+    <string name="b3_mishare_no_auto_turn_off">禁用互传自动关闭</string>
+    <string name="b3_mishare_no_auto_turn_off_summary">取消互传无传输一段时间的自动关闭延时与提示，保持互传开关开启。</string>
+    <string name="b3_contentextension_double_press">开放双指长按</string>
+    <string name="b3_contentextension_double_press_summary">解除双指长按识别的机型门控，任意应用均可触发传送门；可能与系统手势交互冲突。</string>
+
+    <string name="b3_nfc_disable_sound">禁用 NFC 提示音</string>
+    <string name="b3_nfc_disable_sound_summary">拦截 NFC 服务播放提示音，不影响刷卡与读写流程。</string>
+
+    <string name="b3_section_creation">小米创作</string>
+    <string name="b3_section_health">小米健康</string>
+    <string name="b3_creation_unlock_phone">解除手机端使用限制</string>
+    <string name="b3_creation_unlock_phone_summary">在小米创作进程内按平板形态运行，解除仅平板可用的启动限制；切换后需重启小米创作。</string>
+    <string name="b3_health_disable_splash_ad">禁用开屏广告</string>
+    <string name="b3_health_disable_splash_ad_summary">跳过小米健康开屏广告，直接进入首页；需重启小米健康。</string>
+    <string name="b3_health_focus_notify_all_apps">允许所有应用发送焦点通知到手表/手环</string>
+    <string name="b3_health_focus_notify_all_apps_summary">解除健康应用侧焦点通知白名单过滤；系统焦点通知权限、应用黑名单与设备能力仍按原逻辑生效。</string>
+
+    <string name="b3_section_powerkeeper_refresh">刷新率与显示</string>
+    <string name="b3_section_powerkeeper_background">后台与电池优化</string>
+    <string name="b3_powerkeeper_custom_refresh_rate">自定义高刷新率应用</string>
+    <string name="b3_powerkeeper_custom_refresh_rate_summary">保持自定义高刷开关开启，并让下方列表中的应用使用设备与用户设置允许的最高刷新率；需重启电量与性能。</string>
+    <string name="b3_powerkeeper_custom_refresh_rate_apps">高刷新率应用列表</string>
+    <string name="b3_powerkeeper_custom_refresh_rate_apps_summary">填写需要保持高刷新率的应用包名，多个包名用逗号或换行分隔。</string>
+    <string name="b3_powerkeeper_lock_max_fps">锁定当前刷新率上限</string>
+    <string name="b3_powerkeeper_lock_max_fps_summary">跳过电量与性能的刷新率策略下发，避免系统动态降低刷新率；可能增加耗电。</string>
+    <string name="b3_powerkeeper_disable_get_display_ctrl_code">禁止获取显示控制码</string>
+    <string name="b3_powerkeeper_disable_get_display_ctrl_code_summary">温控模块查询显示控制码时固定返回 0，可能减少温控触发的亮度或刷新率限制；请留意设备温度。</string>
+    <string name="b3_powerkeeper_dont_kill_apps">尝试不要杀死后台应用</string>
+    <string name="b3_powerkeeper_dont_kill_apps_summary">在本进程拦截后台查杀请求，减少应用被清理；可能导致内存占用升高或影响系统稳定性。</string>
+    <string name="b3_powerkeeper_prevent_battery_whitelist">禁止恢复电池优化白名单</string>
+    <string name="b3_powerkeeper_prevent_battery_whitelist_summary">跳过批量写入电池优化白名单，仅保留单项添加；不会修改已有白名单项。</string>
+
+    <string name="b3_guardprovider_disable_env_check">禁用环境检查</string>
+    <string name="b3_guardprovider_disable_env_check_summary">让安全守护的 root 管理器检测固定返回未发现，避免相关风险提示；会降低安全检测能力。</string>
+    <string name="b3_guardprovider_block_app_list_upload">阻止自动上传已安装应用列表</string>
+    <string name="b3_guardprovider_block_app_list_upload_summary">仅跳过自动触发的全量应用列表上报，保留显式上报、本地病毒检测与单应用查杀。</string>
+
+    <string name="b3_joyose_disable_cloud_control">禁用云控</string>
+    <string name="b3_joyose_disable_cloud_control_summary">跳过 Joyose 本地云控配置同步任务，避免后台云控刷新性能策略；需重启 Joyose 生效。</string>
+    <string name="b3_joyose_enable_gpu_tuner">开启性能调度（GPU Tuner）</string>
+    <string name="b3_joyose_enable_gpu_tuner_summary">让 GPU Tuner 开关固定返回开启，在游戏加速中显示相关性能调度入口；实际界面取决于当前版本。</string>
+
+    <string name="b3_section_backup_cloud">备份与云同步</string>
+    <string name="b3_section_migration">换机迁移</string>
+    <string name="b3_backup_unlock_broken_screen_backup">解锁碎屏数据备份</string>
+    <string name="b3_backup_unlock_broken_screen_backup_summary">打开备份设置页时清除国际版标志，显示碎屏数据备份入口；仅影响当前进程内设置页判定。</string>
+    <string name="b3_cloudservice_complete_app_data_sync">应用数据云同步补全</string>
+    <string name="b3_cloudservice_complete_app_data_sync_summary">跳过按区域能力裁剪云同步应用列表的过滤步骤，保留列表原有同步项；需重启云服务。</string>
+    <string name="b3_huanji_allow_move_all_apps">允许迁移所有应用</string>
+    <string name="b3_huanji_allow_move_all_apps_summary">取消换机迁移的路径跳过判定，让更多已安装应用可被迁移；其他过滤条件保持原逻辑。</string>
+
+    <string name="b3_section_remotecontroller">万能遥控器</string>
+    <string name="b3_remotecontroller_disable_ads">禁用推广</string>
+    <string name="b3_remotecontroller_disable_ads_summary">隐藏万能遥控器的营销位与推广横幅入口，不影响遥控器与红外码库使用。</string>
+    <string name="b3_section_community">小米社区</string>
+    <string name="b3_community_spoof_model">认证型号</string>
+    <string name="b3_community_spoof_model_summary">伪装社区反馈与设备信息中的认证型号（ro.product.model），会改变提交的机型信息；留空不修改，填写后需重启小米社区。</string>
+    <string name="b3_community_spoof_device">设备代号</string>
+    <string name="b3_community_spoof_device_summary">伪装反馈参数、H5 桥接与公共请求中的设备代号（ro.product.device / ro.product.mod_device）；留空不修改，填写后需重启小米社区。</string>
+    <string name="b3_community_spoof_manufacturer">厂商</string>
+    <string name="b3_community_spoof_manufacturer_summary">伪装设备信息与 User-Agent 中的厂商名称（ro.product.manufacturer）；留空不修改，填写后需重启小米社区。</string>
+    <string name="b3_section_securityadd">游戏服务</string>
+    <string name="b3_securityadd_disable_game_ads">禁用游戏中心广告</string>
+    <string name="b3_securityadd_disable_game_ads_summary">将游戏配置中的国际版标记改为 true 以隐藏部分广告与推荐，并跳过迅游新用户弹窗；跳过弹窗会一并略过其中的隐私确认与试用提示。</string>
+
+    <string name="b3_section_updater_dialogs">更新弹窗</string>
+    <string name="b3_updater_remove_auto_update_dialog">移除开启自动更新弹窗</string>
+    <string name="b3_updater_remove_auto_update_dialog_summary">跳过系统更新首次进入或检查更新时的“开启自动更新”确认弹窗；不影响手动检查更新。</string>
+    <string name="b3_section_updater_expert">校验与伪装</string>
+    <string name="b3_updater_disable_ota_validation">移除 OTA 验证</string>
+    <string name="b3_updater_disable_ota_validation_summary">让系统更新跳过 support_ota_validate 校验，仅适用于已解 BL 且了解救砖方式的 VAB 设备；可能安装失败或无法开机。</string>
+    <string name="b3_updater_big_version">HyperOS 大版本</string>
+    <string name="b3_updater_big_version_summary">伪装 ro.miui.ui.version.name 对应的版本代号（如 OS3）；留空不修改，修改后需重启系统更新。</string>
+    <string name="b3_updater_xms_version">XMS 补丁版本</string>
+    <string name="b3_updater_xms_version_summary">伪装 XMS 版本相关属性（persist.sys.xms.version 等）；留空不修改，修改后需重启系统更新。</string>
+    <string name="b3_updater_miui_version">MIUI / OS 版本</string>
+    <string name="b3_updater_miui_version_summary">伪装系统版本号属性与 Build.VERSION.INCREMENTAL（如 OS3.0.300.0.WPMCNXM）；留空不修改。</string>
+    <string name="b3_updater_android_version">Android 版本</string>
+    <string name="b3_updater_android_version_summary">伪装 Build.VERSION.RELEASE；留空不修改，仅影响系统更新进程内的版本判断。</string>
+    <string name="b3_updater_device">目标机型代号</string>
+    <string name="b3_updater_device_summary">伪装 ro.product.mod_device，可能影响更新检测与 ROM 包获取；留空不修改，填写错误机型可能导致刷入不兼容包。</string>
+
+    <string name="b3_section_market_ads">广告与弹窗</string>
+    <string name="b3_market_disable_ads">禁用推广</string>
+    <string name="b3_market_disable_ads_summary">隐藏应用商店的开屏广告、详情页广告与推广位，不影响应用下载和更新。</string>
+    <string name="b3_market_disable_push_dialog">禁用开启推送弹窗</string>
+    <string name="b3_market_disable_push_dialog_summary">不弹出应用商店的“开启推送/通知”引导弹窗，不影响其他正常弹窗。</string>
+    <string name="b3_section_market_privacy">后台与隐私</string>
+    <string name="b3_market_disable_package_monitor">禁止监控应用安装和删除</string>
+    <string name="b3_market_disable_package_monitor_summary">跳过应用商店的包变化监听初始化，减少后台唤醒与上报；商店内“已安装/可更新”状态可能不会及时刷新。</string>
+    <string name="b3_section_market_security">安全检测与机型伪装</string>
+    <string name="b3_market_force_security_excellent">强制安全检测为优秀</string>
+    <string name="b3_market_force_security_excellent_summary">把应用安全检测结果与风险列表强制显示为“安全、优秀”，会掩盖真实风险，请谨慎开启。</string>
+    <string name="b3_market_spoof_device">设备代号</string>
+    <string name="b3_market_spoof_device_summary">伪装应用商店进程内读取的 Build.DEVICE；留空不修改，修改后需重启应用商店。</string>
+    <string name="b3_market_spoof_model">认证型号</string>
+    <string name="b3_market_spoof_model_summary">伪装应用商店进程内读取的 Build.MODEL；留空不修改，修改后需重启应用商店。</string>
+    <string name="b3_market_spoof_manufacturer">厂商</string>
+    <string name="b3_market_spoof_manufacturer_summary">伪装应用商店进程内读取的 Build.MANUFACTURER；留空不修改，修改后需重启应用商店。</string>
+
+    <string name="b3_section_screenshot_edit">截屏编辑</string>
+    <string name="b3_screenshot_remove_crop_min_limit">移除最小裁切限制</string>
+    <string name="b3_screenshot_remove_crop_min_limit_summary">允许在截屏编辑裁剪时把图片裁到更小尺寸，最少保留 1 像素。</string>
+    <string name="b3_screenshot_unlock_clipboard_copy">解锁截图自动写入剪贴板</string>
+    <string name="b3_screenshot_unlock_clipboard_copy_summary">忽略系统拦截与能力限制，截屏后自动把截图写入剪贴板；剪贴板内容可能被其他应用读取，请注意隐私。</string>
+    <string name="b3_screenshot_unlock_privacy_marking">解锁智能隐私打码</string>
+    <string name="b3_screenshot_unlock_privacy_marking_summary">解除机型与区域限制，在截屏编辑与分享时显示智能隐私打码入口；识别效果取决于当前版本。</string>
+    <string name="b3_screenshot_keep_original_on_edit">编辑保存时保留原图</string>
+    <string name="b3_screenshot_keep_original_on_edit_summary">在截屏编辑器保存修改时不再删除原始截图；显式删除与系统分享删除流程保持原行为。</string>
+    <string name="b3_section_screenshot_save">保存与带壳截屏</string>
+    <string name="b3_screenshot_save_to_pictures">保存到 Pictures/Screenshots</string>
+    <string name="b3_screenshot_save_to_pictures_summary">把新截图保存到 Pictures/Screenshots 而非默认 DCIM 路径；可能影响已有相册分组与同步规则。</string>
+    <string name="b3_screenshot_shell_device_code">带壳截屏机型代码</string>
+    <string name="b3_screenshot_shell_device_code_summary">填写设备代号（如 myron）让带壳截屏匹配对应机型外框；仅在内置资源表存在该机型时生效，留空不修改，修改后需重启截屏。</string>
+
+    <string name="b3_section_screenrecorder_quality">画质与声音</string>
+    <string name="b3_screenrecorder_extended_fps_bitrate">扩展帧率与码率选项</string>
+    <string name="b3_screenrecorder_extended_fps_bitrate_summary">在硬件编码器与当前屏幕刷新率允许范围内增加更高帧率与码率档位（最高 120fps）；不支持的硬件保持原上限，修改后需重启录屏。</string>
+    <string name="b3_screenrecorder_unlock_audio_sources">解锁更多录音音源</string>
+    <string name="b3_screenrecorder_unlock_audio_sources_summary">解除系统属性与机型能力限制，显示系统内录与麦克风组合等更多声音来源；实际录音能力取决于设备音频硬件，修改后需重启录屏。</string>
+    <string name="b3_screenrecorder_save_to_movies">保存到 Movies/ScreenRecorder</string>
+    <string name="b3_screenrecorder_save_to_movies_summary">把新录屏文件保存到 Movies/ScreenRecorder 而非默认 DCIM 目录；可能影响已有相册分组与同步规则。</string>
+
+    <string name="b3_section_passwords">动态令牌同步</string>
+    <string name="b3_passwords_totp_sync">同步动态令牌（TOTP）</string>
+    <string name="b3_passwords_totp_sync_summary">在密码记录上传与下载时携带 TOTP 密钥、算法、发行方与位数，让动态令牌随密码本一起同步，并在首次生效时触发一次旧记录状态重建；开启后需重启密码管理，涉及敏感密钥请自行评估云端风险。</string>
+    <string name="b3_section_fido">通行密钥校验</string>
+    <string name="b3_fido_unlock_passkeys">解锁通行密钥</string>
+    <string name="b3_fido_unlock_passkeys_summary">放宽通行密钥服务的厂商白名单校验，让更多应用可以创建与使用通行密钥；校验仍会联网读取目标域名的 assetlinks.json 并核对签名指纹，修改后需重启通行密钥服务。</string>
+    <string name="b3_section_xmsf">焦点通知认证</string>
+    <string name="b3_xmsf_unlock_focus_auth_whitelist">解锁焦点通知签名白名单</string>
+    <string name="b3_xmsf_unlock_focus_auth_whitelist_summary">在焦点通知应用签名认证失败时改为返回成功结果，让未在白名单内的应用也能使用焦点通知；修改后需重启相关应用。</string>
+    <string name="b3_section_trustservice">信任服务</string>
+    <string name="b3_trustservice_disable_mrm">禁用风险检测（MRM）</string>
+    <string name="b3_trustservice_disable_mrm_summary">让信任服务把 MRM 风险检测服务判定为不可用，避免向厂商 MRM 模块查询风险状态；会降低安全检测能力，修改后需重启信任服务。</string>
+</resources>

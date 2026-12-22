@@ -28,8 +28,8 @@
 - `hook/src/main/java/cn/ianzb/hyperrefine/hook/home/HomeLoad.kt`（`HomeNativeFeatureRuntime` 运行期控制与有界重试）
 - `hook/src/main/java/cn/ianzb/hyperrefine/hook/nativehook/NativeHomeBridge.kt`
 - `app/src/main/java/cn/ianzb/hyperrefine/prefs/HomeNativeConfigMirror.kt`
-- `app/src/main/java/cn/ianzb/hyperrefine/ui/screen/features/FeaturesPage.kt`
-- `app/src/main/java/cn/ianzb/hyperrefine/ui/screen/features/CategoryPages.kt`
+- `app/src/main/java/cn/ianzb/hyperrefine/ui/screen/features/FeatureCatalog.kt`
+- `app/src/main/java/cn/ianzb/hyperrefine/ui/screen/features/FeatureSpecs.kt`
 
 ## 验证
 

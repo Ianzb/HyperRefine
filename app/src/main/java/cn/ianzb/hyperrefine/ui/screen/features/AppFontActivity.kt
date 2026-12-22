@@ -43,7 +43,10 @@ import cn.ianzb.hyperrefine.ui.component.AppDialog
 import cn.ianzb.hyperrefine.ui.component.AppDialogButton
 import cn.ianzb.hyperrefine.ui.component.AppDialogButtonRow
 import cn.ianzb.hyperrefine.ui.component.AppSectionCard
-import cn.ianzb.hyperrefine.ui.screen.subpage.BaseSubPageActivity
+import cn.ianzb.hyperrefine.ui.component.pref.HookSection
+import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
+import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
+import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.claimPagerSwipe
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
@@ -65,17 +68,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
-/** 「应用字体」二级页：按应用设置字体大小与字重。 */
-class AppFontActivity : BaseSubPageActivity() {
-
-    override val titleRes: Int = R.string.feature_app_font
-
-    @Composable
-    override fun SubPageContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
-        AppFontContent(isBlurEnabled, contentPadding)
-    }
-}
-
 private data class InstalledApp(
     val packageName: String,
     val label: String,
@@ -83,7 +75,7 @@ private data class InstalledApp(
 )
 
 @Composable
-internal fun AppFontContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
+internal fun AppFontContent(contentPadding: PaddingValues) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val scrollBehavior = LocalSubPageScrollBehavior.current
@@ -132,8 +124,10 @@ internal fun AppFontContent(isBlurEnabled: Boolean, contentPadding: PaddingValue
         installedApps = withContext(Dispatchers.IO) { loadLaunchableApps(context.packageManager) }
     }
 
-    LazyColumn(
+    val addSection = remember { HookSection(specs = emptyList()) }
+    SearchLandingLazyColumn(
         state = listState,
+        scrollBehavior = scrollBehavior,
         modifier = Modifier
             .fillMaxSize()
             .then(
@@ -149,22 +143,14 @@ internal fun AppFontContent(isBlurEnabled: Boolean, contentPadding: PaddingValue
             ),
         contentPadding = contentPadding,
     ) {
-        item(key = "app_font_add") {
-            AppSectionCard(topSpace = 12.dp) {
+        searchSectionItem(addSection) {
+            HookSectionCard(addSection, topSpace = 12.dp) {
                 AppArrowPreference(
                     title = stringResource(R.string.app_font_add),
                     summary = stringResource(R.string.app_font_add_summary),
                     onClick = { showPicker = true },
                 )
             }
-        }
-        item(key = "app_font_hint") {
-            MiuixText(
-                text = stringResource(R.string.app_font_hint),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                style = MiuixTheme.textStyles.footnote2,
-                modifier = Modifier.padding(horizontal = 28.dp).padding(bottom = 12.dp),
-            )
         }
         if (entries.isEmpty()) {
             item(key = "app_font_empty") {
@@ -387,12 +373,7 @@ private fun AppFontEntryCard(
                 .padding(start = 16.dp, end = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MiuixText(
-                text = stringResource(R.string.app_font_restart_hint),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                style = MiuixTheme.textStyles.footnote2,
-                modifier = Modifier.weight(1f),
-            )
+            Spacer(Modifier.weight(1f))
             TextButton(
                 text = stringResource(R.string.app_font_restore_default),
                 onClick = onReset,

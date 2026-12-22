@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.provider.Settings
 import androidx.core.content.edit
+import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,7 +58,7 @@ object HookStatusStore {
         return when {
             key in snapshot.applied -> HookStatus.APPLIED
             key in snapshot.pending -> HookStatus.WAITING
-            snapshot.reportedPackages.any { it in targetPackages } -> HookStatus.NOT_APPLIED
+            HookStatusTargets.isReported(targetPackages, snapshot.reportedPackages) -> HookStatus.NOT_APPLIED
             else -> HookStatus.WAITING
         }
     }
@@ -83,7 +84,7 @@ object HookStatusStore {
         // 同一轮里失败优先：避免“先报成功、后报失败”的 Hook 残留绿色。
         val nextApplied = (old.applied + applied) - failed.toSet()
         val nextPending = old.pending - evaluated
-        val nextReported = old.reportedPackages + sourcePackage
+        val nextReported = old.reportedPackages + HookStatusTargets.canonical(sourcePackage)
         persist(
             HookStatusSnapshot(
                 applied = nextApplied,

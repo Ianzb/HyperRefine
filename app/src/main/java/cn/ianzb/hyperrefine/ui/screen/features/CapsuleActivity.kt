@@ -56,14 +56,12 @@ import cn.ianzb.hyperrefine.ui.component.AppDialog
 import cn.ianzb.hyperrefine.ui.component.AppDialogButton
 import cn.ianzb.hyperrefine.ui.component.AppDialogButtonRow
 import cn.ianzb.hyperrefine.ui.component.AppSectionCard
-import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
 import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.rememberOptionEnabled
 import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
-import cn.ianzb.hyperrefine.ui.screen.subpage.BaseSubPageActivity
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.claimPagerSwipe
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
@@ -74,25 +72,8 @@ import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
-/** 「状态栏胶囊」二级页。 */
-class CapsuleActivity : BaseSubPageActivity() {
-
-    override val titleRes: Int = R.string.capsule_title
-
-    override val topBarActions: @Composable () -> Unit = CapsuleActions
-
-    @Composable
-    override fun SubPageContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
-        CapsuleContent(isBlurEnabled, contentPadding)
-    }
-}
-
-internal val CapsuleActions: @Composable () -> Unit = {
-    QuickActionsAction(listOf(CapsuleBarKeys.TARGET))
-}
-
 @Composable
-internal fun CapsuleContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
+internal fun CapsuleContent(contentPadding: PaddingValues) {
     val scrollBehavior = LocalSubPageScrollBehavior.current
     val listState = rememberLazyListState()
     val specs = remember { capsuleSpecs(featureSpecs()) }
@@ -203,14 +184,6 @@ internal fun CapsuleContent(isBlurEnabled: Boolean, contentPadding: PaddingValue
                     onClick = { confirmReset = true },
                 )
             }
-        }
-        item(key = "capsule_footer_hint") {
-            MiuixText(
-                text = stringResource(R.string.capsule_footer_hint),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                style = MiuixTheme.textStyles.footnote2,
-                modifier = Modifier.padding(horizontal = 28.dp).padding(bottom = 16.dp),
-            )
         }
     }
 

@@ -3,6 +3,7 @@ package cn.ianzb.hyperrefine.xposed
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import cn.ianzb.hyperrefine.prefs.HomeNativeConfigMirror
 import cn.ianzb.hyperrefine.prefs.PrefsStore
 import io.github.libxposed.service.XposedService
@@ -100,7 +101,7 @@ object XposedServiceManager {
             onResult?.invoke(false, "service unavailable")
             return
         }
-        val missing = packages.filter { it.isNotEmpty() && it !in scope }
+        val missing = HookStatusTargets.missingScopePackages(packages, scope)
         if (missing.isEmpty()) {
             onResult?.invoke(true, null)
             return

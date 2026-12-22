@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="builtin_soundrecorder_title">录音机</string>
+    <string name="builtin_fileexplorer_title">文件管理</string>
+    <string name="builtin_incall_title">电话</string>
+    <string name="builtin_calendar_title">日历</string>
+    <string name="builtin_contacts_title">通讯录</string>
+    <string name="soundrecorder_unlock_recording_scene">解锁录音场景</string>
+    <string name="soundrecorder_unlock_recording_scene_summary">解锁录音场景、高清录音与立体声录音选项，不再受机型配置限制。</string>
+    <string name="fileexplorer_name_selectable">文件名可长按选择</string>
+    <string name="fileexplorer_name_selectable_summary">长按文件名即可选择文本并复制。</string>
+    <string name="fileexplorer_name_single_line">文件名单行显示</string>
+    <string name="fileexplorer_name_single_line_summary">文件名超出宽度时不再换行显示。</string>
+    <string name="incallui_hide_video_crbt">隐藏视频彩铃</string>
+    <string name="incallui_hide_video_crbt_summary">通话接通前不显示视频彩铃，保留普通彩铃与通话界面。</string>
+    <string name="incallui_answer_in_head_up">浮动通知接听不进入全屏</string>
+    <string name="incallui_answer_in_head_up_summary">在桌面以外的应用中使用浮动通知接听来电时，保持该应用在前台而不进入全屏通话界面；在桌面接听仍进入全屏。</string>
+    <string name="calendar_unlock_subscription">解锁订阅服务</string>
+    <string name="calendar_unlock_subscription_summary">解锁订阅显示、待办导入、黄历、天气与智能时间识别等日历选项。</string>
+    <string name="wallet_disable_splash_ad">隐藏开屏广告</string>
+    <string name="wallet_disable_splash_ad_summary">启动钱包时跳过开屏广告，直接显示正常启动页。</string>
+    <string name="contacts_block_business_hall_ads">屏蔽营业厅广告</string>
+    <string name="contacts_block_business_hall_ads_summary">移除营业厅推荐弹窗、推荐卡片与 SIM 管理页的“0元领副卡”广告文案和红点。</string>
+</resources>

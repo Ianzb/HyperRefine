@@ -833,7 +833,7 @@ fun ensureScopeFor(spec: OptionSpec)
 
 ### 5.4 通用页面 `HookOptionsPage`
 
-提供玻璃顶栏和分区列表。功能页顶栏以及 HyperOS 底栏上的搜索按钮打开全局搜索；子页面（含多级嵌套）的选项通过 `subPages` 接入。
+提供玻璃顶栏和分区列表。功能页顶栏以及 HyperOS 底栏上的搜索按钮打开全局搜索；当前功能目录由 `FeatureCatalog` 统一登记页面与搜索路径（见 §5.10 与 §6.2），`subPages` 仍可用于独立自定义页面。
 
 ```kotlin
 data class HookSection(
@@ -1122,11 +1122,14 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
 
 **结果与跳转**
 
-- 结果来源：`OptionRegistry.search(context, query)`（功能页启动时注册了全部配置项，含子页面内的功能）。
-- 结果摘要：`AppSearchIndex`（由 `HookOptionsPage` 登记「配置键 → 分区 / 子页面标题路径」）。
-- 点击结果：`MainActivity` 关闭搜索、切到「功能」页并把配置键作为 `pendingSearchKey` 传给 `FeaturesPageView`，
-  由 `HookOptionsPage` 滚动到对应分区，或调用 `HookSubPage.onOpen()` 打开对应子页面。
-- 跳转后的收尾（`HookOptionsPage`）：
+- 结果来源：`OptionRegistry.search(context, query)`（`TemplateApp` 启动时注册全部 `featureSpecs()`；自定义页或动态项在进入页面时补注册）。
+- 结果摘要：`AppSearchIndex`（`TemplateApp` 写入 `FeatureCatalog.searchLabels`，路径与导航标题链一致；动态状态栏图标项由 `IconSettingsContent` 补充登记）。
+- 点击结果：`MainActivity` 关闭搜索、切到「功能」页并把配置键作为 `pendingSearchKey` 传给 `FeaturesPageView`，由 `CatalogRuntimeDestinations.find(key) ?: FeatureCatalog.destinationFor(key)` 解析目标页面与分区，经 `openCatalogDestination` 打开准确页面并传递 `searchTarget`（动态图标项同时带 `argument`）。
+- 目录搜索与重启约定（`FeatureCatalogTest` 覆盖）：
+  - 每个配置项在目录中只归属一次；页面标题/分区构成搜索路径，最多 4 级，且与导航标题链一致；
+  - `FeatureCatalog.restartPackages(pageId)` 只汇总本页直接叶子配置项的真实目标，不汇总子页面或系统应用行，排除 `*` / `system` / 空值；
+  - 根入口与页面 `ARROW` 指向的二级页通过 `parentId` 形成可达树，不允许重复键、孤立页面或错误的父子关系。
+- 跳转后的收尾（`FeaturesPageView` / `CatalogPageScreen` 与 `HookOptionsPage`）：
   - **顶栏收起 + 渐变模糊**：`animateScrollToItem` 是程序化滚动、不经过 `nestedScroll`，顶栏不会像手指下滑那样自动收起；
     因此落位后按「手动滑到该位置」的结果补写 `TopAppBarState.heightOffset = heightOffsetLimit`（收起大标题）
     与 `contentOffset = -饱和距离`（出现带区 / 渐进模糊）。
@@ -1171,9 +1174,11 @@ val width = if (available > 400.dp) 344.dp + actionWidth else maxWidth
 
 <br>
 
-## 6. 二级页面模板
+## 6. 二级页面路由与模板
 
-包名：`cn.ianzb.hyperrefine.ui.component` / `...ui.screen.subpage`
+包名：`cn.ianzb.hyperrefine.ui.component` / `...ui.screen.subpage` / `...ui.screen.features`
+
+当前功能目录统一由 `FeatureCatalog` 驱动：`AppSubPage` 将目录页面 id 与标题、父级链、独立启动入口绑定，主导航内通过 `AppSubPageContent` 渲染 `CatalogPageScreen`，独立启动由共享的 `CatalogPageActivity` 承载。搜索落地、返回栈与重启菜单都从目录读取，不再为每个功能页单独建 Activity。`HookSubPage` 与 `BaseSubPageActivity` 仍保留给独立定制页面或模板示例。
 
 ### 6.1 `SubPageScaffold`
 
@@ -1278,7 +1283,7 @@ class MySubPageActivity : BaseSubPageActivity() {
     android:theme="@style/Theme.HyperRefine" />
 ```
 
-> 若希望子页面（及其嵌套子页面）内的功能也能被父页面搜索到，在父页 `HookOptionsPage(subPages = ...)` 中传入 `HookSubPage(titleRes, specs, onOpen, subPages = ...)`，子页面自身无需再放搜索栏（见 5.4）。
+> `HookSubPage` 适用于独立定制页面：在父页 `HookOptionsPage(subPages = ...)` 中传入 `HookSubPage(titleRes, specs, onOpen, subPages = ...)`，子页面自身无需再放搜索栏（见 5.4）。目录功能页则通过 `FeatureCatalog` 自动提供搜索路径与目标页面，无需再手工传入 `subPages`。
 
 ### 6.3 `SafeModeActivity`（安全模式页）
 
@@ -1385,5 +1390,5 @@ Card { HookSwitchCard(spec) }
 | 分组卡片容器 | `app/.../ui/component/AppSectionCard.kt`（`AppSectionCard` / `Modifier.sectionCardPadding()`） |
 | 顶栏重启应用 | `app/.../ui/component/QuickActionsAction.kt` |
 | 显隐动画 | `app/.../ui/util/MiuixAnimations.kt`（`MiuixExpandSpec`） |
-| 二级页面模板 | `app/.../ui/component/SubPageScaffold.kt`、`app/.../ui/screen/subpage/BaseSubPageActivity.kt` |
-| 功能页 | `app/.../ui/screen/features/FeaturesPage.kt`（子页面示例 `FeatureSubPageActivity.kt`） |
+| 二级页面模板 | `app/.../ui/component/SubPageScaffold.kt`、`app/.../ui/screen/subpage/AppSubPage.kt`、`BaseSubPageActivity.kt` |
+| 功能页 | `app/.../ui/screen/features/FeatureCatalog.kt`（目录与搜索/重启登记）、`FeaturesPage.kt`、`CatalogPageActivity.kt` |

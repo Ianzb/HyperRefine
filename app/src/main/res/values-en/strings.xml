@@ -170,7 +170,7 @@
     <!-- Features -->
     <string name="experimental_badge"> (Experimental)</string>
     <string name="feature_system_ui">System UI</string>
-    <string name="feature_group_device_apps">Devices &amp; apps</string>
+
     <string name="category_status_notifications">Status bar &amp; notifications</string>
     <string name="category_volume_sound">Volume &amp; sound</string>
     <string name="category_lock_display">Lock screen &amp; display</string>
@@ -382,6 +382,11 @@
  <string name="voice_assist_double_click_chat_full_effect">Full chat light effect on double-click</string>
  <string name="voice_assist_double_click_chat_full_effect_summary">Use the same full ripple light effect as long-pressing the power key when double-clicking the bottom gesture bar to open Xiaomi Hyper XiaoAI chat</string>
  <string name="voice_assist_long_press_intent_ball_summary">When enabled, long-pressing the bottom gesture bar opens the Xiaomi Hyper XiaoAi inspiration ball instead of screen recognition; turn off to keep the system screen recognition</string>
+ <string name="voice_assist_section_b3">Screen translation</string>
+ <string name="voice_assist_b3_remove_ai_mark">Remove the “AI generated” mark from screen translation</string>
+ <string name="voice_assist_b3_remove_ai_mark_summary">Replace the exact “AI 生成” mark in screen translation results with a space; all other text is unchanged. Restart Xiaomi Hyper XiaoAi after changing</string>
+ <string name="voice_assist_b3_unlock_blacklist">Unlock screen translation app blacklist</string>
+ <string name="voice_assist_b3_unlock_blacklist_summary">Let apps that are normally blocked use screen translation; takes effect on service start and follows the switch. Restart Xiaomi Hyper XiaoAi after changing</string>
  <string name="ime_title">Input methods</string>
  <string name="voice_assist_ime_title">Xiaomi Hyper XiaoAi Keyboard</string>
  <string name="voice_assist_ime_global_material">Advanced material for all apps</string>
@@ -391,6 +396,8 @@
  <string name="phrase_reorder_section">Clipboard &amp; phrases</string>
 <string name="phrase_reorder_enabled">Drag to reorder phrases</string>
 <string name="phrase_reorder_enabled_summary">Drag the handle beside a phrase to reorder it. The order is stored locally</string>
+<string name="phrase_unlock_limit">Remove phrase limits</string>
+<string name="phrase_unlock_limit_summary">Remove the item limit and expiry cleanup for phrases and clipboard suggestions, and relax the phrase editor length limit.</string>
 <string name="sogou_ime_title">Sogou Keyboard</string>
  <string name="sogou_ime_glass">Keyboard glass material</string>
  <string name="sogou_ime_glass_summary">Blur the Sogou keyboard background and round the toolbar’s top corners</string>
@@ -417,6 +424,9 @@
  <string name="assistant_travel_glass_summary">Add soft glass to travel itinerary and account cards, following light or dark mode and wallpaper. Requires background blur and advanced material to be enabled.</string>
  <string name="assistant_remote_anim_permission">Allow App vault remote animations</string>
  <string name="assistant_remote_anim_permission_summary">Allow App vault to use remote animations through the system service. Requires a device restart.</string>
+ <string name="assistant_section_widgets">Widgets</string>
+ <string name="assistant_unlock_widget_limit">Remove widget count limit</string>
+ <string name="assistant_unlock_widget_limit_summary">Skip the total widget limit check in App vault so you can keep adding widgets. Restart App vault after changing.</string>
 
     <string name="section_cc_glass">Soft glass</string>
     <string name="cc_glass_master">Enable soft glass in more areas</string>
@@ -555,6 +565,7 @@
     <!-- About -->
     <string name="about">About</string>
     <string name="about_source_code">Source Code</string>
+    <string name="about_source_code_summary" translatable="false">https://github.com/Ianzb/HyperRefine</string>
     <string name="about_telegram">Telegram Group</string>
     <string name="about_telegram_summary">https://t.me/HyperRefine</string>
     <string name="about_dependencies">Third Party Licenses &amp; Credits</string>
@@ -614,6 +625,13 @@
     <string name="browser_copy_direct_summary">Use the default browser for Clipboard shortcut labels, icons and link handling.</string>
     <string name="browser_router_settings">Manage Xiaomi router</string>
     <string name="browser_router_settings_summary">Open the Xiaomi router admin page with the default browser.</string>
+    <string name="browser_section_b3">Browser enhancements</string>
+    <string name="browser_b3_unlock_developer_options">Unlock developer options</string>
+    <string name="browser_b3_unlock_developer_options_summary">Force developer-option switches to read as enabled so the entry is visible and debugging features are allowed. Restart Mi Browser after changing.</string>
+    <string name="browser_b3_enable_staging">Enable staging environment</string>
+    <string name="browser_b3_enable_staging_summary">Switch the browser to the staging/preview channel when no environment is explicitly set; sign-in, sync, or page behavior may differ from production. Restart Mi Browser after changing.</string>
+    <string name="browser_b3_disable_url_blacklist">Disable URL blacklist</string>
+    <string name="browser_b3_disable_url_blacklist_summary">Stop providing the cloud-delivered URL blacklist rule file to the web view component while keeping whitelist rules. Restart Mi Browser after changing.</string>
 
     <string name="licenses_section_passkey">Passkey</string>
     <string name="licenses_section_browser">Browser</string>
@@ -889,9 +907,9 @@
     <string name="app_font_status">%1$s · Size %2$d%% · Weight %3$d</string>
     <string name="app_font_status_default">%1$s · Default</string>
     <string name="app_font_restore_default">Restore default</string>
-    <string name="app_font_restart_hint">Restart the app to apply</string>
+
     <string name="app_font_remove">Remove</string>
-    <string name="app_font_hint">Restart the app to apply changes; allow the scope request when adding an app. Self-drawn rendering such as WebView or Flutter may not be affected.</string>
+
 
     <!-- Status bar capsule -->
     <string name="capsule_title">Status bar capsule</string>
@@ -990,7 +1008,7 @@
     <string name="capsule_preview_monet_hint">The follow-Monet preview uses system accent colors readable by this app; actual on-device colors follow the live System UI theme.</string>
     <string name="capsule_reset_title">Restore default settings</string>
     <string name="capsule_reset_summary">Reset all capsule settings except the master switch to defaults. Other features are not affected.</string>
-    <string name="capsule_footer_hint">Preference changes sync to System UI live; if the capsule does not appear after first enabling, restart System UI with the refresh button at the top right. The quick tile picker requires the capsule to be enabled in System UI; toggle gestures prefer the official path of the live Control Center tile to keep icons in sync, so open Control Center once before first use to capture live tiles (falls back to system services if none are captured).</string>
+
     <string name="capsule_tile_not_selected">Not selected (tap to choose)</string>
     <string name="capsule_tile_picker_title">Choose quick tile</string>
     <string name="capsule_tile_search_hint">Search name, spec, or class</string>
@@ -1005,4 +1023,56 @@
     <string name="capsule_tile_manual_title">Enter quick tile manually</string>
     <string name="capsule_tile_manual_summary">Enter an exact tile spec (such as wifi or custom(pkg/.Tile)), tile label, or class keyword. Exact matches win at runtime; ambiguous matches are refused with a prompt to choose again.</string>
     <string name="capsule_tile_manual_placeholder">Tile spec / name / class</string>
+    <string name="feature_group_system_ui">System UI</string>
+    <string name="feature_group_system_features">System features</string>
+    <string name="feature_group_apps">Apps</string>
+    <string name="feature_group_experimental">Experimental</string>
+    <string name="feature_system_performance">System &amp; performance</string>
+    <string name="feature_network_communication">Network &amp; communication</string>
+    <string name="feature_security_privacy">Security &amp; privacy</string>
+    <string name="feature_system_apps">System apps</string>
+    <string name="generic_enhance_title">General enhancements</string>
+    <string name="section_status_bar">Status bar</string>
+    <string name="section_capsule">Capsule</string>
+    <string name="section_control_center">Control center</string>
+    <string name="section_home">Home</string>
+    <string name="section_multitask">Multitasking</string>
+    <string name="section_mobile_network">Mobile network</string>
+    <string name="section_nfc">NFC</string>
+    <string name="section_joyose">Game performance</string>
+    <string name="section_system_updater">System updates</string>
+    <string name="section_powerkeeper">Battery &amp; performance</string>
+    <string name="section_milink">App handoff &amp; collaboration</string>
+    <string name="section_carlink">CarWith</string>
+    <string name="section_mishare">Mi Share</string>
+    <string name="section_network_misc">Network &amp; communication</string>
+    <string name="section_auth">Credentials &amp; passwords</string>
+    <string name="section_installer">Package installer</string>
+    <string name="section_browser_app">Browser</string>
+    <string name="section_theme_wallpaper">Themes &amp; wallpapers</string>
+    <string name="app_creation_title">Xiaomi Creation</string>
+    <string name="app_remote_controller_title">Mi Remote</string>
+    <string name="app_content_extension_title">Content portal</string>
+    <string name="app_voice_assist_title">Super XiaoAi</string>
+    <string name="app_browser_title">Browser</string>
+    <string name="app_theme_wallpaper_title">Themes &amp; wallpapers</string>
+    <string name="app_wallet_title">Xiaomi Wallet</string>
+    <string name="app_health_title">Mi Fitness</string>
+    <string name="app_community_title">Xiaomi Community</string>
+    <string name="app_game_center_title">Game Center</string>
+    <string name="app_backup_title">Local backup</string>
+    <string name="app_cloudservice_title">Xiaomi Cloud</string>
+    <string name="app_huanji_title">Mi Mover</string>
+    <string name="app_security_center_title">Security</string>
+    <string name="app_trustservice_title">Trust service</string>
+    <string name="app_camera_title">Camera</string>
+    <string name="system_apps_group_media">Media &amp; creation</string>
+    <string name="system_apps_group_tools">System tools</string>
+    <string name="system_apps_group_comm">Communication</string>
+    <string name="system_apps_group_services">Smart services</string>
+    <string name="system_apps_group_life">Content &amp; life</string>
+    <string name="system_apps_group_games">Apps &amp; games</string>
+    <string name="system_apps_group_backup">Backup &amp; migration</string>
+    <string name="system_apps_group_components">System components</string>
+    <string name="catalog_app_not_installed">Not installed</string>
 </resources>

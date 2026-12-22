@@ -7,45 +7,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
-import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
 import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
-import cn.ianzb.hyperrefine.ui.screen.subpage.BaseSubPageActivity
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
-
-/**
- * 单个位置（控制中心音量条 / 控制中心亮度条 / 侧边音量条）的百分比数值显示配置页。
- *
- * 开关开启后出现样式配置：字号、字重、字体颜色是否实时跟随图标。
- */
-class PercentStyleActivity : BaseSubPageActivity() {
-
-    override val titleRes: Int
-        get() = when (location()) {
-            PercentLocation.CC_BRIGHTNESS -> R.string.appearance_cc_brightness
-            PercentLocation.SIDE_VOLUME -> R.string.appearance_side_volume
-            else -> R.string.appearance_cc_volume
-        }
-
-    override val topBarActions: (@Composable () -> Unit)? =
-        { QuickActionsAction(listOf("com.android.systemui")) }
-
-    private fun location(): String =
-        intent?.getStringExtra(EXTRA_LOCATION) ?: PercentLocation.CC_VOLUME
-
-    @Composable
-    override fun SubPageContent(isBlurEnabled: Boolean, contentPadding: PaddingValues) {
-        PercentStyleContent(location(), contentPadding)
-    }
-
-    companion object {
-        const val EXTRA_LOCATION = "location"
-    }
-}
 
 @Composable
 internal fun PercentStyleContent(location: String, contentPadding: PaddingValues) {

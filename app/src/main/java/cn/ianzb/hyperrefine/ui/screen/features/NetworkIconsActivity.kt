@@ -1,16 +1,14 @@
 package cn.ianzb.hyperrefine.ui.screen.features
 
 import android.content.Context
-import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,100 +26,37 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.zIndex
-import cn.ianzb.hyperrefine.AppSettings
-import cn.ianzb.hyperrefine.LocaleHelper
 import cn.ianzb.hyperrefine.R
-import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPage
-import cn.ianzb.hyperrefine.ui.screen.subpage.OpenAppSubPage
-import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
-import cn.ianzb.hyperrefine.ui.screen.subpage.openAppSubPage
 import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconComponent
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
-import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
 import cn.ianzb.hyperrefine.prefs.ConfigState
-import cn.ianzb.hyperrefine.prefs.OptionRegistry
-import cn.ianzb.hyperrefine.prefs.OptionSpec
-import cn.ianzb.hyperrefine.prefs.OptionType
-import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
-import cn.ianzb.hyperrefine.ui.component.pref.HookOptionsPage
-import cn.ianzb.hyperrefine.ui.component.pref.rememberEffectiveDeviceType
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
-import cn.ianzb.hyperrefine.ui.component.pref.HookSubPage
 import cn.ianzb.hyperrefine.ui.component.pref.HookSwitchCard
+import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
+import cn.ianzb.hyperrefine.ui.component.pref.rememberEffectiveDeviceType
+import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarIconRow
-import cn.ianzb.hyperrefine.ui.component.statusbar.componentTitleRes
-import cn.ianzb.hyperrefine.ui.theme.AppTheme
-import cn.ianzb.hyperrefine.ui.util.applyWindowBackground
+import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPage
+import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
+import cn.ianzb.hyperrefine.ui.screen.subpage.OpenAppSubPage
+import cn.ianzb.hyperrefine.ui.screen.subpage.openAppSubPage
+import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
+import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 
 /**
- * 状态栏图标主页面。
+ * 状态栏图标主页面内容（由目录页面 [CatalogPageActivity] 承载）。
  *
- * 顺序以本机 SystemUI 实际布局为准：
- * - 左侧：phone_status_bar_left_container 的 operator → clock → 平板日期；
- * - 右侧：statusIcons slot（network_speed … wifi）→ battery →
- *   根布局 END 对齐的 privacy_area。
- *
- * 只有 statusIcons 的 slot 可重排；通知区、电池和隐私指示是独立宿主，保持固定位置。
+ * 左侧固定区与右侧系统图标区按本机 SystemUI 实际布局展示；只有可重排的右侧图标可拖动排序。
  */
-class NetworkIconsActivity : ComponentActivity() {
-
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(
-            LocaleHelper.wrapContext(newBase, LocaleHelper.getSavedLanguage(newBase)),
-        )
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-
-        val settings = AppSettings.load(this)
-        val themeMode = runCatching { ColorSchemeMode.valueOf(settings.themeMode) }
-            .getOrDefault(ColorSchemeMode.System)
-        applyWindowBackground(settings.themeMode)
-
-        setContent {
-            AppTheme(themeMode = themeMode) {
-                NetworkIconsPage(settings.isBlurEnabled, onBack = { finish() })
-            }
-        }
-    }
-}
-
 @Composable
-internal fun NetworkIconsPage(isBlurEnabled: Boolean, onBack: () -> Unit) {
+internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
     val context = LocalContext.current
     val openInHost = LocalOpenAppSubPage.current
-    val subPages = remember(context, openInHost) { detailSubPages(context, openInHost) }
     var dragging by remember { mutableStateOf(false) }
-    HookOptionsPage(
-        title = stringResource(R.string.sb_icon_title),
-        sections = emptyList(),
-        subPages = subPages,
-        isBlurEnabled = isBlurEnabled,
-        topContent = {
-            NetworkIconsContent(
-                onDragStateChange = { dragging = it },
-            )
-        },
-        onBack = onBack,
-        userScrollEnabled = !dragging,
-        showSearch = false,
-        topBarActions = {
-            QuickActionsAction(listOf(StatusBarKeys.TARGET))
-        },
-    )
-}
-
-@Composable
-private fun NetworkIconsContent(onDragStateChange: (Boolean) -> Unit) {
-    val context = LocalContext.current
-    val openInHost = LocalOpenAppSubPage.current
     val enabled = ConfigState.bool(StatusBarIconKeys.ENABLED, false)
     val deviceType = rememberEffectiveDeviceType()
     val supportsPadClock = deviceType == DeviceType.PAD || deviceType == DeviceType.FOLD
@@ -130,64 +65,78 @@ private fun NetworkIconsContent(onDragStateChange: (Boolean) -> Unit) {
             it.id != StatusBarIconRegistry.PAD_CLOCK || supportsPadClock
         }
     }
-    val masterSpec = remember {
-        OptionSpec(
-            key = StatusBarIconKeys.ENABLED,
-            type = OptionType.SWITCH,
-            titleRes = R.string.sb_icon_custom,
-            summaryRes = R.string.sb_icon_custom_summary,
-            targetPackages = listOf(StatusBarKeys.TARGET),
-            showStatus = true,
-        )
-    }
+    val masterSpec = remember { featureSpec(StatusBarIconKeys.ENABLED) }
+    val masterSection = remember(masterSpec) { HookSection(specs = listOf(masterSpec)) }
+    val leftSection = remember { HookSection(titleRes = R.string.sb_icon_left, specs = emptyList()) }
+    val rightSection = remember { HookSection(titleRes = R.string.sb_icon_right, specs = emptyList()) }
+    val scroll = LocalSubPageScrollBehavior.current
+    val listState = rememberLazyListState()
 
-    LaunchedEffect(masterSpec) { OptionRegistry.register(masterSpec) }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        HookSectionCard(HookSection(specs = listOf(masterSpec))) {
-            HookSwitchCard(masterSpec)
-        }
-
-        HookSectionCard(HookSection(titleRes = R.string.sb_icon_left, specs = emptyList())) {
-            Column {
-                leftComponents.forEach { component ->
-                    StatusBarIconRow(
-                        component = component,
-                        enabled = enabled,
-                        onOpen = {
-                            if (enabled) openDetail(context, openInHost, component.id)
-                            else toast(context, R.string.sb_icon_disabled)
-                        },
+    SearchLandingLazyColumn(
+        state = listState,
+        scrollBehavior = scroll,
+        userScrollEnabled = !dragging,
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (scroll != null) {
+                    Modifier.pageScrollModifiers(
+                        showTopAppBar = true,
+                        topAppBarScrollBehavior = scroll,
+                        contentState = listState,
                     )
+                } else {
+                    Modifier
+                }
+            ),
+        contentPadding = contentPadding,
+    ) {
+        searchSectionItem(masterSection) {
+            HookSectionCard(masterSection) {
+                HookSwitchCard(masterSpec)
+            }
+        }
+        searchSectionItem(leftSection) {
+            HookSectionCard(leftSection) {
+                Column {
+                    leftComponents.forEach { component ->
+                        StatusBarIconRow(
+                            component = component,
+                            enabled = enabled,
+                            onOpen = {
+                                if (enabled) openDetail(context, openInHost, component.id)
+                                else toast(context, R.string.sb_icon_disabled)
+                            },
+                        )
+                    }
                 }
             }
         }
-
-        HookSectionCard(HookSection(titleRes = R.string.sb_icon_right, specs = emptyList())) {
-            RightIconGroup(
-                enabled = enabled,
-                onDragStateChange = onDragStateChange,
-                onOpen = { id ->
-                    if (enabled) openDetail(context, openInHost, id)
-                    else toast(context, R.string.sb_icon_disabled)
-                },
-            )
+        searchSectionItem(rightSection) {
+            HookSectionCard(rightSection) {
+                RightIconGroup(
+                    enabled = enabled,
+                    onDragStateChange = { dragging = it },
+                    onOpen = { id ->
+                        if (enabled) openDetail(context, openInHost, id)
+                        else toast(context, R.string.sb_icon_disabled)
+                    },
+                )
+            }
         }
     }
 }
 
-private fun detailSubPages(context: Context, openInHost: OpenAppSubPage?): List<HookSubPage> =
-    (StatusBarIconRegistry.left + StatusBarIconRegistry.right).map { component ->
-        HookSubPage(
-            titleRes = componentTitleRes(component.id),
-            specs = emptyList(),
-            onOpen = { openDetail(context, openInHost, component.id) },
-        )
-    }
-
 internal fun openDetail(context: Context, openInHost: OpenAppSubPage?, id: String, searchTarget: String? = null) {
-    openAppSubPage(context, openInHost, AppSubPage.IconSettings, searchTarget, argument = id)
+    openAppSubPage(
+        context = context,
+        openInHost = openInHost,
+        page = AppSubPage(FeatureCatalog.SB_ICON_DETAIL_ID),
+        searchTarget = searchTarget,
+        argument = id,
+    )
 }
+
 private fun toast(context: Context, res: Int) {
     Toast.makeText(context, context.getString(res), Toast.LENGTH_SHORT).show()
 }

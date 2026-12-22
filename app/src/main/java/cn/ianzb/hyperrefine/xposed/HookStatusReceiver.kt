@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import cn.ianzb.hyperrefine.hook.status.HookStatusContract
+import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import cn.ianzb.hyperrefine.prefs.OptionRegistry
 
 /**
@@ -35,7 +36,7 @@ class HookStatusReceiver : BroadcastReceiver() {
             sourcePackage != null && sourcePackage in senderPackages
         } else {
             // 身份不可用时的兜底：来源包必须是已声明的目标包（仍能挡住无关应用伪造）。
-            sourcePackage != null && sourcePackage in declaredTargets
+            sourcePackage != null && HookStatusTargets.matches(declaredTargets, sourcePackage)
         }
         if (!pakOk) {
             Log.w(TAG, "rejected hook report: identity/package mismatch uid=$senderUid pkg=$sourcePackage")

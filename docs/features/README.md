@@ -16,4 +16,7 @@
 | HyperLight 柔光玻璃 | [`HYPERLIGHT_SFG.md`](HYPERLIGHT_SFG.md) | 核对场景映射、兼容与验证范围 |
 | 搜狗输入法玻璃材质（实验性，暂停） | [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md) | 核对暂停功能的实现与配置边界；当前不作为可交付功能 |
 | 应用包管理组件 | [`PACKAGE_INSTALLER.md`](PACKAGE_INSTALLER.md) | 改推广、风险检测、云配置、安全守护提示、频繁安装检查或安装信息上传开关 |
+| 系统应用基础增强（录音机 / 文件管理 / 电话 / 日历 / 钱包 / 通讯录） | [`BUILTIN_APPS.md`](BUILTIN_APPS.md) | 改录音场景、文件名选择与单行、视频彩铃、浮动通知接听、日历订阅、钱包开屏广告或通讯录营业厅广告 |
+| 应用增强与系统应用扩展（全局搜索 / 常用语 / 弹幕通知 / 下载管理 / 小爱翻译 / 语音唤醒 / Analytics） | [`EXTRA_APPS.md`](EXTRA_APPS.md) | 改默认浏览器搜索、常用语限制、弹幕通知、下载管理、小爱翻译能力、语音唤醒或 Analytics 遥测 |
+| 系统应用与系统功能扩展（相机 / 相册编辑 / 截屏 / 录屏 / 主题与壁纸 / 短信 / 电话网络 / 互联 / 系统更新 / 应用商店 / 电量与性能 / 备份 / 认证与安全） | [`B3_APPS.md`](B3_APPS.md) | 改应用级功能、系统功能扩展或核对版本锚点、风险提示与验证范围 |
 | 第三方图标资源来源 | [`THIRD_PARTY_ICONS.md`](THIRD_PARTY_ICONS.md) | 核对预览图、主题图标资源与许可证 |

@@ -1,6 +1,6 @@
 # 负一屏 · 出行助手卡片玻璃
 
-为负一屏（`com.miui.personalassistant`）出行助手的行程卡片与授权提示卡片添加系统柔光玻璃。入口：负一屏 → 卡片外观 → 出行助手玻璃效果。
+为负一屏（`com.miui.personalassistant`）出行助手的行程卡片与授权提示卡片添加系统柔光玻璃。入口：**功能 → 实验性功能 → 负一屏 → 卡片外观 → 出行助手玻璃效果**。
 
 ## 配置
 
@@ -44,8 +44,7 @@ HyperLight SFG 未启用或未安装时保留系统原生玻璃参数；场景�
 - `hook/src/main/java/cn/ianzb/hyperrefine/hook/assistant/AssistantKeys.kt`
 - `hook/src/main/java/cn/ianzb/hyperrefine/hook/assistant/AssistantTravelGlassHook.kt`
 - `hook/src/main/java/cn/ianzb/hyperrefine/hook/assistant/AssistantLoad.kt`
-- `app/src/main/java/cn/ianzb/hyperrefine/ui/screen/features/AssistantActivity.kt`
-- `app/src/main/java/cn/ianzb/hyperrefine/ui/screen/features/FeaturesPage.kt`
+- `app/src/main/java/cn/ianzb/hyperrefine/ui/screen/features/FeatureCatalog.kt`
 
 ## 验证范围
 

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="extra_voicetrigger_title">Voice wake-up</string>
+    <string name="extra_quicksearch_title">Global search</string>
+    <string name="extra_barrage_title">Barrage notifications</string>
+    <string name="extra_downloads_title">Downloads</string>
+    <string name="extra_ai_translation_title">XiaoAi Translate</string>
+    <string name="extra_analytics_title">Analytics</string>
+    <string name="quicksearch_open_in_default_browser">Search with the default browser</string>
+    <string name="quicksearch_open_in_default_browser_summary">Open search results in the system default browser instead of requiring Xiaomi Browser for web, AI, and full-web search.</string>
+    <string name="barrage_allow_all_apps">Allow barrage notifications for all apps</string>
+    <string name="barrage_allow_all_apps_summary">Automatically add the notifying app to the barrage allowlist; ongoing, group summary, and duplicate notifications are still skipped.</string>
+    <string name="barrage_global_enable">Enable barrage notifications globally</string>
+    <string name="barrage_global_enable_summary">Force the global barrage switch on when it is read and write the setting back when needed.</string>
+    <string name="barrage_not_touchable">Make barrage notifications untouchable</string>
+    <string name="barrage_not_touchable_summary">Let touches pass through the barrage overlay to the app underneath to avoid accidental taps.</string>
+    <string name="barrage_custom_barrage_length">Custom barrage length</string>
+    <string name="barrage_custom_barrage_length_summary">The default 36 keeps the system limit. Restart barrage notifications after changing it.</string>
+    <string name="downloads_block_xldownload">Block .xlDownload folder creation</string>
+    <string name="downloads_block_xldownload_summary">Prevent Downloads from creating the .xlDownload debug folder in internal storage.</string>
+    <string name="downloads_show_full_link">Always show the full download link</string>
+    <string name="downloads_show_full_link_summary">Show the complete URL in download task details by clearing description text that covers the link, so it can be copied reliably.</string>
+    <string name="ai_vision_force_captions">Force-enable live captions</string>
+    <string name="ai_vision_force_captions_summary">Make live caption capability checks return available so related entries appear.</string>
+    <string name="ai_vision_unlock_split_translation">Unlock split-screen translation</string>
+    <string name="ai_vision_unlock_split_translation_summary">Bypass device capability and split-screen checks for split-screen translation.</string>
+    <string name="voicetrigger_bypass_legal_check">Allow offline wake-word enrollment</string>
+    <string name="voicetrigger_bypass_legal_check_summary">Skip network and online legality checks during wake-word enrollment so training can finish offline.</string>
+    <string name="voicetrigger_accuracy_percent">Wake-word detection accuracy</string>
+    <string name="voicetrigger_accuracy_percent_summary">Higher values make detection stricter; default 70 (0.7). Re-enroll the wake word after changing it.</string>
+    <string name="analytics_block_upload">Block telemetry collection</string>
+    <string name="analytics_block_upload_summary">Block Analytics telemetry data construction and degrade network probes to stop uploads.</string>
+</resources>

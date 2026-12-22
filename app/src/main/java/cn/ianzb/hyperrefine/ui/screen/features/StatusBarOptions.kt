@@ -1,6 +1,7 @@
 package cn.ianzb.hyperrefine.ui.screen.features
 
 import cn.ianzb.hyperrefine.R
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys as Keys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
@@ -26,6 +27,15 @@ internal fun statusBarFeatureSpecs(): List<OptionSpec> {
     )
     return listOf(
         OptionSpec(key = KEY_STATUS_BAR, type = OptionType.ARROW, titleRes = R.string.sb_icon_title),
+        OptionSpec(
+            key = StatusBarIconKeys.ENABLED,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sb_icon_custom,
+            summaryRes = R.string.sb_icon_custom_summary,
+            defaultBoolean = false,
+            targetPackages = listOf(Keys.TARGET),
+            showStatus = true,
+        ),
         toggle(Keys.WIFI_ACTIVITY, R.string.sb_wifi_hide_activity),
         toggle(Keys.HIDE_TYPE, R.string.sb_mobile_hide_type),
         OptionSpec(key = Keys.DUAL_MODE, type = OptionType.DROPDOWN, titleRes = R.string.sb_dual_rows,

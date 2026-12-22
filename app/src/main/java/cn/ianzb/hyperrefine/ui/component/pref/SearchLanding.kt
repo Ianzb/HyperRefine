@@ -41,6 +41,7 @@ internal fun SearchLandingLazyColumn(
     scrollBehavior: ScrollBehavior?,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    userScrollEnabled: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
     val key = LocalSearchTarget.current
@@ -58,6 +59,7 @@ internal fun SearchLandingLazyColumn(
         state = state,
         modifier = modifier,
         contentPadding = contentPadding,
+        userScrollEnabled = userScrollEnabled,
     ) {
         if (key == null) {
             content()

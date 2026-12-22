@@ -46,6 +46,7 @@ fun HookSliderCard(
     modifier: Modifier = Modifier,
 ) {
     val enabled = rememberOptionEnabled(spec)
+    val dependency = rememberCrossPageDependency(spec)
     val masterKey = spec.masterKey
     val masterEnabled = if (masterKey != null) ConfigState.bool(masterKey, spec.masterDefault) else true
     val value = ConfigState.float(spec.key, spec.defaultFloat)
@@ -95,6 +96,10 @@ fun HookSliderCard(
                 enabled = enabled && masterEnabled,
             )
         }
+        HookDependencyHint(
+            dependency,
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        )
     }
 
     if (showDialog) {

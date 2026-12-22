@@ -5,7 +5,7 @@
     <string name="extra_barrage_title">弹幕通知</string>
     <string name="extra_downloads_title">下载管理</string>
     <string name="extra_ai_translation_title">小爱翻译</string>
-    <string name="extra_analytics_title">Analytics</string>
+    <string name="extra_analytics_title">系统分析（Analytics）</string>
     <string name="quicksearch_open_in_default_browser">使用默认浏览器搜索</string>
     <string name="quicksearch_open_in_default_browser_summary">解除网页搜索、AI 搜索与全网搜索对小米浏览器的依赖，改用系统默认浏览器打开搜索结果。</string>
     <string name="barrage_allow_all_apps">允许所有应用使用弹幕通知</string>

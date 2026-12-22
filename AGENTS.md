@@ -11,7 +11,8 @@ HyperRefine 是基于 MiuixGuiTemplate 的 LSPosed 模块（libxposed API 102 + 
 | 第一次接触仓库 / 找某个文件 | [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §1–4 | [`docs/API.md`](docs/API.md) §8 | `CUSTOMIZE` / `NATIVE_HOOK` |
 | 新增或修改 JavaHook | [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §4–5.1 + [`docs/API.md`](docs/API.md) §1、§7 | 对应 `docs/features/` 功能档案 | `CUSTOMIZE` / `NATIVE_HOOK` |
 | 新增配置项 / 改功能页 UI | [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §5.2–5.3 + [`docs/API.md`](docs/API.md) §3、§5 | `API.md` §5.7（可见性谓词） | `WORKFLOW` |
-| 新增 / 调整二级页 | [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §5.3 + [`docs/API.md`](docs/API.md) §6 | 父页 `HookSubPage` 登记处 | `NATIVE_HOOK` |
+| 新增 / 迁移功能并确定页面归属 | [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §6.6 + [`docs/API.md`](docs/API.md) §5.10 | `STRUCTURE.md` §5.2–5.3 | `NATIVE_HOOK` |
+| 新增 / 调整二级页 | [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §5.3、§6.6 + [`docs/API.md`](docs/API.md) §6 | 父页 `HookSubPage` 登记处 | `NATIVE_HOOK` |
 | DexKit / 混淆成员定位 | [`docs/API.md`](docs/API.md) §2 | `STRUCTURE.md` §7.2 搜索对照 | `CUSTOMIZE` |
 | Rust 原生 Hook | [`docs/NATIVE_HOOK_SPEC.md`](docs/NATIVE_HOOK_SPEC.md)（行为规范）+ [`docs/NATIVE_HOOK.md`](docs/NATIVE_HOOK.md)（契约 / 构建 / 接入） | `API.md` §1（共享 Hook 封装） | 通用接入章节 |
 | 包名 / 图标 / 链接 / 模块元数据 | [`docs/CUSTOMIZE.md`](docs/CUSTOMIZE.md) §0–5 | `WORKFLOW.md` §6（公开仓库隐私） | `API.md` 全文 |
@@ -48,6 +49,7 @@ HyperRefine 是基于 MiuixGuiTemplate 的 LSPosed 模块（libxposed API 102 + 
 - **配置键两端一致**：`OptionSpec.key` 必须等于对应 `BaseHook.key`；`HookPrefs.GROUP == PrefsStore.REMOTE_GROUP == "hyperrefine_remote"`，`prefs_key_` 前缀由代码处理，不手写。
 - **作用域三处同步**：`scope.list` + `BaseLoad.targetPackages`；原生库名写入 `native_init.list`。
 - **可见性**：依赖 / 设备不满足时灰显，不隐藏；显隐动画统一用 `MiuixExpandSpec`。
+- **功能目录**：`FeatureCatalog.kt` 是页面、分区、系统应用行与搜索路径的唯一数据源。一级分组保持系统界面 / 系统功能 / 应用 / 实验性 4 组共 16 个根入口；页面层级不超过 4 级，不保留单入口穿透中间页；新增根分组或一级分类前先更新目录规范与测试。新功能优先归入现有页面分区或系统应用行。显式区分 `iconPackage`（仅图标来源）、页面可用性目标、功能实际作用域与重启目标；系统应用列表、搜索、详情及跨页跳转入口统一按最终目标页面 / 实际作用域判定安装可用性。细则见 [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §6.6 与 [`docs/API.md`](docs/API.md) §5.10。
 - **视觉类 Hook**：优先改官方状态谓词与渲染入口，禁止自建悬浮窗 / `RenderEffect` / 输入注入；解析失败必须 fail-closed。
 - **NativeHook 红线**：新增 / 修改原生库必须遵守 [`docs/NATIVE_HOOK_SPEC.md`](docs/NATIVE_HOOK_SPEC.md)：先验证后写入、未知即停写、事务写入、有预算看护、默认关闭。
 - **合规**：任何 adb 操作逐次取得用户同意；逆向产物永不提交；第三方代码先查许可证并保留声明。

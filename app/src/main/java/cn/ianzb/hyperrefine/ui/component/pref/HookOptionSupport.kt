@@ -4,15 +4,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import cn.ianzb.hyperrefine.hook.device.DeviceContext
 import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import cn.ianzb.hyperrefine.prefs.ConfigState
+import cn.ianzb.hyperrefine.prefs.DependencyRequirement
 import cn.ianzb.hyperrefine.prefs.OptionRegistry
 import cn.ianzb.hyperrefine.prefs.OptionSpec
+import cn.ianzb.hyperrefine.prefs.evaluateDependencyIssue
 import cn.ianzb.hyperrefine.xposed.HookStatus
 import cn.ianzb.hyperrefine.xposed.HookStatusStore
 import cn.ianzb.hyperrefine.xposed.XposedServiceManager
+
+/** 当前分区依赖的系统组件不可用时，整段灰显而不隐藏。 */
+val LocalOptionAvailability = staticCompositionLocalOf { true }
 
 /**
  * 当前生效的设备形态：优先设置页「当前设备类型」的覆盖值，否则使用模块自动判定。
@@ -44,23 +50,16 @@ fun rememberDeviceScopeEnabled(spec: OptionSpec): Boolean {
  * 「笔记」也会一并禁用。
  */
 @Composable
-fun rememberDependencyEnabled(spec: OptionSpec): Boolean {
-    var current = spec
-    val visited = HashSet<String>()
-    while (true) {
-        val dependencyKey = current.dependsOn ?: return true
-        if (!visited.add(dependencyKey)) return true
-        val dependencySpec = OptionRegistry.find(dependencyKey) ?: return true
-        if (current.dependsOnValues.isNotEmpty()) {
-            val value = ConfigState.string(dependencyKey, dependencySpec.defaultString)
-            if (value !in current.dependsOnValues) return false
-        } else {
-            val dependencyValue = ConfigState.bool(dependencyKey, dependencySpec.defaultBoolean)
-            if (current.dependsOnValue != dependencyValue) return false
-        }
-        current = dependencySpec
-    }
-}
+internal fun rememberDependencyIssue(spec: OptionSpec): DependencyRequirement? =
+    evaluateDependencyIssue(
+        spec = spec,
+        findSpec = { OptionRegistry.find(it) },
+        readBool = { key, default -> ConfigState.bool(key, default) },
+        readString = { key, default -> ConfigState.string(key, default) },
+    )
+
+@Composable
+fun rememberDependencyEnabled(spec: OptionSpec): Boolean = rememberDependencyIssue(spec) == null
 
 /**
  * 组件是否可用：同时满足「依赖项」与「设备形态白名单」。
@@ -69,7 +68,7 @@ fun rememberDependencyEnabled(spec: OptionSpec): Boolean {
  */
 @Composable
 fun rememberOptionEnabled(spec: OptionSpec): Boolean =
-    rememberDependencyEnabled(spec) && rememberDeviceScopeEnabled(spec)
+    LocalOptionAvailability.current && rememberDependencyEnabled(spec) && rememberDeviceScopeEnabled(spec)
 
 /**
  * 该配置项在当前版本 / 当前开机内的四态状态。
@@ -84,11 +83,12 @@ fun rememberHookStatus(spec: OptionSpec): HookStatus {
     val snapshot by HookStatusStore.snapshot.collectAsState()
     val grantedScope = XposedServiceManager.scope
     val deviceSupported = rememberDeviceScopeEnabled(spec)
+    val locallyAvailable = LocalOptionAvailability.current
     val scopeGranted = HookStatusTargets.isScopeGranted(spec.targetPackages, grantedScope)
     // 订阅快照 / 作用域 / 设备形态以触发重组；状态判定统一走 statusFor，避免 UI 与存储两套规则漂移。
-    return remember(snapshot, spec, deviceSupported, scopeGranted) {
+    return remember(snapshot, spec, deviceSupported, scopeGranted, locallyAvailable) {
         when {
-            !deviceSupported || !scopeGranted -> HookStatus.UNAVAILABLE
+            !deviceSupported || !scopeGranted || !locallyAvailable -> HookStatus.UNAVAILABLE
             else -> HookStatusStore.statusFor(spec.key, spec.targetPackages)
         }
     }

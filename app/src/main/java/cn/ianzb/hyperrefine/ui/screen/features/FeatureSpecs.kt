@@ -5,10 +5,10 @@ import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.aivision.AiVisionKeys
 import cn.ianzb.hyperrefine.hook.aod.AodKeys
 import cn.ianzb.hyperrefine.hook.analytics.AnalyticsKeys
-import cn.ianzb.hyperrefine.hook.assistant.AssistantB3Keys
+import cn.ianzb.hyperrefine.hook.assistant.AssistantWidgetKeys
 import cn.ianzb.hyperrefine.hook.assistant.AssistantKeys
 import cn.ianzb.hyperrefine.hook.barrage.BarrageKeys
-import cn.ianzb.hyperrefine.hook.browser.BrowserB3Keys
+import cn.ianzb.hyperrefine.hook.browser.BrowserEnhancementKeys
 import cn.ianzb.hyperrefine.hook.browser.BrowserKeys
 import cn.ianzb.hyperrefine.hook.calendar.CalendarKeys
 import cn.ianzb.hyperrefine.hook.contacts.ContactsKeys
@@ -43,7 +43,7 @@ import cn.ianzb.hyperrefine.hook.systemui.SplitScreenKeys
 import cn.ianzb.hyperrefine.hook.systemui.wallpaper.WallpaperDimKeys
 import cn.ianzb.hyperrefine.hook.sogou.SogouImeKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.ScreenRecognitionRadiusHook
-import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistB3Keys
+import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistScreenTranslationKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistKeys
 import cn.ianzb.hyperrefine.hook.voicetrigger.VoiceTriggerKeys
@@ -54,8 +54,15 @@ import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
 
 // 功能配置项统一声明：标题 / 默认值 / 目标包 / 状态声明由目录页面复用。
-const val KEY_STATUS_NOTIFICATIONS = "feature_status_notifications"
+const val KEY_STATUS_BAR_ROOT = "feature_status_bar_root"
+const val KEY_CONTROL_CENTER = "feature_control_center"
+const val KEY_NOTIFICATION_CENTER = "feature_notification_center"
+const val KEY_APPEARANCE = "feature_appearance"
+const val KEY_DISPLAY_SCREEN = "feature_display_screen"
 const val KEY_SYSTEM_PERFORMANCE = "feature_system_performance"
+const val KEY_SYSTEM_UPDATER = "feature_system_updater"
+const val KEY_BACKUP_POWER = "feature_backup_power"
+const val KEY_GAME_PERFORMANCE = "feature_game_performance"
 const val KEY_NETWORK_COMMUNICATION = "feature_network_communication"
 const val KEY_SECURITY_PRIVACY = "feature_security_privacy"
 const val KEY_SYSTEM_APPS = "feature_system_apps"
@@ -64,6 +71,7 @@ const val KEY_LOCK_DISPLAY = "feature_lock_display"
 const val KEY_MULTITASK_HOME = "feature_multitask_home"
 const val KEY_CROSS_DEVICE = "feature_cross_device"
 const val KEY_MIRROR = "feature_mirror"
+const val KEY_CARLINK = "feature_carlink"
 const val KEY_APP_ENHANCEMENTS = "feature_app_enhancements"
 const val KEY_APP_FONT = "feature_app_font"
 const val KEY_TOP_BAR_BLUR = "feature_top_bar_blur"
@@ -74,6 +82,7 @@ const val KEY_GLASS = "feature_glass"
 const val KEY_VOLUME_BAR_LAYOUT = "feature_volume_bar_layout"
 const val KEY_DEVICE_CENTER = "feature_device_center"
 const val KEY_APP_VOLUME = "feature_app_volume"
+const val KEY_BARRAGE = "feature_barrage"
 const val KEY_DEVICE_CENTER_HIDE_MORE = "device_center_hide_more"
 const val KEY_DEVICE_CENTER_FAST_LOAD = "device_center_fast_load"
 const val KEY_DEVICE_CENTER_LANDSCAPE_RIGHT = "device_center_landscape_right"
@@ -106,6 +115,7 @@ const val KEY_SOGOU_IME_CORNER_RADIUS = SogouImeKeys.CORNER_RADIUS
 const val KEY_PHRASE_REORDER = PhraseReorderKeys.ENABLED
 const val KEY_PHRASE_UNLOCK_LIMIT = PhraseLimitKeys.UNLOCK_LIMIT
 const val KEY_VOICE_ASSIST = "feature_voice_assist"
+const val KEY_VOICE_ASSIST_PAGE = "app.voiceassist"
 const val KEY_ASSISTANT = "feature_assistant"
 const val KEY_CC_RADIUS = "feature_cc_radius"
 const val KEY_PACKAGE_INSTALLER = "feature_packageinstaller"
@@ -133,41 +143,6 @@ object PercentLocation {
 internal fun specByKey(specs: List<OptionSpec>, key: String): OptionSpec =
     specs.first { it.key == key }
 
-/** 各位置页面内（三级页面）的配置项，用于多级搜索直达。 */
-internal fun locationSpecs(specs: List<OptionSpec>, location: String): List<OptionSpec> {
-    val keys = mutableListOf(
-        PercentLocation.masterKey(location),
-        PercentLocation.positionKey(location),
-        "${location}_font_size",
-        "${location}_font_weight",
-        "${location}_follow_icon",
-    )
-    if (location == PercentLocation.SIDE_VOLUME) {
-        keys += SIDE_INSIDE_KEY
-        keys += SIDE_LONGPRESS_KEY
-        keys += AppVolumeKeys.HIDE_RINGER
-        keys += AppVolumeKeys.HIDE_DND
-    }
-    return keys.map { specByKey(specs, it) }
-}
-
-/** 控制中心「圆角调整」二级页内的配置项，用于功能页搜索直达。 */
-internal fun cornerRadiusSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    buildList {
-        add(specByKey(specs, CcRadiusKeys.MASTER))
-        add(specByKey(specs, CcRadiusKeys.COMPONENT))
-        add(specByKey(specs, CcRadiusKeys.BACKGROUND))
-        CcRadiusKeys.ITEMS.forEach { add(specByKey(specs, CcRadiusKeys.valueKey(it))) }
-    }
-
-/** 柔光玻璃二级页内的配置项，用于功能页搜索直达。 */
-internal fun glassSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, CcGlassKeys.MASTER),
-        specByKey(specs, CcGlassKeys.CARD_PRESS_LIGHT),
-        specByKey(specs, CcGlassKeys.THEME_MATERIAL),
-    ) + glassScenes.keys.map { specByKey(specs, it) }
-
 internal val glassScenes = linkedMapOf(
     CcGlassKeys.BRIGHTNESS to R.string.cc_glass_brightness,
     CcGlassKeys.NETWORK to R.string.cc_glass_network,
@@ -177,167 +152,6 @@ internal val glassScenes = linkedMapOf(
     CcGlassKeys.SIDE_VOLUME to R.string.cc_glass_side_volume,
     CcGlassKeys.DEVICE_CENTER to R.string.cc_glass_device_center,
     CcGlassKeys.DEVICE_CARD to R.string.cc_glass_device_card,
-)
-
-/** 顶栏渐变二级页内的配置项，用于功能页搜索直达。 */
-fun topBarSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, TopBarKeys.KEY),
-        specByKey(specs, TopBarKeys.STRENGTH),
-        specByKey(specs, TopBarKeys.OPACITY),
-        specByKey(specs, TopBarKeys.MULTI_BLUR),
-        specByKey(specs, TopBarKeys.MULTI_BLUR_FALLBACK),
-        specByKey(specs, TopBarKeys.ADVANCED),
-        specByKey(specs, TopBarKeys.ADVANCED_NOTES),
-        specByKey(specs, TopBarKeys.ADVANCED_SOUND_RECORDER),
-        specByKey(specs, TopBarKeys.ADVANCED_CALCULATOR),
-        specByKey(specs, TopBarKeys.ADVANCED_FILE_EXPLORER),
-    )
-
-/** 融合设备中心二级页内的配置项，用于功能页搜索直达。 */
-internal fun deviceCenterSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, KEY_DEVICE_CENTER_FAST_LOAD),
-        specByKey(specs, KEY_DEVICE_CENTER_HIDE_MORE),
-        specByKey(specs, KEY_DEVICE_CENTER_SHRINK_HIT_AREA),
-        specByKey(specs, KEY_DEVICE_CENTER_CARD_GLASS),
-        specByKey(specs, ConnectKeys.SMART_HOME_CARD_ANIMATION),
-        specByKey(specs, KEY_DEVICE_CENTER_LANDSCAPE_RIGHT),
-    )
-
-/** 「分屏与窗口」二级页内的配置项，用于功能页搜索直达。 */
-internal fun windowManagerSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, SplitScreenKeys.UNLOCK_DIRECTION),
-        specByKey(specs, SplitScreenKeys.MULTIPLE_SPLIT_CUSTOM),
-        specByKey(specs, SplitScreenKeys.MULTIPLE_SPLIT_MAX_STAGES),
-        specByKey(specs, SplitScreenKeys.MULTIPLE_SPLIT_FREE_RATIO),
-        specByKey(specs, SplitScreenKeys.SINGLE_SPLIT_FREE_RATIO),
-        specByKey(specs, SplitScreenKeys.SPLIT_FREE_RATIO_GLOBAL),
-        specByKey(specs, SplitScreenKeys.SPLIT_RATIO_MEMORY),
-        specByKey(specs, SplitScreenKeys.SPLIT_PEEK_TRANSITION),
-        specByKey(specs, SplitScreenKeys.CAPTION_BOTH_DIRECTIONS),
-        specByKey(specs, SplitScreenKeys.DISABLE_CORNER_FREEFORM),
-        specByKey(specs, SplitScreenKeys.FREEFORM_FREE_RATIO),
-    )
-
-/** 「息屏显示」二级页内的配置项，用于功能页搜索直达。 */
-internal fun aodSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, KEY_AOD_FULL),
-        specByKey(specs, KEY_AOD_BATTERY),
-        specByKey(specs, KEY_AOD_BOTTOM_ICONS),
-        specByKey(specs, AodKeys.UNLOCK_AI_WALLPAPER),
-    )
-
-/** 「壁纸压暗」二级页内的配置项，用于功能页搜索直达。 */
-internal fun wallpaperSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, KEY_WALLPAPER_DIM),
-        specByKey(specs, KEY_WALLPAPER_DIM_AMOUNT),
-        specByKey(specs, KEY_WALLPAPER_DIM_LOCK_AMOUNT),
-        specByKey(specs, KEY_WALLPAPER_DIM_GLASS),
-        specByKey(specs, MiWallpaperKeys.UNLOCK_SUPER_WALLPAPER),
-    )
-
-/** 多应用音量二级页内的配置项，用于功能页搜索直达。 */
-internal fun appVolumeSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, AppVolumeKeys.ENTRY),
-        specByKey(specs, AppVolumeKeys.ENTRY_VISIBILITY),
-        specByKey(specs, AppVolumeKeys.HIDE_FLOAT),
-        specByKey(specs, AppVolumeKeys.AUTO_SHOW),
-        specByKey(specs, AppVolumeKeys.HEIGHT_AUTO),
-        specByKey(specs, AppVolumeKeys.HEIGHT_PERCENT),
-        specByKey(specs, AppVolumeKeys.HIDE_PANEL_BG),
-        specByKey(specs, VolumeBarKeys.AUTO_BALANCE_PORTRAIT),
-        specByKey(specs, VolumeBarKeys.AUTO_BALANCE_LANDSCAPE),
-    )
-
-/** 「音量条布局」二级页内的配置项，用于功能页搜索直达。 */
-internal fun volumeBarLayoutSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, VolumeTimerHook.KEY),
-        specByKey(specs, VolumeTimerHook.MINUTES),
-        specByKey(specs, VolumeBarKeys.PANEL_BG),
-        specByKey(specs, VolumeBarKeys.PANEL_PAD_VERTICAL),
-        specByKey(specs, VolumeBarKeys.PANEL_PAD_HORIZONTAL),
-        specByKey(specs, VolumeBarKeys.REMOVE_SHADOW),
-        specByKey(specs, VolumeBarKeys.BAR_SIZE),
-        specByKey(specs, VolumeBarKeys.BAR_HEIGHT),
-        specByKey(specs, VolumeBarKeys.BAR_WIDTH),
-        specByKey(specs, VolumeBarKeys.BUTTON_STYLE),
-        specByKey(specs, VolumeBarKeys.BUTTON_WIDTH),
-        specByKey(specs, VolumeBarKeys.BUTTON_HEIGHT),
-        specByKey(specs, VolumeBarKeys.BUTTON_RADIUS),
-        specByKey(specs, VolumeBarKeys.SPACING),
-        specByKey(specs, VolumeBarKeys.COLUMN_SPACING),
-        specByKey(specs, VolumeBarKeys.SIDE_POS),
-        specByKey(specs, VolumeBarKeys.SIDE_POS_PORTRAIT),
-        specByKey(specs, VolumeBarKeys.SIDE_POS_LANDSCAPE),
-        specByKey(specs, VolumeBarKeys.L2_POS),
-        specByKey(specs, VolumeBarKeys.L2_POS_PORTRAIT),
-        specByKey(specs, VolumeBarKeys.L2_POS_LANDSCAPE),
-    )
-
-/** 安全服务二级页内的配置项，用于功能页搜索直达。 */
-internal fun securityCenterSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, KEY_FAST_CHARGE_ENTER),
-        specByKey(specs, KEY_FAST_CHARGE_EXIT),
-        specByKey(specs, KEY_TOOLBOX_SIDEBAR_GLASS),
-    )
-
-/** 「跨设备流转」二级页内的配置项，用于功能页搜索直达。 */
-fun crossDeviceSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, ConnectKeys.CROSS_DEVICE_NOTIFICATION),
-        specByKey(specs, ConnectKeys.PORTRAIT_STREAMING),
-        specByKey(specs, ConnectKeys.MILINK_MULTI_CHANNEL),
-        specByKey(specs, ConnectKeys.DISCOVERY_FREQUENCY),
-        specByKey(specs, ConnectKeys.CLIPBOARD_SYNC_BOOST),
-    )
-
-/** 「妙享桌面」二级页内的配置项，用于功能页搜索直达。 */
-fun mirrorSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, MirrorKeys.FLOATING_WINDOW),
-        specByKey(specs, MirrorKeys.FLOATING_RADIUS),
-        specByKey(specs, MirrorKeys.HIDE_POLE),
-        specByKey(specs, MirrorKeys.MINIMIZE_ON_SHADE),
-        specByKey(specs, MirrorKeys.REFRESH_RATE),
-        specByKey(specs, MirrorKeys.REFRESH_RATE_VALUE),
-    )
-
-/** 「超级小爱」二级页内的配置项，用于功能页搜索直达。 */
-internal fun voiceAssistSpecs(specs: List<OptionSpec>): List<OptionSpec> =
-    listOf(
-        specByKey(specs, KEY_SR_ANIMATION_RADIUS),
-        specByKey(specs, KEY_LONG_PRESS_HOME_INTENT_BALL),
-        specByKey(specs, KEY_DOUBLE_CLICK_CHAT_FULL_EFFECT),
-        specByKey(specs, VoiceAssistB3Keys.REMOVE_SCREEN_TRANSLATION_AI_MARK),
-        specByKey(specs, VoiceAssistB3Keys.UNLOCK_SCREEN_TRANSLATION_BLACKLIST),
-    )
-
-/** 密码二级页内的配置项，用于功能页搜索直达。 */
-fun passkeySpecs(specs: List<OptionSpec>): List<OptionSpec> = listOf(
-    specByKey(specs, PasskeyKeys.MASTER),
-    specByKey(specs, PasskeyKeys.SYSTEM_SERVER),
-    specByKey(specs, PasskeyKeys.SETTINGS),
-    specByKey(specs, PasskeyKeys.BLOCK_SECURITY_CENTER),
-    specByKey(specs, PasskeyKeys.SCANNER),
-)
-
-/** 负一屏二级页内的配置项，用于功能页搜索直达。 */
-fun assistantSpecs(specs: List<OptionSpec>): List<OptionSpec> = listOf(
-    specByKey(specs, AssistantKeys.MASK_ALPHA_ZERO),
-    specByKey(specs, AssistantKeys.FORCE_REVERSE_MERGE),
-    specByKey(specs, AssistantKeys.MASK_BUFFER),
-    specByKey(specs, AssistantKeys.OPEN_ANIM),
-    specByKey(specs, AssistantKeys.RETURN_FLIGHT),
-    specByKey(specs, AssistantKeys.TRAVEL_GLASS),
-    specByKey(specs, AssistantKeys.REMOTE_ANIM_PERMISSION),
-    specByKey(specs, AssistantB3Keys.UNLOCK_WIDGET_LIMIT),
 )
 
 private fun assistantFeatureSpecs(): List<OptionSpec> = listOf(
@@ -391,27 +205,11 @@ private fun assistantFeatureSpecs(): List<OptionSpec> = listOf(
         defaultBoolean = false, targetPackages = listOf(AssistantKeys.TARGET_SYSTEM), showStatus = true,
     ),
     OptionSpec(
-        key = AssistantB3Keys.UNLOCK_WIDGET_LIMIT, type = OptionType.SWITCH,
+        key = AssistantWidgetKeys.UNLOCK_WIDGET_LIMIT, type = OptionType.SWITCH,
         titleRes = R.string.assistant_unlock_widget_limit,
         summaryRes = R.string.assistant_unlock_widget_limit_summary,
-        defaultBoolean = false, targetPackages = listOf(AssistantB3Keys.TARGET_PACKAGE), showStatus = true,
+        defaultBoolean = false, targetPackages = listOf(AssistantWidgetKeys.TARGET_PACKAGE), showStatus = true,
     ),
-)
-
-/** 浏览器二级页内的配置项，用于功能页搜索直达。 */
-fun browserSpecs(specs: List<OptionSpec>): List<OptionSpec> = listOf(
-    specByKey(specs, BrowserKeys.MASTER),
-    specByKey(specs, BrowserKeys.INTENT_INTERCEPT),
-    specByKey(specs, BrowserKeys.FAKE_INSTALLED),
-    specByKey(specs, BrowserKeys.PENDING_INTENT),
-    specByKey(specs, BrowserKeys.NOTIFICATION_ICON),
-    specByKey(specs, BrowserKeys.MISHARE),
-    specByKey(specs, BrowserKeys.VOICE_ASSIST),
-    specByKey(specs, BrowserKeys.COPY_DIRECT),
-    specByKey(specs, BrowserKeys.ROUTER_SETTINGS),
-    specByKey(specs, BrowserB3Keys.UNLOCK_DEVELOPER_OPTIONS),
-    specByKey(specs, BrowserB3Keys.ENABLE_STAGING),
-    specByKey(specs, BrowserB3Keys.DISABLE_URL_BLACKLIST),
 )
 
 /** 按键取功能配置项（供各功能子页复用同一份声明）。 */
@@ -446,9 +244,19 @@ internal fun featureSpecs(): List<OptionSpec> {
     )
     val specs = mutableListOf(
         OptionSpec(
-            key = KEY_STATUS_NOTIFICATIONS,
+            key = KEY_STATUS_BAR_ROOT,
             type = OptionType.ARROW,
-            titleRes = R.string.category_status_notifications,
+            titleRes = R.string.section_status_bar,
+        ),
+        OptionSpec(
+            key = KEY_CONTROL_CENTER,
+            type = OptionType.ARROW,
+            titleRes = R.string.feature_control_center,
+        ),
+        OptionSpec(
+            key = KEY_NOTIFICATION_CENTER,
+            type = OptionType.ARROW,
+            titleRes = R.string.notification_center_title,
         ),
         OptionSpec(
             key = KEY_VOLUME_SOUND,
@@ -466,14 +274,39 @@ internal fun featureSpecs(): List<OptionSpec> {
             titleRes = R.string.category_multitask_home,
         ),
         OptionSpec(
+            key = KEY_APPEARANCE,
+            type = OptionType.ARROW,
+            titleRes = R.string.section_appearance_root,
+        ),
+        OptionSpec(
             key = KEY_APP_ENHANCEMENTS,
             type = OptionType.ARROW,
             titleRes = R.string.category_app_enhancements,
         ),
         OptionSpec(
+            key = KEY_DISPLAY_SCREEN,
+            type = OptionType.ARROW,
+            titleRes = R.string.display_screen_title,
+        ),
+        OptionSpec(
             key = KEY_SYSTEM_PERFORMANCE,
             type = OptionType.ARROW,
             titleRes = R.string.feature_system_performance,
+        ),
+        OptionSpec(
+            key = KEY_SYSTEM_UPDATER,
+            type = OptionType.ARROW,
+            titleRes = R.string.section_system_updater,
+        ),
+        OptionSpec(
+            key = KEY_BACKUP_POWER,
+            type = OptionType.ARROW,
+            titleRes = R.string.backup_power_title,
+        ),
+        OptionSpec(
+            key = KEY_GAME_PERFORMANCE,
+            type = OptionType.ARROW,
+            titleRes = R.string.section_joyose,
         ),
         OptionSpec(
             key = KEY_NETWORK_COMMUNICATION,
@@ -504,6 +337,21 @@ internal fun featureSpecs(): List<OptionSpec> {
             key = KEY_MIRROR,
             type = OptionType.ARROW,
             titleRes = R.string.mirror_page_title,
+        ),
+        OptionSpec(
+            key = KEY_CARLINK,
+            type = OptionType.ARROW,
+            titleRes = R.string.section_carlink,
+        ),
+        OptionSpec(
+            key = KEY_BARRAGE,
+            type = OptionType.ARROW,
+            titleRes = R.string.extra_barrage_title,
+        ),
+        OptionSpec(
+            key = KEY_VOICE_ASSIST_PAGE,
+            type = OptionType.ARROW,
+            titleRes = R.string.app_voice_assist_title,
         ),
         OptionSpec(
             key = HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE,
@@ -729,14 +577,9 @@ internal fun featureSpecs(): List<OptionSpec> {
             showStatus = true,
         ),
         OptionSpec(
-            key = KEY_AOD,
-            type = OptionType.ARROW,
-            titleRes = R.string.aod_page_title,
-        ),
-        OptionSpec(
             key = KEY_WALLPAPER,
             type = OptionType.ARROW,
-            titleRes = R.string.wallpaper_dim_title,
+            titleRes = R.string.wallpaper_page_title,
         ),
         OptionSpec(
             key = KEY_WALLPAPER_DIM,
@@ -873,21 +716,21 @@ internal fun featureSpecs(): List<OptionSpec> {
             showStatus = true,
         ),
         OptionSpec(
-            key = VoiceAssistB3Keys.REMOVE_SCREEN_TRANSLATION_AI_MARK,
+            key = VoiceAssistScreenTranslationKeys.REMOVE_SCREEN_TRANSLATION_AI_MARK,
             type = OptionType.SWITCH,
-            titleRes = R.string.voice_assist_b3_remove_ai_mark,
-            summaryRes = R.string.voice_assist_b3_remove_ai_mark_summary,
+            titleRes = R.string.voice_assist_remove_ai_mark,
+            summaryRes = R.string.voice_assist_remove_ai_mark_summary,
             defaultBoolean = false,
-            targetPackages = listOf(VoiceAssistB3Keys.TARGET_PACKAGE),
+            targetPackages = listOf(VoiceAssistScreenTranslationKeys.TARGET_PACKAGE),
             showStatus = true,
         ),
         OptionSpec(
-            key = VoiceAssistB3Keys.UNLOCK_SCREEN_TRANSLATION_BLACKLIST,
+            key = VoiceAssistScreenTranslationKeys.UNLOCK_SCREEN_TRANSLATION_BLACKLIST,
             type = OptionType.SWITCH,
-            titleRes = R.string.voice_assist_b3_unlock_blacklist,
-            summaryRes = R.string.voice_assist_b3_unlock_blacklist_summary,
+            titleRes = R.string.voice_assist_unlock_blacklist,
+            summaryRes = R.string.voice_assist_unlock_blacklist_summary,
             defaultBoolean = false,
-            targetPackages = listOf(VoiceAssistB3Keys.TARGET_PACKAGE),
+            targetPackages = listOf(VoiceAssistScreenTranslationKeys.TARGET_PACKAGE),
             showStatus = true,
         ),
         OptionSpec(
@@ -1225,6 +1068,24 @@ internal fun featureSpecs(): List<OptionSpec> {
         showStatus = true,
     )
     specs += OptionSpec(
+        key = MiWallpaperKeys.UNLOCK_SUPER_WALLPAPER,
+        type = OptionType.SWITCH,
+        titleRes = R.string.app_miwallpaper_unlock_super_wallpaper,
+        summaryRes = R.string.app_miwallpaper_unlock_super_wallpaper_summary,
+        defaultBoolean = false,
+        targetPackages = listOf(MiWallpaperKeys.TARGET_PACKAGE),
+        showStatus = true,
+    )
+    specs += OptionSpec(
+        key = AodKeys.UNLOCK_AI_WALLPAPER,
+        type = OptionType.SWITCH,
+        titleRes = R.string.app_aod_unlock_ai_wallpaper,
+        summaryRes = R.string.app_aod_unlock_ai_wallpaper_summary,
+        defaultBoolean = false,
+        targetPackages = listOf(AodKeys.TARGET_PACKAGE),
+        showStatus = true,
+    )
+    specs += OptionSpec(
         key = ConnectKeys.SMART_HOME_CARD_ANIMATION,
         type = OptionType.SWITCH,
         titleRes = R.string.device_center_smart_home_card_animation,
@@ -1259,6 +1120,7 @@ internal fun featureSpecs(): List<OptionSpec> {
         summaryRes = R.string.cc_glass_card_press_light_summary,
         defaultBoolean = false,
         targetPackages = systemUi,
+        dependsOn = CcGlassKeys.MASTER,
         showStatus = true,
     )
     specs += OptionSpec(
@@ -1458,7 +1320,7 @@ private fun passkeyFeatureSpecs(targets: List<String>): List<OptionSpec> = listO
 
 /** 浏览器页配置项。 */
 private fun browserFeatureSpecs(targets: List<String>): List<OptionSpec> = listOf(
-    OptionSpec(key = KEY_BROWSER, type = OptionType.ARROW, titleRes = R.string.generic_enhance_title),
+    OptionSpec(key = KEY_BROWSER, type = OptionType.ARROW, titleRes = R.string.link_routing_page_title),
     OptionSpec(
         key = BrowserKeys.MASTER, type = OptionType.SWITCH,
         titleRes = R.string.browser_master, summaryRes = R.string.browser_master_summary,
@@ -1505,22 +1367,22 @@ private fun browserFeatureSpecs(targets: List<String>): List<OptionSpec> = listO
         defaultBoolean = true, targetPackages = targets, dependsOn = BrowserKeys.INTENT_INTERCEPT, showStatus = true,
     ),
     OptionSpec(
-        key = BrowserB3Keys.UNLOCK_DEVELOPER_OPTIONS, type = OptionType.SWITCH,
-        titleRes = R.string.browser_b3_unlock_developer_options,
-        summaryRes = R.string.browser_b3_unlock_developer_options_summary,
-        defaultBoolean = false, targetPackages = listOf(BrowserB3Keys.TARGET_PACKAGE), showStatus = true,
+        key = BrowserEnhancementKeys.UNLOCK_DEVELOPER_OPTIONS, type = OptionType.SWITCH,
+        titleRes = R.string.browser_unlock_developer_options,
+        summaryRes = R.string.browser_unlock_developer_options_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
     ),
     OptionSpec(
-        key = BrowserB3Keys.ENABLE_STAGING, type = OptionType.SWITCH,
-        titleRes = R.string.browser_b3_enable_staging,
-        summaryRes = R.string.browser_b3_enable_staging_summary,
-        defaultBoolean = false, targetPackages = listOf(BrowserB3Keys.TARGET_PACKAGE), showStatus = true,
+        key = BrowserEnhancementKeys.ENABLE_STAGING, type = OptionType.SWITCH,
+        titleRes = R.string.browser_enable_staging,
+        summaryRes = R.string.browser_enable_staging_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
     ),
     OptionSpec(
-        key = BrowserB3Keys.DISABLE_URL_BLACKLIST, type = OptionType.SWITCH,
-        titleRes = R.string.browser_b3_disable_url_blacklist,
-        summaryRes = R.string.browser_b3_disable_url_blacklist_summary,
-        defaultBoolean = false, targetPackages = listOf(BrowserB3Keys.TARGET_PACKAGE), showStatus = true,
+        key = BrowserEnhancementKeys.DISABLE_URL_BLACKLIST, type = OptionType.SWITCH,
+        titleRes = R.string.browser_disable_url_blacklist,
+        summaryRes = R.string.browser_disable_url_blacklist_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
     ),
 )
 

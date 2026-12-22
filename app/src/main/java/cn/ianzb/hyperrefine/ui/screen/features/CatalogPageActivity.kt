@@ -6,37 +6,37 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
 import cn.ianzb.hyperrefine.AppSettings
 import cn.ianzb.hyperrefine.LocaleHelper
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.connect.ConnectKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
+import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.ui.component.AppArrowPreference
+import cn.ianzb.hyperrefine.ui.component.AppSectionCard
 import cn.ianzb.hyperrefine.ui.component.AppTopAppBarIconAction
 import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
 import cn.ianzb.hyperrefine.ui.component.SubPageScaffold
 import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
+import cn.ianzb.hyperrefine.ui.component.pref.LocalOptionAvailability
 import cn.ianzb.hyperrefine.ui.component.pref.LocalSearchTarget
 import cn.ianzb.hyperrefine.ui.component.pref.SEARCH_TARGET_EXTRA
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
@@ -49,6 +49,7 @@ import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.applyWindowBackground
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -163,10 +164,20 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
     val scrollBehavior = LocalSubPageScrollBehavior.current
     val listState = rememberLazyListState()
     val sections = remember(page.id) {
-        page.sections.map { CatalogSection ->
-            HookSection(titleRes = CatalogSection.titleRes, specs = CatalogSection.specs)
+        page.sections.map { section ->
+            HookSection(titleRes = section.titleRes, specs = section.specs)
         }
     }
+    val appEntry = remember(page.id) {
+        FeatureCatalog.appSearchEntry(page.id)
+    }
+    val trackedPackages = remember(page.id) {
+        FeatureCatalog.pageTrackingPackages(page.id)
+    }
+    val componentPackages = remember(page.id) {
+        page.sections.mapNotNull { it.componentPackage }.distinct()
+    }
+    SystemAppInstallRefresh(trackedPackages)
 
     SearchLandingLazyColumn(
         state = listState,
@@ -186,23 +197,121 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
             ),
         contentPadding = contentPadding,
     ) {
+        if (appEntry != null) {
+            item(key = "app_detail") {
+                SystemAppDetailCard(appEntry, componentPackages)
+            }
+        }
         sections.forEach { section ->
             searchSectionItem(section) {
-                HookSectionCard(section) {
-                    section.specs.forEach { spec ->
-                        HookOptionView(
-                            spec = spec,
-                            onArrowClick = {
-                                FeatureCatalog.destinationFor(spec.key)?.let { destination ->
-                                    openCatalogDestination(context, openInHost, destination)
-                                }
+                CatalogSectionCard(
+                    section = section,
+                    onArrowClick = { spec ->
+                        FeatureCatalog.destinationFor(spec.key)?.let { destination ->
+                            openCatalogDestination(context, openInHost, destination)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogSectionCard(
+    section: HookSection,
+    onArrowClick: (OptionSpec) -> Unit,
+) {
+    HookSectionCard(section) {
+        section.specs.forEach { spec ->
+            val packages = remember(spec.key) { FeatureCatalog.availabilityPackages(spec.key) }
+            val available = rememberOptionAvailability(packages)
+            CompositionLocalProvider(LocalOptionAvailability provides available) {
+                HookOptionView(spec = spec, onArrowClick = { onArrowClick(spec) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemAppDetailCard(
+    entry: CatalogAppSearchEntry,
+    componentPackages: List<String>,
+) {
+    val appState = rememberAppInstallState(
+        packages = entry.availabilityPackages,
+        preferredIconPackage = entry.iconPackage,
+    )
+    val statusPackages = remember(entry, componentPackages) {
+        (componentPackages + entry.availabilityPackages).distinct()
+    }
+    val colors = MiuixTheme.colorScheme
+    AppSectionCard(topSpace = 4.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SystemAppIcon(state = appState, size = 48.dp)
+            Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+                MiuixText(
+                    text = stringResource(entry.titleRes),
+                    style = MiuixTheme.textStyles.main,
+                    color = colors.onSurface,
+                )
+                MiuixText(
+                    text = appStatusText(appState),
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                MiuixText(
+                    text = stringResource(R.string.catalog_app_feature_count, entry.featureCount),
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                MiuixText(
+                    text = stringResource(
+                        R.string.catalog_app_package_names,
+                        entry.packageNames.joinToString(", "),
+                    ),
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                for (packageName in statusPackages) {
+                    val state = rememberSystemAppState(packageName)
+                    MiuixText(
+                        text = stringResource(
+                            R.string.catalog_app_component_status,
+                            packageName,
+                            if (state.loading) {
+                                stringResource(R.string.catalog_app_status_checking)
+                            } else {
+                                stringResource(
+                                    if (state.installed) {
+                                        R.string.catalog_app_status_installed
+                                    } else {
+                                        R.string.catalog_app_not_installed
+                                    },
+                                )
                             },
-                        )
-                    }
+                        ),
+                        style = MiuixTheme.textStyles.body2,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun appStatusText(state: SystemAppState): String = when {
+    state.loading -> stringResource(R.string.catalog_app_status_checking)
+    state.installed -> stringResource(R.string.catalog_app_status_installed)
+    else -> stringResource(R.string.catalog_app_not_installed)
 }
 
 @Composable
@@ -215,6 +324,10 @@ private fun SystemAppsPageContent(contentPadding: PaddingValues) {
             group to HookSection(titleRes = group.titleRes, specs = emptyList())
         }
     }
+    val packages = remember(page.id) {
+        FeatureCatalog.appTrackingPackages
+    }
+    SystemAppInstallRefresh(packages)
 
     SearchLandingLazyColumn(
         state = listState,
@@ -248,39 +361,25 @@ private fun SystemAppsPageContent(contentPadding: PaddingValues) {
 private fun SystemAppRow(row: CatalogAppRow) {
     val context = LocalContext.current
     val openInHost = LocalOpenAppSubPage.current
-    val packageName = row.iconPackage
-    val app = remember(context, packageName) { loadApp(context, packageName) }
-    val installed = app.installed
-    val summary = if (installed) {
-        packageName
+    val state = rememberAppInstallState(
+        packages = remember(row.pageId) {
+            FeatureCatalog.appSearchEntry(row.pageId)?.availabilityPackages.orEmpty()
+        },
+        preferredIconPackage = row.iconPackage,
+    )
+    val installed = !state.loading && state.installed
+    val featureCount = remember(row.pageId) { FeatureCatalog.featureCountByPage[row.pageId] ?: 0 }
+    val summary = if (!state.loading && !state.installed) {
+        stringResource(R.string.catalog_app_not_installed)
     } else {
-        "$packageName · ${stringResource(R.string.catalog_app_not_installed)}"
+        stringResource(R.string.catalog_app_feature_count, featureCount)
     }
-    val disabledTint = MiuixTheme.colorScheme.disabledOnSecondaryVariant
 
     AppArrowPreference(
         title = stringResource(row.titleRes),
         summary = summary,
         enabled = installed,
-        startAction = {
-            if (app.icon != null) {
-                Icon(
-                    bitmap = app.icon,
-                    contentDescription = null,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(40.dp),
-                )
-            } else {
-                Box(modifier = Modifier.size(40.dp).alpha(if (installed) 1f else 0.45f)) {
-                    Icon(
-                        painter = painterResource(android.R.drawable.sym_def_app_icon),
-                        contentDescription = null,
-                        tint = if (installed) MiuixTheme.colorScheme.onSurface else disabledTint,
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-            }
-        },
+        startAction = { SystemAppIcon(state = state, size = 40.dp) },
         onClick = {
             openCatalogDestination(
                 context = context,
@@ -289,21 +388,6 @@ private fun SystemAppRow(row: CatalogAppRow) {
             )
         },
     )
-}
-
-private data class LoadedApp(val installed: Boolean, val icon: ImageBitmap?)
-
-private fun loadApp(context: Context, packageName: String): LoadedApp {
-    val packageManager = context.packageManager
-    val info = runCatching { packageManager.getApplicationInfo(packageName, 0) }.getOrNull()
-        ?: return LoadedApp(installed = false, icon = null)
-    val icon = runCatching {
-        val sizePx = with(context.resources.displayMetrics) { (40f * density).toInt() }.coerceAtLeast(40)
-        packageManager.getApplicationIcon(info)
-            .toBitmap(sizePx, sizePx)
-            .asImageBitmap()
-    }.getOrNull()
-    return LoadedApp(installed = true, icon = icon)
 }
 
 @Composable

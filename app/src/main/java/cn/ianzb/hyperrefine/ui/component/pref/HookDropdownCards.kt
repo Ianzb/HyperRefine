@@ -1,9 +1,11 @@
 package cn.ianzb.hyperrefine.ui.component.pref
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import cn.ianzb.hyperrefine.prefs.ConfigState
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.ui.util.LocalPreferenceBackdrop
@@ -21,6 +23,7 @@ fun HookDropdownCard(
     backdrop: LayerBackdrop? = LocalPreferenceBackdrop.current,
 ) {
     val enabled = rememberOptionEnabled(spec)
+    val dependency = rememberCrossPageDependency(spec)
     val value = ConfigState.string(spec.key, spec.defaultString)
     val items = spec.entryResIds.map { stringResource(it) }
     val selectedIndex = spec.entryValues.indexOf(value).takeIf { it >= 0 } ?: 0
@@ -33,6 +36,7 @@ fun HookDropdownCard(
         backdrop = backdrop,
         renderInRootScaffold = true,
         modifier = modifier,
+        bottomAction = dependency?.let { { HookDependencyHint(it) } },
         onSelectedIndexChange = { index ->
             ConfigState.set(spec.key, spec.entryValues.getOrElse(index) { spec.defaultString })
             if (index != defaultIndex(spec)) ensureScopeFor(spec)
@@ -47,6 +51,7 @@ fun HookRadioCard(
     modifier: Modifier = Modifier,
 ) {
     val enabled = rememberOptionEnabled(spec)
+    val dependency = rememberCrossPageDependency(spec)
     val value = ConfigState.string(spec.key, spec.defaultString)
     Column(modifier = modifier) {
         spec.entryResIds.forEachIndexed { index, resId ->
@@ -61,6 +66,10 @@ fun HookRadioCard(
                 enabled = enabled,
             )
         }
+        HookDependencyHint(
+            dependency,
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        )
     }
 }
 

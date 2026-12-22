@@ -12,12 +12,12 @@
     <string name="packageinstaller_disable_frequent_check_summary">阻止检查频繁安装的应用信息。</string>
     <string name="packageinstaller_block_upload">禁止安装时上传应用信息</string>
     <string name="packageinstaller_block_upload_summary">阻止自动上传待安装应用的信息，同时会影响相应的云风险判定、附加验证和推广。</string>
-    <string name="b3_packageinstaller_hide_store_review">隐藏应用商店审核提示</string>
-    <string name="b3_packageinstaller_hide_store_review_summary">隐藏安装页“该应用未经小米安全审核”等提示，仅影响本机显示。</string>
-    <string name="b3_packageinstaller_more_apk_info">显示更多安装包信息</string>
-    <string name="b3_packageinstaller_more_apk_info_summary">在安装确认页补充显示包名、版本、已安装版本、大小、目标 SDK、架构、分包数量和签名摘要。</string>
-    <string name="b3_packageinstaller_allow_system_app">解除系统应用安装限制</string>
-    <string name="b3_packageinstaller_allow_system_app_summary">允许通过文件管理、浏览器等非系统渠道安装或更新系统应用；仅放开安装器侧限制，系统签名与权限校验仍然有效。</string>
-    <string name="b3_packageinstaller_disable_icp_hint">禁用 ICP 备案提示</string>
-    <string name="b3_packageinstaller_disable_icp_hint_summary">隐藏未备案应用的 ICP 备案提示并直接进入安装确认；仅影响本机提示，不改变应用来源合规性。</string>
+    <string name="app_packageinstaller_hide_store_review">隐藏应用商店审核提示</string>
+    <string name="app_packageinstaller_hide_store_review_summary">隐藏安装页“该应用未经小米安全审核”等提示，仅影响本机显示。</string>
+    <string name="app_packageinstaller_more_apk_info">显示更多安装包信息</string>
+    <string name="app_packageinstaller_more_apk_info_summary">在安装确认页补充显示包名、版本、已安装版本、大小、目标 SDK、架构、分包数量和签名摘要。</string>
+    <string name="app_packageinstaller_allow_system_app">解除系统应用安装限制</string>
+    <string name="app_packageinstaller_allow_system_app_summary">允许通过文件管理、浏览器等非系统渠道安装或更新系统应用；仅放开安装器侧限制，系统签名与权限校验仍然有效。</string>
+    <string name="app_packageinstaller_disable_icp_hint">禁用 ICP 备案提示</string>
+    <string name="app_packageinstaller_disable_icp_hint_summary">隐藏未备案应用的 ICP 备案提示并直接进入安装确认；仅影响本机提示，不改变应用来源合规性。</string>
 </resources>

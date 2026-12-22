@@ -10,21 +10,21 @@ class MarketLoad : BaseLoad() {
 
     override fun onPackageLoaded(target: PackageTarget) {
         initHook(
-            B3DisableAdsHook(),
+            MarketDisableAdsHook(),
             HookPrefs.getBoolean(MarketKeys.DISABLE_ADS, false),
         )
         initHook(
-            B3DisablePackageMonitorHook(),
+            MarketDisablePackageMonitorHook(),
             MarketPackageMonitorPolicy.shouldInstallHook(
                 HookPrefs.getBoolean(MarketKeys.DISABLE_PACKAGE_MONITOR, false),
             ),
         )
         initHook(
-            B3DisablePushDialogHook(),
+            MarketDisablePushDialogHook(),
             HookPrefs.getBoolean(MarketKeys.DISABLE_PUSH_DIALOG, false),
         )
         initHook(
-            B3ForceSecurityExcellentHook(),
+            MarketForceSecurityExcellentHook(),
             HookPrefs.getBoolean(MarketKeys.FORCE_SECURITY_EXCELLENT, false),
         )
 
@@ -35,6 +35,6 @@ class MarketLoad : BaseLoad() {
                 MarketKeys.SPOOF_MANUFACTURER to HookPrefs.getString(MarketKeys.SPOOF_MANUFACTURER, ""),
             ),
         )
-        initHook(B3SpoofDeviceHook(activeKeys), activeKeys.isNotEmpty())
+        initHook(MarketSpoofDeviceHook(activeKeys), activeKeys.isNotEmpty())
     }
 }

@@ -12,12 +12,12 @@
     <string name="packageinstaller_disable_frequent_check_summary">Prevent checks on information about frequently installed apps.</string>
     <string name="packageinstaller_block_upload">Block installation information uploads</string>
     <string name="packageinstaller_block_upload_summary">Prevent automatic uploads of information about apps being installed. This also affects the corresponding cloud risk results, additional verification and promotions.</string>
-    <string name="b3_packageinstaller_hide_store_review">Hide app store review notice</string>
-    <string name="b3_packageinstaller_hide_store_review_summary">Hide the “not reviewed by Xiaomi” notice on the install screen; affects only local display.</string>
-    <string name="b3_packageinstaller_more_apk_info">Show more APK details</string>
-    <string name="b3_packageinstaller_more_apk_info_summary">Show package name, version, installed version, size, target SDK, ABI, split count, and signature digest on the install confirmation screen.</string>
-    <string name="b3_packageinstaller_allow_system_app">Allow installing system apps</string>
-    <string name="b3_packageinstaller_allow_system_app_summary">Allow installing or updating system apps from non-system sources such as Files or browsers. Only relaxes installer-side restrictions; system signature and permission checks still apply.</string>
-    <string name="b3_packageinstaller_disable_icp_hint">Disable ICP filing prompt</string>
-    <string name="b3_packageinstaller_disable_icp_hint_summary">Hide ICP filing prompts for unregistered apps and proceed directly to installation confirmation. Affects only the local prompt; does not change source compliance.</string>
+    <string name="app_packageinstaller_hide_store_review">Hide app store review notice</string>
+    <string name="app_packageinstaller_hide_store_review_summary">Hide the “not reviewed by Xiaomi” notice on the install screen; affects only local display.</string>
+    <string name="app_packageinstaller_more_apk_info">Show more APK details</string>
+    <string name="app_packageinstaller_more_apk_info_summary">Show package name, version, installed version, size, target SDK, ABI, split count, and signature digest on the install confirmation screen.</string>
+    <string name="app_packageinstaller_allow_system_app">Allow installing system apps</string>
+    <string name="app_packageinstaller_allow_system_app_summary">Allow installing or updating system apps from non-system sources such as Files or browsers. Only relaxes installer-side restrictions; system signature and permission checks still apply.</string>
+    <string name="app_packageinstaller_disable_icp_hint">Disable ICP filing prompt</string>
+    <string name="app_packageinstaller_disable_icp_hint_summary">Hide ICP filing prompts for unregistered apps and proceed directly to installation confirmation. Affects only the local prompt; does not change source compliance.</string>
 </resources>

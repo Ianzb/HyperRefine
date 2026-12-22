@@ -51,18 +51,28 @@ enum class StatusBarIconLogic(val value: String) {
     }
 }
 
+enum class StatusBarIconGroup {
+    TIME_TEXT,
+    NETWORK_CONNECTIVITY,
+    BATTERY_CHARGING,
+    SYSTEM_STATUS,
+    PRIVACY_PROMPT,
+}
+
 /**
  * HyperOS 4 状态栏中可由本模块安全枚举的组件。
  *
  * - [slot] 是 `StatusBarIconList` 的 slot 名；为 null 表示该组件由独立 View 承载。
  * - [side] 表示组件在原生布局中的归属；跨组移动会破坏 SystemUI 的索引和动画，
  *   因此不宣称支持跨组拖拽。
+ * - [group] 是设置页用途分组，与 [components] 的原生顺序无关。
  * - [conditions] 只列出该组件自身有意义的条件。
  */
 data class StatusBarIconComponent(
     val id: String,
     val slot: String?,
     val side: StatusBarIconSide,
+    val group: StatusBarIconGroup,
     val conditions: List<StatusBarIconCondition> = emptyList(),
     val supportsLogic: Boolean = false,
     val reorderable: Boolean = false,
@@ -128,10 +138,10 @@ object StatusBarIconRegistry {
 
     val components: List<StatusBarIconComponent> = listOf(
         // 左侧：phone_status_bar_left_container 内是 operator、clock 与通知图标区。
-        StatusBarIconComponent(OPERATOR, null, StatusBarIconSide.LEFT, special = true, textual = true),
-        StatusBarIconComponent(CLOCK, null, StatusBarIconSide.LEFT, special = true, textual = true),
-        StatusBarIconComponent(PAD_CLOCK, null, StatusBarIconSide.LEFT, special = true, textual = true),
-        StatusBarIconComponent(NOTIFICATIONS, null, StatusBarIconSide.LEFT, special = true),
+        StatusBarIconComponent(OPERATOR, null, StatusBarIconSide.LEFT, StatusBarIconGroup.TIME_TEXT, special = true, textual = true),
+        StatusBarIconComponent(CLOCK, null, StatusBarIconSide.LEFT, StatusBarIconGroup.TIME_TEXT, special = true, textual = true),
+        StatusBarIconComponent(PAD_CLOCK, null, StatusBarIconSide.LEFT, StatusBarIconGroup.TIME_TEXT, special = true, textual = true),
+        StatusBarIconComponent(NOTIFICATIONS, null, StatusBarIconSide.LEFT, StatusBarIconGroup.PRIVACY_PROMPT, special = true),
 
         // 右侧：statusIcons 的 slot 图标和电池；privacy_area 是根布局上 END 对齐的
         // 独立覆盖层，位于最右侧。
@@ -140,33 +150,33 @@ object StatusBarIconRegistry {
         // StatusBarIconList.mViewOnlySlots 的初始顺序；设置页若使用另一套顺序，
         // 用户只移动一个图标时其余图标会被强制重排，看起来就像“顺序对不上”。
         StatusBarIconComponent(
-            NETWORK_SPEED, "network_speed", StatusBarIconSide.RIGHT,
+            NETWORK_SPEED, "network_speed", StatusBarIconSide.RIGHT, StatusBarIconGroup.TIME_TEXT,
             reorderable = true,
             textual = true,
         ),
-        StatusBarIconComponent(MUTE, "mute", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(MICPHONE, "micphone", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(HEADSET, "headset", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(MIKEY, "mikey", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(PRIVACY_MODE, "privacy_mode", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(NFC, "nfc", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(GPS, "gps", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(MISSED_CALL, "missed_call", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(MANAGED_PROFILE, "managed_profile", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(SECOND_SPACE, "second_space", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(CAST, "cast", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(LOCATION, "location", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(STEALTH, "stealth", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(TTY, "tty", StatusBarIconSide.RIGHT, reorderable = true),
+        StatusBarIconComponent(MUTE, "mute", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(MICPHONE, "micphone", StatusBarIconSide.RIGHT, StatusBarIconGroup.PRIVACY_PROMPT, reorderable = true),
+        StatusBarIconComponent(HEADSET, "headset", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(MIKEY, "mikey", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(PRIVACY_MODE, "privacy_mode", StatusBarIconSide.RIGHT, StatusBarIconGroup.PRIVACY_PROMPT, reorderable = true),
+        StatusBarIconComponent(NFC, "nfc", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
+        StatusBarIconComponent(GPS, "gps", StatusBarIconSide.RIGHT, StatusBarIconGroup.PRIVACY_PROMPT, reorderable = true),
+        StatusBarIconComponent(MISSED_CALL, "missed_call", StatusBarIconSide.RIGHT, StatusBarIconGroup.PRIVACY_PROMPT, reorderable = true),
+        StatusBarIconComponent(MANAGED_PROFILE, "managed_profile", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(SECOND_SPACE, "second_space", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(CAST, "cast", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
+        StatusBarIconComponent(LOCATION, "location", StatusBarIconSide.RIGHT, StatusBarIconGroup.PRIVACY_PROMPT, reorderable = true),
+        StatusBarIconComponent(STEALTH, "stealth", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(TTY, "tty", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
         StatusBarIconComponent(
-            ALARM, "alarm_clock", StatusBarIconSide.RIGHT,
+            ALARM, "alarm_clock", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS,
             conditions = listOf(StatusBarIconCondition.ALARM_WITHIN),
             reorderable = true,
         ),
-        StatusBarIconComponent(VPN, "vpn", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(ETHERNET, "ethernet", StatusBarIconSide.RIGHT, reorderable = true),
+        StatusBarIconComponent(VPN, "vpn", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
+        StatusBarIconComponent(ETHERNET, "ethernet", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
         StatusBarIconComponent(
-            BLUETOOTH, "bluetooth", StatusBarIconSide.RIGHT,
+            BLUETOOTH, "bluetooth", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY,
             conditions = listOf(
                 StatusBarIconCondition.CONNECTED,
                 StatusBarIconCondition.DISCONNECTED,
@@ -177,29 +187,29 @@ object StatusBarIconRegistry {
             reorderable = true,
         ),
         StatusBarIconComponent(
-            BLUETOOTH_BATTERY, "bluetooth_handsfree_battery", StatusBarIconSide.RIGHT,
+            BLUETOOTH_BATTERY, "bluetooth_handsfree_battery", StatusBarIconSide.RIGHT, StatusBarIconGroup.BATTERY_CHARGING,
             reorderable = true,
         ),
-        StatusBarIconComponent(HOTSPOT, "hotspot", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(SOUND_BOX_GROUP, "sound_box_group", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(STEREO, "stereo", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(SOUND_BOX_SCREEN, "sound_box_screen", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(SOUND_BOX, "sound_box", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(WIRELESS_HEADSET, "wireless_headset", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(ZEN, "zen", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(VOLUME, "volume", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(DIST_COMPUTE, "dist_compute", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(CAMERA, "camera", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(GLASSES, "glasses", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(CAR, "car", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(TV, "tv", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(PC, "pc", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(PAD, "pad", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(PHONE, "phone", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(HD, "hd", StatusBarIconSide.RIGHT, reorderable = true),
-        StatusBarIconComponent(AIRPLANE, "airplane", StatusBarIconSide.RIGHT, reorderable = true),
+        StatusBarIconComponent(HOTSPOT, "hotspot", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
+        StatusBarIconComponent(SOUND_BOX_GROUP, "sound_box_group", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(STEREO, "stereo", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(SOUND_BOX_SCREEN, "sound_box_screen", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(SOUND_BOX, "sound_box", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(WIRELESS_HEADSET, "wireless_headset", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(ZEN, "zen", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(VOLUME, "volume", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(DIST_COMPUTE, "dist_compute", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(CAMERA, "camera", StatusBarIconSide.RIGHT, StatusBarIconGroup.PRIVACY_PROMPT, reorderable = true),
+        StatusBarIconComponent(GLASSES, "glasses", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(CAR, "car", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(TV, "tv", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(PC, "pc", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(PAD, "pad", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(PHONE, "phone", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
+        StatusBarIconComponent(HD, "hd", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
+        StatusBarIconComponent(AIRPLANE, "airplane", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
         StatusBarIconComponent(
-            MOBILE, "mobile", StatusBarIconSide.RIGHT,
+            MOBILE, "mobile", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY,
             conditions = listOf(
                 StatusBarIconCondition.CONNECTED,
                 StatusBarIconCondition.DISCONNECTED,
@@ -209,9 +219,9 @@ object StatusBarIconRegistry {
             supportsLogic = true,
             reorderable = true,
         ),
-        StatusBarIconComponent(NO_SIM, "no_sim", StatusBarIconSide.RIGHT, reorderable = true),
+        StatusBarIconComponent(NO_SIM, "no_sim", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
         StatusBarIconComponent(
-            WIFI, "wifi", StatusBarIconSide.RIGHT,
+            WIFI, "wifi", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY,
             conditions = listOf(
                 StatusBarIconCondition.CONNECTED,
                 StatusBarIconCondition.DISCONNECTED,
@@ -222,7 +232,7 @@ object StatusBarIconRegistry {
             reorderable = true,
         ),
         StatusBarIconComponent(
-            BATTERY, null, StatusBarIconSide.RIGHT,
+            BATTERY, null, StatusBarIconSide.RIGHT, StatusBarIconGroup.BATTERY_CHARGING,
             conditions = listOf(StatusBarIconCondition.CHARGING, StatusBarIconCondition.NOT_CHARGING),
             supportsLogic = true,
             special = true,
@@ -230,7 +240,7 @@ object StatusBarIconRegistry {
             // 电量百分比由 MiuiBatteryMeterView 自绘，不是 TextView；不提供无效的字重开关。
             textual = false,
         ),
-        StatusBarIconComponent(PRIVACY, null, StatusBarIconSide.RIGHT, special = true),
+        StatusBarIconComponent(PRIVACY, null, StatusBarIconSide.RIGHT, StatusBarIconGroup.PRIVACY_PROMPT, special = true),
     )
 
     val left: List<StatusBarIconComponent> = components.filter { it.side == StatusBarIconSide.LEFT }

@@ -17,6 +17,53 @@ class StatusBarIconRegistryTest {
     }
 
     @Test
+    fun componentsUseStablePurposeGroups() {
+        assertEquals(
+            listOf(
+                StatusBarIconGroup.TIME_TEXT,
+                StatusBarIconGroup.NETWORK_CONNECTIVITY,
+                StatusBarIconGroup.BATTERY_CHARGING,
+                StatusBarIconGroup.SYSTEM_STATUS,
+                StatusBarIconGroup.PRIVACY_PROMPT,
+            ),
+            StatusBarIconGroup.entries,
+        )
+        val expectedByGroup = mapOf(
+            StatusBarIconGroup.TIME_TEXT to listOf(
+                "operator", "clock", "pad_clock", "network_speed",
+            ),
+            StatusBarIconGroup.NETWORK_CONNECTIVITY to listOf(
+                "nfc", "cast", "vpn", "ethernet", "bluetooth", "hotspot",
+                "hd", "airplane", "mobile", "no_sim", "wifi",
+            ),
+            StatusBarIconGroup.BATTERY_CHARGING to listOf(
+                "bluetooth_handsfree_battery", "battery",
+            ),
+            StatusBarIconGroup.SYSTEM_STATUS to listOf(
+                "mute", "headset", "mikey", "managed_profile", "second_space",
+                "stealth", "tty", "alarm", "sound_box_group", "stereo",
+                "sound_box_screen", "sound_box", "wireless_headset", "zen",
+                "volume", "dist_compute", "glasses", "car", "tv", "pc", "pad", "phone",
+            ),
+            StatusBarIconGroup.PRIVACY_PROMPT to listOf(
+                "notifications", "micphone", "privacy_mode", "gps",
+                "missed_call", "location", "camera", "privacy",
+            ),
+        )
+        expectedByGroup.forEach { (group, expectedIds) ->
+            assertEquals(
+                group.name,
+                expectedIds,
+                StatusBarIconRegistry.components.filter { it.group == group }.map { it.id },
+            )
+        }
+        assertEquals(
+            StatusBarIconRegistry.components.map { it.id }.toSet(),
+            expectedByGroup.values.flatten().toSet(),
+        )
+    }
+
+    @Test
     fun reorderableOrderKeepsKnownOrderAndAppendsMissing() {
         val snapshot = StatusBarIconSnapshot(
             enabled = true,

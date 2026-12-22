@@ -7,9 +7,9 @@ import cn.ianzb.hyperrefine.hook.connect.MiLinkLoad
 import cn.ianzb.hyperrefine.hook.connect.BluetoothAudioLoad
 import cn.ianzb.hyperrefine.hook.connect.XiaomiMirrorLoad
 import cn.ianzb.hyperrefine.hook.appfont.AppFontLoad
-import cn.ianzb.hyperrefine.hook.assistant.AssistantB3Load
+import cn.ianzb.hyperrefine.hook.assistant.AssistantWidgetLoad
 import cn.ianzb.hyperrefine.hook.assistant.AssistantLoad
-import cn.ianzb.hyperrefine.hook.browser.BrowserB3Load
+import cn.ianzb.hyperrefine.hook.browser.BrowserEnhancementLoad
 import cn.ianzb.hyperrefine.hook.browser.BrowserLoad
 import cn.ianzb.hyperrefine.hook.calendar.CalendarLoad
 import cn.ianzb.hyperrefine.hook.contacts.ContactsLoad
@@ -23,7 +23,7 @@ import cn.ianzb.hyperrefine.hook.misound.MiSoundLoad
 import cn.ianzb.hyperrefine.hook.miuix.MiuixAppLoad
 import cn.ianzb.hyperrefine.hook.notification.NotificationLoad
 import cn.ianzb.hyperrefine.hook.passkey.PasskeyLoad
-import cn.ianzb.hyperrefine.hook.packageinstaller.B3PackageInstallerLoad
+import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerAdditionalLoad
 import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerLoad
 import cn.ianzb.hyperrefine.hook.passwords.PasswordsLoad
 import cn.ianzb.hyperrefine.hook.phrase.PhraseLimitLoad
@@ -34,7 +34,7 @@ import cn.ianzb.hyperrefine.hook.sogou.SogouImeLoad
 import cn.ianzb.hyperrefine.hook.soundrecorder.SoundRecorderLoad
 import cn.ianzb.hyperrefine.hook.systemserver.SystemServerLoad
 import cn.ianzb.hyperrefine.hook.systemui.SystemUiLoad
-import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistB3Load
+import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistScreenTranslationLoad
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeLoad
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistLoad
 import cn.ianzb.hyperrefine.hook.voicetrigger.VoiceTriggerLoad
@@ -46,13 +46,13 @@ import cn.ianzb.hyperrefine.hook.camera.CameraLoad
 import cn.ianzb.hyperrefine.hook.carlink.CarLinkLoad
 import cn.ianzb.hyperrefine.hook.cloudservice.CloudServiceLoad
 import cn.ianzb.hyperrefine.hook.contentextension.ContentExtensionLoad
-import cn.ianzb.hyperrefine.hook.community.CommunityB3Load
+import cn.ianzb.hyperrefine.hook.community.CommunityLoad
 import cn.ianzb.hyperrefine.hook.creation.CreationLoad
 import cn.ianzb.hyperrefine.hook.guardprovider.GuardProviderLoad
 import cn.ianzb.hyperrefine.hook.health.HealthLoad
 import cn.ianzb.hyperrefine.hook.huanji.HuanjiLoad
 import cn.ianzb.hyperrefine.hook.joyose.JoyoseLoad
-import cn.ianzb.hyperrefine.hook.milink.MiLinkB3Load
+import cn.ianzb.hyperrefine.hook.milink.MiLinkFeaturesLoad
 import cn.ianzb.hyperrefine.hook.mediaeditor.MediaEditorLoad
 import cn.ianzb.hyperrefine.hook.market.MarketLoad
 import cn.ianzb.hyperrefine.hook.mishare.MiShareLoad
@@ -64,7 +64,7 @@ import cn.ianzb.hyperrefine.hook.powerkeeper.PowerKeeperLoad
 import cn.ianzb.hyperrefine.hook.remotecontroller.RemoteControllerLoad
 import cn.ianzb.hyperrefine.hook.screenrecorder.ScreenRecorderLoad
 import cn.ianzb.hyperrefine.hook.screenshot.ScreenshotLoad
-import cn.ianzb.hyperrefine.hook.securityadd.SecurityAddB3Load
+import cn.ianzb.hyperrefine.hook.securityadd.SecurityAddLoad
 import cn.ianzb.hyperrefine.hook.thememanager.ThemeManagerLoad
 import cn.ianzb.hyperrefine.hook.trustservice.TrustServiceLoad
 import cn.ianzb.hyperrefine.hook.updater.UpdaterLoad
@@ -82,7 +82,7 @@ object HookEntryRegistry {
     private val loads: List<BaseLoad> = listOf(
         AppFontLoad(),
         AssistantLoad(),
-        AssistantB3Load(),
+        AssistantWidgetLoad(),
         HomeLoad(),
         SystemUiLoad(),
         BluetoothAudioLoad(),
@@ -90,7 +90,7 @@ object HookEntryRegistry {
         NotificationLoad(),
         SecurityCenterLoad(),
         PackageInstallerLoad(),
-        B3PackageInstallerLoad(),
+        PackageInstallerAdditionalLoad(),
         MarketLoad(),
         UpdaterLoad(),
         ScreenshotLoad(),
@@ -102,10 +102,10 @@ object HookEntryRegistry {
         PasskeyLoad(),
         PasswordsLoad(),
         BrowserLoad(),
-        BrowserB3Load(),
+        BrowserEnhancementLoad(),
         PhraseLoad(),
         VoiceAssistLoad(),
-        VoiceAssistB3Load(),
+        VoiceAssistScreenTranslationLoad(),
         VoiceAssistImeLoad(),
         SogouImeLoad(),
         SoundRecorderLoad(),
@@ -129,7 +129,7 @@ object HookEntryRegistry {
         CameraLoad(),
         CarLinkLoad(),
         CloudServiceLoad(),
-        CommunityB3Load(),
+        CommunityLoad(),
         ContentExtensionLoad(),
         CreationLoad(),
         GuardProviderLoad(),
@@ -137,7 +137,7 @@ object HookEntryRegistry {
         HuanjiLoad(),
         JoyoseLoad(),
         MediaEditorLoad(),
-        MiLinkB3Load(),
+        MiLinkFeaturesLoad(),
         MiShareLoad(),
         MiWallpaperLoad(),
         MmsLoad(),
@@ -145,7 +145,7 @@ object HookEntryRegistry {
         PhoneLoad(),
         PowerKeeperLoad(),
         RemoteControllerLoad(),
-        SecurityAddB3Load(),
+        SecurityAddLoad(),
         ThemeManagerLoad(),
         TrustServiceLoad(),
     )

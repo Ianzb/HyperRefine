@@ -90,7 +90,7 @@
 | `xposed/` | 模块服务、Hook 状态、Root、重启、安全模式读取 | `XposedServiceManager.kt`、`HookStatus*.kt`、`AppRestarter.kt`、`RootHelper.kt` |
 | `util/` | 通用工具 | 按引用定位 |
 
-`FeatureCatalog.kt` 是功能目录的单一数据源：维护一级分组、页面归属、标题、父子关系、分区顺序、搜索路径、系统应用分组与页面重启目标。`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt` 声明 `OptionSpec`；`FeaturesPage.kt` 只按 `rootGroups` 渲染一级入口，二级页统一由 `AppSubPage` 映射到 `CatalogPageScreen`（独立启动时由 `CatalogPageActivity` 承载）。**新增普通开关或新页面优先改目录与 specs，不要为每页新建 Activity 或平行注册表。**
+`FeatureCatalog.kt` 是功能目录的单一数据源：维护一级分组、页面归属、标题、父子关系、分区顺序、搜索路径、系统应用分组、页面可用性目标与页面重启目标。`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt` 声明 `OptionSpec`；`FeaturesPage.kt` 只按 `rootGroups` 渲染一级入口，二级页统一由 `AppSubPage` 映射到 `CatalogPageScreen`（独立启动时由 `CatalogPageActivity` 承载）。**新增普通开关或新页面优先改目录与 specs，不要为每页新建 Activity 或平行注册表。** 目录分组与层级、四类包语义及统一可用性规则见 §6.6。
 
 ### 3.2 `:hook`（`hook/src/main/java/cn/ianzb/hyperrefine/hook/`）
 
@@ -186,11 +186,11 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 
 | 顺序 | 文件 | 动作 |
 |---|---|---|
-| 1 | `app/.../ui/screen/features/FeatureCatalog.kt` | 添加 `CatalogPage(id, titleRes, parentId, sections = ...)`；入口 `OptionSpec` 声明为 `ARROW`，key 与页面 id 一致并放入父页分区 |
+| 1 | `app/.../ui/screen/features/FeatureCatalog.kt` | 先按 §6.6 判断是否归入现有页面；确需新页面时添加 `CatalogPage(id, titleRes, parentId, sections = ...)`；入口 `OptionSpec` 声明为 `ARROW`，key 与页面 id 一致并放入父页分区 |
 | 2 | 自定义内容页（可选） | 纯配置列表直接使用 `CatalogPageKind.GENERIC`；需要专属交互时新增 `CatalogPageKind` 并在 `CatalogPageActivity.kt` 的 `CatalogPageContent` 分发 |
 | 3 | `res/values/strings.xml` + `values-en` | 页面标题、分区标题 |
-| 4 | 搜索与重启 | `FeatureCatalog` 自动派生搜索路径与 `restartPackages`；运行时动态键通过 `CatalogRuntimeDestinations` 登记 |
-| 5 | `app/src/test/.../FeatureCatalogTest.kt` | 确认页面归属、路径层级、搜索与重启目标测试通过 |
+| 4 | 搜索、可用性与重启 | `FeatureCatalog` 自动派生搜索路径、可用性目标与 `restartPackages`；跨页跳转入口按最终目标页判定可用性；运行时动态键通过 `CatalogRuntimeDestinations` 登记 |
+| 5 | `app/src/test/.../FeatureCatalogTest.kt` | 确认页面归属、路径层级、跨页入口可用性、图标与作用域分离、搜索与重启目标测试通过 |
 
 目录页共用 `.ui.screen.features.CatalogPageActivity`（已在 Manifest 注册），新增普通二级页无需修改 Manifest；仅独立启动的非目录页面才使用 `BaseSubPageActivity` 并在 Manifest 注册。
 
@@ -250,6 +250,7 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 - 新增文案必须同时写 `values/strings.xml` 与 `values-en/strings.xml`；不要硬编码中文。
 - 目录二级页由 `FeatureCatalog` 统一登记，经 `AppSubPage` 与 `CatalogPageScreen` 路由；独立页面才使用 `BaseSubPageActivity` 并在 Manifest 注册。
 - 页面重启菜单只汇总本页直接叶子配置项的真实目标，不汇总子页面或系统应用行。
+- 跨页跳转入口的安装可用性按最终目标页面判定；应用详情页只刷新自身关联包，列表与搜索执行整体刷新。
 - 二级页自身不放搜索栏；搜索路径由 `FeatureCatalog.searchLabels` 与 `CatalogRuntimeDestinations` 统一提供。
 
 ### 6.5 文档与合规
@@ -258,6 +259,21 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 - 逆向产物只放 [`WORKFLOW.md`](WORKFLOW.md) 约定的本地目录，永不提交、不 `git add -f`。
 - 第三方代码 / 资源先查许可证；无许可证的项目只借鉴思路并在 `LicensePage.kt` 致谢，不复制代码或文案。
 - 真机 adb 操作逐次获得授权，默认只读；不要用屏幕点击 / 滑动 / 截图代替日志验证。
+
+### 6.6 功能目录与安装可用性
+
+- **单一数据源**：页面、分区、父子关系、标题、搜索路径、系统应用行与重启目标只登记在 `FeatureCatalog.kt`；`OptionSpec` 只声明配置，不在页面硬编码目录。
+- **分组与层级**：一级分组为系统界面（7 入口）、系统功能（6 入口）、应用（2 入口）、实验性（1 入口）共 16 个根入口。新增根分组或一级分类前先更新本节与目录测试。页面层级不超过 4 级；非根页不得只有一个 `ARROW` 子入口充当穿透中间页。
+- **归类原则**：新增功能优先归入现有页面分区或系统应用行；只有形成独立领域且现有页面无法承载时才新增页面，不按单个功能随意扩张顶层分类。
+- **页面与搜索**：每个 `OptionSpec.key` 只归属一次；父子关系由 `parentId` 构成可达树；搜索路径由导航标题链派生；系统应用行统一使用 `CatalogAppRow`；动态目标通过 `CatalogRuntimeDestinations` 登记；搜索结果按最终 `CatalogDestination` 去重并保留应用入口与页内功能定位。
+- **四类包语义**：
+  1. 图标来源 `iconPackage`：只用于加载与回退图标，不参与页面或功能可用性判定。
+  2. 页面可用性目标 `availabilityPackages`：页面功能实际作用域的并集；显式 `appPackages` 优先，否则由组件分区与叶子真实目标推导；任一包已安装即可用。
+  3. 功能实际作用域：带组件分区取 `componentPackage`，否则取叶子 `targetPackages`，为空时回退所属应用页可用性目标；非应用页叶子按自身真实目标判定，空目标或 `*` / `system` 不门控。
+  4. 重启目标 `restartPackages`：只取本页直接叶子真实目标，不汇总子页面、系统应用行或图标包。
+- **统一安装可用性**：系统应用列表、搜索、详情与页内选项共用 `AppInstallStatus` 聚合规则：任一真实目标包已安装即立即可用；检测未完成保持等待态；全部未安装时灰显并禁止点击。跨页跳转 `ARROW`（目标页不同于所属页）统一按最终目标页面的可用性目标判断；同页 `ARROW` 按自身实际作用域判断。多包页面支持部分安装：页面可进入，未安装组件或功能项单独灰显。
+- **刷新范围**：系统应用列表与全局搜索刷新全部可用性目标和图标包（`appTrackingPackages`）；单个应用详情页只刷新自身关联的可用性目标与图标包（`pageTrackingPackages(pageId)`）；普通页面只刷新自身关联项。
+- **同步测试**：改动目录、页面归属、包名或搜索路径时同步更新 `FeatureCatalogTest` / `SearchRankingTest`，覆盖根分组与层级、单入口中间页、跨页跳转目标页可用性、图标来源与作用域分离、详情刷新范围、重启目标及搜索去重缓存。
 
 ## 7. 上下文预算操作手册
 
@@ -312,6 +328,8 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 - [ ] 依赖 / 设备条件用 `dependsOn` / `deviceScope` 灰显，没有条件隐藏
 - [ ] 新文案同时写中文与英文资源
 - [ ] 新页面已在 `FeatureCatalog` 登记归属、父级与搜索路径，入口 `ARROW` key 与页面 id 一致，测试通过
+- [ ] 新功能已按 §6.6 优先归入现有页面 / 分区 / 系统应用行；页面层级不超过 4 级且无单入口穿透中间页
+- [ ] 跨页跳转入口按最终目标页判定可用性；`iconPackage` 未混入可用性；详情页只刷新自身关联包
 - [ ] 页面重启菜单目标只包含本页真实叶子目标，不包含子页或 `system_server` 误汇总
 - [ ] 动画使用 `MiuixExpandSpec`
 - [ ] 反射 / 混淆成员失败时 fail-closed

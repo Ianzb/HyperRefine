@@ -36,6 +36,7 @@ fun HookTextCard(
     modifier: Modifier = Modifier,
 ) {
     val enabled = rememberOptionEnabled(spec)
+    val dependency = rememberCrossPageDependency(spec)
     val masterKey = spec.masterKey
     val masterEnabled = if (masterKey != null) {
         ConfigState.bool(masterKey, spec.masterDefault)
@@ -69,6 +70,7 @@ fun HookTextCard(
             summary = value.ifEmpty { spec.defaultString }.ifEmpty { emptyHint },
             onClick = { if (enabled && masterEnabled) showDialog = true },
             enabled = enabled && masterEnabled,
+            bottomAction = dependency?.let { { HookDependencyHint(it) } },
         )
     }
 

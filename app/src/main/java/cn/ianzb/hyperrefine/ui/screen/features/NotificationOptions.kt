@@ -5,8 +5,6 @@ import cn.ianzb.hyperrefine.hook.notification.NotificationKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
 
-const val KEY_NOTIFICATIONS = "feature_notifications"
-
 internal fun notificationFeatureSpecs(): List<OptionSpec> {
     val labels = listOf(
         Triple(NotificationKeys.GROUP_SWIPE_CLIP, R.string.notification_group_swipe_clip, R.string.notification_group_swipe_clip_summary),
@@ -18,11 +16,7 @@ internal fun notificationFeatureSpecs(): List<OptionSpec> {
         Triple(NotificationKeys.DISABLE_FOLD, R.string.notification_fold, R.string.notification_fold_summary),
         Triple(NotificationKeys.REMOVE_LIMIT, R.string.notification_limit, R.string.notification_limit_summary),
     )
-    return listOf(OptionSpec(
-        key = KEY_NOTIFICATIONS,
-        type = OptionType.ARROW,
-        titleRes = R.string.notifications_enhance_title,
-    )) + labels.map { (key, title, summary) ->
+    return labels.map { (key, title, summary) ->
         OptionSpec(
             key = key,
             type = OptionType.SWITCH,

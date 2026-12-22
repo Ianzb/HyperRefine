@@ -2,6 +2,8 @@
 
 HyperRefine 通过 [HyperLight SFG API v1](https://github.com/KiminonawaResa/HyperLight/blob/main/HyperLight%20SFG%20API/SOFT_GLASS_API.md) 读取只读快照。每个宿主进程各自监听变更，在后台刷新快照，渲染调用读取内存。未启用柔光或 API 不可用时沿用原生材质。
 
+入口：**系统界面 → 界面外观**。柔光玻璃与圆角调整位于同一张外观卡片，柔光玻璃提供全局主开关与主题材质、控制中心（亮度/网络/媒体/音量）、通知中心播放器、侧边音量、设备互联（融合设备中心/设备卡片）等场景开关；场景集合与下方使用位置映射保持一一对应。
+
 | 使用位置 | HyperLight 场景 | 混色来源 |
 | --- | --- | --- |
 | 控制中心亮度、网络详情、播放器、控制中心内的音量面板、融合设备中心入口 | `DEFAULT` | `CONTROL_CENTER_OFF`，启用态保留系统材质 |

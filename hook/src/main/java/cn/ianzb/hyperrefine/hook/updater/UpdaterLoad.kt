@@ -10,11 +10,11 @@ class UpdaterLoad : BaseLoad() {
 
     override fun onPackageLoaded(target: PackageTarget) {
         initHook(
-            B3RemoveAutoUpdateDialogHook(),
+            UpdaterRemoveAutoUpdateDialogHook(),
             HookPrefs.getBoolean(UpdaterKeys.REMOVE_AUTO_UPDATE_DIALOG, false),
         )
         initHook(
-            B3DisableOtaValidationHook(),
+            UpdaterDisableOtaValidationHook(),
             HookPrefs.getBoolean(UpdaterKeys.DISABLE_OTA_VALIDATION, false),
         )
 
@@ -30,6 +30,6 @@ class UpdaterLoad : BaseLoad() {
             androidVersion = androidVersion,
             device = device,
         )
-        initHook(B3VersionSpoofHook(activeKeys), activeKeys.isNotEmpty())
+        initHook(UpdaterVersionSpoofHook(activeKeys), activeKeys.isNotEmpty())
     }
 }

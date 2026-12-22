@@ -1,9 +1,18 @@
 package cn.ianzb.hyperrefine.ui.screen.features
 
+import cn.ianzb.hyperrefine.hook.aod.AodKeys
+import cn.ianzb.hyperrefine.hook.downloads.DownloadsKeys
+import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
+import cn.ianzb.hyperrefine.hook.voicetrigger.VoiceTriggerKeys
+import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,23 +31,17 @@ class FeatureCatalogTest {
     }
 
     @Test
-    fun everyCatalogKeyExistsInFeatureSpecsAndIsOwnedOnce() {
+    fun everyCatalogKeyExistsInFeatureSpecs() {
         val unknown = catalogSections.map { it.second.key }.filter { it !in specsByKey }.distinct()
         assertTrue("catalog keys missing from featureSpecs: $unknown", unknown.isEmpty())
-
-        val duplicates = catalogSections.groupBy { it.second.key }
-            .filterValues { it.size > 1 }
-            .map { (key, owners) -> "$key -> ${owners.map { it.first.id }}" }
-        assertTrue("catalog duplicate entries: $duplicates", duplicates.isEmpty())
     }
 
     @Test
-    fun everyFeatureSpecIsOwnedOrDynamic() {
+    fun everyFeatureSpecIsOwnedOrRootEntryOrDynamic() {
         val owned = catalogSections.map { it.second.key }.toSet() +
             FeatureCatalog.rootGroups.flatMap { it.entryKeys }.toSet()
         val dynamicKeys = specs.filter { spec ->
-            spec.key.startsWith("statusbar_icon_") &&
-                spec.key != cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys.ENABLED
+            spec.key.startsWith("statusbar_icon_") && spec.key != StatusBarIconKeys.ENABLED
         }.map { it.key }.toSet()
         val unowned = specs.map { it.key }.filter { it !in owned && it !in dynamicKeys }
         assertTrue("featureSpecs keys missing from catalog: $unowned", unowned.isEmpty())
@@ -108,15 +111,17 @@ class FeatureCatalogTest {
         FeatureCatalog.rootGroups.flatMap { it.entryKeys }.forEach { key ->
             val destination = FeatureCatalog.destinationFor(key)
             assertNotNull(key, destination)
-            assertEquals(key, key, destination!!.pageId)
+            assertEquals(key, destination!!.pageId)
             assertEquals(key, FeatureCatalog.FIRST_SECTION, destination.searchTarget)
         }
 
         listOf(
-            cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys.WIFI_ACTIVITY to
-                cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry.WIFI,
-            cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys.HIDE_TYPE to
-                cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry.MOBILE,
+            StatusBarKeys.WIFI_ACTIVITY to StatusBarIconRegistry.WIFI,
+            StatusBarKeys.HIDE_TYPE to StatusBarIconRegistry.MOBILE,
+            StatusBarKeys.DUAL_MODE to StatusBarIconRegistry.MOBILE,
+            StatusBarKeys.DUAL_SCALE to StatusBarIconRegistry.MOBILE,
+            StatusBarKeys.DUAL_LEFT_GAP to StatusBarIconRegistry.MOBILE,
+            StatusBarKeys.DUAL_RIGHT_GAP to StatusBarIconRegistry.MOBILE,
         ).forEach { (key, component) ->
             val destination = FeatureCatalog.destinationFor(key)
             assertNotNull(key, destination)
@@ -144,27 +149,45 @@ class FeatureCatalogTest {
                 packages.toSet(),
             )
         }
+        assertTrue(FeatureCatalog.restartPackages(KEY_SYSTEM_APPS).isEmpty())
+        assertTrue(FeatureCatalog.restartPackages(KEY_STATUS_BAR_ROOT).isEmpty())
+        assertTrue(FeatureCatalog.restartPackages(KEY_APP_ENHANCEMENTS).isEmpty())
+        assertEquals(
+            setOf("com.android.phone", "com.android.incallui"),
+            FeatureCatalog.restartPackages("app.phone").toSet(),
+        )
     }
 
     @Test
     fun rootGroupsMatchSpecificationOrder() {
         assertEquals(
             listOf(
-                KEY_STATUS_NOTIFICATIONS,
-                KEY_VOLUME_SOUND,
-                KEY_LOCK_DISPLAY,
-                KEY_MULTITASK_HOME,
-                KEY_SYSTEM_PERFORMANCE,
-                KEY_NETWORK_COMMUNICATION,
-                KEY_SECURITY_PRIVACY,
-                KEY_DEVICE_CONNECT,
-                KEY_APP_ENHANCEMENTS,
-                KEY_SYSTEM_APPS,
-                KEY_ASSISTANT,
+                listOf(
+                    KEY_STATUS_BAR_ROOT,
+                    KEY_CONTROL_CENTER,
+                    KEY_NOTIFICATION_CENTER,
+                    KEY_VOLUME_SOUND,
+                    KEY_LOCK_DISPLAY,
+                    KEY_MULTITASK_HOME,
+                    KEY_APPEARANCE,
+                ),
+                listOf(
+                    KEY_DISPLAY_SCREEN,
+                    KEY_WINDOW_MANAGER,
+                    KEY_SYSTEM_PERFORMANCE,
+                    KEY_NETWORK_COMMUNICATION,
+                    KEY_SECURITY_PRIVACY,
+                    KEY_DEVICE_CONNECT,
+                ),
+                listOf(
+                    KEY_APP_ENHANCEMENTS,
+                    KEY_SYSTEM_APPS,
+                ),
+                listOf(KEY_ASSISTANT),
             ),
-            FeatureCatalog.rootGroups.flatMap { it.entryKeys },
+            FeatureCatalog.rootGroups.map { it.entryKeys },
         )
-        assertEquals(4, FeatureCatalog.rootGroups.size)
+        assertEquals(16, FeatureCatalog.rootGroups.sumOf { it.entryKeys.size })
     }
 
     @Test
@@ -178,7 +201,8 @@ class FeatureCatalogTest {
             group.rows.map { row ->
                 val child = FeatureCatalog[row.pageId]
                 assertNotNull("missing app page ${row.pageId}", child)
-                assertEquals(KEY_SYSTEM_APPS, child!!.parentId)
+                val expectedParent = if (row.pageId == KEY_BARRAGE) KEY_NOTIFICATION_CENTER else KEY_SYSTEM_APPS
+                assertEquals(expectedParent, child!!.parentId)
                 assertTrue("app page ${row.pageId} has no sections", child.sections.isNotEmpty())
                 row.iconPackage
             }
@@ -197,9 +221,53 @@ class FeatureCatalogTest {
             actual,
         )
         assertEquals(32, groups.sumOf { it.rows.size })
-        val appPages = FeatureCatalog.pages.filter { it.parentId == KEY_SYSTEM_APPS }.map { it.id }.toSet()
-        val listedPages = groups.flatMap { it.rows }.map { it.pageId }.toSet()
-        assertEquals(appPages, listedPages)
+    }
+
+    @Test
+    fun appSearchEntriesReflectRowsAndAppPages() {
+        val page = FeatureCatalog[KEY_SYSTEM_APPS]!!
+        val rows = page.appGroups.flatMap { it.rows }
+        assertEquals(32, FeatureCatalog.appSearchEntries.size)
+        assertEquals(rows.map { it.pageId }, FeatureCatalog.appSearchEntries.map { it.destination.pageId })
+
+        FeatureCatalog.appSearchEntries.forEach { entry ->
+            val child = FeatureCatalog[entry.destination.pageId]
+            assertNotNull("missing app page for ${entry.destination.pageId}", child)
+            val row = rows.first { it.pageId == entry.destination.pageId }
+            assertEquals(row.titleRes, entry.titleRes)
+            assertEquals(row.iconPackage, entry.iconPackage)
+            assertEquals(FeatureCatalog.FIRST_SECTION, entry.destination.searchTarget)
+            assertEquals(child!!.aliases, entry.aliases)
+            assertEquals(FeatureCatalog.featureCountByPage[child.id] ?: 0, entry.featureCount)
+            val expectedScope = pageScopePackages(child.appPackages, child.sections)
+            assertEquals("${child.id} packageNames should match functional scope", expectedScope, entry.packageNames)
+            assertEquals("${child.id} availability should match functional scope", expectedScope, entry.availabilityPackages)
+            assertEquals(entry.availabilityPackages.distinct(), entry.availabilityPackages)
+        }
+
+        val voice = FeatureCatalog.appSearchEntries.first { it.destination.pageId == "app.voiceassist" }
+        assertTrue(voice.packageNames.contains("com.miui.voiceassist"))
+        assertTrue(voice.aliases.isNotEmpty())
+
+        val phone = FeatureCatalog.appSearchEntries.first { it.destination.pageId == "app.phone" }
+        assertEquals(setOf("com.android.phone", "com.android.incallui"), phone.packageNames.toSet())
+        val phonePage = FeatureCatalog["app.phone"]!!
+        assertEquals(listOf("com.android.phone", "com.android.incallui"), phonePage.appPackages)
+        assertEquals(
+            setOf("com.android.phone", "com.android.incallui"),
+            phonePage.sections.mapNotNull { it.componentPackage }.toSet(),
+        )
+        assertEquals(3, phone.featureCount)
+
+        val downloads = FeatureCatalog.appSearchEntries.first { it.destination.pageId == "app.downloads" }
+        assertEquals(
+            setOf("com.android.providers.downloads", "com.android.providers.downloads.ui"),
+            downloads.packageNames.toSet(),
+        )
+
+        val barrage = FeatureCatalog.appSearchEntries.first { it.destination.pageId == KEY_BARRAGE }
+        assertEquals(KEY_BARRAGE, barrage.destination.pageId)
+        assertEquals(4, barrage.featureCount)
     }
 
     @Test
@@ -210,5 +278,432 @@ class FeatureCatalogTest {
         }.map { it.id }
         assertTrue("empty pages: $empty", empty.isEmpty())
         assertFalse(FeatureCatalog.pages.any { it.id.isBlank() })
+    }
+
+    @Test
+    fun featureCountIgnoresArrowsAndSharedEntries() {
+        FeatureCatalog.pages.forEach { page ->
+            val expected = page.sections
+                .flatMap { it.specs }
+                .filter { it.type != OptionType.ARROW }
+                .distinctBy { it.key }
+                .size
+            assertEquals(page.id, expected, FeatureCatalog.featureCountByPage[page.id])
+        }
+    }
+
+    @Test
+    fun aodGroupsArePromotedIntoLockDisplayPage() {
+        assertNull(FeatureCatalog[KEY_AOD])
+        assertNull(specsByKey[KEY_AOD])
+        assertEquals(
+            CatalogDestination(KEY_LOCK_DISPLAY, KEY_AOD_FULL),
+            FeatureCatalog.destinationFor(KEY_AOD),
+        )
+        val page = FeatureCatalog[KEY_LOCK_DISPLAY]
+        assertNotNull(page)
+        assertEquals(
+            listOf(
+                listOf(KEY_AOD_FULL),
+                listOf(KEY_AOD_BATTERY, KEY_AOD_BOTTOM_ICONS),
+                listOf(AodKeys.UNLOCK_AI_WALLPAPER),
+            ),
+            page!!.sections.map { section -> section.specs.map { it.key } },
+        )
+    }
+
+    @Test
+    fun appearanceCombinesGlassAndRadiusIntoOneSection() {
+        val page = FeatureCatalog[KEY_APPEARANCE]
+        assertNotNull(page)
+        val sections = page!!.sections
+        assertEquals(1, sections.size)
+        assertEquals(0, sections.single().titleRes)
+        assertEquals(
+            listOf(KEY_GLASS, KEY_CC_RADIUS),
+            sections.single().specs.map { it.key },
+        )
+    }
+
+    @Test
+    fun noNonRootPageIsASingleChildPassThrough() {
+        val rootEntries = FeatureCatalog.rootGroups.flatMap { it.entryKeys }.toSet()
+        val offenders = FeatureCatalog.pages.filter { page ->
+            page.id !in rootEntries &&
+                page.appGroups.isEmpty() &&
+                page.sections.isNotEmpty() &&
+                FeatureCatalog.childrenOf(page.id).size == 1 &&
+                FeatureCatalog.childrenOf(page.id).single().parentId == page.id &&
+                page.sections.flatMap { it.specs }.all { it.type == OptionType.ARROW }
+        }.map { it.id }
+        assertTrue("single-entry intermediate pages: $offenders", offenders.isEmpty())
+    }
+
+    @Test
+    fun crossPageDependenciesResolveToNavigableOwnedTargets() {
+        val crossPage = specs.filter { spec ->
+            val dependencyKey = spec.dependsOn ?: return@filter false
+            val owner = FeatureCatalog.ownerOf(spec.key)
+            val dependencyOwner = FeatureCatalog.ownerOf(dependencyKey)
+            owner != null && dependencyOwner != null && owner.id != dependencyOwner.id
+        }
+        assertTrue("expected at least one cross-page dependency", crossPage.isNotEmpty())
+
+        specs.filter { it.dependsOn != null }.forEach { spec ->
+            val dependencyKey = spec.dependsOn!!
+            val dependencySpec = specsByKey[dependencyKey]
+            assertNotNull("${spec.key} depends on unknown $dependencyKey", dependencySpec)
+            assertTrue("${spec.key} dependency has no title: $dependencyKey", dependencySpec!!.titleRes != 0)
+        }
+        crossPage.forEach { spec ->
+            val dependencyKey = spec.dependsOn!!
+            val destination = FeatureCatalog.destinationFor(dependencyKey)
+            assertNotNull("${spec.key} dependency $dependencyKey has no destination", destination)
+            val targetPage = FeatureCatalog[destination!!.pageId]
+            assertNotNull("missing page ${destination.pageId}", targetPage)
+            assertEquals(
+                dependencyKey,
+                FeatureCatalog.ownerOf(dependencyKey)?.id,
+                destination.pageId,
+            )
+            val targetContainsDependency = targetPage!!.sections.any { section ->
+                section.specs.any { it.key == dependencyKey }
+            }
+            assertTrue(
+                "page ${targetPage.id} does not own dependency $dependencyKey",
+                targetContainsDependency,
+            )
+        }
+    }
+
+    @Test
+    fun pageIdSpecsShareDestinationWithAppEntryForSearchDedup() {
+        val collisions = specs.filter { spec -> FeatureCatalog.appSearchEntry(spec.key) != null }
+        assertTrue("expected page-id specs that overlap app entries", collisions.isNotEmpty())
+        collisions.forEach { spec ->
+            val entry = FeatureCatalog.appSearchEntry(spec.key)!!
+            assertEquals(
+                "${spec.key} spec/app destination mismatch",
+                entry.destination,
+                FeatureCatalog.destinationFor(spec.key),
+            )
+        }
+    }
+
+    @Test
+    fun installStatusAggregationAndTargetPackageFiltering() {
+        assertEquals(
+            AppInstallStatus(loading = false, installed = true),
+            aggregateInstallStatus(listOf(AppInstallStatus(loading = false, installed = true))),
+        )
+        assertEquals(
+            AppInstallStatus(loading = false, installed = true),
+            aggregateInstallStatus(
+                listOf(
+                    AppInstallStatus(loading = false, installed = false),
+                    AppInstallStatus(loading = true, installed = false),
+                    AppInstallStatus(loading = false, installed = true),
+                ),
+            ),
+        )
+        assertEquals(
+            AppInstallStatus(loading = true, installed = false),
+            aggregateInstallStatus(
+                listOf(
+                    AppInstallStatus(loading = false, installed = false),
+                    AppInstallStatus(loading = true, installed = false),
+                ),
+            ),
+        )
+        assertEquals(
+            AppInstallStatus(loading = false, installed = false),
+            aggregateInstallStatus(
+                listOf(
+                    AppInstallStatus(loading = false, installed = false),
+                    AppInstallStatus(loading = false, installed = false),
+                ),
+            ),
+        )
+        assertEquals(
+            AppInstallStatus(loading = false, installed = true),
+            aggregateInstallStatus(emptyList()),
+        )
+        assertEquals(
+            listOf("com.a", "com.b"),
+            realTargetPackages(listOf("", "  ", "*", "system", "com.a", "com.a", "com.b")),
+        )
+    }
+
+    @Test
+    fun availabilityPackagesSeparateIconPackageAndKeepPageConsistency() {
+        val phoneEntry = FeatureCatalog.appSearchEntry("app.phone")!!
+        assertEquals("com.android.phone", phoneEntry.iconPackage)
+        assertEquals(
+            setOf("com.android.phone", "com.android.incallui"),
+            realTargetPackages(phoneEntry.packageNames).toSet(),
+        )
+        val phonePage = FeatureCatalog["app.phone"]!!
+        val incallSection = phonePage.sections.first { it.componentPackage == "com.android.incallui" }
+        val callServiceSection = phonePage.sections.first { it.componentPackage == "com.android.phone" }
+        incallSection.specs.forEach { spec ->
+            assertEquals(listOf("com.android.incallui"), FeatureCatalog.availabilityPackages(spec.key))
+        }
+        callServiceSection.specs.forEach { spec ->
+            assertEquals(listOf("com.android.phone"), FeatureCatalog.availabilityPackages(spec.key))
+        }
+
+        val downloadsEntry = FeatureCatalog.appSearchEntry("app.downloads")!!
+        assertEquals(DownloadsUiKeys.TARGET_PACKAGE, downloadsEntry.iconPackage)
+        assertEquals(
+            setOf(DownloadsKeys.TARGET_PACKAGE, DownloadsUiKeys.TARGET_PACKAGE),
+            realTargetPackages(downloadsEntry.packageNames).toSet(),
+        )
+        assertEquals(
+            listOf(DownloadsKeys.TARGET_PACKAGE),
+            FeatureCatalog.availabilityPackages(DownloadsKeys.BLOCK_XL_DOWNLOAD),
+        )
+        assertEquals(
+            listOf(DownloadsUiKeys.TARGET_PACKAGE),
+            FeatureCatalog.availabilityPackages(DownloadsUiKeys.SHOW_FULL_LINK),
+        )
+
+        FeatureCatalog.appSearchEntries.forEach { entry ->
+            val page = FeatureCatalog[entry.destination.pageId]!!
+            val entryPackages = realTargetPackages(entry.availabilityPackages).toSet()
+            val expectedScope = pageScopePackages(page.appPackages, page.sections)
+            assertEquals(page.id, expectedScope, entry.availabilityPackages)
+            assertTrue(entryPackages.isNotEmpty())
+            page.sections.forEach { section ->
+                section.specs.filter { it.type != OptionType.ARROW }.forEach { spec ->
+                    val availability = FeatureCatalog.availabilityPackages(spec.key)
+                    assertTrue("${spec.key} has no availability packages", availability.isNotEmpty())
+                    assertTrue(
+                        "${spec.key} availability $availability not in page packages $entryPackages",
+                        entryPackages.containsAll(availability),
+                    )
+                }
+            }
+        }
+
+        val nonAppLeaf = specs.first { spec ->
+            val owner = FeatureCatalog.ownerOf(spec.key) ?: return@first false
+            spec.type != OptionType.ARROW &&
+                FeatureCatalog.appSearchEntry(owner.id) == null
+        }
+        assertEquals(
+            realTargetPackages(nonAppLeaf.targetPackages),
+            FeatureCatalog.availabilityPackages(nonAppLeaf.key),
+        )
+    }
+
+    @Test
+    fun linkedJumpEntriesFollowFinalDestinationAvailability() {
+        fun status(packages: List<String>, installed: Set<String>) =
+            aggregateInstallStatus(
+                packages.map { pkg -> AppInstallStatus(loading = false, installed = pkg in installed) },
+            )
+
+        val crossPageJumps = specs.filter { spec ->
+            if (spec.type != OptionType.ARROW) return@filter false
+            val owner = FeatureCatalog.ownerOf(spec.key) ?: return@filter false
+            val destination = FeatureCatalog.destinationFor(spec.key) ?: return@filter false
+            destination.pageId != owner.id
+        }
+        assertTrue("expected cross-page jump entries", crossPageJumps.isNotEmpty())
+        crossPageJumps.forEach { spec ->
+            val destination = FeatureCatalog.destinationFor(spec.key)!!
+            assertEquals(
+                "${spec.key} should follow ${destination.pageId}",
+                FeatureCatalog.pageAvailabilityPackages(destination.pageId),
+                FeatureCatalog.availabilityPackages(spec.key),
+            )
+        }
+
+        val barrageEntry = FeatureCatalog.appSearchEntry(KEY_BARRAGE)!!
+        assertEquals(listOf("com.xiaomi.barrage"), barrageEntry.availabilityPackages)
+        assertEquals(barrageEntry.availabilityPackages, FeatureCatalog.availabilityPackages(KEY_BARRAGE))
+        assertFalse(status(FeatureCatalog.availabilityPackages(KEY_BARRAGE), emptySet()).installed)
+        assertTrue(status(FeatureCatalog.availabilityPackages(KEY_BARRAGE), setOf("com.xiaomi.barrage")).installed)
+
+        val voiceAssistEntry = FeatureCatalog.appSearchEntry("app.voiceassist")!!
+        assertEquals(listOf("com.miui.voiceassist"), voiceAssistEntry.availabilityPackages)
+        assertEquals(
+            voiceAssistEntry.availabilityPackages,
+            FeatureCatalog.availabilityPackages(KEY_VOICE_ASSIST_PAGE),
+        )
+        assertFalse(
+            status(
+                FeatureCatalog.availabilityPackages(KEY_VOICE_ASSIST_PAGE),
+                setOf(VoiceTriggerKeys.TARGET_PACKAGE),
+            ).installed,
+        )
+        assertTrue(
+            status(
+                FeatureCatalog.availabilityPackages(KEY_VOICE_ASSIST_PAGE),
+                setOf("com.miui.voiceassist"),
+            ).installed,
+        )
+        assertEquals(
+            listOf(VoiceTriggerKeys.TARGET_PACKAGE),
+            FeatureCatalog.availabilityPackages(KEY_VOICE_TRIGGER),
+        )
+    }
+
+    @Test
+    fun iconPackageIsSeparatedFromFunctionalScopeAndPageAvailability() {
+        val functionPackage = "com.example.function"
+        val iconPackage = "com.example.icon"
+        val page = CatalogPage(
+            id = "synthetic_scope",
+            titleRes = 1,
+            sections = listOf(
+                CatalogSection(
+                    titleRes = 0,
+                    specs = listOf(
+                        OptionSpec(
+                            key = "synthetic_switch",
+                            type = OptionType.SWITCH,
+                            titleRes = 1,
+                            targetPackages = listOf(functionPackage),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val scope = pageScopePackages(page.appPackages, page.sections)
+        assertEquals(listOf(functionPackage), scope)
+        assertFalse(scope.contains(iconPackage))
+        assertEquals(
+            listOf("com.explicit"),
+            pageScopePackages(listOf("", "*", "system", "com.explicit", "com.explicit"), page.sections),
+        )
+
+        val entry = CatalogAppSearchEntry(
+            destination = CatalogDestination(page.id, FeatureCatalog.FIRST_SECTION),
+            titleRes = 1,
+            iconPackage = iconPackage,
+            packageNames = scope,
+            availabilityPackages = scope,
+            aliases = emptyList(),
+            featureCount = 1,
+        )
+        fun pageStatus(installed: Set<String>) = aggregateInstallStatus(
+            entry.availabilityPackages.map { pkg ->
+                AppInstallStatus(loading = false, installed = pkg in installed)
+            },
+        )
+        assertFalse("icon-only install must not unlock page", pageStatus(setOf(iconPackage)).installed)
+        assertFalse(pageStatus(emptySet()).installed)
+        assertTrue(pageStatus(setOf(functionPackage)).installed)
+        assertTrue(pageStatus(setOf(iconPackage, functionPackage)).installed)
+    }
+
+    @Test
+    fun singleAppDetailRefreshTracksOnlyOwnPackages() {
+        val phoneEntry = FeatureCatalog.appSearchEntry("app.phone")!!
+        val phoneTracking = FeatureCatalog.pageTrackingPackages("app.phone")
+        assertEquals(
+            setOf("com.android.phone", "com.android.incallui", phoneEntry.iconPackage),
+            phoneTracking.toSet(),
+        )
+        assertFalse(phoneTracking.contains("com.android.camera"))
+        assertEquals(
+            emptyList<String>(),
+            FeatureCatalog.pageTrackingPackages(KEY_SYSTEM_APPS),
+        )
+        assertEquals(emptyList<String>(), FeatureCatalog.pageTrackingPackages("unknown"))
+
+        assertTrue(FeatureCatalog.appTrackingPackages.containsAll(FeatureCatalog.appAvailabilityPackages))
+        assertTrue(FeatureCatalog.appTrackingPackages.containsAll(FeatureCatalog.appIconPackages))
+        FeatureCatalog.appSearchEntries.forEach { entry ->
+            val tracking = FeatureCatalog.pageTrackingPackages(entry.destination.pageId)
+            assertTrue(entry.destination.pageId, tracking.containsAll(entry.availabilityPackages))
+            assertTrue(entry.destination.pageId, tracking.contains(entry.iconPackage))
+            assertTrue(FeatureCatalog.appTrackingPackages.containsAll(tracking))
+        }
+    }
+
+    @Test
+    fun multiPackageAppsSupportPartialInstallPerFeature() {
+        fun status(packages: List<String>, installed: Set<String>) =
+            aggregateInstallStatus(
+                packages.map { pkg -> AppInstallStatus(loading = false, installed = pkg in installed) },
+            )
+
+        val phoneEntry = FeatureCatalog.appSearchEntry("app.phone")!!
+        val phoneRowPackages = realTargetPackages(phoneEntry.packageNames)
+        val incallOnly = setOf("com.android.incallui")
+        assertTrue(status(phoneRowPackages, incallOnly).installed)
+        FeatureCatalog["app.phone"]!!.sections
+            .first { it.componentPackage == "com.android.incallui" }
+            .specs.forEach { spec ->
+                assertTrue(status(FeatureCatalog.availabilityPackages(spec.key), incallOnly).installed)
+            }
+        FeatureCatalog["app.phone"]!!.sections
+            .first { it.componentPackage == "com.android.phone" }
+            .specs.forEach { spec ->
+                assertFalse(status(FeatureCatalog.availabilityPackages(spec.key), incallOnly).installed)
+            }
+
+        val downloadsEntry = FeatureCatalog.appSearchEntry("app.downloads")!!
+        val downloadPackages = realTargetPackages(downloadsEntry.packageNames)
+        assertTrue(status(downloadPackages, setOf(DownloadsKeys.TARGET_PACKAGE)).installed)
+        assertTrue(
+            status(
+                FeatureCatalog.availabilityPackages(DownloadsKeys.BLOCK_XL_DOWNLOAD),
+                setOf(DownloadsKeys.TARGET_PACKAGE),
+            ).installed,
+        )
+        assertFalse(
+            status(
+                FeatureCatalog.availabilityPackages(DownloadsUiKeys.SHOW_FULL_LINK),
+                setOf(DownloadsKeys.TARGET_PACKAGE),
+            ).installed,
+        )
+        assertTrue(
+            status(
+                FeatureCatalog.availabilityPackages(DownloadsUiKeys.SHOW_FULL_LINK),
+                setOf(DownloadsUiKeys.TARGET_PACKAGE),
+            ).installed,
+        )
+        assertFalse(
+            status(
+                FeatureCatalog.availabilityPackages(DownloadsKeys.BLOCK_XL_DOWNLOAD),
+                setOf(DownloadsUiKeys.TARGET_PACKAGE),
+            ).installed,
+        )
+
+        downloadsEntry.let { entry ->
+            val none = emptySet<String>()
+            assertFalse(status(downloadPackages, none).installed)
+            FeatureCatalog[entry.destination.pageId]!!.sections
+                .flatMap { it.specs }
+                .filter { it.type != OptionType.ARROW }
+                .forEach { spec ->
+                    assertFalse(
+                        "${spec.key} should be unavailable with no app package installed",
+                        status(FeatureCatalog.availabilityPackages(spec.key), none).installed,
+                    )
+                }
+        }
+    }
+
+    @Test
+    fun catalogDerivationIsIndependentOfDeclarationOrder() {
+        val reversed = FeatureCatalogData(featureSpecs().reversed())
+        assertEquals(FeatureCatalog.rootGroups, reversed.rootGroups)
+        assertEquals(FeatureCatalog.pages, reversed.pages)
+        assertEquals(FeatureCatalog.searchLabels, reversed.searchLabels)
+        assertEquals(FeatureCatalog.featureCountByPage, reversed.featureCountByPage)
+        assertEquals(FeatureCatalog.appSearchEntries, reversed.appSearchEntries)
+
+        specs.forEach { spec ->
+            assertEquals(spec.key, FeatureCatalog.ownerOf(spec.key), reversed.ownerOf(spec.key))
+            assertEquals(spec.key, FeatureCatalog.destinationFor(spec.key), reversed.destinationFor(spec.key))
+        }
+        FeatureCatalog.pages.forEach { page ->
+            assertEquals(page.id, FeatureCatalog.pageTitlePath(page.id), reversed.pageTitlePath(page.id))
+            assertEquals(page.id, FeatureCatalog.restartPackages(page.id), reversed.restartPackages(page.id))
+        }
     }
 }

@@ -95,6 +95,7 @@ fun HookSwitchCard(
 ) {
     val context = LocalContext.current
     val enabled = rememberOptionEnabled(spec)
+    val dependency = rememberCrossPageDependency(spec)
     val checked = ConfigState.bool(spec.key, spec.defaultBoolean)
     val status = rememberHookStatus(spec).takeIf { status ->
         spec.showStatus && (status == HookStatus.UNAVAILABLE || (enabled && checked))
@@ -125,6 +126,7 @@ fun HookSwitchCard(
             enabled = enabled,
         )
         HookSummary(text = optionSummary(spec), enabled = enabled)
+        HookDependencyHint(dependency)
     }
 }
 
@@ -136,6 +138,7 @@ fun HookCheckboxCard(
 ) {
     val context = LocalContext.current
     val enabled = rememberOptionEnabled(spec)
+    val dependency = rememberCrossPageDependency(spec)
     val checked = ConfigState.bool(spec.key, spec.defaultBoolean)
     val status = rememberHookStatus(spec).takeIf { status ->
         spec.showStatus && (status == HookStatus.UNAVAILABLE || (enabled && checked))
@@ -165,6 +168,7 @@ fun HookCheckboxCard(
             enabled = enabled,
         )
         HookSummary(text = optionSummary(spec), enabled = enabled)
+        HookDependencyHint(dependency)
     }
 }
 
@@ -176,6 +180,7 @@ fun HookArrowCard(
     onClick: () -> Unit,
 ) {
     val enabled = rememberOptionEnabled(spec)
+    val dependency = rememberCrossPageDependency(spec)
     val title = buildString {
         append(stringResource(spec.titleRes))
         if (spec.experimental) append(stringResource(R.string.experimental_badge))
@@ -186,5 +191,6 @@ fun HookArrowCard(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
+        bottomAction = dependency?.let { { HookDependencyHint(it) } },
     )
 }

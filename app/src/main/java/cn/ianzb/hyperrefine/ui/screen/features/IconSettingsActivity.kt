@@ -92,7 +92,9 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
     val supportsHorizontalClock = deviceType == DeviceType.PHONE
     val displayOption = remember(component) { displaySpec(component) }
     val alarmOption = remember(component) { alarmWithinSpec(component) }
-    val layoutOptions = remember(id) { layoutSpecs(id) }
+    val textStyleOptions = remember(id) { textStyleSpecs(id) }
+    val sizeSpacingOptions = remember(id) { sizeSpacingSpecs(id) }
+    val offsetOptions = remember(id) { offsetSpecs(id) }
     val clockPatterns = remember(id, supportsPad, supportsHorizontalClock) {
         if (id == StatusBarIconRegistry.CLOCK) {
             clockPatternSpecs(context, includePad = supportsPad, includeHorizontal = supportsHorizontalClock)
@@ -101,7 +103,6 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         }
     }
     val clockAmPm = remember(id) { if (id == StatusBarIconRegistry.CLOCK) clockAmPmSpec() else null }
-    val clockAlign = remember(id) { if (id == StatusBarIconRegistry.CLOCK) alignSpec(id) else null }
     val clockRefresh = remember(id) { if (id == StatusBarIconRegistry.CLOCK) clockRefreshSpec() else null }
     val clockWidth = remember(id) { if (id == StatusBarIconRegistry.CLOCK) clockWidthSpec() else null }
     val padClockSpec = remember(id) {
@@ -112,7 +113,7 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
             null
         }
     }
-    val speedSpecs = remember(id) {
+    val speedOptions = remember(id) {
         if (id == StatusBarIconRegistry.NETWORK_SPEED) speedDropdownSpecs(id) else emptyList()
     }
     val notificationSpecs = remember(id) {
@@ -123,21 +124,27 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         }
     }
     val displaySectionSpecs = listOfNotNull(displayOption, alarmOption)
-    val clockSectionSpecs = if (id == StatusBarIconRegistry.CLOCK) {
-        clockPatterns + listOfNotNull(clockAmPm, clockAlign, clockRefresh, clockWidth)
-    } else {
-        emptyList()
+    val textSectionSpecs = buildList {
+        addAll(textStyleOptions)
+        addAll(clockPatterns)
+        clockAmPm?.let(::add)
+        padClockSpec?.let(::add)
+    }
+    val specialSectionSpecs = buildList {
+        clockRefresh?.let(::add)
+        clockWidth?.let(::add)
+        addAll(speedOptions)
+        addAll(notificationSpecs)
+        addAll(wifiSpecs)
+        addAll(mobileSpecs)
     }
     val allSpecs = buildList {
         add(masterSpec())
         addAll(displaySectionSpecs)
-        addAll(layoutOptions)
-        addAll(clockSectionSpecs)
-        padClockSpec?.let(::add)
-        addAll(speedSpecs)
-        addAll(notificationSpecs)
-        addAll(wifiSpecs)
-        addAll(mobileSpecs)
+        addAll(textSectionSpecs)
+        addAll(sizeSpacingOptions)
+        addAll(offsetOptions)
+        addAll(specialSectionSpecs)
     }.distinctBy { it.key }
 
     LaunchedEffect(allSpecs, id) {
@@ -185,94 +192,66 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
             }
         }
 
-        if (StatusBarIconArtwork.supports(component)) {
-            searchSectionItem(HookSection(titleRes = R.string.sb_icon_artwork, specs = emptyList())) {
-                StatusBarArtworkOptions(id)
-            }
-        }
-
         val displaySection = HookSection(
             titleRes = R.string.sb_icon_display,
             specs = displaySectionSpecs,
         )
         searchSectionItem(displaySection) {
             HookSectionCard(displaySection) {
-                HookDropdownCard(displayOption)
-                alarmOption?.let { HookSliderCard(it) }
+                displaySectionSpecs.forEach { spec -> HookOptionView(spec) }
             }
         }
 
-        val layoutSection = HookSection(
-            titleRes = R.string.sb_icon_layout,
-            specs = layoutOptions,
-        )
-        searchSectionItem(layoutSection) {
-            HookSectionCard(layoutSection) {
-                layoutOptions.forEach { spec -> HookSliderCard(spec) }
+        if (StatusBarIconArtwork.supports(component)) {
+            searchSectionItem(HookSection(titleRes = R.string.sb_icon_artwork, specs = emptyList())) {
+                StatusBarArtworkOptions(id)
             }
         }
 
-        if (id == StatusBarIconRegistry.CLOCK) {
-            val section = HookSection(
-                titleRes = R.string.sb_icon_clock,
-                specs = clockSectionSpecs,
+        if (textSectionSpecs.isNotEmpty()) {
+            val textSection = HookSection(
+                titleRes = R.string.sb_icon_text_style,
+                specs = textSectionSpecs,
             )
-            searchSectionItem(section) {
-                HookSectionCard(section) {
-                    clockPatterns.forEach { spec -> HookTextCard(spec) }
-                    clockAmPm?.let { HookSwitchCard(it) }
-                    clockAlign?.let { HookDropdownCard(it) }
-                    clockRefresh?.let { HookSwitchCard(it) }
-                    clockWidth?.let { HookSliderCard(it) }
+            searchSectionItem(textSection) {
+                HookSectionCard(textSection) {
+                    textSectionSpecs.forEach { spec -> HookOptionView(spec) }
                 }
             }
         }
 
-        if (id == StatusBarIconRegistry.PAD_CLOCK) {
-            val section = HookSection(
-                titleRes = R.string.sb_icon_pad_clock,
-                specs = listOfNotNull(padClockSpec),
+        if (sizeSpacingOptions.isNotEmpty()) {
+            val sizeSection = HookSection(
+                titleRes = R.string.sb_icon_size_spacing,
+                specs = sizeSpacingOptions,
             )
-            searchSectionItem(section) {
-                HookSectionCard(section) {
-                    padClockSpec?.let { HookTextCard(it) }
+            searchSectionItem(sizeSection) {
+                HookSectionCard(sizeSection) {
+                    sizeSpacingOptions.forEach { spec -> HookOptionView(spec) }
                 }
             }
         }
 
-        if (id == StatusBarIconRegistry.NETWORK_SPEED) {
-            val section = HookSection(titleRes = R.string.sb_icon_network_speed, specs = speedSpecs)
-            searchSectionItem(section) {
-                HookSectionCard(section) {
-                    speedSpecs.forEach { spec -> HookOptionView(spec) }
+        if (offsetOptions.isNotEmpty()) {
+            val offsetSection = HookSection(
+                titleRes = R.string.sb_icon_position,
+                specs = offsetOptions,
+            )
+            searchSectionItem(offsetSection) {
+                HookSectionCard(offsetSection) {
+                    offsetOptions.forEach { spec -> HookOptionView(spec) }
                 }
             }
         }
 
-        if (id == StatusBarIconRegistry.NOTIFICATIONS) {
-            val section = HookSection(titleRes = R.string.sb_icon_notifications, specs = notificationSpecs)
-            searchSectionItem(section) {
-                HookSectionCard(section) {
-                    HookSwitchCard(notificationSpecs[0])
-                    HookSliderCard(notificationSpecs[1])
-                }
-            }
-        }
-
-        if (id == StatusBarIconRegistry.WIFI && wifiSpecs.isNotEmpty()) {
-            val section = HookSection(titleRes = R.string.sb_icon_wifi, specs = wifiSpecs)
-            searchSectionItem(section) {
-                HookSectionCard(section) {
-                    wifiSpecs.forEach { spec -> HookOptionView(spec) }
-                }
-            }
-        }
-
-        if (id == StatusBarIconRegistry.MOBILE && mobileSpecs.isNotEmpty()) {
-            val section = HookSection(titleRes = R.string.sb_icon_mobile, specs = mobileSpecs)
-            searchSectionItem(section) {
-                HookSectionCard(section) {
-                    mobileSpecs.forEach { spec -> HookOptionView(spec) }
+        if (specialSectionSpecs.isNotEmpty()) {
+            val specialSection = HookSection(
+                titleRes = R.string.sb_icon_special,
+                specs = specialSectionSpecs,
+            )
+            searchSectionItem(specialSection) {
+                HookSectionCard(specialSection) {
+                    specialSectionSpecs.forEach { spec -> HookOptionView(spec) }
                 }
             }
         }
@@ -288,18 +267,83 @@ private fun masterSpec() = OptionSpec(
     showStatus = true,
 )
 
-private fun layoutSpecs(id: String): List<OptionSpec> {
+private fun textStyleSpecs(id: String): List<OptionSpec> {
+    if (StatusBarIconRegistry.byId(id)?.textual != true) return emptyList()
     val target = listOf(StatusBarKeys.TARGET)
     val specs = mutableListOf(
         slider(
-            key = StatusBarIconKeys.offsetY(id),
-            title = R.string.sb_icon_offset_y,
-            default = 0f,
-            min = -24f,
+            key = StatusBarIconKeys.fontWeight(id),
+            title = R.string.sb_icon_font_weight,
+            default = StatusBarIconRegistry.recommendedFontWeight(id).toFloat(),
+            min = 100f,
+            max = 900f,
+            step = 10f,
+            decimals = 0,
+            unit = 0,
+            target = target,
+            masterKey = StatusBarIconKeys.fontWeightEnabled(id),
+            masterTitle = R.string.sb_icon_font_weight_enable,
+            masterSummary = R.string.sb_icon_font_weight_summary,
+        ),
+    )
+    if (id == StatusBarIconRegistry.NETWORK_SPEED) {
+        specs += slider(
+            key = StatusBarIconKeys.speedFontSize(id),
+            title = R.string.sb_speed_font_size,
+            default = 7f,
+            min = 6f,
             max = 24f,
             step = 0.5f,
             decimals = 1,
-            unit = R.string.sb_unit_dp,
+            unit = R.string.sb_unit_sp,
+            target = target,
+            masterKey = StatusBarIconKeys.fontSizeEnabled(id),
+            masterTitle = R.string.sb_icon_font_size_enable,
+            masterSummary = R.string.sb_icon_font_size_summary,
+            masterDefault = ConfigState.float(StatusBarIconKeys.speedFontSize(id), 0f) > 0f,
+        )
+    } else {
+        specs += slider(
+            key = StatusBarIconKeys.fontSize(id),
+            title = R.string.sb_icon_font_size,
+            default = StatusBarIconRegistry.recommendedFontSize(id).toFloat(),
+            min = 8f,
+            max = 32f,
+            step = 1f,
+            decimals = 0,
+            unit = R.string.sb_unit_sp,
+            target = target,
+            masterKey = StatusBarIconKeys.fontSizeEnabled(id),
+            masterTitle = R.string.sb_icon_font_size_enable,
+            masterSummary = R.string.sb_icon_font_size_summary,
+        )
+    }
+    return specs
+}
+
+private fun sizeSpacingSpecs(id: String): List<OptionSpec> {
+    val target = listOf(StatusBarKeys.TARGET)
+    return listOf(
+        slider(
+            key = StatusBarIconKeys.scale(id),
+            title = R.string.sb_icon_item_scale,
+            default = 1f,
+            min = 0.3f,
+            max = 3f,
+            step = 0.05f,
+            decimals = 2,
+            unit = R.string.sb_unit_scale,
+            target = target,
+        ),
+        slider(
+            key = StatusBarIconKeys.alpha(id),
+            title = R.string.sb_icon_alpha,
+            default = 1f,
+            min = 0f,
+            max = 1f,
+            step = 0.05f,
+            decimals = 2,
+            unit = 0,
             target = target,
         ),
         slider(
@@ -324,77 +368,26 @@ private fun layoutSpecs(id: String): List<OptionSpec> {
             unit = R.string.sb_unit_dp,
             target = target,
         ),
+    )
+}
+
+private fun offsetSpecs(id: String): List<OptionSpec> {
+    val target = listOf(StatusBarKeys.TARGET)
+    val specs = mutableListOf(
         slider(
-            key = StatusBarIconKeys.scale(id),
-            title = R.string.sb_icon_item_scale,
-            default = 1f,
-            min = 0.3f,
-            max = 3f,
-            step = 0.05f,
-            decimals = 2,
-            unit = R.string.sb_unit_scale,
-            target = target,
-        ),
-        slider(
-            key = StatusBarIconKeys.alpha(id),
-            title = R.string.sb_icon_alpha,
-            default = 1f,
-            min = 0f,
-            max = 1f,
-            step = 0.05f,
-            decimals = 2,
-            unit = 0,
+            key = StatusBarIconKeys.offsetY(id),
+            title = R.string.sb_icon_offset_y,
+            default = 0f,
+            min = -24f,
+            max = 24f,
+            step = 0.5f,
+            decimals = 1,
+            unit = R.string.sb_unit_dp,
             target = target,
         ),
     )
-    if (StatusBarIconRegistry.byId(id)?.textual == true) {
-        specs += slider(
-            key = StatusBarIconKeys.fontWeight(id),
-            title = R.string.sb_icon_font_weight,
-            default = StatusBarIconRegistry.recommendedFontWeight(id).toFloat(),
-            min = 100f,
-            max = 900f,
-            step = 10f,
-            decimals = 0,
-            unit = 0,
-            target = target,
-            masterKey = StatusBarIconKeys.fontWeightEnabled(id),
-            masterTitle = R.string.sb_icon_font_weight_enable,
-            masterSummary = R.string.sb_icon_font_weight_summary,
-        )
-        // 字号统一放在布局区、紧挨字重，保持时间/网速等组件的位置和操作顺序一致。
-        if (id == StatusBarIconRegistry.NETWORK_SPEED) {
-            specs += slider(
-                key = StatusBarIconKeys.speedFontSize(id),
-                title = R.string.sb_speed_font_size,
-                default = 7f,
-                min = 6f,
-                max = 24f,
-                step = 0.5f,
-                decimals = 1,
-                unit = R.string.sb_unit_sp,
-                target = target,
-                masterKey = StatusBarIconKeys.fontSizeEnabled(id),
-                masterTitle = R.string.sb_icon_font_size_enable,
-                masterSummary = R.string.sb_icon_font_size_summary,
-                masterDefault = ConfigState.float(StatusBarIconKeys.speedFontSize(id), 0f) > 0f,
-            )
-        } else {
-            specs += slider(
-                key = StatusBarIconKeys.fontSize(id),
-                title = R.string.sb_icon_font_size,
-                default = StatusBarIconRegistry.recommendedFontSize(id).toFloat(),
-                min = 8f,
-                max = 32f,
-                step = 1f,
-                decimals = 0,
-                unit = R.string.sb_unit_sp,
-                target = target,
-                masterKey = StatusBarIconKeys.fontSizeEnabled(id),
-                masterTitle = R.string.sb_icon_font_size_enable,
-                masterSummary = R.string.sb_icon_font_size_summary,
-            )
-        }
+    if (id == StatusBarIconRegistry.CLOCK || id == StatusBarIconRegistry.NETWORK_SPEED) {
+        specs += alignSpec(id)
     }
     return specs
 }
@@ -673,11 +666,6 @@ private fun speedDropdownSpecs(id: String): List<OptionSpec> {
             decimals = 0,
             unit = R.string.sb_speed_interval_unit,
             target = target,
-        ),
-        dropdown(
-            key = StatusBarIconKeys.align(id),
-            title = R.string.sb_icon_align,
-            entries = alignEntries(),
         ),
     )
 }

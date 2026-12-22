@@ -40,18 +40,19 @@ internal val CAPSULE_COLOR_KEYS: Set<String> = setOf(
 internal val CAPSULE_VISIBLE_OPTION_KEYS: List<String> = listOf(
     Keys.ENABLED,
     Keys.STYLE,
+    Keys.CELL_DISPLAY,
+    Keys.FILL_ENABLED,
+    Keys.FILL_COLOR,
+    Keys.FILL_ALPHA,
     Keys.SCALE,
     Keys.OFFSET_X,
     Keys.OFFSET_Y,
     Keys.INNER_GAP,
     Keys.LEFT_ICON_OFFSET,
-    Keys.CELL_DISPLAY,
-    Keys.FILL_ENABLED,
-    Keys.FILL_COLOR,
-    Keys.FILL_ALPHA,
     Keys.COLOR_MODE,
     Keys.CUSTOM_CHARGE_COLOR,
     Keys.CUSTOM_LOW_BATT_COLOR,
+    Keys.LOW_BATT_THRESHOLD,
     Keys.CUSTOM_POWER_SAVE_COLOR,
     Keys.CUSTOM_VPN_COLOR,
     Keys.SHOW_LOCKSCREEN,
@@ -62,7 +63,6 @@ internal val CAPSULE_VISIBLE_OPTION_KEYS: List<String> = listOf(
     Keys.LONG_PRESS_TILE_SPEC,
     Keys.HAPTIC_ENABLED,
     Keys.TOAST_ENABLED,
-    Keys.LOW_BATT_THRESHOLD,
 )
 
 /** 上游 CapsuleBar 遗留的磁贴标签键：不单独展示，执行时由 [Keys.TAP_TILE_SPEC] 为空回退使用。 */

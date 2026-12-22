@@ -1,6 +1,6 @@
 package cn.ianzb.hyperrefine.hook.xmsf
 
-/** 小米服务框架（`com.xiaomi.xmsf`）B3 扩展功能的配置键与目标包名。 */
+/** 小米服务框架（`com.xiaomi.xmsf`）扩展功能的配置键与目标包名。 */
 object XmsfKeys {
 
     const val TARGET_PACKAGE = "com.xiaomi.xmsf"

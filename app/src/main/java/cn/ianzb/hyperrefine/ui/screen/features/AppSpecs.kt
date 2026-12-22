@@ -3,7 +3,6 @@ package cn.ianzb.hyperrefine.ui.screen.features
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.aivision.AiVisionKeys
 import cn.ianzb.hyperrefine.hook.analytics.AnalyticsKeys
-import cn.ianzb.hyperrefine.hook.aod.AodKeys
 import cn.ianzb.hyperrefine.hook.backup.BackupKeys
 import cn.ianzb.hyperrefine.hook.barrage.BarrageKeys
 import cn.ianzb.hyperrefine.hook.calendar.CalendarKeys
@@ -27,10 +26,9 @@ import cn.ianzb.hyperrefine.hook.market.MarketKeys
 import cn.ianzb.hyperrefine.hook.mediaeditor.MediaEditorKeys
 import cn.ianzb.hyperrefine.hook.milink.MiLinkKeys
 import cn.ianzb.hyperrefine.hook.mishare.MiShareKeys
-import cn.ianzb.hyperrefine.hook.miwallpaper.MiWallpaperKeys
 import cn.ianzb.hyperrefine.hook.mms.MmsKeys
 import cn.ianzb.hyperrefine.hook.nfc.NfcKeys
-import cn.ianzb.hyperrefine.hook.packageinstaller.B3PackageInstallerKeys
+import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerAdditionalKeys
 import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerKeys
 import cn.ianzb.hyperrefine.hook.passwords.PasswordsKeys
 import cn.ianzb.hyperrefine.hook.phone.PhoneKeys
@@ -51,11 +49,20 @@ import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 
-/** 配置项分组来源；页面归属与展示顺序由 [FeatureCatalog] 决定。 */
+/** 独立应用功能域；页面归属与展示顺序由 [FeatureCatalog] 决定。 */
 internal enum class AppSpecPage {
-    Camera, MediaEditor, Screenshot, ScreenRecorder, ThemeWallpaper, CreationHealth,
-    Mms, Phone, MiLink, CarLink, SharePortal, Nfc, Updater, Market, PowerKeeper,
-    GuardProvider, GamePerformance, BackupCloud, SecurityAuth, RemoteCommunity,
+    Camera, MediaEditor, Screenshot, ScreenRecorder,
+    ThemeManager, Creation, Health, Mms,
+    PhoneNetwork, DualSim, PhoneCall,
+    MiLinkApp, MiLinkDevice, MiLinkClipboard,
+    CarLink, MiShare, Portal, Nfc,
+    UpdaterBasic, UpdaterAdvanced,
+    MarketAds, MarketNotification, MarketPrivacy, MarketAdvanced,
+    PowerKeeperDisplay, PowerKeeperBackground,
+    GuardProvider, GamePerformance,
+    Backup, CloudService, Huanji,
+    Passwords, Fido, Xmsf, TrustService,
+    RemoteController, Community, SecurityAdd,
 }
 
 internal object AppSpecs {
@@ -67,55 +74,60 @@ internal object AppSpecs {
     fun sections(page: AppSpecPage): List<HookSection> = when (page) {
         AppSpecPage.Camera -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_camera_watermark,
+                titleRes = R.string.app_section_camera_watermark,
                 specs = listOf(
                     switchSpec(
                         CameraKeys.CUSTOM_WATERMARK_ENABLE,
-                        R.string.b3_camera_custom_watermark_enable,
-                        R.string.b3_camera_custom_watermark_enable_summary,
+                        R.string.app_camera_custom_watermark_enable,
+                        R.string.app_camera_custom_watermark_enable_summary,
                         listOf(CameraKeys.TARGET_PACKAGE),
                     ),
                     textSpec(
                         CameraKeys.CUSTOM_WATERMARK_BRAND,
-                        R.string.b3_camera_custom_watermark_brand,
-                        R.string.b3_camera_custom_watermark_brand_summary,
+                        R.string.app_camera_custom_watermark_brand,
+                        R.string.app_camera_custom_watermark_brand_summary,
                         CameraKeys.TARGET_PACKAGE,
                         CameraKeys.CUSTOM_WATERMARK_ENABLE,
                     ),
                     textSpec(
                         CameraKeys.CUSTOM_WATERMARK_MODEL,
-                        R.string.b3_camera_custom_watermark_model,
-                        R.string.b3_camera_custom_watermark_model_summary,
+                        R.string.app_camera_custom_watermark_model,
+                        R.string.app_camera_custom_watermark_model_summary,
                         CameraKeys.TARGET_PACKAGE,
                         CameraKeys.CUSTOM_WATERMARK_ENABLE,
                     ),
                     switchSpec(
                         CameraKeys.FORCE_CLOUD_WATERMARK,
-                        R.string.b3_camera_force_cloud_watermark,
-                        R.string.b3_camera_force_cloud_watermark_summary,
+                        R.string.app_camera_force_cloud_watermark,
+                        R.string.app_camera_force_cloud_watermark_summary,
                         listOf(CameraKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
             HookSection(
-                titleRes = R.string.b3_section_camera_quality,
+                titleRes = R.string.app_section_camera_quality,
                 specs = listOf(
                     switchSpec(
                         CameraKeys.UNLOCK_ULTRA_QUALITY,
-                        R.string.b3_camera_unlock_ultra_quality,
-                        R.string.b3_camera_unlock_ultra_quality_summary,
+                        R.string.app_camera_unlock_ultra_quality,
+                        R.string.app_camera_unlock_ultra_quality_summary,
                         listOf(CameraKeys.TARGET_PACKAGE),
                     ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_camera_capture,
+                specs = listOf(
                     switchSpec(
                         CameraKeys.ENABLE_LAB,
-                        R.string.b3_camera_enable_lab,
-                        R.string.b3_camera_enable_lab_summary,
+                        R.string.app_camera_enable_lab,
+                        R.string.app_camera_enable_lab_summary,
                         listOf(CameraKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         CameraKeys.UNLOCK_EYE_TRACKING,
-                        R.string.b3_camera_unlock_eye_tracking,
-                        R.string.b3_camera_unlock_eye_tracking_summary,
+                        R.string.app_camera_unlock_eye_tracking,
+                        R.string.app_camera_unlock_eye_tracking_summary,
                         listOf(CameraKeys.TARGET_PACKAGE),
                         CameraKeys.ENABLE_LAB,
                     ),
@@ -124,119 +136,119 @@ internal object AppSpecs {
         )
         AppSpecPage.MediaEditor -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_mediaeditor_editing,
+                titleRes = R.string.app_section_mediaeditor_editing,
                 specs = listOf(
                     switchSpec(
                         MediaEditorKeys.UNLOCK_AIGC,
-                        R.string.b3_mediaeditor_unlock_aigc,
-                        R.string.b3_mediaeditor_unlock_aigc_summary,
+                        R.string.app_mediaeditor_unlock_aigc,
+                        R.string.app_mediaeditor_unlock_aigc_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         MediaEditorKeys.UNLOCK_MIN_CROP,
-                        R.string.b3_mediaeditor_unlock_min_crop,
-                        R.string.b3_mediaeditor_unlock_min_crop_summary,
+                        R.string.app_mediaeditor_unlock_min_crop,
+                        R.string.app_mediaeditor_unlock_min_crop_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
             HookSection(
-                titleRes = R.string.b3_section_mediaeditor_watermark,
+                titleRes = R.string.app_section_mediaeditor_watermark,
                 specs = listOf(
                     switchSpec(
                         MediaEditorKeys.CUSTOM_WATERMARK_ENABLE,
-                        R.string.b3_mediaeditor_custom_watermark_enable,
-                        R.string.b3_mediaeditor_custom_watermark_enable_summary,
+                        R.string.app_mediaeditor_custom_watermark_enable,
+                        R.string.app_mediaeditor_custom_watermark_enable_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                     ),
                     textSpec(
                         MediaEditorKeys.CUSTOM_WATERMARK_BRAND,
-                        R.string.b3_mediaeditor_custom_watermark_brand,
-                        R.string.b3_mediaeditor_custom_watermark_brand_summary,
+                        R.string.app_mediaeditor_custom_watermark_brand,
+                        R.string.app_mediaeditor_custom_watermark_brand_summary,
                         MediaEditorKeys.TARGET_PACKAGE,
                         MediaEditorKeys.CUSTOM_WATERMARK_ENABLE,
                     ),
                     textSpec(
                         MediaEditorKeys.CUSTOM_WATERMARK_MODEL,
-                        R.string.b3_mediaeditor_custom_watermark_model,
-                        R.string.b3_mediaeditor_custom_watermark_model_summary,
+                        R.string.app_mediaeditor_custom_watermark_model,
+                        R.string.app_mediaeditor_custom_watermark_model_summary,
                         MediaEditorKeys.TARGET_PACKAGE,
                         MediaEditorKeys.CUSTOM_WATERMARK_ENABLE,
                     ),
                     switchSpec(
                         MediaEditorKeys.FORCE_CLOUD_WATERMARK,
-                        R.string.b3_mediaeditor_force_cloud_watermark,
-                        R.string.b3_mediaeditor_force_cloud_watermark_summary,
+                        R.string.app_mediaeditor_force_cloud_watermark,
+                        R.string.app_mediaeditor_force_cloud_watermark_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
             HookSection(
-                titleRes = R.string.b3_section_mediaeditor_frames,
+                titleRes = R.string.app_section_mediaeditor_frames,
                 specs = listOf(
                     switchSpec(
                         MediaEditorKeys.UNLOCK_CUSTOM_FRAMES,
-                        R.string.b3_mediaeditor_unlock_custom_frames,
-                        R.string.b3_mediaeditor_unlock_custom_frames_summary,
+                        R.string.app_mediaeditor_unlock_custom_frames,
+                        R.string.app_mediaeditor_unlock_custom_frames_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         MediaEditorKeys.FRAME_LEICA,
-                        R.string.b3_mediaeditor_frame_leica,
-                        R.string.b3_mediaeditor_frame_leica_summary,
+                        R.string.app_mediaeditor_frame_leica,
+                        R.string.app_mediaeditor_frame_leica_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                         MediaEditorKeys.UNLOCK_CUSTOM_FRAMES,
                     ),
                     switchSpec(
                         MediaEditorKeys.FRAME_REDMI,
-                        R.string.b3_mediaeditor_frame_redmi,
-                        R.string.b3_mediaeditor_frame_redmi_summary,
+                        R.string.app_mediaeditor_frame_redmi,
+                        R.string.app_mediaeditor_frame_redmi_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                         MediaEditorKeys.UNLOCK_CUSTOM_FRAMES,
                     ),
                     switchSpec(
                         MediaEditorKeys.FRAME_POCO,
-                        R.string.b3_mediaeditor_frame_poco,
-                        R.string.b3_mediaeditor_frame_poco_summary,
+                        R.string.app_mediaeditor_frame_poco,
+                        R.string.app_mediaeditor_frame_poco_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                         MediaEditorKeys.UNLOCK_CUSTOM_FRAMES,
                     ),
                     switchSpec(
                         MediaEditorKeys.FRAME_OTHER,
-                        R.string.b3_mediaeditor_frame_other,
-                        R.string.b3_mediaeditor_frame_other_summary,
+                        R.string.app_mediaeditor_frame_other,
+                        R.string.app_mediaeditor_frame_other_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                         MediaEditorKeys.UNLOCK_CUSTOM_FRAMES,
                     ),
                 ),
             ),
             HookSection(
-                titleRes = R.string.b3_section_mediaeditor_disney,
+                titleRes = R.string.app_section_mediaeditor_disney,
                 specs = listOf(
                     switchSpec(
                         MediaEditorKeys.UNLOCK_DISNEY,
-                        R.string.b3_mediaeditor_unlock_disney,
-                        R.string.b3_mediaeditor_unlock_disney_summary,
+                        R.string.app_mediaeditor_unlock_disney,
+                        R.string.app_mediaeditor_unlock_disney_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         MediaEditorKeys.DISNEY_MICKEY,
-                        R.string.b3_mediaeditor_disney_mickey,
-                        R.string.b3_mediaeditor_disney_mickey_summary,
+                        R.string.app_mediaeditor_disney_mickey,
+                        R.string.app_mediaeditor_disney_mickey_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                         MediaEditorKeys.UNLOCK_DISNEY,
                     ),
                     switchSpec(
                         MediaEditorKeys.DISNEY_LOTSO,
-                        R.string.b3_mediaeditor_disney_lotso,
-                        R.string.b3_mediaeditor_disney_lotso_summary,
+                        R.string.app_mediaeditor_disney_lotso,
+                        R.string.app_mediaeditor_disney_lotso_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                         MediaEditorKeys.UNLOCK_DISNEY,
                     ),
                     switchSpec(
                         MediaEditorKeys.DISNEY_PRINCESS,
-                        R.string.b3_mediaeditor_disney_princess,
-                        R.string.b3_mediaeditor_disney_princess_summary,
+                        R.string.app_mediaeditor_disney_princess,
+                        R.string.app_mediaeditor_disney_princess_summary,
                         listOf(MediaEditorKeys.TARGET_PACKAGE),
                         MediaEditorKeys.UNLOCK_DISNEY,
                     ),
@@ -245,47 +257,52 @@ internal object AppSpecs {
         )
         AppSpecPage.Screenshot -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_screenshot_edit,
+                titleRes = R.string.app_section_screenshot_behavior,
                 specs = listOf(
                     switchSpec(
-                        ScreenshotKeys.REMOVE_CROP_MIN_LIMIT,
-                        R.string.b3_screenshot_remove_crop_min_limit,
-                        R.string.b3_screenshot_remove_crop_min_limit_summary,
-                        listOf(ScreenshotKeys.TARGET_PACKAGE),
-                    ),
-                    switchSpec(
                         ScreenshotKeys.UNLOCK_CLIPBOARD_COPY,
-                        R.string.b3_screenshot_unlock_clipboard_copy,
-                        R.string.b3_screenshot_unlock_clipboard_copy_summary,
-                        listOf(ScreenshotKeys.TARGET_PACKAGE),
-                    ),
-                    switchSpec(
-                        ScreenshotKeys.UNLOCK_PRIVACY_MARKING,
-                        R.string.b3_screenshot_unlock_privacy_marking,
-                        R.string.b3_screenshot_unlock_privacy_marking_summary,
+                        R.string.app_screenshot_unlock_clipboard_copy,
+                        R.string.app_screenshot_unlock_clipboard_copy_summary,
                         listOf(ScreenshotKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         ScreenshotKeys.KEEP_ORIGINAL_ON_EDIT,
-                        R.string.b3_screenshot_keep_original_on_edit,
-                        R.string.b3_screenshot_keep_original_on_edit_summary,
+                        R.string.app_screenshot_keep_original_on_edit,
+                        R.string.app_screenshot_keep_original_on_edit_summary,
                         listOf(ScreenshotKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
             HookSection(
-                titleRes = R.string.b3_section_screenshot_save,
+                titleRes = R.string.app_section_screenshot_edit,
+                specs = listOf(
+                    switchSpec(
+                        ScreenshotKeys.REMOVE_CROP_MIN_LIMIT,
+                        R.string.app_screenshot_remove_crop_min_limit,
+                        R.string.app_screenshot_remove_crop_min_limit_summary,
+                        listOf(ScreenshotKeys.TARGET_PACKAGE),
+                    ),
+                    switchSpec(
+                        ScreenshotKeys.UNLOCK_PRIVACY_MARKING,
+                        R.string.app_screenshot_unlock_privacy_marking,
+                        R.string.app_screenshot_unlock_privacy_marking_summary,
+                        listOf(ScreenshotKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_screenshot_save,
                 specs = listOf(
                     switchSpec(
                         ScreenshotKeys.SAVE_TO_PICTURES,
-                        R.string.b3_screenshot_save_to_pictures,
-                        R.string.b3_screenshot_save_to_pictures_summary,
+                        R.string.app_screenshot_save_to_pictures,
+                        R.string.app_screenshot_save_to_pictures_summary,
                         listOf(ScreenshotKeys.TARGET_PACKAGE),
                     ),
                     textSpec(
                         ScreenshotKeys.SHELL_DEVICE_CODE,
-                        R.string.b3_screenshot_shell_device_code,
-                        R.string.b3_screenshot_shell_device_code_summary,
+                        R.string.app_screenshot_shell_device_code,
+                        R.string.app_screenshot_shell_device_code_summary,
                         ScreenshotKeys.TARGET_PACKAGE,
                     ),
                 ),
@@ -293,168 +310,219 @@ internal object AppSpecs {
         )
         AppSpecPage.ScreenRecorder -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_screenrecorder_quality,
+                titleRes = R.string.app_section_screenrecorder_quality,
                 specs = listOf(
                     switchSpec(
                         ScreenRecorderKeys.EXTENDED_FPS_BITRATE,
-                        R.string.b3_screenrecorder_extended_fps_bitrate,
-                        R.string.b3_screenrecorder_extended_fps_bitrate_summary,
+                        R.string.app_screenrecorder_extended_fps_bitrate,
+                        R.string.app_screenrecorder_extended_fps_bitrate_summary,
                         listOf(ScreenRecorderKeys.TARGET_PACKAGE),
                     ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_screenrecorder_audio,
+                specs = listOf(
                     switchSpec(
                         ScreenRecorderKeys.UNLOCK_AUDIO_SOURCES,
-                        R.string.b3_screenrecorder_unlock_audio_sources,
-                        R.string.b3_screenrecorder_unlock_audio_sources_summary,
+                        R.string.app_screenrecorder_unlock_audio_sources,
+                        R.string.app_screenrecorder_unlock_audio_sources_summary,
                         listOf(ScreenRecorderKeys.TARGET_PACKAGE),
                     ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_screenrecorder_save,
+                specs = listOf(
                     switchSpec(
                         ScreenRecorderKeys.SAVE_TO_MOVIES,
-                        R.string.b3_screenrecorder_save_to_movies,
-                        R.string.b3_screenrecorder_save_to_movies_summary,
+                        R.string.app_screenrecorder_save_to_movies,
+                        R.string.app_screenrecorder_save_to_movies_summary,
                         listOf(ScreenRecorderKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
         )
-        AppSpecPage.ThemeWallpaper -> listOf(
+        AppSpecPage.ThemeManager -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_theme_cleanup,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         ThemeManagerKeys.DISABLE_ADS,
-                        R.string.b3_thememanager_disable_ads,
-                        R.string.b3_thememanager_disable_ads_summary,
+                        R.string.app_thememanager_disable_ads,
+                        R.string.app_thememanager_disable_ads_summary,
                         listOf(ThemeManagerKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         ThemeManagerKeys.ALLOW_DOWNLOAD_MORE,
-                        R.string.b3_thememanager_allow_download_more,
-                        R.string.b3_thememanager_allow_download_more_summary,
+                        R.string.app_thememanager_allow_download_more,
+                        R.string.app_thememanager_allow_download_more_summary,
                         listOf(ThemeManagerKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         ThemeManagerKeys.UNLOCK_AI_WALLPAPER,
-                        R.string.b3_thememanager_unlock_ai_wallpaper,
-                        R.string.b3_thememanager_unlock_ai_wallpaper_summary,
+                        R.string.app_thememanager_unlock_ai_wallpaper,
+                        R.string.app_thememanager_unlock_ai_wallpaper_summary,
                         listOf(ThemeManagerKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         ThemeManagerKeys.FORCE_VIDEO_WALLPAPER_LOOP,
-                        R.string.b3_thememanager_force_video_wallpaper_loop,
-                        R.string.b3_thememanager_force_video_wallpaper_loop_summary,
+                        R.string.app_thememanager_force_video_wallpaper_loop,
+                        R.string.app_thememanager_force_video_wallpaper_loop_summary,
                         listOf(ThemeManagerKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.Creation -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_wallpaper_aod,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
-                        MiWallpaperKeys.UNLOCK_SUPER_WALLPAPER,
-                        R.string.b3_miwallpaper_unlock_super_wallpaper,
-                        R.string.b3_miwallpaper_unlock_super_wallpaper_summary,
-                        listOf(MiWallpaperKeys.TARGET_PACKAGE),
+                        CreationKeys.UNLOCK_PHONE,
+                        R.string.app_creation_unlock_phone,
+                        R.string.app_creation_unlock_phone_summary,
+                        listOf(CreationKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+        )
+        AppSpecPage.Health -> listOf(
+            HookSection(
+                titleRes = 0,
+                specs = listOf(
+                    switchSpec(
+                        HealthKeys.DISABLE_SPLASH_AD,
+                        R.string.app_health_disable_splash_ad,
+                        R.string.app_health_disable_splash_ad_summary,
+                        listOf(HealthKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
-                        AodKeys.UNLOCK_AI_WALLPAPER,
-                        R.string.b3_aod_unlock_ai_wallpaper,
-                        R.string.b3_aod_unlock_ai_wallpaper_summary,
-                        listOf(AodKeys.TARGET_PACKAGE),
+                        HealthKeys.FOCUS_NOTIFY_ALL_APPS,
+                        R.string.app_health_focus_notify_all_apps,
+                        R.string.app_health_focus_notify_all_apps_summary,
+                        listOf(HealthKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
         )
         AppSpecPage.Mms -> listOf(
             HookSection(
+                titleRes = R.string.app_section_mms_verification,
+                specs = listOf(
+                    switchSpec(
+                        MmsKeys.AUTO_COPY_VERIFICATION_CODE,
+                        R.string.app_mms_auto_copy_verification_code,
+                        R.string.app_mms_auto_copy_verification_code_summary,
+                        listOf(MmsKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_mms_interface,
+                specs = listOf(
+                    switchSpec(
+                        MmsKeys.OLD_DEVICE,
+                        R.string.app_mms_old_device,
+                        R.string.app_mms_old_device_summary,
+                        listOf(MmsKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_mms_promotion,
                 specs = listOf(
                     switchSpec(
                         MmsKeys.DISABLE_AD,
-                        R.string.b3_mms_disable_ad,
-                        R.string.b3_mms_disable_ad_summary,
-                        listOf(MmsKeys.TARGET_PACKAGE),
-                    ),
-                    switchSpec(
-                        MmsKeys.OLD_DEVICE,
-                        R.string.b3_mms_old_device,
-                        R.string.b3_mms_old_device_summary,
-                        listOf(MmsKeys.TARGET_PACKAGE),
-                    ),
-                    switchSpec(
-                        MmsKeys.AUTO_COPY_VERIFICATION_CODE,
-                        R.string.b3_mms_auto_copy_verification_code,
-                        R.string.b3_mms_auto_copy_verification_code_summary,
+                        R.string.app_mms_disable_ad,
+                        R.string.app_mms_disable_ad_summary,
                         listOf(MmsKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
         )
-        AppSpecPage.Phone -> listOf(
+        AppSpecPage.PhoneNetwork -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_phone_network,
+                titleRes = R.string.app_section_phone_network,
                 specs = listOf(
                     switchSpec(
                         PhoneKeys.NETWORK_MODE_MENU,
-                        R.string.b3_phone_network_mode_menu,
-                        R.string.b3_phone_network_mode_menu_summary,
+                        R.string.app_phone_network_mode_menu,
+                        R.string.app_phone_network_mode_menu_summary,
                         listOf(PhoneKeys.TARGET_PACKAGE),
                     ),
+                ),
+            ),
+        )
+        AppSpecPage.DualSim -> listOf(
+            HookSection(
+                titleRes = R.string.app_section_phone_dual_sim,
+                specs = listOf(
                     switchSpec(
                         PhoneKeys.SMART_DUAL_SIM,
-                        R.string.b3_phone_smart_dual_sim,
-                        R.string.b3_phone_smart_dual_sim_summary,
+                        R.string.app_phone_smart_dual_sim,
+                        R.string.app_phone_smart_dual_sim_summary,
                         listOf(PhoneKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         PhoneKeys.VICE_SLOT_VOLTE_DATA,
-                        R.string.b3_phone_vice_slot_volte_data,
-                        R.string.b3_phone_vice_slot_volte_data_summary,
-                        listOf(PhoneKeys.TARGET_PACKAGE),
-                    ),
-                ),
-            ),
-            HookSection(
-                titleRes = R.string.b3_section_phone_call,
-                specs = listOf(
-                    switchSpec(
-                        PhoneKeys.UNLOCK_VOICE_LINK,
-                        R.string.b3_phone_unlock_voice_link,
-                        R.string.b3_phone_unlock_voice_link_summary,
+                        R.string.app_phone_vice_slot_volte_data,
+                        R.string.app_phone_vice_slot_volte_data_summary,
                         listOf(PhoneKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
         )
-        AppSpecPage.MiLink -> listOf(
+        AppSpecPage.PhoneCall -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_milink_cast,
+                titleRes = R.string.app_section_phone_call,
                 specs = listOf(
                     switchSpec(
-                        MiLinkKeys.UNLOCK_SEND_APP,
-                        R.string.b3_milink_unlock_send_app,
-                        R.string.b3_milink_unlock_send_app_summary,
-                        listOf(MiLinkKeys.TARGET_PACKAGE, MiLinkKeys.MIRROR_PACKAGE),
-                    ),
-                    switchSpec(
-                        MiLinkKeys.DISABLE_PC_MANAGER_CLIPBOARD_REGION_CHECK,
-                        R.string.b3_milink_disable_pc_manager_clipboard_region_check,
-                        R.string.b3_milink_disable_pc_manager_clipboard_region_check_summary,
-                        listOf(MiLinkKeys.TARGET_PACKAGE),
+                        PhoneKeys.UNLOCK_VOICE_LINK,
+                        R.string.app_phone_unlock_voice_link,
+                        R.string.app_phone_unlock_voice_link_summary,
+                        listOf(PhoneKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.MiLinkApp -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_milink_camera,
+                specs = listOf(
+                    switchSpec(
+                        MiLinkKeys.UNLOCK_SEND_APP,
+                        R.string.app_milink_unlock_send_app,
+                        R.string.app_milink_unlock_send_app_summary,
+                        listOf(MiLinkKeys.TARGET_PACKAGE, MiLinkKeys.MIRROR_PACKAGE),
+                    ),
+                ),
+            ),
+        )
+        AppSpecPage.MiLinkDevice -> listOf(
+            HookSection(
                 specs = listOf(
                     switchSpec(
                         MiLinkKeys.ALLOW_CAMERA_DEVICES,
-                        R.string.b3_milink_allow_camera_devices,
-                        R.string.b3_milink_allow_camera_devices_summary,
+                        R.string.app_milink_allow_camera_devices,
+                        R.string.app_milink_allow_camera_devices_summary,
                         listOf(MiLinkKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         MiLinkKeys.BLOCK_HPPLAY_FILES,
-                        R.string.b3_milink_block_hpplay_files,
-                        R.string.b3_milink_block_hpplay_files_summary,
+                        R.string.app_milink_block_hpplay_files,
+                        R.string.app_milink_block_hpplay_files_summary,
+                        listOf(MiLinkKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+        )
+        AppSpecPage.MiLinkClipboard -> listOf(
+            HookSection(
+                specs = listOf(
+                    switchSpec(
+                        MiLinkKeys.DISABLE_PC_MANAGER_CLIPBOARD_REGION_CHECK,
+                        R.string.app_milink_disable_pc_manager_clipboard_region_check,
+                        R.string.app_milink_disable_pc_manager_clipboard_region_check_summary,
                         listOf(MiLinkKeys.TARGET_PACKAGE),
                     ),
                 ),
@@ -462,62 +530,68 @@ internal object AppSpecs {
         )
         AppSpecPage.CarLink -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_carlink_apps,
+                titleRes = R.string.app_section_carlink_apps,
                 specs = listOf(
                     switchSpec(
                         CarLinkKeys.EXPERIENCE_APPS_ENABLE,
-                        R.string.b3_carlink_experience_apps_enable,
-                        R.string.b3_carlink_experience_apps_enable_summary,
+                        R.string.app_carlink_experience_apps_enable,
+                        R.string.app_carlink_experience_apps_enable_summary,
                         listOf(CarLinkKeys.TARGET_PACKAGE),
                     ),
                     packageListSpec(
                         CarLinkKeys.EXPERIENCE_APPS_MODE_4,
-                        R.string.b3_carlink_experience_apps_mode_4,
-                        R.string.b3_carlink_experience_apps_mode_4_summary,
+                        R.string.app_carlink_experience_apps_mode_4,
+                        R.string.app_carlink_experience_apps_mode_4_summary,
                         CarLinkKeys.TARGET_PACKAGE,
                         CarLinkKeys.EXPERIENCE_APPS_ENABLE,
                     ),
                     packageListSpec(
                         CarLinkKeys.EXPERIENCE_APPS_MODE_6,
-                        R.string.b3_carlink_experience_apps_mode_6,
-                        R.string.b3_carlink_experience_apps_mode_6_summary,
+                        R.string.app_carlink_experience_apps_mode_6,
+                        R.string.app_carlink_experience_apps_mode_6_summary,
                         CarLinkKeys.TARGET_PACKAGE,
                         CarLinkKeys.EXPERIENCE_APPS_ENABLE,
                     ),
                     packageListSpec(
                         CarLinkKeys.EXPERIENCE_APPS_MODE_7,
-                        R.string.b3_carlink_experience_apps_mode_7,
-                        R.string.b3_carlink_experience_apps_mode_7_summary,
+                        R.string.app_carlink_experience_apps_mode_7,
+                        R.string.app_carlink_experience_apps_mode_7_summary,
                         CarLinkKeys.TARGET_PACKAGE,
                         CarLinkKeys.EXPERIENCE_APPS_ENABLE,
                     ),
                 ),
             ),
             HookSection(
-                titleRes = R.string.b3_section_carlink_map,
+                titleRes = R.string.app_section_carlink_map,
                 specs = listOf(
                     switchSpec(
                         CarLinkKeys.PREFER_PHONE_MAP,
-                        R.string.b3_carlink_prefer_phone_map,
-                        R.string.b3_carlink_prefer_phone_map_summary,
+                        R.string.app_carlink_prefer_phone_map,
+                        R.string.app_carlink_prefer_phone_map_summary,
                         listOf(CarLinkKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
         )
-        AppSpecPage.SharePortal -> listOf(
+        AppSpecPage.MiShare -> listOf(
             HookSection(
                 specs = listOf(
                     switchSpec(
                         MiShareKeys.NO_AUTO_TURN_OFF,
-                        R.string.b3_mishare_no_auto_turn_off,
-                        R.string.b3_mishare_no_auto_turn_off_summary,
+                        R.string.app_mishare_no_auto_turn_off,
+                        R.string.app_mishare_no_auto_turn_off_summary,
                         listOf(MiShareKeys.TARGET_PACKAGE),
                     ),
+                ),
+            ),
+        )
+        AppSpecPage.Portal -> listOf(
+            HookSection(
+                specs = listOf(
                     switchSpec(
                         ContentExtensionKeys.DOUBLE_PRESS,
-                        R.string.b3_contentextension_double_press,
-                        R.string.b3_contentextension_double_press_summary,
+                        R.string.app_contentextension_double_press,
+                        R.string.app_contentextension_double_press_summary,
                         listOf(ContentExtensionKeys.TARGET_PACKAGE),
                     ),
                 ),
@@ -528,200 +602,185 @@ internal object AppSpecs {
                 specs = listOf(
                     switchSpec(
                         NfcKeys.DISABLE_SOUND,
-                        R.string.b3_nfc_disable_sound,
-                        R.string.b3_nfc_disable_sound_summary,
+                        R.string.app_nfc_disable_sound,
+                        R.string.app_nfc_disable_sound_summary,
                         listOf(NfcKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
         )
-        AppSpecPage.Updater -> listOf(
+        AppSpecPage.UpdaterBasic -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_updater_dialogs,
+                titleRes = R.string.updater_section_normal,
                 specs = listOf(
                     switchSpec(
                         UpdaterKeys.REMOVE_AUTO_UPDATE_DIALOG,
-                        R.string.b3_updater_remove_auto_update_dialog,
-                        R.string.b3_updater_remove_auto_update_dialog_summary,
+                        R.string.app_updater_remove_auto_update_dialog,
+                        R.string.app_updater_remove_auto_update_dialog_summary,
                         listOf(UpdaterKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.UpdaterAdvanced -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_updater_expert,
+                titleRes = R.string.updater_section_advanced,
                 specs = listOf(
                     switchSpec(
                         UpdaterKeys.DISABLE_OTA_VALIDATION,
-                        R.string.b3_updater_disable_ota_validation,
-                        R.string.b3_updater_disable_ota_validation_summary,
+                        R.string.app_updater_disable_ota_validation,
+                        R.string.app_updater_disable_ota_validation_summary,
                         listOf(UpdaterKeys.TARGET_PACKAGE),
                     ),
                     textSpec(
                         UpdaterKeys.BIG_VERSION,
-                        R.string.b3_updater_big_version,
-                        R.string.b3_updater_big_version_summary,
+                        R.string.app_updater_big_version,
+                        R.string.app_updater_big_version_summary,
                         UpdaterKeys.TARGET_PACKAGE,
                     ),
                     textSpec(
                         UpdaterKeys.XMS_VERSION,
-                        R.string.b3_updater_xms_version,
-                        R.string.b3_updater_xms_version_summary,
+                        R.string.app_updater_xms_version,
+                        R.string.app_updater_xms_version_summary,
                         UpdaterKeys.TARGET_PACKAGE,
                     ),
                     textSpec(
                         UpdaterKeys.MIUI_VERSION,
-                        R.string.b3_updater_miui_version,
-                        R.string.b3_updater_miui_version_summary,
+                        R.string.app_updater_miui_version,
+                        R.string.app_updater_miui_version_summary,
                         UpdaterKeys.TARGET_PACKAGE,
                     ),
                     textSpec(
                         UpdaterKeys.ANDROID_VERSION,
-                        R.string.b3_updater_android_version,
-                        R.string.b3_updater_android_version_summary,
+                        R.string.app_updater_android_version,
+                        R.string.app_updater_android_version_summary,
                         UpdaterKeys.TARGET_PACKAGE,
                     ),
                     textSpec(
                         UpdaterKeys.DEVICE,
-                        R.string.b3_updater_device,
-                        R.string.b3_updater_device_summary,
+                        R.string.app_updater_device,
+                        R.string.app_updater_device_summary,
                         UpdaterKeys.TARGET_PACKAGE,
                     ),
                 ),
             ),
         )
-        AppSpecPage.Market -> listOf(
+        AppSpecPage.MarketAds -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_market_ads,
+                titleRes = R.string.app_section_market_promotion,
                 specs = listOf(
                     switchSpec(
                         MarketKeys.DISABLE_ADS,
-                        R.string.b3_market_disable_ads,
-                        R.string.b3_market_disable_ads_summary,
-                        listOf(MarketKeys.TARGET_PACKAGE),
-                    ),
-                    switchSpec(
-                        MarketKeys.DISABLE_PUSH_DIALOG,
-                        R.string.b3_market_disable_push_dialog,
-                        R.string.b3_market_disable_push_dialog_summary,
+                        R.string.app_market_disable_ads,
+                        R.string.app_market_disable_ads_summary,
                         listOf(MarketKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.MarketNotification -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_market_privacy,
+                titleRes = R.string.app_section_market_notification,
+                specs = listOf(
+                    switchSpec(
+                        MarketKeys.DISABLE_PUSH_DIALOG,
+                        R.string.app_market_disable_push_dialog,
+                        R.string.app_market_disable_push_dialog_summary,
+                        listOf(MarketKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+        )
+        AppSpecPage.MarketPrivacy -> listOf(
+            HookSection(
+                titleRes = R.string.app_section_market_privacy_group,
                 specs = listOf(
                     switchSpec(
                         MarketKeys.DISABLE_PACKAGE_MONITOR,
-                        R.string.b3_market_disable_package_monitor,
-                        R.string.b3_market_disable_package_monitor_summary,
+                        R.string.app_market_disable_package_monitor,
+                        R.string.app_market_disable_package_monitor_summary,
                         listOf(MarketKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.MarketAdvanced -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_market_security,
+                titleRes = R.string.app_section_market_advanced,
                 specs = listOf(
                     switchSpec(
                         MarketKeys.FORCE_SECURITY_EXCELLENT,
-                        R.string.b3_market_force_security_excellent,
-                        R.string.b3_market_force_security_excellent_summary,
+                        R.string.app_market_force_security_excellent,
+                        R.string.app_market_force_security_excellent_summary,
                         listOf(MarketKeys.TARGET_PACKAGE),
                     ),
                     textSpec(
                         MarketKeys.SPOOF_DEVICE,
-                        R.string.b3_market_spoof_device,
-                        R.string.b3_market_spoof_device_summary,
+                        R.string.app_market_spoof_device,
+                        R.string.app_market_spoof_device_summary,
                         MarketKeys.TARGET_PACKAGE,
                     ),
                     textSpec(
                         MarketKeys.SPOOF_MODEL,
-                        R.string.b3_market_spoof_model,
-                        R.string.b3_market_spoof_model_summary,
+                        R.string.app_market_spoof_model,
+                        R.string.app_market_spoof_model_summary,
                         MarketKeys.TARGET_PACKAGE,
                     ),
                     textSpec(
                         MarketKeys.SPOOF_MANUFACTURER,
-                        R.string.b3_market_spoof_manufacturer,
-                        R.string.b3_market_spoof_manufacturer_summary,
+                        R.string.app_market_spoof_manufacturer,
+                        R.string.app_market_spoof_manufacturer_summary,
                         MarketKeys.TARGET_PACKAGE,
                     ),
                 ),
             ),
         )
-        AppSpecPage.CreationHealth -> listOf(
+        AppSpecPage.PowerKeeperDisplay -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_creation,
-                specs = listOf(
-                    switchSpec(
-                        CreationKeys.UNLOCK_PHONE,
-                        R.string.b3_creation_unlock_phone,
-                        R.string.b3_creation_unlock_phone_summary,
-                        listOf(CreationKeys.TARGET_PACKAGE),
-                    ),
-                ),
-            ),
-            HookSection(
-                titleRes = R.string.b3_section_health,
-                specs = listOf(
-                    switchSpec(
-                        HealthKeys.DISABLE_SPLASH_AD,
-                        R.string.b3_health_disable_splash_ad,
-                        R.string.b3_health_disable_splash_ad_summary,
-                        listOf(HealthKeys.TARGET_PACKAGE),
-                    ),
-                    switchSpec(
-                        HealthKeys.FOCUS_NOTIFY_ALL_APPS,
-                        R.string.b3_health_focus_notify_all_apps,
-                        R.string.b3_health_focus_notify_all_apps_summary,
-                        listOf(HealthKeys.TARGET_PACKAGE),
-                    ),
-                ),
-            ),
-        )
-        AppSpecPage.PowerKeeper -> listOf(
-            HookSection(
-                titleRes = R.string.b3_section_powerkeeper_refresh,
+                titleRes = R.string.display_section_refresh,
                 specs = listOf(
                     switchSpec(
                         PowerKeeperKeys.CUSTOM_REFRESH_RATE,
-                        R.string.b3_powerkeeper_custom_refresh_rate,
-                        R.string.b3_powerkeeper_custom_refresh_rate_summary,
+                        R.string.app_powerkeeper_custom_refresh_rate,
+                        R.string.app_powerkeeper_custom_refresh_rate_summary,
                         listOf(PowerKeeperKeys.TARGET_PACKAGE),
                     ),
                     packageListSpec(
                         PowerKeeperKeys.CUSTOM_REFRESH_RATE_APPS,
-                        R.string.b3_powerkeeper_custom_refresh_rate_apps,
-                        R.string.b3_powerkeeper_custom_refresh_rate_apps_summary,
+                        R.string.app_powerkeeper_custom_refresh_rate_apps,
+                        R.string.app_powerkeeper_custom_refresh_rate_apps_summary,
                         PowerKeeperKeys.TARGET_PACKAGE,
                         PowerKeeperKeys.CUSTOM_REFRESH_RATE,
                     ),
                     switchSpec(
                         PowerKeeperKeys.LOCK_MAX_FPS,
-                        R.string.b3_powerkeeper_lock_max_fps,
-                        R.string.b3_powerkeeper_lock_max_fps_summary,
+                        R.string.app_powerkeeper_lock_max_fps,
+                        R.string.app_powerkeeper_lock_max_fps_summary,
                         listOf(PowerKeeperKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         PowerKeeperKeys.DISABLE_GET_DISPLAY_CTRL_CODE,
-                        R.string.b3_powerkeeper_disable_get_display_ctrl_code,
-                        R.string.b3_powerkeeper_disable_get_display_ctrl_code_summary,
+                        R.string.app_powerkeeper_disable_get_display_ctrl_code,
+                        R.string.app_powerkeeper_disable_get_display_ctrl_code_summary,
                         listOf(PowerKeeperKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.PowerKeeperBackground -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_powerkeeper_background,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         PowerKeeperKeys.DONT_KILL_APPS,
-                        R.string.b3_powerkeeper_dont_kill_apps,
-                        R.string.b3_powerkeeper_dont_kill_apps_summary,
+                        R.string.app_powerkeeper_dont_kill_apps,
+                        R.string.app_powerkeeper_dont_kill_apps_summary,
                         listOf(PowerKeeperKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         PowerKeeperKeys.PREVENT_BATTERY_WHITELIST,
-                        R.string.b3_powerkeeper_prevent_battery_whitelist,
-                        R.string.b3_powerkeeper_prevent_battery_whitelist_summary,
+                        R.string.app_powerkeeper_prevent_battery_whitelist,
+                        R.string.app_powerkeeper_prevent_battery_whitelist_summary,
                         listOf(PowerKeeperKeys.TARGET_PACKAGE),
                     ),
                 ),
@@ -732,14 +791,14 @@ internal object AppSpecs {
                 specs = listOf(
                     switchSpec(
                         GuardProviderKeys.DISABLE_ENV_CHECK,
-                        R.string.b3_guardprovider_disable_env_check,
-                        R.string.b3_guardprovider_disable_env_check_summary,
+                        R.string.app_guardprovider_disable_env_check,
+                        R.string.app_guardprovider_disable_env_check_summary,
                         listOf(GuardProviderKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         GuardProviderKeys.BLOCK_APP_LIST_UPLOAD,
-                        R.string.b3_guardprovider_block_app_list_upload,
-                        R.string.b3_guardprovider_block_app_list_upload_summary,
+                        R.string.app_guardprovider_block_app_list_upload,
+                        R.string.app_guardprovider_block_app_list_upload_summary,
                         listOf(GuardProviderKeys.TARGET_PACKAGE),
                     ),
                 ),
@@ -750,143 +809,161 @@ internal object AppSpecs {
                 specs = listOf(
                     switchSpec(
                         JoyoseKeys.DISABLE_CLOUD_CONTROL,
-                        R.string.b3_joyose_disable_cloud_control,
-                        R.string.b3_joyose_disable_cloud_control_summary,
+                        R.string.app_joyose_disable_cloud_control,
+                        R.string.app_joyose_disable_cloud_control_summary,
                         listOf(JoyoseKeys.TARGET_PACKAGE),
                     ),
                     switchSpec(
                         JoyoseKeys.ENABLE_GPU_TUNER,
-                        R.string.b3_joyose_enable_gpu_tuner,
-                        R.string.b3_joyose_enable_gpu_tuner_summary,
+                        R.string.app_joyose_enable_gpu_tuner,
+                        R.string.app_joyose_enable_gpu_tuner_summary,
                         listOf(JoyoseKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
         )
-        AppSpecPage.BackupCloud -> listOf(
+        AppSpecPage.Backup -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_backup_cloud,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         BackupKeys.UNLOCK_BROKEN_SCREEN_BACKUP,
-                        R.string.b3_backup_unlock_broken_screen_backup,
-                        R.string.b3_backup_unlock_broken_screen_backup_summary,
+                        R.string.app_backup_unlock_broken_screen_backup,
+                        R.string.app_backup_unlock_broken_screen_backup_summary,
                         listOf(BackupKeys.TARGET_PACKAGE),
                     ),
+                ),
+            ),
+        )
+        AppSpecPage.CloudService -> listOf(
+            HookSection(
+                titleRes = 0,
+                specs = listOf(
                     switchSpec(
                         CloudServiceKeys.COMPLETE_APP_DATA_SYNC,
-                        R.string.b3_cloudservice_complete_app_data_sync,
-                        R.string.b3_cloudservice_complete_app_data_sync_summary,
+                        R.string.app_cloudservice_complete_app_data_sync,
+                        R.string.app_cloudservice_complete_app_data_sync_summary,
                         listOf(CloudServiceKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.Huanji -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_migration,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         HuanjiKeys.ALLOW_MOVE_ALL_APPS,
-                        R.string.b3_huanji_allow_move_all_apps,
-                        R.string.b3_huanji_allow_move_all_apps_summary,
+                        R.string.app_huanji_allow_move_all_apps,
+                        R.string.app_huanji_allow_move_all_apps_summary,
                         listOf(HuanjiKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
         )
-        AppSpecPage.SecurityAuth -> listOf(
+        AppSpecPage.Passwords -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_passwords,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         PasswordsKeys.TOTP_SYNC,
-                        R.string.b3_passwords_totp_sync,
-                        R.string.b3_passwords_totp_sync_summary,
+                        R.string.app_passwords_totp_sync,
+                        R.string.app_passwords_totp_sync_summary,
                         listOf(PasswordsKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.Fido -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_fido,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         FidoKeys.UNLOCK_PASSKEYS,
-                        R.string.b3_fido_unlock_passkeys,
-                        R.string.b3_fido_unlock_passkeys_summary,
+                        R.string.app_fido_unlock_passkeys,
+                        R.string.app_fido_unlock_passkeys_summary,
                         listOf(FidoKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.Xmsf -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_xmsf,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         XmsfKeys.UNLOCK_FOCUS_AUTH_WHITELIST,
-                        R.string.b3_xmsf_unlock_focus_auth_whitelist,
-                        R.string.b3_xmsf_unlock_focus_auth_whitelist_summary,
+                        R.string.app_xmsf_unlock_focus_auth_whitelist,
+                        R.string.app_xmsf_unlock_focus_auth_whitelist_summary,
                         listOf(XmsfKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.TrustService -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_trustservice,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         TrustServiceKeys.DISABLE_MRM,
-                        R.string.b3_trustservice_disable_mrm,
-                        R.string.b3_trustservice_disable_mrm_summary,
+                        R.string.app_trustservice_disable_mrm,
+                        R.string.app_trustservice_disable_mrm_summary,
                         listOf(TrustServiceKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
         )
-        AppSpecPage.RemoteCommunity -> listOf(
+        AppSpecPage.RemoteController -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_remotecontroller,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         RemoteControllerKeys.DISABLE_ADS,
-                        R.string.b3_remotecontroller_disable_ads,
-                        R.string.b3_remotecontroller_disable_ads_summary,
+                        R.string.app_remotecontroller_disable_ads,
+                        R.string.app_remotecontroller_disable_ads_summary,
                         listOf(RemoteControllerKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
+        )
+        AppSpecPage.Community -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_community,
+                titleRes = 0,
                 specs = listOf(
                     textSpec(
                         CommunityKeys.SPOOF_MODEL,
-                        R.string.b3_community_spoof_model,
-                        R.string.b3_community_spoof_model_summary,
+                        R.string.app_community_spoof_model,
+                        R.string.app_community_spoof_model_summary,
                         CommunityKeys.TARGET_PACKAGE,
                     ),
                     textSpec(
                         CommunityKeys.SPOOF_DEVICE,
-                        R.string.b3_community_spoof_device,
-                        R.string.b3_community_spoof_device_summary,
+                        R.string.app_community_spoof_device,
+                        R.string.app_community_spoof_device_summary,
                         CommunityKeys.TARGET_PACKAGE,
                     ),
                     textSpec(
                         CommunityKeys.SPOOF_MANUFACTURER,
-                        R.string.b3_community_spoof_manufacturer,
-                        R.string.b3_community_spoof_manufacturer_summary,
+                        R.string.app_community_spoof_manufacturer,
+                        R.string.app_community_spoof_manufacturer_summary,
                         CommunityKeys.TARGET_PACKAGE,
                     ),
                 ),
             ),
+        )
+        AppSpecPage.SecurityAdd -> listOf(
             HookSection(
-                titleRes = R.string.b3_section_securityadd,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         SecurityAddKeys.DISABLE_GAME_ADS,
-                        R.string.b3_securityadd_disable_game_ads,
-                        R.string.b3_securityadd_disable_game_ads_summary,
+                        R.string.app_securityadd_disable_game_ads,
+                        R.string.app_securityadd_disable_game_ads_summary,
                         listOf(SecurityAddKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
         )
-        else -> emptyList()
     }
 
 

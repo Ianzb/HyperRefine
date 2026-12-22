@@ -1,29 +1,44 @@
 package cn.ianzb.hyperrefine.ui.component.search
 
+import android.content.Context
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.ianzb.hyperrefine.R
-import cn.ianzb.hyperrefine.ui.component.appTopBarSafeInsets
 import cn.ianzb.hyperrefine.prefs.OptionRegistry
+import cn.ianzb.hyperrefine.ui.component.appTopBarSafeInsets
+import cn.ianzb.hyperrefine.ui.screen.features.CatalogRuntimeDestinations
+import cn.ianzb.hyperrefine.ui.screen.features.FeatureCatalog
+import cn.ianzb.hyperrefine.ui.screen.features.SystemAppIcon
+import cn.ianzb.hyperrefine.ui.screen.features.SystemAppInstallRefresh
+import cn.ianzb.hyperrefine.ui.screen.features.realTargetPackages
+import cn.ianzb.hyperrefine.ui.screen.features.rememberAppInstallState
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.glass.GlassSearchOverlayDefaults
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
@@ -36,24 +51,38 @@ import top.yukonga.miuix.kmp.basic.Text as MiuixText
 object AppSearchIndex {
 
     private val labels = mutableStateMapOf<String, List<Int>>()
+    private var versionState by mutableIntStateOf(0)
+
+    /** 路径索引变化版本：供搜索候选缓存判断是否需要重建。 */
+    val version: Int get() = versionState
 
     /** 批量登记（幂等）：同一个键重复登记会覆盖为最新路径。 */
     fun putAll(mapping: Map<String, List<Int>>) {
-        if (mapping.isNotEmpty()) labels.putAll(mapping)
+        var changed = false
+        mapping.forEach { (key, path) ->
+            if (labels[key] != path) {
+                labels[key] = path
+                changed = true
+            }
+        }
+        if (changed) versionState++
     }
 
     /** 返回该配置项的标题路径（字符串资源 id 列表），未登记时返回 null。 */
     fun labelFor(key: String): List<Int>? = labels[key]
 }
 
+private val globalSearchCache = SearchCandidateCache()
+
 /**
  * 全局搜索结果列表。
  *
- * 结果来自 [OptionRegistry]（功能页在启动时注册了全部配置项，子页面内的功能同样在内），
- * 摘要显示该项所在的分区 / 子页面路径（见 [AppSearchIndex]）。
+ * 功能结果来自 [OptionRegistry] 与 [AppSearchIndex]；系统应用条目来自
+ * [FeatureCatalog.appSearchEntries]，支持应用名、包名与别名搜索，应用名完全匹配优先。
+ * 候选与本地化文本按语言 / 配置版本缓存，结果按最终目的页去重并分项懒加载。
  *
  * @param query 搜索关键词。
- * @param onPick 点击结果时回调，参数为配置键。
+ * @param onPick 点击结果时回调，参数为配置键或目录页面 id。
  */
 @Composable
 fun AppSearchResults(
@@ -64,28 +93,42 @@ fun AppSearchResults(
     searchTopPadding: () -> Dp = { 0.dp },
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val localeTag = remember(configuration) {
+        context.resources.configuration.locales[0]?.toLanguageTag().orEmpty()
+    }
+    val configurationVersion = remember(configuration) { configuration.hashCode() }
+    val registryVersion = OptionRegistry.version
+    val indexVersion = AppSearchIndex.version
+    val runtimeDestinationVersion = CatalogRuntimeDestinations.version
+    val trackedPackages = remember { FeatureCatalog.appTrackingPackages }
+    SystemAppInstallRefresh(trackedPackages)
     if (query.isBlank()) return
     val keyword = query.trim()
-    val results = OptionRegistry.all().mapNotNull { spec ->
-        val path = AppSearchIndex.labelFor(spec.key) ?: return@mapNotNull null
-        val title = context.getString(spec.titleRes)
-        val breadcrumb = path.joinToString(" / ") { context.getString(it) }
-        val description = spec.summaryRes.takeIf { it != 0 }?.let { context.getString(it) }.orEmpty()
-        val rank = when {
-            title.equals(keyword, ignoreCase = true) -> 0
-            title.startsWith(keyword, ignoreCase = true) -> 1
-            title.contains(keyword, ignoreCase = true) -> 2
-            breadcrumb.contains(keyword, ignoreCase = true) -> 3
-            description.contains(keyword, ignoreCase = true) -> 4
-            else -> return@mapNotNull null
+    val snapshot = remember(
+        context,
+        localeTag,
+        configurationVersion,
+        registryVersion,
+        indexVersion,
+        runtimeDestinationVersion,
+    ) {
+        globalSearchCache.snapshot(
+            key = SearchCacheKey(
+                localeTag = localeTag,
+                configurationVersion = configurationVersion,
+                registryVersion = registryVersion,
+                indexVersion = indexVersion,
+                runtimeDestinationVersion = runtimeDestinationVersion,
+                catalogVersion = FeatureCatalog.CATALOG_VERSION,
+            ),
+        ) {
+            buildSearchSnapshot(context)
         }
-        val matchedDescription = description.takeIf { it.contains(keyword, ignoreCase = true) }
-        val summary = listOfNotNull(breadcrumb.takeIf { it.isNotBlank() }, matchedDescription)
-            .distinct()
-            .joinToString("\n")
-            .ifBlank { description }
-        SearchResult(spec.key, title, summary, rank)
-    }.sortedWith(compareBy<SearchResult> { it.rank }.thenBy { it.title })
+    }
+    val results = remember(snapshot, keyword) {
+        globalSearchCache.rank(keyword, snapshot)
+    }
     val resultsTop = appTopBarSafeInsets().asPaddingValues().calculateTopPadding() +
         GlassSearchOverlayDefaults.BarHeight + GlassSearchOverlayDefaults.VerticalPadding * 2
     val hasResults = results.isNotEmpty()
@@ -106,42 +149,182 @@ fun AppSearchResults(
         )
         return
     }
+    val surfaceColor = MiuixTheme.colorScheme.surfaceContainer
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = padding,
     ) {
-        item(key = "results") {
-            Card {
-                results.forEach { result ->
-                    SearchResultRow(result = result, keyword = keyword, onPick = onPick)
+        itemsIndexed(
+            items = results,
+            key = { _, result -> "${result.kind.name}:${result.key}" },
+        ) { index, result ->
+            val radius = 16.dp
+            val isFirst = index == 0
+            val isLast = index == results.lastIndex
+            val itemModifier = Modifier
+                .fillMaxWidth()
+                .squircleSurface(
+                    color = surfaceColor,
+                    topStart = if (isFirst) radius else 0.dp,
+                    topEnd = if (isFirst) radius else 0.dp,
+                    bottomEnd = if (isLast) radius else 0.dp,
+                    bottomStart = if (isLast) radius else 0.dp,
+                )
+            SearchResultRow(
+                result = result,
+                keyword = keyword,
+                onPick = onPick,
+                modifier = itemModifier,
+            )
+        }
+    }
+}
+
+private fun buildSearchSnapshot(context: Context): SearchCandidateSnapshot {
+    val appEntries = FeatureCatalog.appSearchEntries
+    val appCandidates = appEntries.map { entry ->
+        val title = context.getString(entry.titleRes)
+        val path = FeatureCatalog.pageTitlePath(entry.destination.pageId)
+            .dropLast(1)
+            .joinToString(" / ") { context.getString(it) }
+        val count = context.getString(R.string.catalog_app_feature_count, entry.featureCount)
+        AppSearchCandidate(
+            pageId = entry.destination.pageId,
+            title = title,
+            packageNames = entry.packageNames,
+            aliases = entry.aliases.flatMap { parseSearchAliases(context.getString(it)) },
+            iconPackage = entry.iconPackage,
+            summary = listOf(path, count).filter { it.isNotBlank() }.joinToString(" · "),
+            featureCount = entry.featureCount,
+            destination = entry.destination,
+            availabilityPackages = realTargetPackages(entry.availabilityPackages),
+        )
+    }
+    val featureCandidates = OptionRegistry.all().mapNotNull { spec ->
+        val path = AppSearchIndex.labelFor(spec.key) ?: return@mapNotNull null
+        FeatureSearchCandidate(
+            key = spec.key,
+            title = context.getString(spec.titleRes),
+            breadcrumb = path.joinToString(" / ") { context.getString(it) },
+            description = spec.summaryRes.takeIf { it != 0 }?.let { context.getString(it) }.orEmpty(),
+            destination = CatalogRuntimeDestinations.find(spec.key)
+                ?: FeatureCatalog.destinationFor(spec.key),
+            availabilityPackages = FeatureCatalog.availabilityPackages(spec.key),
+        )
+    }
+    return SearchCandidateSnapshot(
+        appCandidates = appCandidates,
+        featureCandidates = featureCandidates,
+    )
+}
+
+@Composable
+private fun SearchResultRow(
+    result: RankedSearchItem,
+    keyword: String,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (result.kind == SearchResultKind.APP) {
+        AppSearchResultRow(result = result, keyword = keyword, onPick = onPick, modifier = modifier)
+    } else {
+        FeatureSearchResultRow(result = result, keyword = keyword, onPick = onPick, modifier = modifier)
+    }
+}
+
+@Composable
+private fun AppSearchResultRow(
+    result: RankedSearchItem,
+    keyword: String,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val state = rememberAppInstallState(
+        packages = result.availabilityPackages,
+        preferredIconPackage = result.iconPackage,
+    )
+    val installed = !state.loading && state.installed
+    BasicComponent(
+        modifier = modifier,
+        onClick = { if (installed) onPick(result.key) },
+        enabled = installed,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SystemAppIcon(state = state, size = 36.dp)
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                MiuixText(
+                    text = highlightMatch(result.title, keyword, colors.primary),
+                    style = MiuixTheme.textStyles.main,
+                    color = colors.onSurface,
+                )
+                if (result.summary.isNotBlank()) {
+                    MiuixText(
+                        text = highlightMatch(result.summary, keyword, colors.primary),
+                        style = MiuixTheme.textStyles.body2,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                 }
+            }
+            if (!state.loading && !state.installed) {
+                MiuixText(
+                    text = stringResource(R.string.catalog_app_not_installed),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
             }
         }
     }
 }
 
-private data class SearchResult(val key: String, val title: String, val summary: String, val rank: Int)
-
 @Composable
-private fun SearchResultRow(result: SearchResult, keyword: String, onPick: (String) -> Unit) {
+private fun FeatureSearchResultRow(
+    result: RankedSearchItem,
+    keyword: String,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = MiuixTheme.colorScheme
+    val state = rememberAppInstallState(result.availabilityPackages)
+    val available = !state.loading && state.installed
     BasicComponent(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = { onPick(result.key) },
+        modifier = modifier,
+        onClick = { if (available) onPick(result.key) },
+        enabled = available,
     ) {
-        MiuixText(
-            text = highlightMatch(result.title, keyword, colors.primary),
-            style = MiuixTheme.textStyles.main,
-            color = colors.onSurface,
-        )
-        if (result.summary.isNotBlank()) {
-            MiuixText(
-                text = highlightMatch(result.summary, keyword, colors.primary),
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurfaceVariantSummary,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                MiuixText(
+                    text = highlightMatch(result.title, keyword, colors.primary),
+                    style = MiuixTheme.textStyles.main,
+                    color = colors.onSurface,
+                )
+                if (result.summary.isNotBlank()) {
+                    MiuixText(
+                        text = highlightMatch(result.summary, keyword, colors.primary),
+                        style = MiuixTheme.textStyles.body2,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            if (!state.loading && !state.installed) {
+                MiuixText(
+                    text = stringResource(R.string.catalog_app_not_installed),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
         }
     }
 }

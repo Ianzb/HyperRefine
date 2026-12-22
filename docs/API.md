@@ -303,7 +303,7 @@ override val variants = listOf(
 | `hookVariant(name, devices) { gate } { body }` | 按设备（可叠加版本）选择分支 |
 | `DeviceContext.current` | 运行期设备上下文（`type`、`isFoldable`、`isFlip`、`isTablet`、`smallestWidthDp` 等） |
 
-**判定方式**（思路参考 HyperCeiler，未复用其代码）：
+**判定方式**：
 
 - 平板：`miui.os.Build.IS_TABLET`，回退 `Resources.getSystem().configuration.smallestScreenWidthDp >= 600`；
 - 折叠屏：`persist.sys.multi_display_type` 低 4 位（2 后屏 / 3 内折 / 4 翻盖 / 5 外折），回退 `persist.sys.muiltdisplay_type`（1 后屏 / 2 内折）；
@@ -1125,10 +1125,14 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
 - 结果来源：`OptionRegistry.search(context, query)`（`TemplateApp` 启动时注册全部 `featureSpecs()`；自定义页或动态项在进入页面时补注册）。
 - 结果摘要：`AppSearchIndex`（`TemplateApp` 写入 `FeatureCatalog.searchLabels`，路径与导航标题链一致；动态状态栏图标项由 `IconSettingsContent` 补充登记）。
 - 点击结果：`MainActivity` 关闭搜索、切到「功能」页并把配置键作为 `pendingSearchKey` 传给 `FeaturesPageView`，由 `CatalogRuntimeDestinations.find(key) ?: FeatureCatalog.destinationFor(key)` 解析目标页面与分区，经 `openCatalogDestination` 打开准确页面并传递 `searchTarget`（动态图标项同时带 `argument`）。
-- 目录搜索与重启约定（`FeatureCatalogTest` 覆盖）：
-  - 每个配置项在目录中只归属一次；页面标题/分区构成搜索路径，最多 4 级，且与导航标题链一致；
-  - `FeatureCatalog.restartPackages(pageId)` 只汇总本页直接叶子配置项的真实目标，不汇总子页面或系统应用行，排除 `*` / `system` / 空值；
-  - 根入口与页面 `ARROW` 指向的二级页通过 `parentId` 形成可达树，不允许重复键、孤立页面或错误的父子关系。
+- 目录搜索、可用性与重启约定（`FeatureCatalogTest` / `SearchRankingTest` 覆盖；目录规范见 [`STRUCTURE.md`](STRUCTURE.md) §6.6）：
+  - 每个配置项在目录中只归属一次；页面标题 / 分区构成搜索路径，最多 4 级，且与导航标题链一致；
+  - 系统应用条目只来自系统应用行：`iconPackage` 仅用于图标来源，`packageNames` 为功能实际作用域（包名搜索与详情展示），`availabilityPackages` 为页面可用性目标；三者不混用；
+  - `FeatureCatalog.availabilityPackages(specKey)`：跨页跳转入口取最终目标页的 `pageAvailabilityPackages(destination.pageId)`；页内配置项依次取组件分区包、自身 `targetPackages`、所属应用页可用性目标；非应用页叶子按自身真实目标判定，空目标或 `*` / `system` 不门控；
+  - `FeatureCatalog.appAvailabilityPackages` 只含系统应用可用性目标，`appIconPackages` 只含图标来源，`appTrackingPackages` 为两者并集；系统应用列表与全局搜索刷新 `appTrackingPackages`，单个应用详情页只刷新 `pageTrackingPackages(pageId)`；
+  - `FeatureCatalog.restartPackages(pageId)` 只汇总本页直接叶子配置项的真实目标，不汇总子页面、系统应用行或图标包，排除 `*` / `system` / 空值；
+  - 根入口与跨页 `ARROW` 指向的二级页通过 `parentId` 形成可达树，不允许重复键、孤立页面或错误的父子关系；
+  - 搜索结果按最终 `CatalogDestination` 去重，同一目的页优先保留应用入口并保留指向具体配置项的功能结果；候选与本地化文本按语言、屏幕配置、注册版本、索引版本、动态目标版本与目录版本缓存；结果列表使用 `LazyColumn` 分项渲染并保留 Miuix 分组圆角。
 - 跳转后的收尾（`FeaturesPageView` / `CatalogPageScreen` 与 `HookOptionsPage`）：
   - **顶栏收起 + 渐变模糊**：`animateScrollToItem` 是程序化滚动、不经过 `nestedScroll`，顶栏不会像手指下滑那样自动收起；
     因此落位后按「手动滑到该位置」的结果补写 `TopAppBarState.heightOffset = heightOffsetLimit`（收起大标题）
@@ -1178,7 +1182,7 @@ val width = if (available > 400.dp) 344.dp + actionWidth else maxWidth
 
 包名：`cn.ianzb.hyperrefine.ui.component` / `...ui.screen.subpage` / `...ui.screen.features`
 
-当前功能目录统一由 `FeatureCatalog` 驱动：`AppSubPage` 将目录页面 id 与标题、父级链、独立启动入口绑定，主导航内通过 `AppSubPageContent` 渲染 `CatalogPageScreen`，独立启动由共享的 `CatalogPageActivity` 承载。搜索落地、返回栈与重启菜单都从目录读取，不再为每个功能页单独建 Activity。`HookSubPage` 与 `BaseSubPageActivity` 仍保留给独立定制页面或模板示例。
+当前功能目录统一由 `FeatureCatalog` 驱动：`AppSubPage` 将目录页面 id 与标题、父级链、独立启动入口绑定，主导航内通过 `AppSubPageContent` 渲染 `CatalogPageScreen`，独立启动由共享的 `CatalogPageActivity` 承载。搜索落地、返回栈与重启菜单都从目录读取；独立功能页统一由共享的 `CatalogPageActivity` 承载，不再各自声明入口 Activity。`HookSubPage` 与 `BaseSubPageActivity` 仍保留给独立定制页面或模板示例。
 
 ### 6.1 `SubPageScaffold`
 

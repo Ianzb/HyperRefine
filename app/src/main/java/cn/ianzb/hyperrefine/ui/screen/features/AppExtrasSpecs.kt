@@ -10,7 +10,7 @@ import cn.ianzb.hyperrefine.hook.downloads.DownloadsKeys
 import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiKeys
 import cn.ianzb.hyperrefine.hook.fileexplorer.FileExplorerKeys
 import cn.ianzb.hyperrefine.hook.incallui.InCallKeys
-import cn.ianzb.hyperrefine.hook.packageinstaller.B3PackageInstallerKeys
+import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerAdditionalKeys
 import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerKeys
 import cn.ianzb.hyperrefine.hook.quicksearch.QuickSearchKeys
 import cn.ianzb.hyperrefine.hook.soundrecorder.SoundRecorderKeys
@@ -18,6 +18,7 @@ import cn.ianzb.hyperrefine.hook.voicetrigger.VoiceTriggerKeys
 import cn.ianzb.hyperrefine.hook.wallet.WalletKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
+import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 
 internal object AppExtrasSpecs {
     fun soundRecorderSpecs(): List<OptionSpec> = listOf(
@@ -101,18 +102,45 @@ internal object AppExtrasSpecs {
         switchSpec(AnalyticsKeys.BLOCK_UPLOAD, R.string.analytics_block_upload, R.string.analytics_block_upload_summary, AnalyticsKeys.TARGET_PACKAGE),
     )
 
-    fun installerSpecs(): List<OptionSpec> = listOf(
-        installerSwitch(PackageInstallerKeys.DISABLE_ADS, R.string.packageinstaller_disable_ads, R.string.packageinstaller_disable_ads_summary),
-        installerSwitch(PackageInstallerKeys.DISABLE_RISK, R.string.packageinstaller_disable_risk, R.string.packageinstaller_disable_risk_summary),
-        installerSwitch(PackageInstallerKeys.BLOCK_CLOUD, R.string.packageinstaller_block_cloud, R.string.packageinstaller_block_cloud_summary),
-        installerSwitch(PackageInstallerKeys.DISABLE_GUARD, R.string.packageinstaller_disable_guard, R.string.packageinstaller_disable_guard_summary),
-        installerSwitch(PackageInstallerKeys.DISABLE_FREQUENT_CHECK, R.string.packageinstaller_disable_frequent_check, R.string.packageinstaller_disable_frequent_check_summary),
-        installerSwitch(PackageInstallerKeys.BLOCK_UPLOAD, R.string.packageinstaller_block_upload, R.string.packageinstaller_block_upload_summary),
-        installerSwitch(B3PackageInstallerKeys.HIDE_STORE_REVIEW, R.string.b3_packageinstaller_hide_store_review, R.string.b3_packageinstaller_hide_store_review_summary),
-        installerSwitch(B3PackageInstallerKeys.MORE_APK_INFO, R.string.b3_packageinstaller_more_apk_info, R.string.b3_packageinstaller_more_apk_info_summary),
-        installerSwitch(B3PackageInstallerKeys.ALLOW_SYSTEM_APP, R.string.b3_packageinstaller_allow_system_app, R.string.b3_packageinstaller_allow_system_app_summary),
-        installerSwitch(B3PackageInstallerKeys.DISABLE_ICP_HINT, R.string.b3_packageinstaller_disable_icp_hint, R.string.b3_packageinstaller_disable_icp_hint_summary),
+    fun installerSections(): List<HookSection> = listOf(
+        HookSection(
+            titleRes = R.string.installer_section_interface,
+            specs = listOf(
+                installerSwitch(PackageInstallerKeys.DISABLE_ADS, R.string.packageinstaller_disable_ads, R.string.packageinstaller_disable_ads_summary),
+                installerSwitch(PackageInstallerAdditionalKeys.HIDE_STORE_REVIEW, R.string.app_packageinstaller_hide_store_review, R.string.app_packageinstaller_hide_store_review_summary),
+                installerSwitch(PackageInstallerAdditionalKeys.DISABLE_ICP_HINT, R.string.app_packageinstaller_disable_icp_hint, R.string.app_packageinstaller_disable_icp_hint_summary),
+            ),
+        ),
+        HookSection(
+            titleRes = R.string.installer_section_package_info,
+            specs = listOf(
+                installerSwitch(PackageInstallerAdditionalKeys.MORE_APK_INFO, R.string.app_packageinstaller_more_apk_info, R.string.app_packageinstaller_more_apk_info_summary),
+            ),
+        ),
+        HookSection(
+            titleRes = R.string.installer_section_behavior,
+            specs = listOf(
+                installerSwitch(PackageInstallerKeys.DISABLE_RISK, R.string.packageinstaller_disable_risk, R.string.packageinstaller_disable_risk_summary),
+                installerSwitch(PackageInstallerKeys.DISABLE_FREQUENT_CHECK, R.string.packageinstaller_disable_frequent_check, R.string.packageinstaller_disable_frequent_check_summary),
+            ),
+        ),
+        HookSection(
+            titleRes = R.string.installer_section_privacy,
+            specs = listOf(
+                installerSwitch(PackageInstallerKeys.BLOCK_CLOUD, R.string.packageinstaller_block_cloud, R.string.packageinstaller_block_cloud_summary),
+                installerSwitch(PackageInstallerKeys.DISABLE_GUARD, R.string.packageinstaller_disable_guard, R.string.packageinstaller_disable_guard_summary),
+                installerSwitch(PackageInstallerKeys.BLOCK_UPLOAD, R.string.packageinstaller_block_upload, R.string.packageinstaller_block_upload_summary),
+            ),
+        ),
+        HookSection(
+            titleRes = R.string.installer_section_advanced,
+            specs = listOf(
+                installerSwitch(PackageInstallerAdditionalKeys.ALLOW_SYSTEM_APP, R.string.app_packageinstaller_allow_system_app, R.string.app_packageinstaller_allow_system_app_summary),
+            ),
+        ),
     )
+
+    fun installerSpecs(): List<OptionSpec> = installerSections().flatMap { it.specs }
 
     private fun switchSpec(key: String, titleRes: Int, summaryRes: Int, targetPackage: String): OptionSpec = OptionSpec(
         key = key,

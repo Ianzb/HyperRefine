@@ -1,7 +1,10 @@
 package cn.ianzb.hyperrefine.prefs
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
 
 /**
  * 全局配置项注册表。用于全局搜索、依赖解析与状态展示。
@@ -9,13 +12,26 @@ import androidx.compose.runtime.mutableStateMapOf
 object OptionRegistry {
 
     private val options = mutableStateMapOf<String, OptionSpec>()
+    private var versionState by mutableIntStateOf(0)
+
+    /** 注册内容变化版本：供搜索候选缓存判断是否需要重建。 */
+    val version: Int get() = versionState
 
     fun register(spec: OptionSpec) {
+        if (options[spec.key] == spec) return
         options[spec.key] = spec
+        versionState++
     }
 
     fun registerAll(specs: List<OptionSpec>) {
-        specs.forEach(::register)
+        var changed = false
+        specs.forEach { spec ->
+            if (options[spec.key] != spec) {
+                options[spec.key] = spec
+                changed = true
+            }
+        }
+        if (changed) versionState++
     }
 
     fun all(): List<OptionSpec> = options.values.toList()

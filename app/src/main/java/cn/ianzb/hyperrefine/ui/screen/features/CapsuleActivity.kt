@@ -85,22 +85,29 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
         titleRes = R.string.capsule_section_general,
         specs = listOf(spec(CapsuleBarKeys.ENABLED)),
     )
+    val previewSection = HookSection(
+        titleRes = R.string.capsule_section_preview,
+        specs = emptyList(),
+    )
     val appearanceKeys = listOf(
         CapsuleBarKeys.STYLE,
-        CapsuleBarKeys.SCALE,
-        CapsuleBarKeys.OFFSET_X,
-        CapsuleBarKeys.OFFSET_Y,
-        CapsuleBarKeys.INNER_GAP,
-        CapsuleBarKeys.LEFT_ICON_OFFSET,
         CapsuleBarKeys.CELL_DISPLAY,
         CapsuleBarKeys.FILL_ENABLED,
         CapsuleBarKeys.FILL_COLOR,
         CapsuleBarKeys.FILL_ALPHA,
     )
+    val sizePositionKeys = listOf(
+        CapsuleBarKeys.SCALE,
+        CapsuleBarKeys.OFFSET_X,
+        CapsuleBarKeys.OFFSET_Y,
+        CapsuleBarKeys.INNER_GAP,
+        CapsuleBarKeys.LEFT_ICON_OFFSET,
+    )
     val colorKeys = listOf(
         CapsuleBarKeys.COLOR_MODE,
         CapsuleBarKeys.CUSTOM_CHARGE_COLOR,
         CapsuleBarKeys.CUSTOM_LOW_BATT_COLOR,
+        CapsuleBarKeys.LOW_BATT_THRESHOLD,
         CapsuleBarKeys.CUSTOM_POWER_SAVE_COLOR,
         CapsuleBarKeys.CUSTOM_VPN_COLOR,
     )
@@ -117,9 +124,9 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
     val feedbackKeys = listOf(
         CapsuleBarKeys.HAPTIC_ENABLED,
         CapsuleBarKeys.TOAST_ENABLED,
-        CapsuleBarKeys.LOW_BATT_THRESHOLD,
     )
     val appearanceSection = HookSection(R.string.capsule_section_appearance, appearanceKeys.map(::spec))
+    val sizePositionSection = HookSection(R.string.capsule_section_size_position, sizePositionKeys.map(::spec))
     val colorSection = HookSection(R.string.capsule_section_colors, colorKeys.map(::spec))
     val sceneSection = HookSection(R.string.capsule_section_scene, sceneKeys.map(::spec))
     val gestureSection = HookSection(R.string.capsule_section_gestures, gestureKeys.map(::spec))
@@ -153,10 +160,17 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
                 }
             }
         }
-        item(key = "capsule_preview") {
+        searchSectionItem(previewSection) {
             CapsulePreviewCard()
         }
-        listOf(appearanceSection, colorSection, sceneSection, gestureSection, feedbackSection).forEach { section ->
+        listOf(
+            appearanceSection,
+            sizePositionSection,
+            colorSection,
+            sceneSection,
+            gestureSection,
+            feedbackSection,
+        ).forEach { section ->
             searchSectionItem(section) {
                 HookSectionCard(section) {
                     section.specs.forEach { option ->

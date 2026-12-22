@@ -1,6 +1,6 @@
 package cn.ianzb.hyperrefine.hook.passwords
 
-/** 密码管理（`com.miui.passwords`）B3 扩展功能的配置键与目标包名。 */
+/** 密码管理（`com.miui.passwords`）扩展功能的配置键与目标包名。 */
 object PasswordsKeys {
 
     const val TARGET_PACKAGE = "com.miui.passwords"

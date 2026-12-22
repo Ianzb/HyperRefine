@@ -38,6 +38,7 @@ import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconComponent
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconComponentConfig
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconCondition
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconGroup
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconLogic
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconMode
@@ -106,37 +107,17 @@ fun componentTitleRes(id: String): Int = when (id) {
 }
 
 @StringRes
-fun categoryTitleRes(id: String): Int = when (id) {
-    StatusBarIconRegistry.CLOCK,
-    StatusBarIconRegistry.PAD_CLOCK -> R.string.sb_category_clock
-    StatusBarIconRegistry.OPERATOR -> R.string.sb_category_operator
-    StatusBarIconRegistry.PRIVACY -> R.string.sb_category_privacy
-    StatusBarIconRegistry.NOTIFICATIONS -> R.string.sb_category_notifications
-    StatusBarIconRegistry.NETWORK_SPEED,
-    StatusBarIconRegistry.WIFI,
-    StatusBarIconRegistry.MOBILE,
-    StatusBarIconRegistry.BLUETOOTH,
-    StatusBarIconRegistry.VPN,
-    StatusBarIconRegistry.AIRPLANE,
-    StatusBarIconRegistry.HOTSPOT,
-    StatusBarIconRegistry.ETHERNET,
-    StatusBarIconRegistry.NFC,
-    StatusBarIconRegistry.CAST -> R.string.sb_category_network
-    StatusBarIconRegistry.BATTERY -> R.string.sb_category_battery
-    StatusBarIconRegistry.BLUETOOTH_BATTERY,
-    StatusBarIconRegistry.SOUND_BOX_GROUP,
-    StatusBarIconRegistry.STEREO,
-    StatusBarIconRegistry.SOUND_BOX_SCREEN,
-    StatusBarIconRegistry.SOUND_BOX,
-    StatusBarIconRegistry.WIRELESS_HEADSET,
-    StatusBarIconRegistry.GLASSES,
-    StatusBarIconRegistry.CAR,
-    StatusBarIconRegistry.TV,
-    StatusBarIconRegistry.PC,
-    StatusBarIconRegistry.PAD,
-    StatusBarIconRegistry.PHONE -> R.string.sb_category_devices
-    else -> R.string.sb_category_status
+fun statusBarIconGroupTitleRes(group: StatusBarIconGroup): Int = when (group) {
+    StatusBarIconGroup.TIME_TEXT -> R.string.sb_group_time_text
+    StatusBarIconGroup.NETWORK_CONNECTIVITY -> R.string.sb_group_network
+    StatusBarIconGroup.BATTERY_CHARGING -> R.string.sb_group_battery
+    StatusBarIconGroup.SYSTEM_STATUS -> R.string.sb_group_system
+    StatusBarIconGroup.PRIVACY_PROMPT -> R.string.sb_group_privacy
 }
+
+@StringRes
+fun categoryTitleRes(id: String): Int =
+    StatusBarIconRegistry.byId(id)?.let { statusBarIconGroupTitleRes(it.group) } ?: R.string.sb_category_status
 
 @StringRes
 fun modeTitleRes(mode: String): Int = when (StatusBarIconMode.from(mode)) {
@@ -327,7 +308,7 @@ fun StatusBarIconPreview(
     }
 }
 
-/** 状态栏电池使用原生比例图形，预览不再借用 HyperHelper 的电池设置图标。 */
+/** 状态栏电池使用原生比例图形自绘预览。 */
 @Composable
 private fun BatteryPreview() {
     val context = LocalContext.current
@@ -383,7 +364,7 @@ private fun BatteryPreview() {
     }
 }
 
-/** 隐私指示是相机/麦克风组合，不使用带底板的 HyperHelper 通用通知图标。 */
+/** 隐私指示是相机/麦克风组合，独立自绘预览。 */
 @Composable
 private fun PrivacyPreview() {
     val green = Color(0xFF28D244)
@@ -510,7 +491,7 @@ fun StatusBarIconRow(
 }
 
 /**
- * 普通图标预览使用 HyperHelper 同源的 MIUI 状态栏资源，而不是直接取 SystemUI 的
+ * 普通图标预览使用 MIUI 状态栏资源，而不是直接取 SystemUI 的
  * `stat_sys_*`（后者在部分版本是 AOSP 风格或带信号底的合成图）；隐私/电池单独按原生状态自绘。
  */
 @DrawableRes

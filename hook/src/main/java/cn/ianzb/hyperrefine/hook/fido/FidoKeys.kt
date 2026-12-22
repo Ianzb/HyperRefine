@@ -1,6 +1,6 @@
 package cn.ianzb.hyperrefine.hook.fido
 
-/** 通行密钥服务（`com.fido.asm`）B3 扩展功能的配置键与目标包名。 */
+/** 通行密钥服务（`com.fido.asm`）扩展功能的配置键与目标包名。 */
 object FidoKeys {
 
     const val TARGET_PACKAGE = "com.fido.asm"

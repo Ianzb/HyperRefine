@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dsp_ext_all_rotations">All-direction screen rotation</string>
+    <string name="dsp_ext_all_rotations_summary">Allows all four screen orientations, including reverse portrait and both landscape directions.</string>
+    <string name="dsp_ext_force_dark_all">Force dark mode for all apps</string>
+    <string name="dsp_ext_force_dark_all_summary">Allows force dark for more apps; forced inversion may distort images or contrast.</string>
+    <string name="dsp_ext_global_watermark">Disable global watermark</string>
+    <string name="dsp_ext_global_watermark_summary">Hides system global watermark overlays on developer or beta builds.</string>
+    <string name="dsp_ext_miset_refresh">Mi Settings high refresh rate</string>
+    <string name="dsp_ext_miset_refresh_summary">Shows refresh rate options in Mi Settings; still hidden on models where the system hides the parent section.</string>
+</resources>

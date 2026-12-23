@@ -25,13 +25,14 @@ class BlockHpplayFilesHook : BaseHook() {
         }
         val loader = target.classLoader
         val contextPathClass = Reflect.findClass("com.hpplay.common.utils.ContextPath", loader)
+        // ROM 实测 makeDir 为私有实例方法 (keys: String[], baseDir: String)，基础目录路径在 args[1]。
         val makeDir = Reflect.findMethod(
             contextPathClass,
             "makeDir",
             Array<String>::class.java,
             String::class.java,
         )
-        check(Modifier.isStatic(makeDir.modifiers) && makeDir.returnType == Void.TYPE) {
+        check(!Modifier.isStatic(makeDir.modifiers) && makeDir.returnType == Void.TYPE) {
             "$tag: unexpected ContextPath.makeDir signature"
         }
         val fileUtilClass = Reflect.findClass("com.xiaomi.aivsbluetoothsdk.utils.FileUtil", loader)

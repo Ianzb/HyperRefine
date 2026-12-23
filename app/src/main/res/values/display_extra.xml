@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dsp_ext_all_rotations">全方向屏幕旋转</string>
+    <string name="dsp_ext_all_rotations_summary">允许使用全部四个屏幕方向（含反向竖屏与双向横屏）</string>
+    <string name="dsp_ext_force_dark_all">允许所有应用使用强制深色</string>
+    <string name="dsp_ext_force_dark_all_summary">允许为更多应用开启强制深色，反色可能导致图片或对比度异常</string>
+    <string name="dsp_ext_global_watermark">禁用全局水印</string>
+    <string name="dsp_ext_global_watermark_summary">去除特定开发版或内测的系统全局水印层</string>
+    <string name="dsp_ext_miset_refresh">小米设置高刷选项适配</string>
+    <string name="dsp_ext_miset_refresh_summary">在「小米设置」中显示高刷新率选项；部分机型系统本身隐藏该分类时仍不显示</string>
+</resources>

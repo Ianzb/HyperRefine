@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ime_ext_ime_height_unlock">解除切换列表高度上限</string>
+    <string name="ime_ext_ime_height_unlock_summary">解除切换列表弹窗只显示约 4 项的高度限制，可单独开启，无需主开关</string>
+    <string name="ime_ext_ime_list_master">显示完整输入法列表</string>
+    <string name="ime_ext_ime_list_master_summary">让搜狗输入法（小米版）的切换列表显示全部已安装输入法，不再缺项</string>
+    <string name="ime_ext_ime_list_side">补全输入法切换列表</string>
+    <string name="ime_ext_ime_list_side_summary">在输入法切换面板中显示完整输入法列表；默认开启，需开启「显示完整输入法列表」</string>
+    <string name="ime_ext_ime_list_sys">允许搜狗查询其他输入法</string>
+    <string name="ime_ext_ime_list_sys_summary">让搜狗输入法（小米版）能检测到其他已安装的输入法，不影响普通应用；默认开启，需开启「显示完整输入法列表」</string>
+    <string name="ime_ext_ime_miui_style">MIUI 风格键盘底栏</string>
+    <string name="ime_ext_ime_miui_style_summary">让键盘底部启用 MIUI 全面屏底栏，并自动匹配底部导航栏颜色</string>
+    <string name="ime_ext_sogou_clip_limit">解除剪贴板历史上限</string>
+    <string name="ime_ext_sogou_clip_limit_summary">保留更多剪贴板历史记录，条数过多可能增加内存占用</string>
+</resources>

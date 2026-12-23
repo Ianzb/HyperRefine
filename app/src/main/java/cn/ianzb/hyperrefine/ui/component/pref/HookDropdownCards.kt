@@ -31,7 +31,7 @@ fun HookDropdownCard(
         items = items,
         selectedIndex = selectedIndex,
         title = stringResource(spec.titleRes),
-        summary = spec.summaryRes.takeIf { it != 0 }?.let { stringResource(it) },
+        summary = rememberOptionSummaryText(spec.summaryRes.takeIf { it != 0 }?.let { stringResource(it) }),
         enabled = enabled,
         backdrop = backdrop,
         renderInRootScaffold = true,
@@ -66,6 +66,9 @@ fun HookRadioCard(
                 enabled = enabled,
             )
         }
+        OptionAvailabilityReasonLine(
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+        )
         HookDependencyHint(
             dependency,
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vol_ext_def_vol_stream">默认调整音量</string>
+    <string name="vol_ext_def_vol_stream_opt_0">跟随当前活动流（默认）</string>
+    <string name="vol_ext_def_vol_stream_opt_1">铃声</string>
+    <string name="vol_ext_def_vol_stream_opt_2">媒体</string>
+    <string name="vol_ext_def_vol_stream_opt_3">通知</string>
+    <string name="vol_ext_def_vol_stream_summary">按音量键时默认调节哪一类声音；选「跟随当前活动流（默认）」则保持系统默认</string>
+    <string name="vol_ext_safe_volume">移除高音量安全限制</string>
+    <string name="vol_ext_safe_volume_opt_0">默认（不修改）</string>
+    <string name="vol_ext_safe_volume_opt_1">对全部情况启用</string>
+    <string name="vol_ext_safe_volume_opt_2">仅连接耳机时启用</string>
+    <string name="vol_ext_safe_volume_summary">解除媒体高音量上限，长期高音量聆听可能损伤听力</string>
+    <string name="vol_ext_vol_steps_master">媒体音量阶数</string>
+    <string name="vol_ext_vol_steps_master_summary">自定义媒体音量调节级数，可能导致音量条卡顿或蓝牙音量异常</string>
+    <string name="vol_ext_vol_steps_val">音量级数</string>
+    <string name="vol_ext_vol_steps_val_summary">15 级为系统默认；调到 15 级以上才会生效，需开启「媒体音量阶数」</string>
+</resources>

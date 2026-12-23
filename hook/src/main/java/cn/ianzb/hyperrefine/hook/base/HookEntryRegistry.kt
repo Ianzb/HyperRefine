@@ -68,6 +68,40 @@ import cn.ianzb.hyperrefine.hook.securityadd.SecurityAddLoad
 import cn.ianzb.hyperrefine.hook.thememanager.ThemeManagerLoad
 import cn.ianzb.hyperrefine.hook.trustservice.TrustServiceLoad
 import cn.ianzb.hyperrefine.hook.updater.UpdaterLoad
+import cn.ianzb.hyperrefine.hook.assistant.AssistantDisableLiteLoad
+import cn.ianzb.hyperrefine.hook.externalstorage.ExternalStorageExtraLoad
+import cn.ianzb.hyperrefine.hook.home.HomeRotationAppearanceLoad
+import cn.ianzb.hyperrefine.hook.misettings.MiSettingsRefreshRateLoad
+import cn.ianzb.hyperrefine.hook.powerkeeper.PowerKeeperGmsDozeLoad
+import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraLoad
+import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterToolboxLoad
+import cn.ianzb.hyperrefine.hook.securitycenter.CarSicknessSettingsExtraLoad
+import cn.ianzb.hyperrefine.hook.settings.MoreNotificationPrefsLoad
+import cn.ianzb.hyperrefine.hook.settings.SettingsExtraCoreLoad
+import cn.ianzb.hyperrefine.hook.settings.SettingsExtraLoad
+import cn.ianzb.hyperrefine.hook.sogou.SogouImeExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.AudioServerExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.ClipboardServerExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.MenuAndNotifyExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.PackageMgmtExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.PreloadWakeExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.DeviceNameServerExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.FullImeServerLoad
+import cn.ianzb.hyperrefine.hook.systemserver.GmsDozeServerLoad
+import cn.ianzb.hyperrefine.hook.systemserver.ProtectedAppsExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.ServerDisplayWindowExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.ServerFreeformExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.ServerMiscExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.ServerPackageInstallExtraLoad
+import cn.ianzb.hyperrefine.hook.systemui.controlcenter.ControlCenterExtraLoad
+import cn.ianzb.hyperrefine.hook.systemui.controlcenter.ControlCenterTileExtraLoad
+import cn.ianzb.hyperrefine.hook.systemui.freeform.FreeformUiExtraLoad
+import cn.ianzb.hyperrefine.hook.systemui.lockscreen.LockScreenExtraLoad
+import cn.ianzb.hyperrefine.hook.systemui.notification.NotificationExtraLoad
+import cn.ianzb.hyperrefine.hook.systemui.plugin.SystemUiPluginExtraLoad
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraLoad
+import cn.ianzb.hyperrefine.hook.volume.MediaVolumeStepsServerLoad
+import cn.ianzb.hyperrefine.hook.volume.MediaVolumeStepsSystemUiLoad
 
 /**
  * 目标 Load 注册表。
@@ -148,6 +182,40 @@ object HookEntryRegistry {
         SecurityAddLoad(),
         ThemeManagerLoad(),
         TrustServiceLoad(),
+        AssistantDisableLiteLoad(),
+        ExternalStorageExtraLoad(),
+        HomeRotationAppearanceLoad(),
+        MiSettingsRefreshRateLoad(),
+        PowerKeeperGmsDozeLoad(),
+        SecurityCenterExtraLoad(),
+        SecurityCenterToolboxLoad(),
+        CarSicknessSettingsExtraLoad(),
+        MoreNotificationPrefsLoad(),
+        SettingsExtraCoreLoad(),
+        SettingsExtraLoad(),
+        SogouImeExtraLoad(),
+        AudioServerExtraLoad(),
+        ClipboardServerExtraLoad(),
+        MenuAndNotifyExtraLoad(),
+        PackageMgmtExtraLoad(),
+        PreloadWakeExtraLoad(),
+        DeviceNameServerExtraLoad(),
+        FullImeServerLoad(),
+        GmsDozeServerLoad(),
+        ProtectedAppsExtraLoad(),
+        ServerDisplayWindowExtraLoad(),
+        ServerFreeformExtraLoad(),
+        ServerMiscExtraLoad(),
+        ServerPackageInstallExtraLoad(),
+        ControlCenterExtraLoad(),
+        ControlCenterTileExtraLoad(),
+        FreeformUiExtraLoad(),
+        LockScreenExtraLoad(),
+        NotificationExtraLoad(),
+        SystemUiPluginExtraLoad(),
+        StatusBarExtraLoad(),
+        MediaVolumeStepsServerLoad(),
+        MediaVolumeStepsSystemUiLoad(),
     )
 
     fun loadsFor(packageName: String): List<BaseLoad> =

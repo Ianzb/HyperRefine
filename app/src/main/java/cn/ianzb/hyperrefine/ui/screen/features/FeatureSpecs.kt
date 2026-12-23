@@ -37,6 +37,7 @@ import cn.ianzb.hyperrefine.hook.systemui.CcTileTiltHook
 import cn.ianzb.hyperrefine.hook.systemui.FiveGSwitchHook
 import cn.ianzb.hyperrefine.hook.systemui.VolumeBarKeys
 import cn.ianzb.hyperrefine.hook.systemui.VolumeTimerHook
+import cn.ianzb.hyperrefine.hook.systemui.controlcenter.ControlCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
 import cn.ianzb.hyperrefine.hook.systemui.radius.CcRadiusKeys
 import cn.ianzb.hyperrefine.hook.systemui.SplitScreenKeys
@@ -467,7 +468,6 @@ internal fun featureSpecs(): List<OptionSpec> {
             summaryRes = R.string.sosc_single_split_free_ratio_summary,
             defaultBoolean = false,
             targetPackages = systemUi,
-            deviceScope = setOf(DeviceType.PAD, DeviceType.FOLD),
             showStatus = true,
         ),
         OptionSpec(
@@ -1141,6 +1141,15 @@ internal fun featureSpecs(): List<OptionSpec> {
         targetPackages = systemUi,
         showStatus = true,
     )
+    specs += OptionSpec(
+        key = ControlCenterExtraKeys.EXTRA_DIM_ICON_FIX,
+        type = OptionType.SWITCH,
+        titleRes = R.string.cc_ext_cc_extra_dim_icon,
+        summaryRes = R.string.cc_ext_cc_extra_dim_icon_summary,
+        defaultBoolean = false,
+        targetPackages = systemUi,
+        showStatus = true,
+    )
     PercentLocation.all().forEach { location ->
         val titleRes = when (location) {
             PercentLocation.CC_VOLUME -> R.string.appearance_cc_volume
@@ -1284,6 +1293,7 @@ internal fun featureSpecs(): List<OptionSpec> {
     specs += AppExtrasSpecs.voiceTriggerSpecs()
     specs += AppExtrasSpecs.analyticsSpecs()
     specs += AppSpecs.allSpecs()
+    specs += DomainExtraSpecs.all()
     return specs
 }
 

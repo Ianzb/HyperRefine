@@ -36,10 +36,32 @@ object HookPrefs {
      * 不支持的场景下功能会在目标进程重启后生效。
      */
     fun registerListener(onChange: () -> Unit) {
-        val target = prefs ?: return
+        registerListenerHandle(onChange)
+    }
+
+    /**
+     * 注册可释放的偏好监听并返回监听句柄，供可重复加载的组件在释放时注销。
+     * 调用方持有句柄期间本对象以强引用防止 GC；[unregisterListener] 会同时移除系统注册与强引用。
+     */
+    fun registerListenerHandle(onChange: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener? {
+        val target = prefs ?: return null
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChange() }
         changeListeners.add(listener)
-        runCatching { target.registerOnSharedPreferenceChangeListener(listener) }
+        try {
+            target.registerOnSharedPreferenceChangeListener(listener)
+        } catch (_: Throwable) {
+        }
+        return listener
+    }
+
+    /** 注销 [registerListenerHandle] 返回的监听，并同步移除强引用防止闭包或插件类加载器泄漏。 */
+    fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {
+        if (listener == null) return
+        changeListeners.remove(listener)
+        try {
+            prefs?.unregisterOnSharedPreferenceChangeListener(listener)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun key(key: String): String =

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="win_ext_ff_blacklist">忽略小窗应用黑名单</string>
+    <string name="win_ext_ff_blacklist_summary">允许原本不支持小窗的应用强制开小窗，部分应用界面可能显示不全</string>
+    <string name="win_ext_ff_bottom_bar">隐藏小窗手势提示线</string>
+    <string name="win_ext_ff_bottom_bar_summary">隐藏小窗底部的手势提示横条，不影响全屏与分屏</string>
+    <string name="win_ext_ff_bubble">小窗气泡</string>
+    <string name="win_ext_ff_bubble_summary">开启小窗气泡与多小窗能力，具体表现取决于系统小窗组件与应用适配</string>
+    <string name="win_ext_ff_dot_disable">禁用小窗三点菜单</string>
+    <string name="win_ext_ff_dot_disable_summary">点击三点不弹出菜单但图标仍保留；隐藏图标请开启「隐藏小窗三点按钮」</string>
+    <string name="win_ext_ff_dot_hide">隐藏小窗三点按钮</string>
+    <string name="win_ext_ff_dot_hide_summary">隐藏小窗顶部三点按钮及触摸区域，不影响小窗功能</string>
+    <string name="win_ext_ff_max_stack">放宽多小窗数量上限</string>
+    <string name="win_ext_ff_max_stack_summary">将可同时保留的小窗数量上限提高到 6–8 个，减少小窗被挤掉关闭</string>
+    <string name="win_ext_ff_pin_fg">贴边小窗保持前台活动</string>
+    <string name="win_ext_ff_pin_fg_summary">让贴边收起的小窗保持运行，避免被系统当作后台任务限制或暂停</string>
+</resources>

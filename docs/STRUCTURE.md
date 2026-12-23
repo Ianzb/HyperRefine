@@ -82,7 +82,7 @@
 | 路径 | 职责 | 关键文件 |
 |---|---|---|
 | `prefs/` | 配置声明、持久化、迁移、导入导出 | `OptionSpec.kt`、`OptionType.kt`、`OptionRegistry.kt`、`ConfigState.kt`、`PrefsStore.kt`、`PrefsMigrations.kt`、`ConfigBackup.kt` |
-| `ui/screen/features/` | 功能目录、配置声明与页面内容 | `FeatureCatalog.kt`（目录单一数据源）、`FeaturesPage.kt`、`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt`、`CatalogPageActivity.kt`、自定义内容页 `CapsuleActivity.kt` / `ImeActivity.kt` / `AppFontActivity.kt` / `PercentStyleActivity.kt` / `NetworkIconsActivity.kt` / `IconSettingsActivity.kt` |
+| `ui/screen/features/` | 功能目录、配置声明与页面内容 | `FeatureCatalog.kt`（目录查询/搜索/可用性门面）、`catalog/`（`CatalogPage` 与系统应用行声明）、`FeaturesPage.kt`、`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt`、`DomainExtraSpecs.kt` 与各领域 `<domain>/<Domain>ExtraSpecs.kt`、`CatalogPageActivity.kt`、自定义内容页 `CapsuleActivity.kt` / `ImeActivity.kt` / `AppFontActivity.kt` / `PercentStyleActivity.kt` / `NetworkIconsActivity.kt` / `IconSettingsActivity.kt` |
 | `ui/component/pref/` | 通用配置组件与 `HookOptionsPage` | `HookOptionsPage.kt`、`HookTextCard.kt` 等 |
 | `ui/screen/subpage/` | 二级页路由、返回栈策略与模板 | `AppSubPage.kt`、`AppNavigationPolicy.kt`、`BaseSubPageActivity.kt`、`SubPageScaffold` |
 | `ui/screen/{home,settings,about,scope,safemode}/` | 主页、设置、关于、作用域、安全模式 | 按页面定位 |
@@ -90,7 +90,7 @@
 | `xposed/` | 模块服务、Hook 状态、Root、重启、安全模式读取 | `XposedServiceManager.kt`、`HookStatus*.kt`、`AppRestarter.kt`、`RootHelper.kt` |
 | `util/` | 通用工具 | 按引用定位 |
 
-`FeatureCatalog.kt` 是功能目录的单一数据源：维护一级分组、页面归属、标题、父子关系、分区顺序、搜索路径、系统应用分组、页面可用性目标与页面重启目标。`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt` 声明 `OptionSpec`；`FeaturesPage.kt` 只按 `rootGroups` 渲染一级入口，二级页统一由 `AppSubPage` 映射到 `CatalogPageScreen`（独立启动时由 `CatalogPageActivity` 承载）。返回栈由 `AppNavigationPolicy.kt` 按实际访问历史维护，与 `parentId` 目录层级分离（接口契约见 [`API.md`](API.md) §6.4）。**新增普通开关或新页面优先改目录与 specs，不要为每页新建 Activity 或平行注册表。** 目录分组与层级、四类包语义及统一可用性规则见 §6.6。
+功能目录只从 `FeatureCatalog` 读取：一级分组、页面归属、标题、父子关系、分区顺序、搜索路径、系统应用分组、页面可用性目标与页面重启目标由 `FeatureCatalog.kt`（数据派生与查询门面）及 `catalog/` 下的 `CatalogPage` 声明文件（`DomainCatalog.kt` 汇总各领域页列表，`CatalogSectionFactory.kt` 提供分区构造与 `systemAppGroups()`）共同构成，不另建平行目录表。`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt`、`DomainExtraSpecs.kt`（汇总各领域 `<domain>/<Domain>ExtraSpecs.kt`）声明 `OptionSpec`；`FeaturesPage.kt` 只按 `rootGroups` 渲染一级入口，二级页统一由 `AppSubPage` 映射到 `CatalogPageScreen`（独立启动时由 `CatalogPageActivity` 承载）。返回栈由 `AppNavigationPolicy.kt` 按实际访问历史维护，与 `parentId` 目录层级分离（接口契约见 [`API.md`](API.md) §6.4）。**新增普通开关或新页面优先改目录与 specs，不要为每页新建 Activity 或平行注册表。** 目录分组与层级、四类包语义及统一可用性规则见 §6.6。
 
 ### 3.2 `:hook`（`hook/src/main/java/cn/ianzb/hyperrefine/hook/`）
 
@@ -170,7 +170,7 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 |---|---|---|
 | 1 | `hook/.../<domain>/*Keys.kt` | 新增 `const val` |
 | 2 | `hook/.../<domain>/*Hook.kt` | 读取 `HookPrefs.getBoolean`，在 `init()` 中分支 |
-| 3 | `app/.../ui/screen/features/FeatureSpecs.kt`（或 `AppSpecs.kt` / `AppExtrasSpecs.kt`） | 新增 `OptionSpec(type = SWITCH)`，并在 `FeatureCatalog.kt` 对应页面分区登记 |
+| 3 | `app/.../ui/screen/features/FeatureSpecs.kt`（或 `AppSpecs.kt` / `AppExtrasSpecs.kt` / 对应领域 `<Domain>ExtraSpecs.kt`） | 新增 `OptionSpec(type = SWITCH)`，并在 `catalog/` 对应领域页文件的 `sections` 分区登记 |
 | 4 | `res/values/strings.xml` + `values-en` | 标题 / 描述 |
 | 5 | `changelog.md` | 当前未发布版本段落 |
 
@@ -179,6 +179,8 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 ### 5.2 只改已有开关的文案 / 默认值
 
 - 只改 `OptionSpec.titleRes` / `summaryRes` / `default*` 与两份 `strings.xml`。
+- 文案分工：`titleRes` 用简短明确的功能名（主开关不反复加「（总开关）」后缀，英文标题不以 `Allow` 开头）；`summaryRes` 站在用户视角写能得到什么效果、怎么操作、有什么必要前提与风险 / 兼容性限制，严禁把代码内部行为或思考过程写进副标题（禁止方法名、类名、系统属性、`Build.*` / `ro.*`、报告支持某能力、返回某值、改写属性读取、入参 / 字段 / 门控 / 判定 / 回调等实现视角表述），引用其它开关或下拉选项时写精确名称而不用「上一项」「下方列表」等位置指代，也不在卡片底部逐条堆叠重启 / 重载或作用域说明小字（重启经页面重启入口执行，开启开关或更改非默认选项时自动申请目标作用域）。英文副标题与中文语义同步、为完整句子并以 `.` 结尾。
+- 精简标题或摘要时若删掉了用户仍可能搜索的旧名称或专有词，在 `FeatureSearchKeywords`（按 `summaryRes` 映射 `res/values*/search_keywords.xml`）登记隐藏关键词；隐藏关键词只参与最低优先级匹配，不会显示在搜索结果摘要里。
 - 改默认值时考虑 `PrefsMigrations.kt`：已安装用户不会被新默认值覆盖，需要迁移时写显式迁移。
 - 不要改 `key` 来表示“新默认值”，那会让老配置变成另一项。
 
@@ -186,7 +188,7 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 
 | 顺序 | 文件 | 动作 |
 |---|---|---|
-| 1 | `app/.../ui/screen/features/FeatureCatalog.kt` | 先按 §6.6 判断是否归入现有页面；确需新页面时添加 `CatalogPage(id, titleRes, parentId, sections = ...)`；入口 `OptionSpec` 声明为 `ARROW`，key 与页面 id 一致并放入父页分区 |
+| 1 | `app/.../ui/screen/features/catalog/` 下对应领域的目录文件（如 `SystemUiCatalog.kt`） | 先按 §6.6 判断是否归入现有页面；确需新页面时在对应 `*Pages(f)` 列表中添加 `CatalogPage(id, titleRes, parentId, sections = ...)`；入口 `OptionSpec` 声明为 `ARROW`，key 与页面 id 一致并放入父页分区 |
 | 2 | 自定义内容页（可选） | 纯配置列表直接使用 `CatalogPageKind.GENERIC`；需要专属交互时新增 `CatalogPageKind` 并在 `CatalogPageActivity.kt` 的 `CatalogPageContent` 分发 |
 | 3 | `res/values/strings.xml` + `values-en` | 页面标题、分区标题 |
 | 4 | 搜索、可用性与重启 | `FeatureCatalog` 自动派生搜索路径、可用性目标与 `restartPackages`；跨页跳转入口按最终目标页判定可用性；运行时动态键通过 `CatalogRuntimeDestinations` 登记 |
@@ -199,7 +201,7 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 1. 在 `hook/.../<domain>/` 新建 `*Keys.kt`、`*Hook.kt`、`*Load.kt`。
 2. `HookEntryRegistry` 注册 Load，`targetPackages` 写目标包。
 3. `scope.list` 加同一包名；如果是原生库，`native_init.list` 加库名。
-4. App 侧在 `FeatureSpecs.kt` / `AppSpecs.kt` / `AppExtrasSpecs.kt` 声明 `OptionSpec` 并写 `targetPackages`，在 `FeatureCatalog.kt` 登记页面分区或系统应用行。
+4. App 侧在 `FeatureSpecs.kt` / `AppSpecs.kt` / `AppExtrasSpecs.kt` / `<Domain>ExtraSpecs.kt` 声明 `OptionSpec` 并写 `targetPackages`，在 `catalog/` 下对应领域目录文件登记页面分区或系统应用行。
 5. 更新本文 §3 的目录表（新增领域包时）。
 
 ### 5.5 新增 Native Hook
@@ -262,18 +264,19 @@ FeatureCatalog 页面 / 搜索登记 ───►  HookPrefs.getBoolean(X)
 
 ### 6.6 功能目录与安装可用性
 
-- **单一数据源**：页面、分区、父子关系、标题、搜索路径、系统应用行与重启目标只登记在 `FeatureCatalog.kt`；`OptionSpec` 只声明配置，不在页面硬编码目录。
+- **单一数据源**：页面、分区、父子关系、标题、搜索路径、系统应用行与重启目标只由 `FeatureCatalog` 派生并提供查询；`CatalogPage` 声明按领域放在 `ui/screen/features/catalog/` 下（`CatalogSectionFactory.systemAppGroups` 声明系统应用行，`DomainCatalog.kt` 汇总），由 `FeatureCatalog.kt` 统一加载与校验；`OptionSpec` 只声明配置，不在页面硬编码目录，也不按列表下标切分功能。
 - **分组与层级**：一级分组为系统界面（7 入口）、系统功能（6 入口）、应用（2 入口）、实验性（1 入口）共 16 个根入口。新增根分组或一级分类前先更新本节与目录测试。页面层级不超过 4 级；非根页不得只有一个 `ARROW` 子入口充当穿透中间页。
-- **归类原则**：新增功能优先归入现有页面分区或系统应用行；只有形成独立领域且现有页面无法承载时才新增页面，不按单个功能随意扩张顶层分类。
+- **归类与分区组织**：新增功能优先归入现有页面分区或系统应用行；已有详情页的功能优先放入对应详情页；只有形成独立领域且现有页面无法承载时才新增页面，不按单个功能随意扩张顶层分类。分区按用户场景命名与聚合，同一卡片组优先 2～6 个关联选项，单个功能原则上不独占带标题分区（独立主配置或明确的单主题分区除外）；页面分区顺序遵循基础设置、外观、行为、高级设置、相关设置；跨场景功能只保留一个实际配置入口（跨场景玻璃与圆角集中在「界面外观」），其它位置使用 `isRelatedJump = true` 的相关设置分区跳转；禁止按迁移批次、来源模块或 Hook 实现类划分用户页面分区；调整分区或归属不得改动已有 `OptionSpec.key`、默认值与用户配置。
 - **页面与搜索**：每个 `OptionSpec.key` 只归属一次；父子关系由 `parentId` 构成可达树，只用于目录归属、面包屑与搜索路径，不用于改写返回栈；搜索路径由导航标题链派生；系统应用行统一使用 `CatalogAppRow`；动态目标通过 `CatalogRuntimeDestinations` 登记；搜索结果按最终 `CatalogDestination` 去重并保留应用入口与页内功能定位。
 - **四类包语义**：
   1. 图标来源 `iconPackage`：只用于加载与回退图标，不参与页面或功能可用性判定。
   2. 页面可用性目标 `availabilityPackages`：页面功能实际作用域的并集；显式 `appPackages` 优先，否则由组件分区与叶子真实目标推导；任一包已安装即可用。
-  3. 功能实际作用域：带组件分区取 `componentPackage`，否则取叶子 `targetPackages`，为空时回退所属应用页可用性目标；非应用页叶子按自身真实目标判定，空目标或 `*` / `system` 不门控。
+  3. 功能实际作用域：带组件分区取 `componentPackage`，否则取叶子 `targetPackages` 中的真实应用包；显式声明了 `targetPackages` 但只含 `system` 等系统占位符时不门控应用安装状态（可用性包为空，仅按设备形态等设备条件判定）；仅当 `targetPackages` 为空时才回退所属应用页可用性目标。应用详情页 `CatalogSectionCard` 逐配置项提供独立可用性作用域，允许同页内个别系统框架开关按自身实际作用域判定。
+  - 页面进入与跨页跳转门控：统一取 `gateAvailabilityPackages`（`FeatureCatalog.pageAvailabilityPackages(pageId)`）。页内直接非跳转分区含纯系统作用域叶子时该值为空，系统应用列表行、搜索应用条目与跨页跳转入口均不按宿主应用安装状态拦截进入（与页内纯系统开关可用性一致）；其余页面该值等于 `availabilityPackages`。列表行摘要、搜索应用条目状态行与详情卡状态行的安装状态文案统一由 `catalogAppStatusTextRes` 按 `(loading, hostInstalled, entryAvailable)` 计算（未安装但门控可进入时三处均显示「部分功能可用」）。
   4. 重启目标 `restartPackages`：只取本页直接叶子真实目标，不汇总子页面、系统应用行或图标包。
 - **统一安装可用性**：系统应用列表、搜索、详情与页内选项共用 `AppInstallStatus` 聚合规则：任一真实目标包已安装即立即可用；检测未完成保持等待态；全部未安装时灰显并禁止点击。跨页跳转 `ARROW`（目标页不同于所属页）统一按最终目标页面的可用性目标判断；同页 `ARROW` 按自身实际作用域判断。多包页面支持部分安装：页面可进入，未安装组件或功能项单独灰显。
 - **刷新范围**：系统应用列表与全局搜索刷新全部可用性目标和图标包（`appTrackingPackages`）；单个应用详情页只刷新自身关联的可用性目标与图标包（`pageTrackingPackages(pageId)`）；普通页面只刷新自身关联项。
-- **同步测试**：改动目录、页面归属、包名或搜索路径时同步更新 `FeatureCatalogTest` / `SearchRankingTest`，覆盖根分组与层级、单入口中间页、跨页跳转目标页可用性、图标来源与作用域分离、详情刷新范围、重启目标及搜索去重缓存；改动跨页 `ARROW`、相关设置、跨页依赖或路由身份时同步更新 `CatalogNavigationReturnTest` / `AppNavigationPolicyTest`（返回栈契约见 [`API.md`](API.md) §6.4）。
+- **同步测试**：改动目录、页面归属、包名或搜索路径时同步更新 `FeatureCatalogTest` / `DomainExtraCatalogTest` / `SearchRankingTest`，覆盖根分组与层级、单入口中间页、跨页跳转目标页可用性、图标来源与作用域分离、详情刷新范围、重启目标及搜索去重缓存；改动跨页 `ARROW`、相关设置、跨页依赖或路由身份时同步更新 `CatalogNavigationReturnTest` / `AppNavigationPolicyTest`（返回栈契约见 [`API.md`](API.md) §6.4）。
 
 ## 7. 上下文预算操作手册
 

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.ianzb.hyperrefine.AppSettings
 import cn.ianzb.hyperrefine.LocaleHelper
@@ -38,6 +39,7 @@ import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.LocalOptionAvailability
+import cn.ianzb.hyperrefine.ui.component.pref.LocalOptionUnavailableReason
 import cn.ianzb.hyperrefine.ui.component.pref.LocalSearchTarget
 import cn.ianzb.hyperrefine.ui.component.pref.SEARCH_TARGET_EXTRA
 import cn.ianzb.hyperrefine.ui.component.pref.normalizeSearchTarget
@@ -234,15 +236,13 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
 }
 
 @Composable
-private fun CatalogSectionCard(
+internal fun CatalogSectionCard(
     section: HookSection,
     onArrowClick: (OptionSpec) -> Unit,
 ) {
     HookSectionCard(section) {
         section.specs.forEach { spec ->
-            val packages = remember(spec.key) { FeatureCatalog.availabilityPackages(spec.key) }
-            val available = rememberOptionAvailability(packages)
-            CompositionLocalProvider(LocalOptionAvailability provides available) {
+            CatalogOptionAvailabilityScope(spec) {
                 HookOptionView(
                     spec = spec,
                     onArrowClick = { onArrowClick(spec) },
@@ -250,6 +250,22 @@ private fun CatalogSectionCard(
                 )
             }
         }
+    }
+}
+
+/** 详情页、输入法页与亮度/音量条详情页共用的可用性作用域：与搜索结果同一计算入口。 */
+@Composable
+internal fun CatalogOptionAvailabilityScope(
+    spec: OptionSpec,
+    content: @Composable () -> Unit,
+) {
+    val packages = remember(spec.key) { FeatureCatalog.availabilityPackages(spec.key) }
+    val availability = rememberCatalogOptionAvailability(packages, deviceScope = spec.deviceScope)
+    CompositionLocalProvider(
+        LocalOptionAvailability provides availability.available,
+        LocalOptionUnavailableReason provides availability.reason,
+    ) {
+        content()
     }
 }
 
@@ -277,23 +293,27 @@ private fun SystemAppDetailCard(
     val missingComponentNames = if (missingPackages.isEmpty()) {
         emptyList()
     } else {
+        val shortNames = buildMap<String, String> {
+            missingPackages.forEach { packageName ->
+                shortPackageNameRes(packageName)?.let { put(packageName, stringResource(it)) }
+            }
+        }
         missingComponentDisplayNames(
             missingPackages = missingPackages,
+            shortNameByPackage = shortNames,
             sectionTitleByPackage = missingPackages.mapNotNull { packageName ->
                 componentTitleResByPackage[packageName]?.let { titleRes ->
                     packageName to stringResource(titleRes)
                 }
             }.toMap(),
-            appLabelByPackage = componentStates.associate { (packageName, state) ->
-                packageName to state.label
-            },
         )
     }
-    val packageText = statusPackages.joinToString(", ")
-    val statusAndCount = listOf(
-        appStatusText(appState),
-        stringResource(R.string.catalog_app_feature_count, entry.featureCount),
-    ).joinToString(" · ")
+    val statusAndCount = catalogAppStatusSummary(
+        loading = appState.loading,
+        installed = appState.installed,
+        gatePackages = entry.gateAvailabilityPackages,
+        featureCount = entry.featureCount,
+    )
     val colors = MiuixTheme.colorScheme
     AppSectionCard(topSpace = 4.dp) {
         Row(
@@ -313,22 +333,20 @@ private fun SystemAppDetailCard(
                     color = colors.onSurfaceVariantSummary,
                     modifier = Modifier.padding(top = 2.dp),
                 )
-                if (packageText.isNotEmpty()) {
+                if (missingPackages.isNotEmpty()) {
                     MiuixText(
-                        text = packageText,
+                        text = if (missingComponentNames.isEmpty()) {
+                            stringResource(R.string.catalog_app_partial_missing_short)
+                        } else {
+                            stringResource(
+                                R.string.catalog_app_partial_missing,
+                                missingComponentNames.joinToString("、"),
+                            )
+                        },
                         style = MiuixTheme.textStyles.body2,
                         color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                if (missingComponentNames.isNotEmpty()) {
-                    MiuixText(
-                        text = stringResource(
-                            R.string.catalog_app_partial_missing,
-                            missingComponentNames.joinToString(", "),
-                        ),
-                        style = MiuixTheme.textStyles.body2,
-                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
@@ -338,10 +356,16 @@ private fun SystemAppDetailCard(
 }
 
 @Composable
-private fun appStatusText(state: SystemAppState): String = when {
-    state.loading -> stringResource(R.string.catalog_app_status_checking)
-    state.installed -> stringResource(R.string.catalog_app_status_installed)
-    else -> stringResource(R.string.catalog_app_not_installed)
+private fun catalogAppStatusSummary(
+    loading: Boolean,
+    installed: Boolean,
+    gatePackages: List<String>,
+    featureCount: Int,
+): String {
+    val hostInstalled = !loading && installed
+    val entryAvailable = pageEntryInstallEnabled(gatePackages, hostInstalled)
+    val status = stringResource(catalogAppStatusTextRes(loading, hostInstalled, entryAvailable))
+    return listOf(status, stringResource(R.string.catalog_app_feature_count, featureCount)).joinToString(" · ")
 }
 
 @Composable
@@ -391,31 +415,34 @@ private fun SystemAppsPageContent(contentPadding: PaddingValues) {
 private fun SystemAppRow(row: CatalogAppRow) {
     val context = LocalContext.current
     val openInHost = LocalOpenAppSubPage.current
+    val entry = remember(row.pageId) { FeatureCatalog.appSearchEntry(row.pageId) }
     val state = rememberAppInstallState(
-        packages = remember(row.pageId) {
-            FeatureCatalog.appSearchEntry(row.pageId)?.availabilityPackages.orEmpty()
-        },
+        packages = remember(row.pageId) { entry?.availabilityPackages.orEmpty() },
         preferredIconPackage = row.iconPackage,
     )
-    val installed = !state.loading && state.installed
+    val hostInstalled = !state.loading && state.installed
+    val entryEnabled = pageEntryInstallEnabled(entry?.gateAvailabilityPackages.orEmpty(), hostInstalled)
     val featureCount = remember(row.pageId) { FeatureCatalog.featureCountByPage[row.pageId] ?: 0 }
-    val summary = if (!state.loading && !state.installed) {
-        stringResource(R.string.catalog_app_not_installed)
-    } else {
-        stringResource(R.string.catalog_app_feature_count, featureCount)
-    }
+    val summary = catalogAppStatusSummary(
+        loading = state.loading,
+        installed = state.installed,
+        gatePackages = entry?.gateAvailabilityPackages.orEmpty(),
+        featureCount = featureCount,
+    )
 
     AppArrowPreference(
         title = stringResource(row.titleRes),
         summary = summary,
-        enabled = installed,
+        enabled = entryEnabled,
         startAction = { SystemAppIcon(state = state, size = 40.dp) },
         onClick = {
-            openCatalogDestination(
-                context = context,
-                openInHost = openInHost,
-                destination = CatalogDestination(row.pageId),
-            )
+            if (entryEnabled) {
+                openCatalogDestination(
+                    context = context,
+                    openInHost = openInHost,
+                    destination = CatalogDestination(row.pageId),
+                )
+            }
         },
     )
 }

@@ -107,9 +107,9 @@ class NotificationImportanceIconsHook : BaseHook() {
                 if (param.result == null || bypass.getBoolean(param.thisObject)) return@run
                 val item = param.args[0] ?: return@run
                 val itemKey = Reflect.getObjectField(item, "key") as? String ?: return@run
-                val notifications = cachedCollection ?: run {
-                    val sysUiProvider = provider.get(instance.get(null)) ?: return@run
-                    val rawListener = notificationProvider.get(sysUiProvider) ?: return@run
+                val notifications = cachedCollection ?: run resolve@{
+                    val sysUiProvider = provider.get(instance.get(null)) ?: return@resolve null
+                    val rawListener = notificationProvider.get(sysUiProvider) ?: return@resolve null
                     // 部分 ROM 该字段是 Provider 包装（再 get() 一层才是监听器），另一些直接就是监听器实例。
                     val listenerInstance = if (listener.isInstance(rawListener)) {
                         rawListener
@@ -120,10 +120,10 @@ class NotificationImportanceIconsHook : BaseHook() {
                         if (resolverWarned.compareAndSet(false, true)) {
                             HookHelper.log("$tag: notification collection unavailable")
                         }
-                        return@run
+                        return@resolve null
                     }
-                    collection.get(listenerInstance)?.also { cachedCollection = it } ?: return@run
-                }
+                    collection.get(listenerInstance)?.also { cachedCollection = it }
+                } ?: return@run
                 val notificationEntry = getEntry.invoke(notifications, itemKey) ?: return@run
                 val value = getImportance.invoke(ranking.get(notificationEntry)) as Int
                 if (NotificationPolicy.suppressIcon(false, value)) param.result = null

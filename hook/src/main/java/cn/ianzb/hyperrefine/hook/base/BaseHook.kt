@@ -15,6 +15,7 @@ import cn.ianzb.hyperrefine.hook.xposed.HookHelper
  * 单条 hook 规则基类。
  *
  * 子类实现 [init]，在其中使用 [HookHelper] 完成挂载。
+ * [init] 早于目标进程 Application / Context 创建执行，禁止在此调用依赖 Context 的目标方法或触发其 <clinit>；业务调用放入 Hook 回调。
  * 若需要 DexKit，覆写 [useDexKit] 并在 [initDexKit] 中解析成员。
  *
  * 版本筛选：

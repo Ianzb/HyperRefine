@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sto_ext_ext_folder_relax">放宽文件夹选择限制</string>
+    <string name="sto_ext_ext_folder_relax_summary">减少「此文件夹不可使用」拦截，部分目录仍受系统其他规则限制</string>
+</resources>

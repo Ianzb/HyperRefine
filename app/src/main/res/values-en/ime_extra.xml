@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ime_ext_ime_height_unlock">Remove switcher height cap</string>
+    <string name="ime_ext_ime_height_unlock_summary">Removes the switcher popup height limit of about 4 items; works on its own without the master switch.</string>
+    <string name="ime_ext_ime_list_master">Show full input method list</string>
+    <string name="ime_ext_ime_list_master_summary">Lets Sogou IME (Xiaomi version) show all installed input methods in its switcher list instead of a partial list.</string>
+    <string name="ime_ext_ime_list_side">Complete IME switcher list</string>
+    <string name="ime_ext_ime_list_side_summary">Shows the full input method list in the switcher panel; on by default and requires \"Show full input method list\".</string>
+    <string name="ime_ext_ime_list_sys">Let Sogou query other IMEs</string>
+    <string name="ime_ext_ime_list_sys_summary">Lets Sogou IME (Xiaomi version) detect other installed input methods without affecting other apps; on by default and requires \"Show full input method list\".</string>
+    <string name="ime_ext_ime_miui_style">MIUI-style keyboard bottom bar</string>
+    <string name="ime_ext_ime_miui_style_summary">Enables the MIUI-style bottom bar under the keyboard and matches its color to the navigation bar.</string>
+    <string name="ime_ext_sogou_clip_limit">Remove clipboard history limit</string>
+    <string name="ime_ext_sogou_clip_limit_summary">Keeps more clipboard history items; large history may increase memory usage.</string>
+</resources>

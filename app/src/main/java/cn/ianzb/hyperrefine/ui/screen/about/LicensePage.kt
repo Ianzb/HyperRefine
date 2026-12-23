@@ -214,7 +214,7 @@ private val licenseSections: List<LicenseSection> = listOf(
             LibraryInfo(
                 "HyperCeiler",
                 "-",
-                "AGPL-3.0，设备判定与应用包管理组件六项功能参考；独立实现，未复用代码或资源",
+                "AGPL-3.0，部分功能逻辑复刻与适配；适用文件保留上游版权与许可声明",
                 "https://github.com/ReChronoRain/HyperCeiler",
             ),
             LibraryInfo(

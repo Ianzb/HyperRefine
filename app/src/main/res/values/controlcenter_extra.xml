@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cc_ext_cc_auto_collapse">磁贴自动收起</string>
+    <string name="cc_ext_cc_auto_collapse_summary">点击磁贴后自动收起控制中心</string>
+    <string name="cc_ext_cc_bri_auto">亮度图标切换自动亮度</string>
+    <string name="cc_ext_cc_bri_auto_summary">点击亮度条图标切换自动亮度，不影响拖动</string>
+    <string name="cc_ext_cc_extra_dim_icon">极暗图标修复</string>
+    <string name="cc_ext_cc_extra_dim_icon_summary">把显示异常的极暗动态图标换成静态图标；找不到磁贴可开启「补全磁贴列表」</string>
+    <string name="cc_ext_cc_gms_tile">GMS 开关磁贴</string>
+    <string name="cc_ext_cc_gms_tile_summary">单击批量启停 Google 服务组件，长按进 GMS 设置，可能影响推送请谨慎开启</string>
+    <string name="cc_ext_cc_hide_edit">隐藏编辑按钮</string>
+    <string name="cc_ext_cc_hide_edit_summary">隐藏控制中心的磁贴编辑入口</string>
+    <string name="cc_ext_cc_stock_tiles">补全磁贴列表</string>
+    <string name="cc_ext_cc_stock_tiles_summary">在可选列表中补充内置磁贴，第三方插件提供的动态磁贴不保证补齐</string>
+    <string name="cc_ext_cc_style_sysui">解锁控制中心样式切换</string>
+    <string name="cc_ext_cc_style_sysui_summary">在设置中自由选择经典版或新版控制中心样式，不受机型限制</string>
+</resources>

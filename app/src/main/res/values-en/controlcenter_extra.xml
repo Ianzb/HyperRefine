@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cc_ext_cc_auto_collapse">Auto-collapse tiles</string>
+    <string name="cc_ext_cc_auto_collapse_summary">Collapses Control Center after tapping a tile.</string>
+    <string name="cc_ext_cc_bri_auto">Brightness icon toggles auto brightness</string>
+    <string name="cc_ext_cc_bri_auto_summary">Tap the brightness slider icon to toggle auto-brightness; dragging still works.</string>
+    <string name="cc_ext_cc_extra_dim_icon">Fix Reduce Brightness tile icon</string>
+    <string name="cc_ext_cc_extra_dim_icon_summary">Replaces the glitched animated Reduce Brightness icon with a static one; enable \"Complete stock tiles\" if the tile is missing.</string>
+    <string name="cc_ext_cc_gms_tile">GMS toggle tile</string>
+    <string name="cc_ext_cc_gms_tile_summary">Tap to batch-toggle Google service components, long-press for GMS settings; may affect push. Use with caution.</string>
+    <string name="cc_ext_cc_hide_edit">Hide edit button</string>
+    <string name="cc_ext_cc_hide_edit_summary">Hides the tile edit entry in Control Center.</string>
+    <string name="cc_ext_cc_stock_tiles">Complete stock tiles</string>
+    <string name="cc_ext_cc_stock_tiles_summary">Adds missing built-in tiles to the available list; dynamically provided plugin tiles are not guaranteed.</string>
+    <string name="cc_ext_cc_style_sysui">Unlock Control center style selection</string>
+    <string name="cc_ext_cc_style_sysui_summary">Lets you freely choose classic or new Control Center style in Settings, regardless of device model.</string>
+</resources>

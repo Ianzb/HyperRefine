@@ -33,7 +33,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 @Composable
 private fun optionSummary(spec: OptionSpec): String? =
-    spec.summaryRes.takeIf { it != 0 }?.let { stringResource(it) }
+    rememberOptionSummaryText(spec.summaryRes.takeIf { it != 0 }?.let { stringResource(it) })
 
 /**
  * 大标题 +（可选）四态状态标签。
@@ -188,7 +188,7 @@ fun HookArrowCard(
     }
     AppArrowPreference(
         title = title,
-        summary = spec.summaryRes.takeIf { it != 0 }?.let { stringResource(it) },
+        summary = rememberOptionSummaryText(spec.summaryRes.takeIf { it != 0 }?.let { stringResource(it) }),
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,

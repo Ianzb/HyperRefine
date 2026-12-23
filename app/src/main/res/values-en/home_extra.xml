@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hme_ext_home_appearance">Independent Home screen appearance</string>
+    <string name="hme_ext_home_appearance_opt_0">Follow system (default)</string>
+    <string name="hme_ext_home_appearance_opt_1">Light</string>
+    <string name="hme_ext_home_appearance_opt_2">Dark</string>
+    <string name="hme_ext_home_appearance_summary">Sets a separate light or dark theme for Home; colors of some Home elements may not follow.</string>
+    <string name="hme_ext_home_rotation">Home rotation</string>
+    <string name="hme_ext_home_rotation_summary">Lets Home rotate with system orientation; some devices or landscape layouts may not adapt well.</string>
+</resources>

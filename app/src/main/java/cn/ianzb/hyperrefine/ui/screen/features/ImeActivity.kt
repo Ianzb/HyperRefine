@@ -5,21 +5,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import cn.ianzb.hyperrefine.R
+import androidx.compose.ui.platform.LocalContext
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeKeys
 import cn.ianzb.hyperrefine.prefs.ConfigState
-import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
-import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
+import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
+import cn.ianzb.hyperrefine.ui.screen.subpage.openCatalogDestination
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import cn.ianzb.hyperrefine.xposed.XposedServiceManager
 
 @Composable
 internal fun ImeContent(contentPadding: PaddingValues) {
+    val context = LocalContext.current
+    val openInHost = LocalOpenAppSubPage.current
     val scrollBehavior = LocalSubPageScrollBehavior.current
     val voiceSpec = featureSpec(KEY_VOICE_ASSIST_IME_GLOBAL_MATERIAL)
     val activated = XposedServiceManager.isActivated
@@ -32,28 +35,19 @@ internal fun ImeContent(contentPadding: PaddingValues) {
         }
     }
 
-    val voiceSection = HookSection(
-        titleRes = R.string.voice_assist_ime_title,
-        specs = listOf(
-            voiceSpec,
-            featureSpec(KEY_VOICE_ASSIST_IME_MATERIAL_OPACITY),
-        ),
-    )
-    val sogouSection = HookSection(
-        titleRes = R.string.sogou_ime_title,
-        specs = listOf(
-            featureSpec(KEY_SOGOU_IME_GLASS),
-            featureSpec(KEY_SOGOU_IME_BLUR_RADIUS),
-            featureSpec(KEY_SOGOU_IME_CORNER_RADIUS),
-        ),
-    )
-    val phraseSection = HookSection(
-        titleRes = R.string.phrase_reorder_section,
-        specs = listOf(
-            featureSpec(KEY_PHRASE_REORDER),
-            featureSpec(KEY_PHRASE_UNLOCK_LIMIT),
-        ),
-    )
+    val sections = remember {
+        FeatureCatalog[KEY_IME]?.sections.orEmpty().map { section ->
+            HookSection(
+                titleRes = section.titleRes,
+                specs = section.specs,
+                isRelatedJump = section.isRelatedJump,
+            )
+        }
+    }
+    val trackingPackages = remember {
+        FeatureCatalog.pageTrackingPackages(KEY_IME)
+    }
+    SystemAppInstallRefresh(trackingPackages)
 
     val listState = rememberLazyListState()
     SearchLandingLazyColumn(
@@ -74,13 +68,16 @@ internal fun ImeContent(contentPadding: PaddingValues) {
             ),
         contentPadding = contentPadding,
     ) {
-        listOf(voiceSection, sogouSection, phraseSection).forEach { section ->
+        sections.forEach { section ->
             searchSectionItem(section) {
-                HookSectionCard(section) {
-                    section.specs.forEach { spec ->
-                        HookOptionView(spec = spec)
-                    }
-                }
+                CatalogSectionCard(
+                    section = section,
+                    onArrowClick = { spec ->
+                        FeatureCatalog.destinationFor(spec.key)?.let { destination ->
+                            openCatalogDestination(context, openInHost, destination)
+                        }
+                    },
+                )
             }
         }
     }

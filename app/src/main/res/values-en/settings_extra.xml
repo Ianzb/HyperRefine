@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="set_ext_a11y_autogrant">Accessibility auto-grant</string>
+    <string name="set_ext_a11y_autogrant_summary">Automatically grants accessibility to listed apps and closes Settings. High risk: trust only fully trusted apps.</string>
+    <string name="set_ext_a11y_direct">Direct accessibility page</string>
+    <string name="set_ext_a11y_direct_summary">Opens the specific accessibility service page directly when an app requests permission.</string>
+    <string name="set_ext_a11y_whitelist">Auto-grant package list</string>
+    <string name="set_ext_a11y_whitelist_summary">Package names allowed for auto-grant, separated by spaces, commas, or new lines. Requires \"Accessibility auto-grant\".</string>
+    <string name="set_ext_dev_freezer">Show cached apps freezer</string>
+    <string name="set_ext_dev_freezer_summary">Shows this entry in Developer options; requires Developer mode to be unlocked first.</string>
+    <string name="set_ext_dev_peak_fps">Show peak refresh rate</string>
+    <string name="set_ext_dev_peak_fps_summary">Shows this entry in Developer options; toggle it manually there.</string>
+    <string name="set_ext_dev_speed_mode">Show Speed mode tools</string>
+    <string name="set_ext_dev_speed_mode_summary">Shows the hidden Speed mode tools entry in Developer options.</string>
+    <string name="set_ext_devname_master">Disable device name word check</string>
+    <string name="set_ext_devname_master_summary">Prevents hotspot or Bluetooth names from being reset to the default model name.</string>
+    <string name="set_ext_devname_server">Relax system name checks</string>
+    <string name="set_ext_devname_server_summary">Skips system sensitive-word checks on hotspot and device names; on by default and requires \"Disable device name word check\".</string>
+    <string name="set_ext_devname_settings">Relax Settings name checks</string>
+    <string name="set_ext_devname_settings_summary">Skips sensitive-word and Bluetooth name checks in Settings; on by default and requires \"Disable device name word check\".</string>
+    <string name="set_ext_set_enh_ai">Unlock AI picture and HDR enhancement</string>
+    <string name="set_ext_set_enh_ai_summary">Shows AI picture and AI HDR toggles, checked by default when opening Settings; effect depends on hardware.</string>
+    <string name="set_ext_set_enh_memc">Unlock MEMC</string>
+    <string name="set_ext_set_enh_memc_summary">Shows the MEMC toggle, checked by default when opening Settings; frame interpolation depends on hardware.</string>
+    <string name="set_ext_set_enh_sr">Unlock super-resolution and SDR-to-HDR</string>
+    <string name="set_ext_set_enh_sr_summary">Shows super-resolution and SDR-to-HDR toggles, checked by default when opening Settings; effect depends on hardware.</string>
+    <string name="set_ext_set_entry_haptic">Unlock new haptics page</string>
+    <string name="set_ext_set_entry_haptic_summary">Shows the new haptics page entry; only works on devices that include this page.</string>
+    <string name="set_ext_set_entry_hyperai">Unlock HyperAI entry</string>
+    <string name="set_ext_set_entry_hyperai_summary">Shows the HyperAI entry in Settings; individual AI features still require hardware and service support.</string>
+    <string name="set_ext_set_entry_uimode">Unlock app layout optimization</string>
+    <string name="set_ext_set_entry_uimode_summary">Tries to show the hidden App layout optimization entry; may still be hidden on some models or versions.</string>
+    <string name="set_ext_set_google_header">Show Google entry</string>
+    <string name="set_ext_set_google_header_summary">Shows the Google entry on Settings home; requires Google service components installed.</string>
+    <string name="set_ext_set_link_turbo">Widen LinkTurbo app eligibility</string>
+    <string name="set_ext_set_link_turbo_summary">Lets more third-party apps use network acceleration; actual support depends on system services.</string>
+    <string name="set_ext_set_more_notif_prefs">Show more notification settings</string>
+    <string name="set_ext_set_more_notif_prefs_summary">Restores hidden options like badges and lock screen visibility; leaves Importance untouched if \"Notification importance\" is enabled.</string>
+    <string name="set_ext_set_more_vpn">Show more VPN types</string>
+    <string name="set_ext_set_more_vpn_summary">Adds more VPN protocol types; connection success depends on system support.</string>
+    <string name="set_ext_set_never_timeout">Never lock screen</string>
+    <string name="set_ext_set_never_timeout_summary">Allows selecting Never for screen timeout; keeping the screen on increases power use and burn-in risk.</string>
+    <string name="set_ext_set_overlay_direct">Direct overlay permission</string>
+    <string name="set_ext_set_overlay_direct_summary">Opens the specific app\'s overlay permission toggle directly when requested.</string>
+    <string name="set_ext_set_wifi_pwd">View Wi-Fi passwords</string>
+    <string name="set_ext_set_wifi_pwd_summary">Replaces the delete button on saved networks with View password; plaintext display depends on the system.</string>
+</resources>

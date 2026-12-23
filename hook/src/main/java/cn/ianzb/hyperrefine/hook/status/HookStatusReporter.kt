@@ -44,6 +44,9 @@ object HookStatusReporter {
     @Volatile
     private var deferredRetryScheduled = false
 
+    @Volatile
+    private var deferredRetryAttempts = 0
+
     /** 记录一个本进程实际尝试安装的配置键（无论成功或失败）。 */
     @Synchronized
     fun markEvaluated(key: String) {
@@ -123,6 +126,8 @@ object HookStatusReporter {
         failedKeys.clear()
         reported = false
         pendingUpdate = false
+        deferredRetryScheduled = false
+        deferredRetryAttempts = 0
     }
 
     /** 挂载 `Application.attach(Context)`，在进程上下文就绪后补发一次状态。 */
@@ -152,7 +157,7 @@ object HookStatusReporter {
         if (evaluatedKeys.isEmpty()) return
         val statusUpdate = pendingUpdate && reported
         if (reported && !statusUpdate) return
-        report(
+        val sent = report(
             context = context,
             sourcePackage = source.first,
             sourceProcess = source.second,
@@ -161,8 +166,13 @@ object HookStatusReporter {
             failed = ArrayList(failedKeys),
             statusUpdate = statusUpdate,
         )
-        reported = true
-        pendingUpdate = false
+        if (sent) {
+            reported = true
+            pendingUpdate = false
+            deferredRetryAttempts = 0
+        } else {
+            scheduleDeferredRetry()
+        }
     }
 
     private fun report(
@@ -173,7 +183,7 @@ object HookStatusReporter {
         evaluated: ArrayList<String>,
         failed: ArrayList<String>,
         statusUpdate: Boolean,
-    ) {
+    ): Boolean {
         try {
             val intent = Intent(HookStatusContract.ACTION_HOOKS_ACTIVE)
                 .setComponent(
@@ -202,8 +212,10 @@ object HookStatusReporter {
             HookHelper.log(
                 "hook status reported: installed=$installed failed=$failed update=$statusUpdate @ $sourceProcess"
             )
+            return true
         } catch (t: Throwable) {
             HookHelper.log("hook status report failed @ $sourceProcess", t)
+            return false
         }
     }
 
@@ -235,17 +247,32 @@ object HookStatusReporter {
         null
     }.getOrNull()
 
-    /** 延迟补发一次（系统上下文通常会在 system_server 启动稍后创建）。 */
+    /** 延迟补发（系统上下文或 AMS 尚未就绪时最多重试 [MAX_DEFERRED_RETRIES] 次）。 */
     @Synchronized
     private fun scheduleDeferredRetry() {
-        if (deferredRetryScheduled) return
+        if (deferredRetryScheduled || deferredRetryAttempts >= MAX_DEFERRED_RETRIES) return
         deferredRetryScheduled = true
+        deferredRetryAttempts++
         runCatching {
             Handler(Looper.getMainLooper()).postDelayed({
-                val context = currentApplication() ?: systemContext() ?: return@postDelayed
-                reportIfPending(context)
+                onDeferredRetry()
             }, DEFERRED_RETRY_MS)
-        }.onFailure { HookHelper.log("hook status: deferred retry unavailable", it) }
+        }.onFailure {
+            deferredRetryScheduled = false
+            HookHelper.log("hook status: deferred retry unavailable", it)
+        }
+    }
+
+    @Synchronized
+    private fun onDeferredRetry() {
+        deferredRetryScheduled = false
+        if (reported && !pendingUpdate) return
+        val context = currentApplication() ?: systemContext()
+        if (context != null) {
+            reportIfPending(context)
+        } else {
+            scheduleDeferredRetry()
+        }
     }
 
     private fun moduleVersionCode(context: Context): Long = runCatching {
@@ -255,4 +282,5 @@ object HookStatusReporter {
     }.getOrDefault(0L)
 
     private const val DEFERRED_RETRY_MS = 5_000L
+    private const val MAX_DEFERRED_RETRIES = 12
 }

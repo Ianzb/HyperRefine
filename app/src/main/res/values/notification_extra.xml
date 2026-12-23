@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ntf_ext_media_custom_act">解除媒体卡片自定义动作限制</string>
+    <string name="ntf_ext_media_custom_act_summary">允许更多音乐与媒体应用显示自定义操作按钮，取决于应用适配</string>
+    <string name="ntf_ext_notif_channel_menu">长按通知直达通知渠道设置</string>
+    <string name="ntf_ext_notif_channel_menu_summary">长按通知点设置时直接进入对应渠道的通知设置页</string>
+    <string name="ntf_ext_notif_def_expand">指定应用通知默认展开</string>
+    <string name="ntf_ext_notif_def_expand_pkgs">默认展开的应用包名列表</string>
+    <string name="ntf_ext_notif_def_expand_pkgs_summary">填写应用包名（空格、逗号或换行分隔），留空则不按应用单独展开；需开启「指定应用通知默认展开」</string>
+    <string name="ntf_ext_notif_def_expand_summary">「默认展开的应用包名列表」中的应用收到通知时保持展开，方便直接查看</string>
+    <string name="ntf_ext_notif_freeform">通知下拉打开小窗</string>
+    <string name="ntf_ext_notif_freeform_summary">让更多通知支持下拉打开小窗，部分推送通知可能不支持</string>
+    <string name="ntf_ext_notif_hud_collapse">自动收起展开的横幅</string>
+    <string name="ntf_ext_notif_hud_collapse_summary">展开的悬浮横幅在指定时间后自动收起，不再长时间遮挡顶部</string>
+    <string name="ntf_ext_notif_hud_delay">自动收起延迟</string>
+    <string name="ntf_ext_notif_hud_delay_summary">横幅展开后自动收起前等待的秒数，需开启「自动收起展开的横幅」</string>
+    <string name="ntf_ext_notif_screen_silent">亮屏使用时不发声振动</string>
+    <string name="ntf_ext_notif_screen_silent_summary">屏幕点亮时不响铃振动，通知与横幅仍正常显示</string>
+    <string name="ntf_ext_notif_zen_fix">勿扰模式修复</string>
+    <string name="ntf_ext_notif_zen_fix_summary">修复勿扰或仅优先通知模式下仍响铃振动的问题，通知照常入栏</string>
+    <string name="ntf_ext_overlay_notif_block">隐藏悬浮窗常驻提醒</string>
+    <string name="ntf_ext_overlay_notif_block_summary">去除「正在上层显示」系统通知，不影响悬浮窗本身功能</string>
+</resources>

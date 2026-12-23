@@ -1,5 +1,6 @@
 package cn.ianzb.hyperrefine.ui.component.search
 
+import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogDestination
 
 internal enum class SearchResultKind {
@@ -17,6 +18,7 @@ internal data class AppSearchCandidate(
     val featureCount: Int,
     val destination: CatalogDestination? = null,
     val availabilityPackages: List<String> = packageNames,
+    val gateAvailabilityPackages: List<String> = availabilityPackages,
 )
 
 internal data class FeatureSearchCandidate(
@@ -26,6 +28,8 @@ internal data class FeatureSearchCandidate(
     val description: String = "",
     val destination: CatalogDestination? = null,
     val availabilityPackages: List<String> = emptyList(),
+    val deviceScope: Set<DeviceType>? = null,
+    val keywords: String = "",
 )
 
 internal data class RankedSearchItem(
@@ -38,6 +42,8 @@ internal data class RankedSearchItem(
     val featureCount: Int = 0,
     val destination: CatalogDestination? = null,
     val availabilityPackages: List<String> = emptyList(),
+    val deviceScope: Set<DeviceType>? = null,
+    val gateAvailabilityPackages: List<String> = availabilityPackages,
 )
 
 internal fun parseSearchAliases(raw: String): List<String> =
@@ -71,6 +77,7 @@ internal object AppSearchRanking {
     private const val APP_PACKAGE_CONTAINS = 11
     private const val FEATURE_PATH_CONTAINS = 12
     private const val FEATURE_DESCRIPTION_CONTAINS = 13
+    private const val FEATURE_KEYWORDS_CONTAINS = 14
 
     private data class AppMatch(
         val rank: Int,
@@ -165,6 +172,7 @@ internal object AppSearchRanking {
             featureCount = app.featureCount,
             destination = app.destination,
             availabilityPackages = app.availabilityPackages,
+            gateAvailabilityPackages = app.gateAvailabilityPackages,
         )
     }
 
@@ -175,6 +183,7 @@ internal object AppSearchRanking {
             feature.title.contains(keyword, ignoreCase = true) -> FEATURE_TITLE_CONTAINS
             feature.breadcrumb.contains(keyword, ignoreCase = true) -> FEATURE_PATH_CONTAINS
             feature.description.contains(keyword, ignoreCase = true) -> FEATURE_DESCRIPTION_CONTAINS
+            feature.keywords.contains(keyword, ignoreCase = true) -> FEATURE_KEYWORDS_CONTAINS
             else -> return null
         }
         val matchedDescription = feature.description.takeIf {
@@ -192,6 +201,7 @@ internal object AppSearchRanking {
             rank = rank,
             destination = feature.destination,
             availabilityPackages = feature.availabilityPackages,
+            deviceScope = feature.deviceScope,
         )
     }
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vol_ext_def_vol_stream">Default volume stream</string>
+    <string name="vol_ext_def_vol_stream_opt_0">Follow active stream (default)</string>
+    <string name="vol_ext_def_vol_stream_opt_1">Ringtone</string>
+    <string name="vol_ext_def_vol_stream_opt_2">Media</string>
+    <string name="vol_ext_def_vol_stream_opt_3">Notifications</string>
+    <string name="vol_ext_def_vol_stream_summary">Sets which sound hardware volume keys adjust by default; \"Follow active stream (default)\" keeps system behavior.</string>
+    <string name="vol_ext_safe_volume">Remove safe volume limit</string>
+    <string name="vol_ext_safe_volume_opt_0">Default (unchanged)</string>
+    <string name="vol_ext_safe_volume_opt_1">All output scenarios</string>
+    <string name="vol_ext_safe_volume_opt_2">Wired or Bluetooth headsets only</string>
+    <string name="vol_ext_safe_volume_summary">Removes the media volume cap; prolonged loud listening can permanently damage hearing.</string>
+    <string name="vol_ext_vol_steps_master">Media volume steps</string>
+    <string name="vol_ext_vol_steps_master_summary">Customizes media volume steps; may cause slider lag or Bluetooth volume issues.</string>
+    <string name="vol_ext_vol_steps_val">Volume steps</string>
+    <string name="vol_ext_vol_steps_val_summary">15 is the system default; only values above 15 take effect and require \"Media volume steps\" to be enabled.</string>
+</resources>

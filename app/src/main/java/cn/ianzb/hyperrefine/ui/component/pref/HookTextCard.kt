@@ -67,7 +67,7 @@ fun HookTextCard(
         }
         AppArrowPreference(
             title = stringResource(spec.titleRes),
-            summary = value.ifEmpty { spec.defaultString }.ifEmpty { emptyHint },
+            summary = rememberOptionSummaryText(value.ifEmpty { spec.defaultString }.ifEmpty { emptyHint }),
             onClick = { if (enabled && masterEnabled) showDialog = true },
             enabled = enabled && masterEnabled,
             bottomAction = dependency?.let { { HookDependencyHint(it) } },

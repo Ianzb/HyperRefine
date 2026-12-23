@@ -19,6 +19,7 @@ import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconComponent
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconArtwork
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconCondition
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconMode
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
@@ -128,6 +129,22 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         clockAmPm?.let(::add)
         padClockSpec?.let(::add)
     }
+    val mobileTypeCustomSpec = remember(id) {
+        if (id == StatusBarIconRegistry.MOBILE) featureSpec(StatusBarExtraKeys.MOBILE_TYPE_TEXT_CUSTOM) else null
+    }
+    val batteryDetailSpecs = remember(id) {
+        if (id == StatusBarIconRegistry.BATTERY) {
+            val keys = setOf(
+                StatusBarExtraKeys.BATTERY_HIDE_ICON,
+                StatusBarExtraKeys.BATTERY_HIDE_DIGITAL,
+                StatusBarExtraKeys.BATTERY_HIDE_PERCENT_MARK,
+                StatusBarExtraKeys.BATTERY_HIDE_CHARGE,
+            )
+            featureSpecs().filter { it.key in keys }
+        } else {
+            emptyList()
+        }
+    }
     val specialSectionSpecs = buildList {
         clockRefresh?.let(::add)
         clockWidth?.let(::add)
@@ -135,10 +152,12 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         addAll(notificationSpecs)
         addAll(wifiSpecs)
         addAll(mobileSpecs)
+        mobileTypeCustomSpec?.let(::add)
     }
     val allSpecs = buildList {
         add(masterSpec())
         addAll(displaySectionSpecs)
+        addAll(batteryDetailSpecs)
         addAll(textSectionSpecs)
         addAll(sizeSpacingOptions)
         addAll(offsetOptions)
@@ -199,6 +218,18 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         searchSectionItem(displaySection) {
             HookSectionCard(displaySection) {
                 displaySectionSpecs.forEach { spec -> HookOptionView(spec) }
+            }
+        }
+
+        if (batteryDetailSpecs.isNotEmpty()) {
+            val batterySection = HookSection(
+                titleRes = R.string.sb_icon_battery,
+                specs = batteryDetailSpecs,
+            )
+            searchSectionItem(batterySection) {
+                HookSectionCard(batterySection) {
+                    batteryDetailSpecs.forEach { spec -> HookOptionView(spec) }
+                }
             }
         }
 
@@ -757,14 +788,14 @@ private fun ClockFormatDocsAction() {
     val context = LocalContext.current
     AppTopAppBarIconAction(
         onClick = {
-            runCatching {
+            try {
                 context.startActivity(
                     Intent(
                         Intent.ACTION_VIEW,
                         Uri.parse("https://zhuti.designer.xiaomi.com/docs/grammar/#时间日期"),
                     ),
                 )
-            }
+            } catch (_: Throwable) {}
         },
     ) {
         Icon(

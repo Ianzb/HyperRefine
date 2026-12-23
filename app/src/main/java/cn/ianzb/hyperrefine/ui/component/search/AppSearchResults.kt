@@ -30,11 +30,16 @@ import androidx.compose.ui.unit.dp
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.prefs.OptionRegistry
 import cn.ianzb.hyperrefine.ui.component.appTopBarSafeInsets
+import cn.ianzb.hyperrefine.ui.screen.features.AppInstallStatus
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogDestination
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogRuntimeDestinations
 import cn.ianzb.hyperrefine.ui.screen.features.FeatureCatalog
 import cn.ianzb.hyperrefine.ui.screen.features.SystemAppIcon
 import cn.ianzb.hyperrefine.ui.screen.features.SystemAppInstallRefresh
+import cn.ianzb.hyperrefine.ui.screen.features.buildCatalogOptionAvailability
+import cn.ianzb.hyperrefine.ui.screen.features.catalogAppStatusTextRes
+import cn.ianzb.hyperrefine.ui.screen.features.pageEntryInstallEnabled
+import cn.ianzb.hyperrefine.ui.screen.features.rememberCatalogOptionAvailability
 import cn.ianzb.hyperrefine.ui.screen.features.realTargetPackages
 import cn.ianzb.hyperrefine.ui.screen.features.rememberAppInstallState
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -102,7 +107,7 @@ internal fun AppSearchResults(
     val registryVersion = OptionRegistry.version
     val indexVersion = AppSearchIndex.version
     val runtimeDestinationVersion = CatalogRuntimeDestinations.version
-    val trackedPackages = remember { FeatureCatalog.appTrackingPackages }
+    val trackedPackages = remember { FeatureCatalog.searchTrackingPackages }
     SystemAppInstallRefresh(trackedPackages)
     if (query.isBlank()) return
     val keyword = query.trim()
@@ -204,6 +209,7 @@ private fun buildSearchSnapshot(context: Context): SearchCandidateSnapshot {
             featureCount = entry.featureCount,
             destination = entry.destination,
             availabilityPackages = realTargetPackages(entry.availabilityPackages),
+            gateAvailabilityPackages = realTargetPackages(entry.gateAvailabilityPackages),
         )
     }
     val featureCandidates = OptionRegistry.all().mapNotNull { spec ->
@@ -215,9 +221,11 @@ private fun buildSearchSnapshot(context: Context): SearchCandidateSnapshot {
             breadcrumb = breadcrumbWithoutTrailingTitle(path.map { context.getString(it) }, title)
                 .joinToString(" / "),
             description = spec.summaryRes.takeIf { it != 0 }?.let { context.getString(it) }.orEmpty(),
+            keywords = FeatureSearchKeywords.textFor(context, spec.summaryRes),
             destination = CatalogRuntimeDestinations.find(spec.key)
                 ?: FeatureCatalog.destinationFor(spec.key),
             availabilityPackages = FeatureCatalog.availabilityPackages(spec.key),
+            deviceScope = spec.deviceScope,
         )
     }
     return SearchCandidateSnapshot(
@@ -252,11 +260,34 @@ private fun AppSearchResultRow(
         packages = result.availabilityPackages,
         preferredIconPackage = result.iconPackage,
     )
-    val installed = !state.loading && state.installed
+    val gateTargets = remember(result.gateAvailabilityPackages) {
+        realTargetPackages(result.gateAvailabilityPackages)
+    }
+    val availability = buildCatalogOptionAvailability(
+        targets = gateTargets,
+        statuses = if (gateTargets.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(AppInstallStatus(loading = state.loading, installed = state.installed))
+        },
+        labels = emptyList(),
+        deviceScope = null,
+    )
+    val hostInstalled = !state.loading && state.installed
+    val entryAvailable = pageEntryInstallEnabled(result.gateAvailabilityPackages, hostInstalled)
+    val statusNote = stringResource(
+        catalogAppStatusTextRes(
+            loading = state.loading,
+            hostInstalled = hostInstalled,
+            entryAvailable = entryAvailable,
+        ),
+    )
     BasicComponent(
         modifier = modifier,
-        onClick = { if (installed) onPick(result.destination ?: CatalogDestination(result.key)) },
-        enabled = installed,
+        onClick = {
+            if (availability.available) onPick(result.destination ?: CatalogDestination(result.key))
+        },
+        enabled = availability.available,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -264,26 +295,11 @@ private fun AppSearchResultRow(
         ) {
             SystemAppIcon(state = state, size = 36.dp)
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                MiuixText(
-                    text = highlightMatch(result.title, keyword, colors.primary),
-                    style = MiuixTheme.textStyles.main,
-                    color = colors.onSurface,
-                )
-                if (result.summary.isNotBlank()) {
-                    MiuixText(
-                        text = highlightMatch(result.summary, keyword, colors.primary),
-                        style = MiuixTheme.textStyles.body2,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-            }
-            if (!state.loading && !state.installed) {
-                MiuixText(
-                    text = stringResource(R.string.catalog_app_not_installed),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(start = 8.dp),
+                SearchResultTexts(
+                    result = result,
+                    keyword = keyword,
+                    reason = availability.reason,
+                    statusNote = statusNote,
                 )
             }
         }
@@ -297,44 +313,59 @@ private fun FeatureSearchResultRow(
     onPick: (CatalogDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val state = rememberAppInstallState(result.availabilityPackages)
-    val available = !state.loading && state.installed
+    val availability = rememberCatalogOptionAvailability(
+        packages = result.availabilityPackages,
+        deviceScope = result.deviceScope,
+    )
     BasicComponent(
         modifier = modifier,
         onClick = {
-            if (available) onPick(result.destination ?: CatalogDestination(result.key))
+            if (availability.available) onPick(result.destination ?: CatalogDestination(result.key))
         },
-        enabled = available,
+        enabled = availability.available,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                MiuixText(
-                    text = highlightMatch(result.title, keyword, colors.primary),
-                    style = MiuixTheme.textStyles.main,
-                    color = colors.onSurface,
-                )
-                if (result.summary.isNotBlank()) {
-                    MiuixText(
-                        text = highlightMatch(result.summary, keyword, colors.primary),
-                        style = MiuixTheme.textStyles.body2,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-            }
-            if (!state.loading && !state.installed) {
-                MiuixText(
-                    text = stringResource(R.string.catalog_app_not_installed),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
-            }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            SearchResultTexts(result = result, keyword = keyword, reason = availability.reason)
         }
+    }
+}
+
+@Composable
+private fun SearchResultTexts(
+    result: RankedSearchItem,
+    keyword: String,
+    reason: String?,
+    statusNote: String? = null,
+) {
+    val colors = MiuixTheme.colorScheme
+    MiuixText(
+        text = highlightMatch(result.title, keyword, colors.primary),
+        style = MiuixTheme.textStyles.main,
+        color = colors.onSurface,
+    )
+    if (result.summary.isNotBlank()) {
+        MiuixText(
+            text = highlightMatch(result.summary, keyword, colors.primary),
+            style = MiuixTheme.textStyles.body2,
+            color = colors.onSurfaceVariantSummary,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+    if (!statusNote.isNullOrBlank()) {
+        MiuixText(
+            text = statusNote,
+            style = MiuixTheme.textStyles.body2,
+            color = colors.onSurfaceVariantSummary,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+    if (!reason.isNullOrBlank()) {
+        MiuixText(
+            text = reason,
+            style = MiuixTheme.textStyles.footnote2,
+            color = colors.disabledOnSecondaryVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }
 

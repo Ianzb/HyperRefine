@@ -9,10 +9,7 @@ import cn.ianzb.hyperrefine.hook.xposed.Reflect
 import java.lang.reflect.Modifier
 
 /**
- * 解锁「副卡 VoLTE 通话时可联网」入口。
- *
- * 仅在双卡设备上尝试打开系统全局开关并覆盖入口隐藏判定；单卡设备不写全局设置、
- * 不修改原结果。设置写入或入口判断失败时保持原行为，避免影响电话进程。
+ * 解锁「副卡 VoLTE 通话时可联网」入口。仅在双卡设备上写全局开关并覆盖入口隐藏判定，异常时保持原行为。
  */
 class ViceSlotVolteDataHook : BaseHook() {
 
@@ -36,15 +33,7 @@ class ViceSlotVolteDataHook : BaseHook() {
                 countMethod.parameterTypes.isEmpty()
         ) { "$tag: unexpected getInsertedSimCount signature" }
 
-        if (HookPrefs.getBoolean(key, false)) {
-            runCatching {
-                val simCount = countMethod.invoke(null) as? Int
-                if (PhonePolicy.shouldOverrideViceSlotVolteHidden(true, simCount)) {
-                    ensureSettingEnabled()
-                }
-            }.onFailure { HookHelper.log("$tag: initial setting apply failed", it) }
-        }
-
+        // onPackageReady 早于 Application/Context 创建，只能在回调里调 getInsertedSimCount：提前触发 <clinit> 失败会永久损坏电话类。
         HookHelper.hookBefore(hideMethod) { param ->
             try {
                 val enabled = HookPrefs.getBoolean(key, false)

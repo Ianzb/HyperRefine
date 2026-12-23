@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="win_ext_ff_blacklist">Ignore mini window blocklist</string>
+    <string name="win_ext_ff_blacklist_summary">Lets blocklisted apps open in mini windows anyway; their layouts may not fit well.</string>
+    <string name="win_ext_ff_bottom_bar">Hide mini window gesture bar</string>
+    <string name="win_ext_ff_bottom_bar_summary">Hides the gesture bar in mini windows without affecting full screen or split screen.</string>
+    <string name="win_ext_ff_bubble">Bubble freeform</string>
+    <string name="win_ext_ff_bubble_summary">Enables bubble mini windows and multi-mini-window support; behavior depends on system components and app support.</string>
+    <string name="win_ext_ff_dot_disable">Disable mini window dot menu</string>
+    <string name="win_ext_ff_dot_disable_summary">Stops the three-dot menu from opening while keeping the dots visible; enable \"Hide mini window dots\" to hide the icon.</string>
+    <string name="win_ext_ff_dot_hide">Hide mini window dots</string>
+    <string name="win_ext_ff_dot_hide_summary">Hides the three-dot button and its touch area in mini windows without affecting features.</string>
+    <string name="win_ext_ff_max_stack">Relax mini window count limit</string>
+    <string name="win_ext_ff_max_stack_summary">Raises the limit of mini windows kept open at once to 6–8 so fewer get closed to make room.</string>
+    <string name="win_ext_ff_pin_fg">Keep docked mini windows active</string>
+    <string name="win_ext_ff_pin_fg_summary">Keeps edge-docked mini windows running instead of being restricted or suspended as background tasks.</string>
+</resources>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ntf_ext_media_custom_act">Unrestricted media custom actions</string>
+    <string name="ntf_ext_media_custom_act_summary">Lets more media apps show custom action buttons in media cards; depends on app support.</string>
+    <string name="ntf_ext_notif_channel_menu">Open notification channel settings directly</string>
+    <string name="ntf_ext_notif_channel_menu_summary">Opens the specific notification channel settings directly from the notification menu.</string>
+    <string name="ntf_ext_notif_def_expand">Expand selected notifications by default</string>
+    <string name="ntf_ext_notif_def_expand_pkgs">Packages expanded by default</string>
+    <string name="ntf_ext_notif_def_expand_pkgs_summary">Package names separated by spaces, commas, or new lines; leave blank to disable per-app expansion. Requires \"Expand selected notifications by default\".</string>
+    <string name="ntf_ext_notif_def_expand_summary">Keeps notifications from apps in \"Packages expanded by default\" expanded for easy reading.</string>
+    <string name="ntf_ext_notif_freeform">Pull down to open mini window</string>
+    <string name="ntf_ext_notif_freeform_summary">Allows more notifications to open in a floating window; push notifications may not be supported.</string>
+    <string name="ntf_ext_notif_hud_collapse">Auto-collapse expanded banners</string>
+    <string name="ntf_ext_notif_hud_collapse_summary">Automatically collapses expanded heads-up banners after a set delay.</string>
+    <string name="ntf_ext_notif_hud_delay">Auto-collapse delay</string>
+    <string name="ntf_ext_notif_hud_delay_summary">Seconds to wait before an expanded banner collapses automatically; requires \"Auto-collapse expanded banners\".</string>
+    <string name="ntf_ext_notif_screen_silent">Silent notifications while screen is on</string>
+    <string name="ntf_ext_notif_screen_silent_summary">Mutes notification sound and vibration while the screen is on; notifications still appear normally.</string>
+    <string name="ntf_ext_notif_zen_fix">Do Not Disturb fix</string>
+    <string name="ntf_ext_notif_zen_fix_summary">Fixes devices still ringing or vibrating in Do Not Disturb or Priority mode; notifications still arrive.</string>
+    <string name="ntf_ext_overlay_notif_block">Hide overlay reminder</string>
+    <string name="ntf_ext_overlay_notif_block_summary">Removes the persistent overlay reminder notification without affecting floating windows.</string>
+</resources>

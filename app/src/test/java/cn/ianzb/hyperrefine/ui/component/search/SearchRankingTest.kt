@@ -1,5 +1,6 @@
 package cn.ianzb.hyperrefine.ui.component.search
 
+import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +80,35 @@ class SearchRankingTest {
         val packagePrefixHit = AppSearchRanking.rank("com.android", listOf(app), emptyList()).single()
         assertEquals("app.settings", packagePrefixHit.key)
         assertTrue(packagePrefixHit.summary.contains("com.android.settings"))
+    }
+
+    @Test
+    fun appGateAvailabilityPackagesPropagateToRankedItems() {
+        val normal = app(
+            "相机",
+            pageId = "app.camera",
+            packageNames = listOf("com.android.camera"),
+            availabilityPackages = listOf("com.android.camera"),
+        )
+        val screenshot = AppSearchCandidate(
+            pageId = "app.screenshot",
+            title = "截屏",
+            packageNames = listOf("com.miui.screenshot"),
+            aliases = emptyList(),
+            iconPackage = "com.miui.screenshot",
+            summary = "",
+            featureCount = 7,
+            availabilityPackages = listOf("com.miui.screenshot"),
+            gateAvailabilityPackages = emptyList(),
+        )
+
+        val results = AppSearchRanking.rank("截屏", listOf(normal, screenshot), emptyList())
+        val screenshotHit = results.single { it.key == "app.screenshot" }
+        assertEquals(listOf("com.miui.screenshot"), screenshotHit.availabilityPackages)
+        assertTrue(screenshotHit.gateAvailabilityPackages.isEmpty())
+
+        val cameraHit = AppSearchRanking.rank("相机", listOf(normal), emptyList()).single()
+        assertEquals(cameraHit.availabilityPackages, cameraHit.gateAvailabilityPackages)
     }
 
     @Test
@@ -245,6 +275,32 @@ class SearchRankingTest {
         assertEquals(2, results.size)
         assertEquals(appPackages, results.single { it.kind == SearchResultKind.APP }.availabilityPackages)
         assertEquals(featurePackages, results.single { it.kind == SearchResultKind.FEATURE }.availabilityPackages)
+    }
+
+    @Test
+    fun rankingCarriesDeviceScopeForFeatureAvailabilityFiltering() {
+        val scope = setOf(DeviceType.PAD, DeviceType.FOLD)
+        val results = AppSearchRanking.rank(
+            query = "分屏",
+            apps = listOf(app("分屏设置", pageId = "app.split", packageNames = listOf("com.android.settings"))),
+            features = listOf(
+                FeatureSearchCandidate(
+                    key = "pad_split_ratio",
+                    title = "分屏比例自定义",
+                    breadcrumb = "系统界面 / 分屏与自由窗口",
+                    deviceScope = scope,
+                ),
+                FeatureSearchCandidate(
+                    key = "phone_split_general",
+                    title = "分屏通用手势",
+                    breadcrumb = "系统界面 / 分屏与自由窗口",
+                ),
+            ),
+        )
+        assertEquals(3, results.size)
+        assertEquals(scope, results.single { it.key == "pad_split_ratio" }.deviceScope)
+        assertEquals(null, results.single { it.key == "phone_split_general" }.deviceScope)
+        assertEquals(null, results.single { it.kind == SearchResultKind.APP }.deviceScope)
     }
 
     @Test

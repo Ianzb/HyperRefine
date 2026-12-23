@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hme_ext_home_appearance">桌面独立外观模式</string>
+    <string name="hme_ext_home_appearance_opt_0">跟随系统（默认）</string>
+    <string name="hme_ext_home_appearance_opt_1">浅色模式</string>
+    <string name="hme_ext_home_appearance_opt_2">深色模式</string>
+    <string name="hme_ext_home_appearance_summary">为桌面单独设置浅色或深色，部分桌面元素的颜色可能不跟随</string>
+    <string name="hme_ext_home_rotation">桌面旋转</string>
+    <string name="hme_ext_home_rotation_summary">允许桌面跟随系统方向旋转，部分机型或横屏布局可能显示不佳</string>
+</resources>

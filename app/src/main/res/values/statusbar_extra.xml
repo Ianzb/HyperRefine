@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sb_ext_bat_hide_charge">隐藏充电指示图标</string>
+    <string name="sb_ext_bat_hide_charge_summary">隐藏电池外部的闪电图标，电池图标内部的闪电不受影响</string>
+    <string name="sb_ext_bat_hide_digital">隐藏电量数字</string>
+    <string name="sb_ext_bat_hide_digital_summary">隐藏电池图标外的电量数字；画在图标内部的数字无法单独隐藏</string>
+    <string name="sb_ext_bat_hide_icon">隐藏电池图标</string>
+    <string name="sb_ext_bat_hide_icon_summary">隐藏电池图标外框，保留图标外的数字与百分号，图标内部的图案会一并隐藏</string>
+    <string name="sb_ext_bat_hide_mark">隐藏百分号</string>
+    <string name="sb_ext_bat_hide_mark_summary">隐藏电量数字旁的百分号符号</string>
+    <string name="sb_ext_ble_unlock_toast">屏蔽蓝牙设备解锁成功提示</string>
+    <string name="sb_ext_ble_unlock_toast_summary">不再弹出蓝牙设备解锁成功提示，不影响其他通知</string>
+    <string name="sb_ext_mobile_type_text">自定义移动网络类型文字</string>
+    <string name="sb_ext_mobile_type_text_summary">非空时将所有网络类型文字替换为输入内容（不仅 5G），留空恢复默认</string>
+    <string name="sb_ext_sb_double_tap">双击状态栏锁屏</string>
+    <string name="sb_ext_sb_double_tap_summary">双击状态栏空白区域即可锁屏，不影响下拉手势</string>
+    <string name="sb_ext_sb_hide_shot">截屏时隐藏状态栏</string>
+    <string name="sb_ext_sb_hide_shot_summary">截屏时自动隐藏状态栏，截屏完成后自动恢复显示</string>
+</resources>

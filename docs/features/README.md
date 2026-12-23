@@ -15,6 +15,7 @@
 | 桌面无字模式抽屉显示标题 | [`HOME_DRAWER_TITLES.md`](HOME_DRAWER_TITLES.md) | 改桌面模板适配、多站点事务、配置镜像或核对行为 |
 | HyperLight 柔光玻璃 | [`HYPERLIGHT_SFG.md`](HYPERLIGHT_SFG.md) | 核对场景映射、兼容与验证范围 |
 | 搜狗输入法玻璃材质 | [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md) | 改键盘背景模糊与圆角，或核对输入法分组选项 |
-| 应用包管理组件 | [`PACKAGE_INSTALLER.md`](PACKAGE_INSTALLER.md) | 改推广、风险检测、云配置、安全守护提示、频繁安装检查或安装信息上传开关 |
+| 应用包管理组件 | [`PACKAGE_INSTALLER.md`](PACKAGE_INSTALLER.md) | 改推广、风险检测、云配置、安全守护提示、频繁安装检查、安装信息上传或系统框架侧包管理/签名/受保护应用开关 |
 | 系统应用与系统功能 | [`SYSTEM_APPS.md`](SYSTEM_APPS.md) | 改系统应用行、系统功能扩展或核对行为边界、风险提示与验证范围 |
+| 系统行为扩展配置 | [`SYSTEM_BEHAVIOR_EXTENSIONS.md`](SYSTEM_BEHAVIOR_EXTENSIONS.md) | 查跨页面状态栏/控制中心/通知/小窗/音量/剪贴板/菜单/链接/安全服务分组子页/输入法/桌面等扩展选项的归属、Hook 接线、风险边界与验证范围 |
 | 第三方图标资源来源 | [`THIRD_PARTY_ICONS.md`](THIRD_PARTY_ICONS.md) | 核对预览图、主题图标资源与许可证 |

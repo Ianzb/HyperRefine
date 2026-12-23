@@ -1,0 +1,464 @@
+package cn.ianzb.hyperrefine.ui.screen.features.catalog
+
+import cn.ianzb.hyperrefine.R
+import cn.ianzb.hyperrefine.hook.aod.AodKeys
+import cn.ianzb.hyperrefine.hook.connect.BluetoothHighestSampleRateHook
+import cn.ianzb.hyperrefine.hook.home.HomeExtraKeys
+import cn.ianzb.hyperrefine.hook.home.HomeKeys
+import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
+import cn.ianzb.hyperrefine.hook.notification.NotificationKeys
+import cn.ianzb.hyperrefine.hook.settings.SettingsExtraKeys
+import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.CcTileTiltHook
+import cn.ianzb.hyperrefine.hook.systemui.VolumeBarKeys
+import cn.ianzb.hyperrefine.hook.systemui.VolumeTimerHook
+import cn.ianzb.hyperrefine.hook.systemui.controlcenter.ControlCenterExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
+import cn.ianzb.hyperrefine.hook.systemui.lockscreen.LockScreenExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.notification.NotificationExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.radius.CcRadiusKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleBarKeys
+import cn.ianzb.hyperrefine.hook.volume.MediaVolumeStepsKeys
+import cn.ianzb.hyperrefine.hook.xmsf.XmsfKeys
+import cn.ianzb.hyperrefine.ui.screen.features.*
+
+internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f) {
+    listOf(
+        CatalogPage(
+            id = KEY_STATUS_BAR_ROOT,
+            titleRes = R.string.section_status_bar,
+            sections = listOf(
+                keySection(R.string.sb_section_icons_layout, KEY_STATUS_BAR),
+                keySection(R.string.section_capsule, KEY_STATUS_BAR_CAPSULE),
+                keySection(
+                    R.string.ext_sec_sb_behavior,
+                    StatusBarExtraKeys.DOUBLE_TAP_SLEEP,
+                    StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_CONTROL_CENTER,
+            titleRes = R.string.feature_control_center,
+            sections = listOf(
+                keySection(
+                    R.string.section_cc_style_buttons,
+                    ControlCenterExtraKeys.STYLE_UNLOCK,
+                    ControlCenterExtraKeys.HIDE_EDIT_BUTTON,
+                ),
+                keySection(
+                    R.string.section_cc_tile_extensions,
+                    ControlCenterExtraKeys.STOCK_TILES_COMPLETE,
+                    ControlCenterExtraKeys.GMS_TILE,
+                ),
+                keySection(
+                    R.string.section_cc_tile_effects,
+                    CcTileTiltHook.KEY,
+                    CcGlassKeys.CARD_PRESS_LIGHT,
+                    ControlCenterExtraKeys.EXTRA_DIM_ICON_FIX,
+                    ControlCenterExtraKeys.TILE_AUTO_COLLAPSE,
+                ),
+                keySection(
+                    R.string.cc_section_sliders,
+                    ccBrightnessArrow,
+                    ccVolumeArrow,
+                ),
+                keySection(
+                    R.string.section_cc_media,
+                    NotificationExtraKeys.MEDIA_CUSTOM_ACTIONS_UNLOCK,
+                ),
+                keySection(
+                    R.string.section_related_settings,
+                    KEY_GLASS,
+                    KEY_CC_RADIUS,
+                    isRelatedJump = true,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_NOTIFICATION_CENTER,
+            titleRes = R.string.notification_center_title,
+            sections = listOf(
+                keySection(
+                    R.string.notification_section_display,
+                    NotificationKeys.GROUP_SWIPE_CLIP,
+                    NotificationKeys.DISABLE_FOLD,
+                    NotificationKeys.REMOVE_LIMIT,
+                    SystemServerExtraKeys.OVERLAY_NOTIFICATION_BLOCK,
+                ),
+                keySection(
+                    R.string.notification_section_lockscreen,
+                    NotificationKeys.KEEP_ON_LOCKSCREEN,
+                    NotificationKeys.ALLOW_LOCKSCREEN,
+                ),
+                keySection(
+                    R.string.ext_sec_notif_expand,
+                    NotificationExtraKeys.DEFAULT_EXPAND,
+                    NotificationExtraKeys.DEFAULT_EXPAND_PACKAGES,
+                ),
+                keySection(
+                    R.string.notification_section_heads_up,
+                    NotificationExtraKeys.HEADS_UP_AUTO_COLLAPSE,
+                    NotificationExtraKeys.HEADS_UP_COLLAPSE_DELAY,
+                ),
+                keySection(
+                    R.string.notification_section_permissions,
+                    NotificationKeys.ALLOW_FLOAT,
+                    NotificationKeys.ALLOW_EDIT,
+                    NotificationKeys.IMPORTANCE,
+                    SettingsExtraKeys.MORE_NOTIFICATION_PREFS,
+                    NotificationExtraKeys.CHANNEL_MENU_REDIRECT,
+                ),
+                keySection(
+                    R.string.ext_sec_notif_remind,
+                    NotificationExtraKeys.FREE_FORM_SLIDE,
+                    NotificationExtraKeys.SCREEN_ON_SILENT,
+                    NotificationExtraKeys.ZEN_SOUND_FIX,
+                ),
+                keySection(
+                    R.string.section_notification_focus_barrage,
+                    XmsfKeys.UNLOCK_FOCUS_AUTH_WHITELIST,
+                    KEY_BARRAGE,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_VOLUME_SOUND,
+            titleRes = R.string.category_volume_sound,
+            sections = listOf(
+                keySection(
+                    R.string.volume_sound_section_side,
+                    sideVolumeArrow,
+                    KEY_VOLUME_BAR_LAYOUT,
+                    KEY_APP_VOLUME,
+                ),
+                keySection(
+                    R.string.ext_sec_vol_limit,
+                    SystemServerExtraKeys.DEFAULT_VOLUME_STREAM,
+                    SystemServerExtraKeys.SAFE_VOLUME_MODE,
+                    MediaVolumeStepsKeys.MASTER,
+                    MediaVolumeStepsKeys.STEPS,
+                ),
+                keySection(
+                    R.string.volume_section_audio_quality,
+                    BluetoothHighestSampleRateHook.KEY,
+                ),
+                keySection(R.string.volume_sound_section_silent, VolumeTimerHook.KEY, VolumeTimerHook.MINUTES),
+                keySection(
+                    R.string.ext_sec_haptic_feedback,
+                    SettingsExtraKeys.ENTRY_NOVELTY_HAPTIC,
+                ),
+                keySection(
+                    R.string.section_related_settings,
+                    ccVolumeArrow,
+                    KEY_CC_RADIUS,
+                    isRelatedJump = true,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_LOCK_DISPLAY,
+            titleRes = R.string.category_lock_display,
+            sections = listOf(
+                keySection(
+                    R.string.lockscreen_section_features,
+                    LockScreenExtraKeys.BLE_UNLOCK_TOAST_HIDE,
+                ),
+                keySection(
+                    R.string.aod_section_display,
+                    KEY_AOD_FULL,
+                    KEY_AOD_BATTERY,
+                    KEY_AOD_BOTTOM_ICONS,
+                    AodKeys.UNLOCK_AI_WALLPAPER,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_MULTITASK_HOME,
+            titleRes = R.string.category_multitask_home,
+            sections = listOf(
+                keySection(R.string.home_section_appearance, HomeExtraKeys.APPEARANCE),
+                keySection(
+                    R.string.home_section_behavior,
+                    HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD,
+                    HomeExtraKeys.ALLOW_ROTATION,
+                ),
+                keySection(R.string.home_section_recents, HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_APPEARANCE,
+            titleRes = R.string.section_appearance_root,
+            sections = listOf(
+                keySection(0, KEY_GLASS, KEY_CC_RADIUS),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_STATUS_BAR,
+            titleRes = R.string.sb_icon_title,
+            kind = CatalogPageKind.NETWORK_ICONS,
+            parentId = KEY_STATUS_BAR_ROOT,
+            sections = listOf(keySection(0, StatusBarIconKeys.ENABLED)),
+        ),
+        CatalogPage(
+            id = CATALOG_SB_ICON_DETAIL_ID,
+            titleRes = R.string.sb_icon_detail,
+            kind = CatalogPageKind.ICON_SETTINGS,
+            parentId = KEY_STATUS_BAR,
+            sections = listOf(
+                keySection(R.string.sb_icon_wifi, StatusBarKeys.WIFI_ACTIVITY),
+                keySection(
+                    R.string.sb_icon_mobile,
+                    StatusBarKeys.HIDE_TYPE,
+                    StatusBarKeys.DUAL_MODE,
+                    StatusBarKeys.DUAL_SCALE,
+                    StatusBarKeys.DUAL_LEFT_GAP,
+                    StatusBarKeys.DUAL_RIGHT_GAP,
+                    StatusBarExtraKeys.MOBILE_TYPE_TEXT_CUSTOM,
+                ),
+                keySection(
+                    R.string.sb_icon_battery,
+                    StatusBarExtraKeys.BATTERY_HIDE_ICON,
+                    StatusBarExtraKeys.BATTERY_HIDE_DIGITAL,
+                    StatusBarExtraKeys.BATTERY_HIDE_PERCENT_MARK,
+                    StatusBarExtraKeys.BATTERY_HIDE_CHARGE,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_STATUS_BAR_CAPSULE,
+            titleRes = R.string.capsule_title,
+            kind = CatalogPageKind.CAPSULE,
+            parentId = KEY_STATUS_BAR_ROOT,
+            sections = listOf(
+                keySection(R.string.capsule_section_general, CapsuleBarKeys.ENABLED),
+                keySection(
+                    R.string.capsule_section_appearance,
+                    CapsuleBarKeys.STYLE,
+                    CapsuleBarKeys.CELL_DISPLAY,
+                    CapsuleBarKeys.FILL_ENABLED,
+                    CapsuleBarKeys.FILL_COLOR,
+                    CapsuleBarKeys.FILL_ALPHA,
+                ),
+                keySection(
+                    R.string.capsule_section_size_position,
+                    CapsuleBarKeys.SCALE,
+                    CapsuleBarKeys.OFFSET_X,
+                    CapsuleBarKeys.OFFSET_Y,
+                    CapsuleBarKeys.INNER_GAP,
+                    CapsuleBarKeys.LEFT_ICON_OFFSET,
+                ),
+                keySection(
+                    R.string.capsule_section_colors,
+                    CapsuleBarKeys.COLOR_MODE,
+                    CapsuleBarKeys.CUSTOM_CHARGE_COLOR,
+                    CapsuleBarKeys.CUSTOM_LOW_BATT_COLOR,
+                    CapsuleBarKeys.LOW_BATT_THRESHOLD,
+                    CapsuleBarKeys.CUSTOM_POWER_SAVE_COLOR,
+                    CapsuleBarKeys.CUSTOM_VPN_COLOR,
+                ),
+                keySection(
+                    R.string.capsule_section_scene,
+                    CapsuleBarKeys.SHOW_LOCKSCREEN,
+                    CapsuleBarKeys.SHOW_QS_HEADER,
+                ),
+                keySection(
+                    R.string.capsule_section_gestures,
+                    CapsuleBarKeys.TAP_ACTION,
+                    CapsuleBarKeys.TAP_TILE_SPEC,
+                    CapsuleBarKeys.LONG_PRESS_ACTION,
+                    CapsuleBarKeys.LONG_PRESS_TILE_SPEC,
+                ),
+                keySection(
+                    R.string.capsule_section_feedback,
+                    CapsuleBarKeys.HAPTIC_ENABLED,
+                    CapsuleBarKeys.TOAST_ENABLED,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = ccBrightnessArrow,
+            titleRes = R.string.appearance_cc_brightness,
+            kind = CatalogPageKind.PERCENT_CC_BRIGHTNESS,
+            parentId = KEY_CONTROL_CENTER,
+            sections = listOf(
+                percentDisplaySection(PercentLocation.CC_BRIGHTNESS),
+                keySection(
+                    R.string.cc_brightness_icon_section,
+                    ControlCenterExtraKeys.BRIGHTNESS_ICON_AUTO_TOGGLE,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = ccVolumeArrow,
+            titleRes = R.string.appearance_cc_volume,
+            kind = CatalogPageKind.PERCENT_CC_VOLUME,
+            parentId = KEY_CONTROL_CENTER,
+            sections = listOf(percentDisplaySection(PercentLocation.CC_VOLUME)),
+        ),
+        CatalogPage(
+            id = KEY_GLASS,
+            titleRes = R.string.feature_glass,
+            parentId = KEY_APPEARANCE,
+            sections = listOf(
+                keySection(
+                    R.string.glass_section_global,
+                    CcGlassKeys.MASTER,
+                    CcGlassKeys.THEME_MATERIAL,
+                ),
+                keySection(
+                    R.string.glass_section_cc,
+                    CcGlassKeys.BRIGHTNESS,
+                    CcGlassKeys.NETWORK,
+                    CcGlassKeys.MEDIA,
+                    CcGlassKeys.CC_VOLUME,
+                ),
+                keySection(R.string.glass_section_notification, CcGlassKeys.NOTIFICATION_MEDIA),
+                keySection(R.string.glass_section_side_volume, CcGlassKeys.SIDE_VOLUME),
+                keySection(
+                    R.string.glass_section_device_connect,
+                    CcGlassKeys.DEVICE_CENTER,
+                    CcGlassKeys.DEVICE_CARD,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_CC_RADIUS,
+            titleRes = R.string.cc_radius_title,
+            parentId = KEY_APPEARANCE,
+            sections = listOf(
+                keySection(
+                    R.string.corner_section_unified,
+                    CcRadiusKeys.MASTER,
+                    CcRadiusKeys.COMPONENT,
+                    CcRadiusKeys.BACKGROUND,
+                ),
+                keySection(
+                    R.string.corner_section_control_center,
+                    CcRadiusKeys.valueKey(CcRadiusKeys.HORIZONTAL_TILE),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.SMALL_TILE),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.MEDIA),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.MEDIA_L2_BG),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.SLIDER_L1),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.BRIGHTNESS_L2),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.BRIGHTNESS_L2_BG),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.CC_VOLUME_L2),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.CC_VOLUME_L2_BG),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.DETAIL_BG),
+                ),
+                keySection(
+                    R.string.corner_section_volume_panel,
+                    CcRadiusKeys.valueKey(CcRadiusKeys.SIDE_VOLUME_L1),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.SIDE_VOLUME_L2),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.SIDE_VOLUME_L2_BG),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.RINGER),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.TIMER),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.APP_VOLUME_BAR),
+                    CcRadiusKeys.valueKey(CcRadiusKeys.APP_VOLUME_PANEL),
+                ),
+                keySection(
+                    R.string.corner_section_device_connect,
+                    CcRadiusKeys.valueKey(CcRadiusKeys.DEVICE_CENTER),
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = sideVolumeArrow,
+            titleRes = R.string.appearance_side_volume,
+            kind = CatalogPageKind.PERCENT_SIDE_VOLUME,
+            parentId = KEY_VOLUME_SOUND,
+            sections = listOf(
+                keySection(
+                    R.string.percent_display_section,
+                    PercentLocation.masterKey(PercentLocation.SIDE_VOLUME),
+                    SIDE_INSIDE_KEY,
+                    SIDE_LONGPRESS_KEY,
+                ),
+                keySection(
+                    R.string.percent_style_section,
+                    "${PercentLocation.SIDE_VOLUME}_font_size",
+                    "${PercentLocation.SIDE_VOLUME}_font_weight",
+                    "${PercentLocation.SIDE_VOLUME}_follow_icon",
+                    PercentLocation.positionKey(PercentLocation.SIDE_VOLUME),
+                ),
+                keySection(R.string.side_volume_section_ringer, AppVolumeKeys.HIDE_RINGER),
+                keySection(R.string.side_volume_section_dnd, AppVolumeKeys.HIDE_DND),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_APP_VOLUME,
+            titleRes = R.string.app_volume_section,
+            parentId = KEY_VOLUME_SOUND,
+            sections = listOf(
+                keySection(
+                    R.string.app_volume_group_entry,
+                    AppVolumeKeys.ENTRY,
+                    AppVolumeKeys.ENTRY_VISIBILITY,
+                    AppVolumeKeys.HIDE_FLOAT,
+                    AppVolumeKeys.AUTO_SHOW,
+                ),
+                keySection(
+                    R.string.app_volume_group_panel,
+                    AppVolumeKeys.HEIGHT_AUTO,
+                    AppVolumeKeys.HEIGHT_PERCENT,
+                    AppVolumeKeys.HIDE_PANEL_BG,
+                ),
+                keySection(
+                    R.string.volume_bar_auto_balance_section,
+                    VolumeBarKeys.AUTO_BALANCE_PORTRAIT,
+                    VolumeBarKeys.AUTO_BALANCE_LANDSCAPE,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_VOLUME_BAR_LAYOUT,
+            titleRes = R.string.volume_bar_layout_title,
+            parentId = KEY_VOLUME_SOUND,
+            sections = listOf(
+                keySection(
+                    R.string.volume_bar_panel_group_section,
+                    VolumeBarKeys.PANEL_BG,
+                    VolumeBarKeys.REMOVE_SHADOW,
+                    VolumeBarKeys.PANEL_PAD_HORIZONTAL,
+                    VolumeBarKeys.PANEL_PAD_VERTICAL,
+                ),
+                keySection(
+                    R.string.volume_bar_size_group_section,
+                    VolumeBarKeys.BAR_SIZE,
+                    VolumeBarKeys.BAR_HEIGHT,
+                    VolumeBarKeys.BAR_WIDTH,
+                ),
+                keySection(
+                    R.string.volume_bar_button_group_section,
+                    VolumeBarKeys.BUTTON_STYLE,
+                    VolumeBarKeys.BUTTON_HEIGHT,
+                    VolumeBarKeys.BUTTON_WIDTH,
+                    VolumeBarKeys.BUTTON_RADIUS,
+                ),
+                keySection(
+                    R.string.volume_bar_spacing_group_section,
+                    VolumeBarKeys.SPACING,
+                    VolumeBarKeys.COLUMN_SPACING,
+                ),
+                keySection(
+                    R.string.volume_bar_position_section,
+                    VolumeBarKeys.SIDE_POS,
+                    VolumeBarKeys.SIDE_POS_PORTRAIT,
+                    VolumeBarKeys.SIDE_POS_LANDSCAPE,
+                    VolumeBarKeys.L2_POS,
+                    VolumeBarKeys.L2_POS_PORTRAIT,
+                    VolumeBarKeys.L2_POS_LANDSCAPE,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_BARRAGE,
+            titleRes = R.string.extra_barrage_title,
+            parentId = KEY_NOTIFICATION_CENTER,
+            sections = listOf(specSection(0, AppExtrasSpecs.barrageSpecs())),
+        )
+    )
+}

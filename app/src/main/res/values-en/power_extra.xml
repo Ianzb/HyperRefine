@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pwr_ext_gms_doze_master">Google Play network access</string>
+    <string name="pwr_ext_gms_doze_master_summary">Reduces battery saver limits on Google push and background networking to reduce message delays.</string>
+    <string name="pwr_ext_gms_doze_pk">Battery and performance allowlist</string>
+    <string name="pwr_ext_gms_doze_pk_summary">Adds Google services to the battery allowlist to reduce limits; on by default and requires \"Google Play network access\".</string>
+    <string name="pwr_ext_gms_doze_server">Relax background push limits</string>
+    <string name="pwr_ext_gms_doze_server_summary">Reduces system deferral of Google push messages and keepalive signals so they arrive promptly; on by default and requires \"Google Play network access\".</string>
+</resources>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="set_ext_a11y_autogrant">无障碍权限自动授予白名单</string>
+    <string name="set_ext_a11y_autogrant_summary">名单内的应用请求无障碍权限时自动授权并关闭设置页，风险极高，仅限完全信任的应用</string>
+    <string name="set_ext_a11y_direct">无障碍权限直达</string>
+    <string name="set_ext_a11y_direct_summary">应用请求无障碍权限时直接打开对应服务详情页</string>
+    <string name="set_ext_a11y_whitelist">自动授予白名单包名</string>
+    <string name="set_ext_a11y_whitelist_summary">填写允许自动授权的应用包名（空格、逗号或换行分隔），需开启「无障碍权限自动授予白名单」</string>
+    <string name="set_ext_dev_freezer">显示缓存应用冻结器</string>
+    <string name="set_ext_dev_freezer_summary">在开发者选项中显示该入口，需先开启开发者模式</string>
+    <string name="set_ext_dev_peak_fps">显示强制峰值刷新率</string>
+    <string name="set_ext_dev_peak_fps_summary">在开发者选项中显示该入口，开关仍需手动开启</string>
+    <string name="set_ext_dev_speed_mode">显示速度模式工具</string>
+    <string name="set_ext_dev_speed_mode_summary">在开发者选项中显示隐藏的 Speed mode 工具入口</string>
+    <string name="set_ext_devname_master">禁用设备名称敏感词校验</string>
+    <string name="set_ext_devname_master_summary">防止热点或蓝牙名称因敏感词被强制改回默认机型名</string>
+    <string name="set_ext_devname_server">放宽系统名称检查</string>
+    <string name="set_ext_devname_server_summary">跳过系统对热点与设备互联名称的敏感词检查；默认开启，需开启「禁用设备名称敏感词校验」</string>
+    <string name="set_ext_devname_settings">放宽设置内名称检查</string>
+    <string name="set_ext_devname_settings_summary">跳过设置内的敏感词与蓝牙名称检查；默认开启，需开启「禁用设备名称敏感词校验」</string>
+    <string name="set_ext_set_enh_ai">解锁 AI 画质与 HDR 增强</string>
+    <string name="set_ext_set_enh_ai_summary">显示 AI 画质与 AI HDR 开关，打开设置页时默认勾选，实际效果取决于硬件支持</string>
+    <string name="set_ext_set_enh_memc">解锁动态画面补偿</string>
+    <string name="set_ext_set_enh_memc_summary">显示 MEMC 动态补偿开关，打开设置页时默认勾选，实际插帧效果取决于硬件</string>
+    <string name="set_ext_set_enh_sr">解锁超分辨率与 SDR 转 HDR</string>
+    <string name="set_ext_set_enh_sr_summary">显示超分辨率与 SDR 转 HDR 开关，打开设置页时默认勾选，效果取决于硬件支持</string>
+    <string name="set_ext_set_entry_haptic">解锁新版触感调节页面</string>
+    <string name="set_ext_set_entry_haptic_summary">在声音与触感中显示新版触感入口，仅限自带该页面的机型</string>
+    <string name="set_ext_set_entry_hyperai">解锁小米澎湃 AI 入口</string>
+    <string name="set_ext_set_entry_hyperai_summary">在设置中显示澎湃 AI 入口，具体 AI 功能仍需硬件与服务支持</string>
+    <string name="set_ext_set_entry_uimode">解锁应用布局优化</string>
+    <string name="set_ext_set_entry_uimode_summary">尝试显示隐藏的「应用布局优化」入口，部分机型或版本可能仍不显示</string>
+    <string name="set_ext_set_google_header">显示 Google 入口</string>
+    <string name="set_ext_set_google_header_summary">在设置首页显示 Google 入口，需设备安装 Google 服务组件</string>
+    <string name="set_ext_set_link_turbo">放宽网络加速应用范围</string>
+    <string name="set_ext_set_link_turbo_summary">让更多第三方应用可使用网络加速，能否生效取决于网络服务</string>
+    <string name="set_ext_set_more_notif_prefs">显示更多通知设置项</string>
+    <string name="set_ext_set_more_notif_prefs_summary">恢复角标、锁屏显示等隐藏选项；若已开启「通知重要程度」，不改动「重要性」选项</string>
+    <string name="set_ext_set_more_vpn">显示更多 VPN 类型</string>
+    <string name="set_ext_set_more_vpn_summary">增加可选的 VPN 协议类型，能否连接取决于系统支持</string>
+    <string name="set_ext_set_never_timeout">允许永不锁屏</string>
+    <string name="set_ext_set_never_timeout_summary">在自动锁屏时间中可选「永不」，屏幕常亮会增加耗电与烧屏风险</string>
+    <string name="set_ext_set_overlay_direct">悬浮窗权限直达</string>
+    <string name="set_ext_set_overlay_direct_summary">应用请求悬浮窗权限时直接打开该应用的授权开关页</string>
+    <string name="set_ext_set_wifi_pwd">查看 Wi-Fi 密码</string>
+    <string name="set_ext_set_wifi_pwd_summary">把已保存网络的删除按钮换成查看密码，能否显示密码明文取决于系统</string>
+</resources>

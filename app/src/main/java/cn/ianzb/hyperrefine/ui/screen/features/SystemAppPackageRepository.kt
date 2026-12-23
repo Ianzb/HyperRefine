@@ -16,8 +16,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.drawable.toBitmap
+import cn.ianzb.hyperrefine.R
+import cn.ianzb.hyperrefine.hook.device.DeviceType
+import cn.ianzb.hyperrefine.ui.component.pref.rememberEffectiveDeviceType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -141,16 +145,58 @@ internal fun rememberAppInstallState(
     )
 }
 
-/** 单个功能项是否可用：空包列表不门控，否则任一真实目标包已安装即可用。 */
+/** 由安装状态与设备形态同源计算可用性和不可用原因文案（纯计算 + stringResource，不触发订阅）。 */
 @Composable
-internal fun rememberOptionAvailability(packages: List<String>): Boolean {
-    val targets = remember(packages) { realTargetPackages(packages) }
-    if (targets.isEmpty()) return true
-    val states = buildList { targets.forEach { add(rememberSystemAppState(it)) } }
-    val aggregate = aggregateInstallStatus(
-        states.map { AppInstallStatus(loading = it.loading, installed = it.installed) },
+internal fun buildCatalogOptionAvailability(
+    targets: List<String>,
+    statuses: List<AppInstallStatus>,
+    labels: List<String>,
+    deviceScope: Set<DeviceType>?,
+): CatalogOptionAvailability {
+    val deviceType = rememberEffectiveDeviceType()
+    val shortNames = realTargetPackages(targets).mapIndexed { index, pkg ->
+        shortPackageNameRes(pkg)?.let { stringResource(it) }
+            ?: labels.getOrNull(index)?.trim()?.takeIf { it.isNotEmpty() && it != pkg }
+    }
+    val decision = resolveOptionAvailability(
+        targets = targets,
+        statuses = statuses,
+        shortNames = shortNames,
+        deviceScope = deviceScope,
+        currentDeviceType = deviceType,
     )
-    return !aggregate.loading && aggregate.installed
+    val reason = when (decision.kind) {
+        OptionUnavailableKind.NONE -> null
+        OptionUnavailableKind.PACKAGE_NOT_INSTALLED -> {
+            if (decision.reasonNames.isEmpty()) {
+                stringResource(R.string.option_unavailable_not_installed_generic)
+            } else {
+                stringResource(R.string.option_unavailable_not_installed_named, decision.reasonNames.joinToString("、"))
+            }
+        }
+        OptionUnavailableKind.DEVICE_SCOPE -> decision.deviceReasonRes?.let { stringResource(it) }
+    }
+    return CatalogOptionAvailability(
+        available = decision.available,
+        loading = decision.loading,
+        reason = reason,
+    )
+}
+
+/** 详情页、跨页入口与搜索共用的可用性入口：每个目标包只读取一次安装状态，同时产出可用性与原因。 */
+@Composable
+internal fun rememberCatalogOptionAvailability(
+    packages: List<String>,
+    deviceScope: Set<DeviceType>? = null,
+): CatalogOptionAvailability {
+    val targets = remember(packages) { realTargetPackages(packages) }
+    val states = targets.map { rememberSystemAppState(it) }
+    return buildCatalogOptionAvailability(
+        targets = targets,
+        statuses = states.map { AppInstallStatus(it.loading, it.installed) },
+        labels = states.map { it.label },
+        deviceScope = deviceScope,
+    )
 }
 
 @Composable

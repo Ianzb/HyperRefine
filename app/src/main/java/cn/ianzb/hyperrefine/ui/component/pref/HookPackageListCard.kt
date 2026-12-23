@@ -56,7 +56,7 @@ fun HookPackageListCard(
 
     AppArrowPreference(
         title = stringResource(spec.titleRes),
-        summary = summary,
+        summary = rememberOptionSummaryText(summary),
         onClick = { if (enabled) showDialog = true },
         enabled = enabled,
         modifier = modifier,

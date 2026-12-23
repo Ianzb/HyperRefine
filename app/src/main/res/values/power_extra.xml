@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pwr_ext_gms_doze_master">允许 Google Play 服务联网</string>
+    <string name="pwr_ext_gms_doze_master_summary">减少省电策略对 Google 推送与后台联网的限制，减少消息延迟</string>
+    <string name="pwr_ext_gms_doze_pk">加入电量与性能白名单</string>
+    <string name="pwr_ext_gms_doze_pk_summary">将 Google 服务加入省电白名单减少后台限制；默认开启，需开启「允许 Google Play 服务联网」</string>
+    <string name="pwr_ext_gms_doze_server">解除系统后台推送限制</string>
+    <string name="pwr_ext_gms_doze_server_summary">减少系统对 Google 推送消息与心跳的延迟限制，让推送及时送达；默认开启，需开启「允许 Google Play 服务联网」</string>
+</resources>

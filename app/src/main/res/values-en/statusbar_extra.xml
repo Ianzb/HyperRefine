@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sb_ext_bat_hide_charge">Hide charging indicator</string>
+    <string name="sb_ext_bat_hide_charge_summary">Hides the separate lightning icon outside the battery; the symbol inside the icon is unaffected.</string>
+    <string name="sb_ext_bat_hide_digital">Hide battery percentage number</string>
+    <string name="sb_ext_bat_hide_digital_summary">Hides the battery number outside the icon; numbers drawn inside the icon cannot be hidden separately.</string>
+    <string name="sb_ext_bat_hide_icon">Hide battery icon</string>
+    <string name="sb_ext_bat_hide_icon_summary">Hides the battery icon frame while keeping the outside number and percent sign; content inside the icon is hidden too.</string>
+    <string name="sb_ext_bat_hide_mark">Hide percent sign</string>
+    <string name="sb_ext_bat_hide_mark_summary">Hides the percent sign next to the battery percentage.</string>
+    <string name="sb_ext_ble_unlock_toast">Hide Bluetooth unlock toast</string>
+    <string name="sb_ext_ble_unlock_toast_summary">Suppresses the Bluetooth unlock success toast; other notifications are unaffected.</string>
+    <string name="sb_ext_mobile_type_text">Custom mobile network type text</string>
+    <string name="sb_ext_mobile_type_text_summary">Replaces all network type labels with your text when non-empty (not just 5G); leave blank to restore default.</string>
+    <string name="sb_ext_sb_double_tap">Double-tap status bar to lock</string>
+    <string name="sb_ext_sb_double_tap_summary">Double-tap an empty area of the status bar to lock the screen; swipe gestures are unaffected.</string>
+    <string name="sb_ext_sb_hide_shot">Hide status bar when taking screenshots</string>
+    <string name="sb_ext_sb_hide_shot_summary">Hides the status bar during screenshots and restores it afterward.</string>
+</resources>

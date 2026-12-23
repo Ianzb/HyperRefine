@@ -6,19 +6,19 @@
     <string name="builtin_calendar_title">Calendar</string>
     <string name="builtin_contacts_title">Contacts</string>
     <string name="soundrecorder_unlock_recording_scene">Unlock recording scenes</string>
-    <string name="soundrecorder_unlock_recording_scene_summary">Unlock recording scene, HD recording, and stereo recording options regardless of model configuration.</string>
+    <string name="soundrecorder_unlock_recording_scene_summary">Shows recording scene, HD recording, and stereo recording options.</string>
     <string name="fileexplorer_name_selectable">Make file names selectable</string>
     <string name="fileexplorer_name_selectable_summary">Long-press a file name to select and copy its text.</string>
     <string name="fileexplorer_name_single_line">Show file names on one line</string>
-    <string name="fileexplorer_name_single_line_summary">Keep long file names on a single line instead of wrapping.</string>
+    <string name="fileexplorer_name_single_line_summary">Keeps long file names on one line instead of wrapping.</string>
     <string name="incallui_hide_video_crbt">Hide video ringback tone</string>
-    <string name="incallui_hide_video_crbt_summary">Hide video ringback tone before the call connects while keeping regular ringback tone and call UI.</string>
+    <string name="incallui_hide_video_crbt_summary">Hides video ringback before the call connects while keeping audio ringback.</string>
     <string name="incallui_answer_in_head_up">Stay in heads-up when answering</string>
-    <string name="incallui_answer_in_head_up_summary">When answering from a heads-up notification over an app other than Home, keep that app in the foreground instead of opening the full-screen call UI. Answering from Home still opens it.</string>
+    <string name="incallui_answer_in_head_up_summary">Keeps the current app in the foreground when answering from heads-up; answering from Home still opens full screen.</string>
     <string name="calendar_unlock_subscription">Unlock subscription features</string>
-    <string name="calendar_unlock_subscription_summary">Unlock subscription display, to-do import, Chinese almanac, weather, and smart time recognition options in Calendar.</string>
+    <string name="calendar_unlock_subscription_summary">Unlocks subscription display, to-do import, almanac, and weather options.</string>
     <string name="wallet_disable_splash_ad">Disable splash ads</string>
-    <string name="wallet_disable_splash_ad_summary">Skip the splash ad when opening Wallet and show the normal launch screen instead.</string>
+    <string name="wallet_disable_splash_ad_summary">Opens Wallet directly to the main screen without a splash ad.</string>
     <string name="contacts_block_business_hall_ads">Block business hall ads</string>
-    <string name="contacts_block_business_hall_ads_summary">Remove business hall pop-up recommendations, promo cards, and the free secondary SIM promo text and red dot in SIM management.</string>
+    <string name="contacts_block_business_hall_ads_summary">Removes business hall promo pop-ups, ad cards, and SIM promo badges.</string>
 </resources>

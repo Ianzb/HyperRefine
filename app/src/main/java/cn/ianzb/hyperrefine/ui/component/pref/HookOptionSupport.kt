@@ -1,10 +1,12 @@
 package cn.ianzb.hyperrefine.ui.component.pref
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import cn.ianzb.hyperrefine.hook.device.DeviceContext
 import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
@@ -16,9 +18,30 @@ import cn.ianzb.hyperrefine.prefs.evaluateDependencyIssue
 import cn.ianzb.hyperrefine.xposed.HookStatus
 import cn.ianzb.hyperrefine.xposed.HookStatusStore
 import cn.ianzb.hyperrefine.xposed.XposedServiceManager
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 当前分区依赖的系统组件不可用时，整段灰显而不隐藏。 */
 val LocalOptionAvailability = staticCompositionLocalOf { true }
+
+/** 目标应用未安装导致灰显时的简短原因文案；仅不可用且检测完成时非空。 */
+val LocalOptionUnavailableReason = staticCompositionLocalOf<String?> { null }
+
+@Composable
+fun rememberOptionSummaryText(fallback: String?): String? =
+    LocalOptionUnavailableReason.current ?: fallback
+
+/** 滑块/单选等无统一摘要位的卡片在底部展示不可用原因；原因不存在时不占空间。 */
+@Composable
+fun OptionAvailabilityReasonLine(modifier: Modifier = Modifier) {
+    val reason = LocalOptionUnavailableReason.current ?: return
+    MiuixText(
+        text = reason,
+        style = MiuixTheme.textStyles.body2,
+        color = MiuixTheme.colorScheme.disabledOnSecondaryVariant,
+        modifier = Modifier.fillMaxWidth().then(modifier),
+    )
+}
 
 /**
  * 当前生效的设备形态：优先设置页「当前设备类型」的覆盖值，否则使用模块自动判定。

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="hme_ext_hide_report">Hide report entry</string>
+    <string name="hme_ext_hide_report_summary">Hides the app abuse reporting entry in some uninstall dialogs; other options and the uninstall flow stay unchanged.</string>
     <string name="hme_ext_home_appearance">Independent Home screen appearance</string>
     <string name="hme_ext_home_appearance_opt_0">Follow system (default)</string>
     <string name="hme_ext_home_appearance_opt_1">Light</string>

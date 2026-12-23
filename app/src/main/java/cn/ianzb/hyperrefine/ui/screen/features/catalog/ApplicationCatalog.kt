@@ -2,7 +2,6 @@ package cn.ianzb.hyperrefine.ui.screen.features.catalog
 
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.browser.BrowserKeys
-import cn.ianzb.hyperrefine.hook.miuix.TopBarKeys
 import cn.ianzb.hyperrefine.hook.sogou.FullImeListKeys
 import cn.ianzb.hyperrefine.hook.sogou.ImeExtraKeys
 import cn.ianzb.hyperrefine.hook.sogou.SogouImeKeys
@@ -13,22 +12,13 @@ import cn.ianzb.hyperrefine.ui.screen.features.*
 internal fun applicationPages(f: CatalogSectionFactory): List<CatalogPage> = with(f) {
     listOf(
         CatalogPage(
-            id = KEY_APP_ENHANCEMENTS,
-            titleRes = R.string.category_app_enhancements,
-            sections = listOf(
-                keySection(R.string.app_enhance_section_ui_font, KEY_TOP_BAR_BLUR, KEY_APP_FONT),
-                keySection(R.string.section_input_voice, KEY_IME, KEY_VOICE_TRIGGER),
-                keySection(
-                    R.string.app_enhance_section_interaction,
-                    KEY_BROWSER,
-                    "feature_system_menu",
-                ),
-            ),
+            id = KEY_APP_FONT,
+            titleRes = R.string.feature_app_font,
+            kind = CatalogPageKind.APP_FONT,
         ),
         CatalogPage(
             id = KEY_TOP_BAR_BLUR,
-            titleRes = R.string.feature_top_bar_blur,
-            parentId = KEY_APP_ENHANCEMENTS,
+            titleRes = R.string.feature_top_bar_blur_short,
             sections = listOf(
                 keySection(
                     R.string.section_top_bar,
@@ -47,18 +37,12 @@ internal fun applicationPages(f: CatalogSectionFactory): List<CatalogPage> = wit
                     cn.ianzb.hyperrefine.hook.miuix.TopBarKeys.ADVANCED_FILE_EXPLORER,
                 ),
             ),
-        ),
-        CatalogPage(
-            id = KEY_APP_FONT,
-            titleRes = R.string.feature_app_font,
-            kind = CatalogPageKind.APP_FONT,
-            parentId = KEY_APP_ENHANCEMENTS,
+            aliases = listOf(R.string.feature_top_bar_blur),
         ),
         CatalogPage(
             id = KEY_IME,
             titleRes = R.string.ime_title,
             kind = CatalogPageKind.IME,
-            parentId = KEY_APP_ENHANCEMENTS,
             sections = listOf(
                 componentSection(
                     VoiceAssistImeKeys.PKG_VOICE_ASSIST_IME,
@@ -93,7 +77,6 @@ internal fun applicationPages(f: CatalogSectionFactory): List<CatalogPage> = wit
         CatalogPage(
             id = KEY_VOICE_TRIGGER,
             titleRes = R.string.extra_voicetrigger_title,
-            parentId = KEY_APP_ENHANCEMENTS,
             sections = listOf(
                 specSection(0, AppExtrasSpecs.voiceTriggerSpecs()),
                 keySection(
@@ -106,7 +89,6 @@ internal fun applicationPages(f: CatalogSectionFactory): List<CatalogPage> = wit
         CatalogPage(
             id = KEY_BROWSER,
             titleRes = R.string.link_routing_page_title,
-            parentId = KEY_APP_ENHANCEMENTS,
             sections = listOf(
                 keySection(
                     R.string.link_section_default_browser,
@@ -135,7 +117,6 @@ internal fun applicationPages(f: CatalogSectionFactory): List<CatalogPage> = wit
         CatalogPage(
             id = "feature_system_menu",
             titleRes = R.string.ext_page_system_menu,
-            parentId = KEY_APP_ENHANCEMENTS,
             sections = listOf(
                 keySection(
                     R.string.ext_sec_menu_clean,

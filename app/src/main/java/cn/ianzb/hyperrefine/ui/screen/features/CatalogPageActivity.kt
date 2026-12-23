@@ -3,15 +3,20 @@ package cn.ianzb.hyperrefine.ui.screen.features
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,6 +32,7 @@ import cn.ianzb.hyperrefine.AppSettings
 import cn.ianzb.hyperrefine.LocaleHelper
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.connect.ConnectKeys
+import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
@@ -46,10 +52,14 @@ import cn.ianzb.hyperrefine.ui.component.pref.normalizeSearchTarget
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.icons.SettingsOutlineIcon
+import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
+import cn.ianzb.hyperrefine.ui.screen.subpage.openAppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.openCatalogDestination
+import cn.ianzb.hyperrefine.xposed.XposedServiceManager
 import cn.ianzb.hyperrefine.ui.theme.AppTheme
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
+import cn.ianzb.hyperrefine.ui.util.MiuixExpandSpec
 import cn.ianzb.hyperrefine.ui.util.applyWindowBackground
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import top.yukonga.miuix.kmp.basic.Icon
@@ -146,7 +156,6 @@ internal fun CatalogPageContent(
 ) {
     when (page.kind) {
         CatalogPageKind.GENERIC -> CatalogGenericPageContent(page, contentPadding)
-        CatalogPageKind.SYSTEM_APPS -> SystemAppsPageContent(contentPadding)
         CatalogPageKind.NETWORK_ICONS -> NetworkIconsCatalogContent(contentPadding)
         CatalogPageKind.ICON_SETTINGS -> IconSettingsContent(catalogIconId(argument), contentPadding)
         CatalogPageKind.CAPSULE -> CapsuleContent(contentPadding)
@@ -176,24 +185,8 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
             )
         }
     }
-    val appEntry = remember(page.id) {
-        FeatureCatalog.appSearchEntry(page.id)
-    }
     val trackedPackages = remember(page.id) {
         FeatureCatalog.pageTrackingPackages(page.id)
-    }
-    val componentPackages = remember(page.id) {
-        page.sections.mapNotNull { it.componentPackage }.distinct()
-    }
-    val componentTitleResByPackage = remember(page.id) {
-        buildMap {
-            page.sections.forEach { section ->
-                val packageName = section.componentPackage?.takeIf { it.isNotBlank() } ?: return@forEach
-                if (section.titleRes != 0 && packageName !in this) {
-                    put(packageName, section.titleRes)
-                }
-            }
-        }
     }
     SystemAppInstallRefresh(trackedPackages)
 
@@ -215,11 +208,7 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
             ),
         contentPadding = contentPadding,
     ) {
-        if (appEntry != null) {
-            item(key = "app_detail") {
-                SystemAppDetailCard(appEntry, componentPackages, componentTitleResByPackage)
-            }
-        }
+        catalogPageHeaderItems(page.id)
         if (page.headerNoteRes != 0) {
             item(key = "page_header_note") {
                 AppSectionCard(topSpace = 12.dp) {
@@ -281,19 +270,50 @@ internal fun CatalogOptionAvailabilityScope(
     }
 }
 
+/**
+ * 目录页统一头部：有入口行的页面显示详情状态卡；必要作用域在模块已激活且未全部勾选时才插入紧凑申请卡，
+ * 授权完整时占位高度为 0，不常驻非功能卡片。
+ */
+internal fun LazyListScope.catalogPageHeaderItems(pageId: String) {
+    val appEntry = FeatureCatalog.appSearchEntry(pageId)
+    if (appEntry != null) {
+        item(key = "app_detail") {
+            SystemAppDetailCard(appEntry)
+        }
+    }
+    val requiredScopes = FeatureCatalog.requiredScopePackages(pageId)
+    if (requiredScopes.isNotEmpty()) {
+        item(key = "page_scope_prompt") {
+            CatalogScopePrompt(requiredScopes)
+        }
+    }
+}
+
 @Composable
-private fun SystemAppDetailCard(
-    entry: CatalogAppSearchEntry,
-    componentPackages: List<String>,
-    componentTitleResByPackage: Map<String, Int>,
-) {
+private fun SystemAppDetailCard(entry: CatalogAppSearchEntry) {
+    val page = remember(entry.destination.pageId) { FeatureCatalog[entry.destination.pageId] }
+    val componentTitleResByPackage = remember(page) {
+        buildMap {
+            page?.sections.orEmpty().forEach { section ->
+                val packageName = section.componentPackage?.takeIf { it.isNotBlank() } ?: return@forEach
+                if (section.titleRes != 0 && packageName !in this) {
+                    put(packageName, section.titleRes)
+                }
+            }
+        }
+    }
+    val statusPackages = remember(page) {
+        realTargetPackages(page?.sections.orEmpty().mapNotNull { it.componentPackage })
+    }
     val appState = rememberAppInstallState(
         packages = entry.availabilityPackages,
         preferredIconPackage = entry.iconPackage,
     )
-    val statusPackages = remember(entry, componentPackages) {
-        realTargetPackages(componentPackages + entry.packageNames + entry.availabilityPackages)
-    }
+    val entryInstall = rememberEntryInstall(
+        gatePackages = entry.gateAvailabilityPackages,
+        availabilityPackages = entry.availabilityPackages,
+        availabilityState = appState,
+    )
     val componentStates = statusPackages.map { packageName ->
         packageName to rememberSystemAppState(packageName)
     }
@@ -320,12 +340,7 @@ private fun SystemAppDetailCard(
             }.toMap(),
         )
     }
-    val statusAndCount = catalogAppStatusSummary(
-        loading = appState.loading,
-        installed = appState.installed,
-        gatePackages = entry.gateAvailabilityPackages,
-        featureCount = entry.featureCount,
-    )
+    val statusAndCount = rememberCatalogEntrySummary(entry, appState, entryInstall.entryAvailable)
     val colors = MiuixTheme.colorScheme
     AppSectionCard(topSpace = 4.dp) {
         Row(
@@ -368,79 +383,46 @@ private fun SystemAppDetailCard(
 }
 
 @Composable
-private fun catalogAppStatusSummary(
-    loading: Boolean,
-    installed: Boolean,
-    gatePackages: List<String>,
-    featureCount: Int,
+internal fun rememberCatalogEntrySummary(
+    entry: CatalogAppSearchEntry?,
+    state: SystemAppState,
+    entryAvailable: Boolean,
 ): String {
-    val hostInstalled = !loading && installed
-    val entryAvailable = pageEntryInstallEnabled(gatePackages, hostInstalled)
-    val status = stringResource(catalogAppStatusTextRes(loading, hostInstalled, entryAvailable))
-    return listOf(status, stringResource(R.string.catalog_app_feature_count, featureCount)).joinToString(" · ")
+    val scope = XposedServiceManager.scope
+    val activated = XposedServiceManager.isActivated
+    val requiredScopes = entry?.scopePackages.orEmpty()
+    val scopeMissing = activated && requiredScopes.isNotEmpty() &&
+        !HookStatusTargets.isScopeGranted(requiredScopes, scope)
+    val hostInstalled = !state.loading && state.installed
+    val featureCount = entry?.featureCount ?: 0
+    val summaryText = entry?.summaryRes?.takeIf { it != 0 }?.let { stringResource(it) }
+    return resolveHomeEntrySummary(
+        loading = state.loading,
+        hostInstalled = hostInstalled,
+        entryAvailable = entryAvailable,
+        scopeMissing = scopeMissing,
+        featureCount = featureCount,
+        summaryText = summaryText,
+        checkingText = stringResource(R.string.catalog_app_status_checking),
+        installedText = stringResource(R.string.catalog_app_status_installed),
+        partialText = stringResource(R.string.catalog_app_partial_available),
+        notInstalledText = stringResource(R.string.catalog_app_not_installed),
+        scopeMissingText = stringResource(R.string.catalog_scope_not_granted),
+        featureCountText = stringResource(R.string.catalog_app_feature_count, featureCount),
+    )
 }
 
 @Composable
-private fun SystemAppsPageContent(contentPadding: PaddingValues) {
-    val page = FeatureCatalog[KEY_SYSTEM_APPS] ?: return
-    val scrollBehavior = LocalSubPageScrollBehavior.current
-    val listState = rememberLazyListState()
-    val groups = remember(page.id) {
-        page.appGroups.map { group ->
-            group to HookSection(titleRes = group.titleRes, specs = emptyList())
-        }
-    }
-    val packages = remember(page.id) {
-        FeatureCatalog.appTrackingPackages
-    }
-    SystemAppInstallRefresh(packages)
-
-    SearchLandingLazyColumn(
-        state = listState,
-        scrollBehavior = scrollBehavior,
-        modifier = Modifier
-            .fillMaxSize()
-            .then(
-                if (scrollBehavior != null) {
-                    Modifier.pageScrollModifiers(
-                        showTopAppBar = true,
-                        topAppBarScrollBehavior = scrollBehavior,
-                        contentState = listState,
-                    )
-                } else {
-                    Modifier
-                }
-            ),
-        contentPadding = contentPadding,
-    ) {
-        groups.forEach { (group, section) ->
-            searchSectionItem(section) {
-                HookSectionCard(section) {
-                    group.rows.forEach { row -> SystemAppRow(row) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SystemAppRow(row: CatalogAppRow) {
+internal fun SystemAppRowContent(
+    row: CatalogAppRow,
+    entry: CatalogAppSearchEntry?,
+    state: SystemAppState,
+    entryEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val openInHost = LocalOpenAppSubPage.current
-    val entry = remember(row.pageId) { FeatureCatalog.appSearchEntry(row.pageId) }
-    val state = rememberAppInstallState(
-        packages = remember(row.pageId) { entry?.availabilityPackages.orEmpty() },
-        preferredIconPackage = row.iconPackage,
-    )
-    val hostInstalled = !state.loading && state.installed
-    val entryEnabled = pageEntryInstallEnabled(entry?.gateAvailabilityPackages.orEmpty(), hostInstalled)
-    val featureCount = remember(row.pageId) { FeatureCatalog.featureCountByPage[row.pageId] ?: 0 }
-    val summary = catalogAppStatusSummary(
-        loading = state.loading,
-        installed = state.installed,
-        gatePackages = entry?.gateAvailabilityPackages.orEmpty(),
-        featureCount = featureCount,
-    )
+    val summary = rememberCatalogEntrySummary(entry, state, entryEnabled)
 
     AppArrowPreference(
         title = stringResource(row.titleRes),
@@ -457,6 +439,58 @@ private fun SystemAppRow(row: CatalogAppRow) {
             }
         },
     )
+}
+
+@Composable
+private fun rememberScopeShortName(packageName: String): String {
+    if (packageName == "system" || packageName == "android") {
+        return stringResource(R.string.scope_system_framework_name)
+    }
+    shortPackageNameRes(packageName)?.let { return stringResource(it) }
+    val state = rememberSystemAppState(packageName)
+    return state.label.ifBlank { stringResource(R.string.catalog_app_status_checking) }
+}
+
+/** 仅在模块已激活且必要作用域缺失时展开：申请按钮只请求当前缺失的必要作用域。 */
+@Composable
+private fun CatalogScopePrompt(packages: List<String>) {
+    val context = LocalContext.current
+    val openInHost = LocalOpenAppSubPage.current
+    val scope = XposedServiceManager.scope
+    val activated = XposedServiceManager.isActivated
+    LaunchedEffect(Unit) {
+        if (XposedServiceManager.isActivated) XposedServiceManager.refreshScope()
+    }
+    val missingPackages = remember(scope, activated, packages) {
+        if (!activated) emptyList() else HookStatusTargets.missingScopePackages(packages, scope)
+    }
+    val missingNames = missingPackages.map { pkg -> rememberScopeShortName(pkg) }.joinToString("、")
+
+    AnimatedVisibility(
+        visible = activated && missingPackages.isNotEmpty(),
+        enter = expandVertically(animationSpec = MiuixExpandSpec),
+        exit = shrinkVertically(animationSpec = MiuixExpandSpec),
+    ) {
+        AppSectionCard(topSpace = 12.dp) {
+            AppArrowPreference(
+                title = stringResource(R.string.catalog_scope_not_granted),
+                summary = missingNames.ifBlank { null },
+                enabled = activated && missingPackages.isNotEmpty(),
+                onClick = {
+                    if (!activated || missingPackages.isEmpty()) return@AppArrowPreference
+                    XposedServiceManager.ensureScope(missingPackages) { result ->
+                        Toast.makeText(context, scopeRequestToastText(context, result), Toast.LENGTH_SHORT).show()
+                    }
+                },
+            )
+            AppArrowPreference(
+                title = stringResource(R.string.catalog_scope_open_list),
+                onClick = {
+                    openAppSubPage(context, openInHost, AppSubPage.Scope)
+                },
+            )
+        }
+    }
 }
 
 @Composable

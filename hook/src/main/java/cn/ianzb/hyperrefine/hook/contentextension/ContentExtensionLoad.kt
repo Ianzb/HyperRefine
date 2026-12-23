@@ -15,5 +15,6 @@ class ContentExtensionLoad : BaseLoad() {
             DoublePressHook(),
             HookPrefs.getBoolean(ContentExtensionKeys.DOUBLE_PRESS, false),
         )
+        initHook(PortalFreeformJumpHook(), true)
     }
 }

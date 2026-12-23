@@ -33,6 +33,144 @@ class HomeNativeConfigMirrorTest {
     }
 
     @Test
+    fun renderIncludesAllThreeNativeKeysAndRoundTripsParse() {
+        val content = HomeNativeConfigMirror.render(
+            enabled = true,
+            updatedAt = 42L,
+            drawerTitles = true,
+            hideReport = true,
+        )
+        assertTrue(content.contains("home_hide_recents_world_circulate=1\n"))
+        assertTrue(content.contains("home_show_drawer_titles_in_no_word=1\n"))
+        assertTrue(content.contains("home_title_hide_report_text=1\n"))
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(42L, true, true, true),
+            HomeNativeConfigMirror.parseExistingVersion(content),
+        )
+
+        val defaults = HomeNativeConfigMirror.render(false, 7L)
+        assertTrue(defaults.contains("home_title_hide_report_text=0\n"))
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(7L, false, false, false),
+            HomeNativeConfigMirror.parseExistingVersion(defaults),
+        )
+    }
+
+    @Test
+    fun legacyConfigWithoutReportKeyStillParsesWithReportOff() {
+        val legacy = "updated_at=42\n" +
+            "home_hide_recents_world_circulate=1\n" +
+            "home_show_drawer_titles_in_no_word=0\n"
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(42L, true, false, false),
+            HomeNativeConfigMirror.parseExistingVersion(legacy),
+        )
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(42L, true, false, false),
+            HomeNativeConfigMirror.parseExistingVersion(
+                legacy + "home_title_hide_report_text=0\n",
+            ),
+        )
+    }
+
+    @Test
+    fun reportToggleAdvancesVersionAndRefreshesAllCopiesContent() {
+        val first = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            persisted = null,
+            existingLocalContent = null,
+            desiredDrawerTitles = true,
+            desiredHideReport = false,
+        )
+        val persisted = HomeNativeConfigMirror.MirrorVersion(
+            first.updatedAt,
+            first.enabled,
+            first.drawerTitles,
+            first.hideReport,
+        )
+        val second = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            persisted = persisted,
+            existingLocalContent = first.content,
+            storedUpdatedAt = first.updatedAt,
+            desiredDrawerTitles = true,
+            desiredHideReport = true,
+        )
+        assertTrue(second.updatedAt > first.updatedAt)
+        assertFalse(second.reusedVersion)
+        assertTrue(second.persistVersion)
+        assertTrue(second.localWriteNeeded)
+        assertTrue(second.hideReport)
+        assertTrue(second.content.contains("home_title_hide_report_text=1\n"))
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(second.updatedAt, true, true, true),
+            HomeNativeConfigMirror.parseExistingVersion(second.content),
+        )
+
+        val steady = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            persisted = HomeNativeConfigMirror.MirrorVersion(
+                second.updatedAt,
+                second.enabled,
+                second.drawerTitles,
+                second.hideReport,
+            ),
+            existingLocalContent = second.content,
+            storedUpdatedAt = second.updatedAt,
+            desiredDrawerTitles = true,
+            desiredHideReport = true,
+        )
+        assertTrue(steady.reusedVersion)
+        assertFalse(steady.persistVersion)
+        assertFalse(steady.localWriteNeeded)
+        assertEquals(second.content, steady.content)
+    }
+
+    @Test
+    fun reportConflictAtSameVersionForcesNewerTimestamp() {
+        val version = 5_000_000L
+        val persisted = HomeNativeConfigMirror.MirrorVersion(version, true, false, false)
+        val existing = HomeNativeConfigMirror.render(
+            enabled = true,
+            updatedAt = version,
+            drawerTitles = false,
+            hideReport = true,
+        )
+        val plan = HomeNativeConfigMirror.planSync(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            persisted = persisted,
+            existingLocalContent = existing,
+            storedUpdatedAt = version,
+            desiredDrawerTitles = false,
+            desiredHideReport = true,
+        )
+        assertEquals(version + 1L, plan.updatedAt)
+        assertFalse(plan.reusedVersion)
+        assertTrue(plan.persistVersion)
+        assertTrue(plan.localWriteNeeded)
+        assertTrue(plan.hideReport)
+    }
+
+    @Test
+    fun mirrorVersionStateCarriesReportFlagAcrossPlans() {
+        val state = HomeNativeConfigMirror.MirrorVersionState(null, 0L)
+        assertFalse(state.plan(desiredEnabled = true, nowMs = 5_000_000L, existingLocalContent = null).hideReport)
+        val changed = state.plan(
+            desiredEnabled = true,
+            nowMs = 1_000L,
+            existingLocalContent = null,
+            desiredHideReport = true,
+        )
+        assertTrue(changed.hideReport)
+        assertTrue(changed.updatedAt > 5_000_000L)
+        assertEquals(true, changed.hideReport)
+    }
+
+    @Test
     fun restartedProcessAfterClockRollbackStillProducesNewerTimestamp() {
         val firstNow = 1_800_000_000_000L
         val firstSeed = HomeNativeConfigMirror.seedUpdatedAt(0L, null)

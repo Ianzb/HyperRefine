@@ -14,4 +14,16 @@
     <string name="win_ext_ff_max_stack_summary">将可同时保留的小窗数量上限提高到 6–8 个，减少小窗被挤掉关闭</string>
     <string name="win_ext_ff_pin_fg">贴边小窗保持前台活动</string>
     <string name="win_ext_ff_pin_fg_summary">让贴边收起的小窗保持运行，避免被系统当作后台任务限制或暂停</string>
+    <string name="win_ext_ff_open_section">默认使用小窗打开</string>
+    <string name="win_ext_ff_jump">跳转应用使用小窗打开</string>
+    <string name="win_ext_ff_jump_summary">在下方开启的场景或默认规则下跳转其他应用时使用小窗；不支持小窗的应用保持原样，开启「忽略小窗应用黑名单」可强制放行</string>
+    <string name="win_ext_ff_jump_share">分享至三方应用</string>
+    <string name="win_ext_ff_jump_share_summary">分享到其他应用时使用小窗打开，截图分享除外</string>
+    <string name="win_ext_ff_jump_default_mode">默认小窗规则</string>
+    <string name="win_ext_ff_jump_default_mode_summary">选择哪些跨应用跳转默认使用小窗打开；应用内部页面跳转不受影响</string>
+    <string name="win_ext_ff_jump_mode_scene">仅开启的场景</string>
+    <string name="win_ext_ff_jump_mode_selected">指定目标应用</string>
+    <string name="win_ext_ff_jump_mode_all">全部跨应用跳转</string>
+    <string name="win_ext_ff_jump_default_pkgs">默认小窗应用包名</string>
+    <string name="win_ext_ff_jump_default_pkgs_summary">目标应用包名（逗号、空格或换行分隔），默认小窗规则选为「指定目标应用」时生效</string>
 </resources>

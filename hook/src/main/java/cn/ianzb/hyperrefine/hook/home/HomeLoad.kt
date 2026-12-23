@@ -20,6 +20,7 @@ class HomeLoad : BaseLoad() {
         if (target.processName != TARGET_PACKAGE) return
         HomeWorldCirculateRuntime.onPackageLoaded(target)
         HomeDrawerTitlesRuntime.onPackageLoaded(target)
+        HomeHideReportTextRuntime.onPackageLoaded(target)
     }
 
     companion object {
@@ -48,6 +49,19 @@ private object HomeDrawerTitlesRuntime {
         tag = "HomeDrawerTitles",
         hook = HomeDrawerTitlesHook(),
         setNative = NativeHomeBridge::setShowDrawerTitlesInNoWord,
+    )
+
+    fun onPackageLoaded(target: PackageTarget) = runtime.onPackageLoaded(target)
+}
+
+/**
+ * 隐藏卸载对话框举报入口的运行期控制。
+ */
+private object HomeHideReportTextRuntime {
+    private val runtime = HomeNativeFeatureRuntime(
+        tag = "HomeHideReportText",
+        hook = HomeHideReportTextHook(),
+        setNative = NativeHomeBridge::setHideReportText,
     )
 
     fun onPackageLoaded(target: PackageTarget) = runtime.onPackageLoaded(target)

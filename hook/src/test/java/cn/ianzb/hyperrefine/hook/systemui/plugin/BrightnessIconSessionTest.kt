@@ -257,6 +257,34 @@ class BrightnessIconSessionTest {
     }
 
     @Test
+    fun nullPrefListenerHandleKeepsSessionUsableAndReleasesWithoutUnregister() {
+        val h = Harness()
+        val controller = BrightnessIconPolicy.PluginSessionController<FakeView>(
+            createBinder = { h.makeBinder() },
+            registerPrefListener = { null },
+            unregisterPrefListener = { handle ->
+                if (handle != null) h.unregisterCount++
+            },
+            readEnabled = { h.enabled },
+            postToMain = { action -> h.mainQueue.add(Runnable { action() }) },
+        )
+        val loader = Any()
+        val view = FakeView(false)
+        var scope: BrightnessIconPolicy.SessionScope<FakeView>? = null
+        assertTrue(controller.install(loader) { s ->
+            scope = s
+            s.binder.bind(view) {}
+        })
+        assertTrue(scope!!.isActive())
+        assertNotNull(view.listener)
+        assertFalse(controller.install(loader) { })
+        controller.releaseCurrent()
+        assertNull(controller.activeScope())
+        assertEquals(0, h.unregisterCount)
+        assertEquals(null, view.listener)
+    }
+
+    @Test
     fun hookPrefsListenerHandleUnregistersAndDropsStrongReference() {
         val field = HookPrefs::class.java.getDeclaredField("prefs").apply { isAccessible = true }
         val listenersField = HookPrefs::class.java.getDeclaredField("changeListeners").apply { isAccessible = true }

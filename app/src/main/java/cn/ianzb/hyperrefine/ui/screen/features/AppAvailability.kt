@@ -2,6 +2,7 @@ package cn.ianzb.hyperrefine.ui.screen.features
 
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.device.DeviceType
+import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import cn.ianzb.hyperrefine.prefs.OptionType
 
 /** 安装检测的聚合快照：页面与搜索共用同一套“任一目标包已安装即可用”规则。 */
@@ -202,16 +203,17 @@ internal fun featureAvailabilityPackages(
 
 /**
  * 页面进入 / 跨页跳转门控的安装可用性目标：
- * 页内直接包含纯系统作用域叶子（显式声明 `targetPackages` 但无真实应用包）时，页内存在不依赖宿主
- * 应用安装即可用的功能，返回空列表表示页面进入不按应用安装状态门控（页内各开关仍按自身作用域独立灰显）；
- * 其余页面原样返回 [baseAvailabilityPackages]。返回值要么等于 [baseAvailabilityPackages]，要么为空。
+ * 页内直接包含纯系统作用域叶子（不挂在应用组件分区下，且显式声明 `targetPackages` 但无真实应用包）时，
+ * 页内存在不依赖宿主应用安装即可用的功能，返回空列表表示页面进入不按应用安装状态门控
+ * （页内各开关仍按自身作用域独立灰显）；其余页面原样返回 [baseAvailabilityPackages]。
+ * 返回值要么等于 [baseAvailabilityPackages]，要么为空。
  */
 internal fun pageEntryGatePackages(
     baseAvailabilityPackages: List<String>,
     sections: List<CatalogSection>,
 ): List<String> {
     val hasPureSystemLeaf = sections.any { section ->
-        !section.isRelatedJump && section.specs.any { spec ->
+        !section.isRelatedJump && section.componentPackage.isNullOrBlank() && section.specs.any { spec ->
             spec.type != OptionType.ARROW &&
                 spec.targetPackages.isNotEmpty() &&
                 realTargetPackages(spec.targetPackages).isEmpty()
@@ -224,17 +226,60 @@ internal fun pageEntryGatePackages(
 internal fun pageEntryInstallEnabled(gatePackages: List<String>, hostInstalled: Boolean): Boolean =
     gatePackages.isEmpty() || hostInstalled
 
+/** 门控目标与可用性目标的真实包集合相同时，可直接复用已聚合的安装状态推导入口可用性。 */
+internal fun canReuseAvailabilityForEntry(gatePackages: List<String>, availabilityPackages: List<String>): Boolean =
+    realTargetPackages(gatePackages).toSet() == realTargetPackages(availabilityPackages).toSet()
+
+/** 由已聚合的安装状态直接推导入口门控结果，等价于对门控包单独聚合后的结果。 */
+internal fun entryInstallFromAggregate(
+    gatePackages: List<String>,
+    aggregate: AppInstallStatus,
+): PageEntryInstall {
+    val hostInstalled = !aggregate.loading && aggregate.installed
+    return PageEntryInstall(
+        loading = aggregate.loading,
+        hostInstalled = hostInstalled,
+        entryAvailable = pageEntryInstallEnabled(gatePackages, hostInstalled),
+    )
+}
+
+/** 归一化作用域包集合：滤除空白与 `*`，把 `android` 归一为 `system`，保持顺序去重。 */
+internal fun canonicalScopePackages(packages: List<String>): List<String> =
+    packages.filter { it.isNotBlank() && it != "*" }
+        .map(HookStatusTargets::canonical)
+        .distinct()
+
 /**
- * 系统应用本体安装状态文案（列表行、搜索应用条目、详情页顶部卡片共用）：
- * 宿主应用未安装但页面门控允许进入时统一显示「部分功能可用」，而非「未安装」。
+ * 页面必要作用域（首页入口、详情摘要、搜索结果与缺失提示共用同一结果）：
+ * 1. 入口行显式 `scopePackages` 优先；
+ * 2. 页面 `appPackages` 恰为 1 个包时采用；
+ * 3. 页内直接非关联分区的 `componentPackage` 与非 `ARROW` 叶子目标 canonical 并集仅在恰为 1 个包时采用；
+ * 4. 纯导航页直接集合为空时，仅当所有子页都推导出同一个必要作用域时继承该值；
+ * 5. 跨多个应用/进程或声明多个 `appPackages` 的页面返回空列表，绝不把所有目标拼成「必需」集合一次申请
+ *    （各开关开启时已按自身 `targetPackages` 单独申请作用域）。
  */
-internal fun catalogAppStatusTextRes(
-    loading: Boolean,
-    hostInstalled: Boolean,
-    entryAvailable: Boolean,
-): Int = when {
-    loading -> R.string.catalog_app_status_checking
-    hostInstalled -> R.string.catalog_app_status_installed
-    entryAvailable -> R.string.catalog_app_partial_available
-    else -> R.string.catalog_app_not_installed
+internal fun pageRequiredScopePackages(
+    explicitRowScopes: List<String>,
+    appPackages: List<String>,
+    sections: List<CatalogSection>,
+    childRequiredScopes: List<List<String>> = emptyList(),
+): List<String> {
+    canonicalScopePackages(explicitRowScopes).takeIf { it.isNotEmpty() }?.let { return it }
+    canonicalScopePackages(appPackages).takeIf { it.size == 1 }?.let { return it }
+    val direct = buildList {
+        sections.forEach { section ->
+            if (section.isRelatedJump) return@forEach
+            section.componentPackage?.takeIf { it.isNotBlank() }?.let(::add)
+            section.specs
+                .filter { it.type != OptionType.ARROW }
+                .forEach { spec -> addAll(spec.targetPackages) }
+        }
+    }
+    val canonicalDirect = canonicalScopePackages(direct)
+    if (canonicalDirect.size == 1) return canonicalDirect
+    if (canonicalDirect.isEmpty() && childRequiredScopes.isNotEmpty() && childRequiredScopes.all { it.size == 1 }) {
+        val distinctChildren = childRequiredScopes.distinct()
+        if (distinctChildren.size == 1) return distinctChildren.first()
+    }
+    return emptyList()
 }

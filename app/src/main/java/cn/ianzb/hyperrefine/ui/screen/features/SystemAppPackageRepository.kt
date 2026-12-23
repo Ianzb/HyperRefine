@@ -27,6 +27,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import cn.ianzb.hyperrefine.ui.icons.AppIconPlaceholder
 import cn.ianzb.hyperrefine.ui.util.loadIconOrNull
+import cn.ianzb.hyperrefine.xposed.ScopeRequestResult
 import java.util.concurrent.Executors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -44,19 +45,22 @@ internal data class SystemAppState(
  */
 internal object SystemAppPackages {
     private val states = mutableStateMapOf<String, SystemAppState>()
-    private val inFlight = HashSet<String>()
+    private val refreshTracker = InstallRefreshTracker()
+    private val iconCache = AppIconCache<ImageBitmap>(maxEntries = 128)
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "system-app-packages").apply { isDaemon = true }
     }
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun request(context: Context, packageName: String) {
-        if (packageName.isBlank() || states.containsKey(packageName) || !inFlight.add(packageName)) return
+        if (packageName.isBlank() || states.containsKey(packageName)) return
+        if (!refreshTracker.onRequest(packageName)) return
         enqueueResolve(context.applicationContext, packageName)
     }
 
     fun refresh(context: Context, packageName: String) {
-        if (packageName.isBlank() || !inFlight.add(packageName)) return
+        if (packageName.isBlank()) return
+        if (!refreshTracker.onRefresh(packageName)) return
         enqueueResolve(context.applicationContext, packageName)
     }
 
@@ -65,8 +69,9 @@ internal object SystemAppPackages {
             val resolved = loadIconOrNull { resolve(appContext, packageName) }
                 ?: SystemAppState(loading = false, installed = false)
             mainHandler.post {
-                inFlight.remove(packageName)
+                val requeue = refreshTracker.onComplete(packageName)
                 states[packageName] = resolved
+                if (requeue) enqueueResolve(appContext, packageName)
             }
         }
     }
@@ -74,13 +79,20 @@ internal object SystemAppPackages {
     private fun resolve(context: Context, packageName: String): SystemAppState {
         val packageManager = context.packageManager
         val info = runCatching { packageManager.getApplicationInfo(packageName, 0) }.getOrNull()
-            ?: return SystemAppState(loading = false, installed = false)
+        if (info == null) {
+            iconCache.remove(packageName)
+            return SystemAppState(loading = false, installed = false)
+        }
         val sizePx = systemAppIconSizePx(context.resources.displayMetrics.density)
-        val icon = loadIconOrNull {
+        val sourceDir = info.sourceDir.orEmpty()
+        val lastModified = runCatching { java.io.File(sourceDir).lastModified() }.getOrDefault(0L)
+        val cachedIcon = iconCache.get(packageName, sourceDir, lastModified, sizePx)
+        val icon = cachedIcon ?: loadIconOrNull {
             packageManager.getApplicationIcon(info)
                 .toBitmap(sizePx, sizePx)
                 .asImageBitmap()
         }
+        if (icon != null) iconCache.put(packageName, sourceDir, lastModified, sizePx, icon)
         val label = runCatching { info.loadLabel(packageManager).toString().trim() }.getOrDefault("")
         return SystemAppState(loading = false, installed = true, icon = icon, label = label)
     }
@@ -134,10 +146,13 @@ internal fun rememberAppInstallState(
     val preferredState = preferred?.let { pkg ->
         targetStates.firstOrNull { it.first == pkg }?.second ?: extraIconState
     }
-    val iconState = preferredState?.takeIf { !it.loading && it.installed }
-        ?: targetStates.firstOrNull { !it.second.loading && it.second.installed }?.second
-        ?: preferredState
-        ?: targetStates.first().second
+    val iconState = if (preferredState != null && (preferredState.loading || preferredState.installed)) {
+        preferredState
+    } else {
+        targetStates.firstOrNull { !it.second.loading && it.second.installed }?.second
+            ?: preferredState
+            ?: targetStates.first().second
+    }
     return SystemAppState(
         loading = aggregate.loading,
         installed = aggregate.installed,
@@ -197,6 +212,65 @@ internal fun rememberCatalogOptionAvailability(
         labels = states.map { it.label },
         deviceScope = deviceScope,
     )
+}
+
+/** 页面进入门控的安装状态：[entryAvailable] 只按门控包聚合，绝不借用可用性包聚合出的 installed。 */
+internal data class PageEntryInstall(
+    val loading: Boolean,
+    val hostInstalled: Boolean,
+    val entryAvailable: Boolean,
+)
+
+@Composable
+internal fun rememberPageEntryInstall(gatePackages: List<String>): PageEntryInstall {
+    val gateState = rememberAppInstallState(packages = gatePackages)
+    return entryInstallFromAggregate(
+        gatePackages = gatePackages,
+        aggregate = AppInstallStatus(gateState.loading, gateState.installed),
+    )
+}
+
+/** 门控包与可用性包一致时复用已读取的 [availabilityState]，避免首页/搜索/详情对同一组包二次聚合。 */
+@Composable
+internal fun rememberEntryInstall(
+    gatePackages: List<String>,
+    availabilityPackages: List<String>,
+    availabilityState: SystemAppState,
+): PageEntryInstall {
+    if (canReuseAvailabilityForEntry(gatePackages, availabilityPackages)) {
+        return entryInstallFromAggregate(
+            gatePackages = gatePackages,
+            aggregate = AppInstallStatus(availabilityState.loading, availabilityState.installed),
+        )
+    }
+    return rememberPageEntryInstall(gatePackages)
+}
+
+internal fun scopeRequestToastText(context: Context, result: ScopeRequestResult): String =
+    when {
+        result.ok -> context.getString(R.string.module_scope_request_success)
+        result.errorMessage != null -> context.getString(
+            R.string.module_scope_request_failed,
+            result.errorMessage,
+        )
+        else -> context.getString(
+            R.string.module_scope_request_partial,
+            result.missingPackages.map { pkg -> scopeMissingDisplayName(context, pkg) }.joinToString("、"),
+        )
+    }
+
+private fun scopeMissingDisplayName(context: Context, packageName: String): String {
+    if (packageName == "system" || packageName == "android") {
+        return context.getString(R.string.scope_system_framework_name)
+    }
+    shortPackageNameRes(packageName)?.let { return context.getString(it) }
+    val cachedLabel = SystemAppPackages.state(packageName).label
+    if (cachedLabel.isNotBlank() && cachedLabel != packageName) return cachedLabel
+    val packageManager = context.packageManager
+    val label = runCatching {
+        packageManager.getApplicationInfo(packageName, 0).loadLabel(packageManager).toString().trim()
+    }.getOrDefault("")
+    return label.ifBlank { packageName }
 }
 
 @Composable

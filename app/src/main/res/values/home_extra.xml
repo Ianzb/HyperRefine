@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="hme_ext_hide_report">隐藏举报入口</string>
+    <string name="hme_ext_hide_report_summary">隐藏部分应用卸载对话框中的「举报该应用」入口，其他卸载选项与流程保持不变</string>
     <string name="hme_ext_home_appearance">桌面独立外观模式</string>
     <string name="hme_ext_home_appearance_opt_0">跟随系统（默认）</string>
     <string name="hme_ext_home_appearance_opt_1">浅色模式</string>

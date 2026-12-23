@@ -11,6 +11,8 @@ import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiKeys
 import cn.ianzb.hyperrefine.hook.home.HomeExtraKeys
 import cn.ianzb.hyperrefine.hook.home.HomeKeys
 import cn.ianzb.hyperrefine.hook.mishare.MiShareKeys
+import cn.ianzb.hyperrefine.hook.misettings.MiSettingsExtraKeys
+import cn.ianzb.hyperrefine.hook.powerkeeper.PowerKeeperKeys
 import cn.ianzb.hyperrefine.hook.nfc.NfcKeys
 import cn.ianzb.hyperrefine.hook.notification.NotificationKeys
 import cn.ianzb.hyperrefine.hook.phone.PhoneKeys
@@ -67,7 +69,7 @@ class FeatureCatalogTest {
     @Test
     fun everyFeatureSpecIsOwnedOrRootEntryOrDynamic() {
         val owned = catalogSections.map { it.second.key }.toSet() +
-            FeatureCatalog.rootGroups.flatMap { it.entryKeys }.toSet()
+            FeatureCatalog.homeGroups.flatMap { group -> group.rows.map { it.pageId } }.toSet()
         val dynamicKeys = specs.filter { spec ->
             spec.key.startsWith("statusbar_icon_") && spec.key != StatusBarIconKeys.ENABLED
         }.map { it.key }.toSet()
@@ -85,7 +87,7 @@ class FeatureCatalogTest {
         }.map { it.id to it.parentId }
         assertTrue("pages with missing parent: $missingParents", missingParents.isEmpty())
 
-        val rootEntries = FeatureCatalog.rootGroups.flatMap { it.entryKeys }
+        val rootEntries = FeatureCatalog.homeGroups.flatMap { group -> group.rows.map { it.pageId } }
         val rootEntrySet = rootEntries.toSet()
         assertEquals(rootEntries.size, rootEntrySet.size)
 
@@ -136,7 +138,7 @@ class FeatureCatalogTest {
         }
         assertTrue("destinations pointing to missing pages: $badPage", badPage.isEmpty())
 
-        FeatureCatalog.rootGroups.flatMap { it.entryKeys }.forEach { key ->
+        FeatureCatalog.homeGroups.flatMap { group -> group.rows.map { it.pageId } }.forEach { key ->
             val destination = FeatureCatalog.destinationFor(key)
             assertNotNull(key, destination)
             assertEquals(key, destination!!.pageId)
@@ -150,6 +152,7 @@ class FeatureCatalogTest {
             StatusBarKeys.DUAL_SCALE to StatusBarIconRegistry.MOBILE,
             StatusBarKeys.DUAL_LEFT_GAP to StatusBarIconRegistry.MOBILE,
             StatusBarKeys.DUAL_RIGHT_GAP to StatusBarIconRegistry.MOBILE,
+            StatusBarExtraKeys.MOBILE_ACTIVITY to StatusBarIconRegistry.MOBILE,
             StatusBarExtraKeys.MOBILE_TYPE_TEXT_CUSTOM to StatusBarIconRegistry.MOBILE,
             StatusBarExtraKeys.BATTERY_HIDE_ICON to StatusBarIconRegistry.BATTERY,
             StatusBarExtraKeys.BATTERY_HIDE_DIGITAL to StatusBarIconRegistry.BATTERY,
@@ -182,100 +185,101 @@ class FeatureCatalogTest {
                 packages.toSet(),
             )
         }
-        assertTrue(FeatureCatalog.restartPackages(KEY_SYSTEM_APPS).isEmpty())
+        assertTrue(FeatureCatalog.restartPackages(KEY_SYSTEM_FRAMEWORK).isEmpty())
         assertEquals(listOf("com.android.systemui"), FeatureCatalog.restartPackages(KEY_STATUS_BAR_ROOT))
-        assertTrue(FeatureCatalog.restartPackages(KEY_APP_ENHANCEMENTS).isEmpty())
-        assertEquals(
-            setOf("com.android.phone", "com.android.incallui"),
-            FeatureCatalog.restartPackages("app.phone").toSet(),
-        )
+        assertTrue(FeatureCatalog.restartPackages(KEY_SYSTEM_UI).isEmpty())
+        assertEquals(listOf("com.android.incallui"), FeatureCatalog.restartPackages("app.phone"))
+        assertEquals(listOf("com.android.phone"), FeatureCatalog.restartPackages("app.phone_service"))
     }
 
     @Test
-    fun rootGroupsMatchSpecificationOrder() {
+    fun homeGroupsMatchSpecificationOrder() {
+        val groups = FeatureCatalog.homeGroups
+        assertEquals(6, groups.size)
         assertEquals(
             listOf(
-                listOf(
-                    KEY_STATUS_BAR_ROOT,
-                    KEY_CONTROL_CENTER,
-                    KEY_NOTIFICATION_CENTER,
-                    KEY_VOLUME_SOUND,
-                    KEY_LOCK_DISPLAY,
-                    KEY_MULTITASK_HOME,
-                    KEY_APPEARANCE,
-                ),
-                listOf(
-                    KEY_DISPLAY_SCREEN,
-                    KEY_WINDOW_MANAGER,
-                    KEY_SYSTEM_PERFORMANCE,
-                    KEY_NETWORK_COMMUNICATION,
-                    KEY_SECURITY_PRIVACY,
-                    KEY_DEVICE_CONNECT,
-                ),
-                listOf(
-                    KEY_APP_ENHANCEMENTS,
-                    KEY_SYSTEM_APPS,
-                ),
-                listOf(KEY_ASSISTANT),
+                R.string.feature_group_core_system,
+                R.string.feature_group_system_components,
+                R.string.feature_group_connectivity_comm,
+                R.string.feature_system_apps,
+                R.string.feature_group_general_enhancements,
+                R.string.feature_group_experimental,
             ),
-            FeatureCatalog.rootGroups.map { it.entryKeys },
+            groups.map { it.titleRes },
         )
-        assertEquals(16, FeatureCatalog.rootGroups.sumOf { it.entryKeys.size })
+        assertEquals(listOf(6, 9, 6, 27, 4, 1), groups.map { it.rows.size })
+        assertEquals(
+            listOf(
+                KEY_SYSTEM_FRAMEWORK,
+                KEY_SYSTEM_UI,
+                KEY_MULTITASK_HOME,
+                "app.settings",
+                "app.securitycenter",
+                KEY_BACKUP_POWER,
+            ),
+            groups[0].rows.map { it.pageId },
+        )
+        assertEquals(53, groups.sumOf { it.rows.size })
+        assertEquals(53, groups.flatMap { it.rows }.map { it.pageId }.toSet().size)
     }
 
     @Test
-    fun systemAppsGroupsMatchSpecificationOrder() {
-        val page = FeatureCatalog[KEY_SYSTEM_APPS]
-        assertNotNull(page)
-        val groups = page!!.appGroups
-        assertEquals(8, groups.size)
-
-        val actual = groups.map { group ->
-            group.rows.map { row ->
+    fun homeGroupsRowsAreRootEntriesWithIcons() {
+        val groups = FeatureCatalog.homeGroups
+        val allRows = groups.flatMap { it.rows }
+        assertEquals(53, allRows.map { it.pageId }.distinct().size)
+        for (group in groups) {
+            for (row in group.rows) {
                 val child = FeatureCatalog[row.pageId]
-                assertNotNull("missing app page ${row.pageId}", child)
-                val expectedParent = if (row.pageId == KEY_BARRAGE) KEY_NOTIFICATION_CENTER else KEY_SYSTEM_APPS
-                assertEquals(expectedParent, child!!.parentId)
-                assertTrue("app page ${row.pageId} has no sections", child.sections.isNotEmpty())
-                row.iconPackage
+                assertNotNull("missing home entry page ${row.pageId}", child)
+                assertNull("home entry ${row.pageId} must be a catalog root entry", child!!.parentId)
+                assertTrue(
+                    "home entry ${row.pageId} has no content",
+                    child.sections.isNotEmpty() || child.kind == CatalogPageKind.APP_FONT,
+                )
+                assertTrue("home entry ${row.pageId} icon must be non-blank", row.iconPackage.isNotBlank())
+                assertTrue(FeatureCatalog.isHomeEntry(row.pageId))
             }
         }
-        assertEquals(
-            listOf(
-                listOf("com.android.camera", "com.miui.mediaeditor", "com.miui.creation", "com.miui.screenshot", "com.miui.screenrecorder"),
-                listOf("com.android.fileexplorer", "com.android.providers.downloads.ui", "com.android.soundrecorder", "com.android.calendar", "com.duokan.phone.remotecontroller", "com.miui.contentextension"),
-                listOf("com.android.phone", "com.android.contacts", "com.android.mms"),
-                listOf("com.miui.voiceassist", "com.xiaomi.aiasst.vision", "com.android.quicksearchbox"),
-                listOf("com.android.browser", "com.android.thememanager", "com.mipay.wallet", "com.mi.health", "com.xiaomi.vipaccount"),
-                listOf("com.xiaomi.market", "com.miui.securityadd", "com.xiaomi.barrage"),
-                listOf("com.miui.backup", "com.miui.cloudservice", "com.miui.huanji"),
-                listOf("com.miui.securitycenter", "com.miui.guardprovider", "com.xiaomi.trustservice", "com.miui.analytics", "com.android.settings"),
-            ),
-            actual,
-        )
-        assertEquals(33, groups.sumOf { it.rows.size })
+        FeatureCatalog.appSearchEntries.forEach { entry ->
+            val page = FeatureCatalog[entry.destination.pageId]!!
+            val scope = pageScopePackages(page.appPackages, page.sections)
+            if (scope.isNotEmpty()) {
+                assertEquals(scope, entry.availabilityPackages)
+            }
+            assertEquals(entry.availabilityPackages.distinct(), entry.availabilityPackages)
+            assertFalse(entry.availabilityPackages.contains("system"))
+            assertFalse(entry.availabilityPackages.contains("*"))
+        }
     }
 
     @Test
     fun appSearchEntriesReflectRowsAndAppPages() {
-        val page = FeatureCatalog[KEY_SYSTEM_APPS]!!
-        val rows = page.appGroups.flatMap { it.rows }
-        assertEquals(33, FeatureCatalog.appSearchEntries.size)
-        assertEquals(rows.map { it.pageId }, FeatureCatalog.appSearchEntries.map { it.destination.pageId })
+        val rows = FeatureCatalog.homeGroups.flatMap { it.rows }
+        val expectedIds = rows.map { it.pageId } + KEY_BARRAGE
+        assertEquals(54, FeatureCatalog.appSearchEntries.size)
+        assertEquals(expectedIds, FeatureCatalog.appSearchEntries.map { it.destination.pageId })
 
         FeatureCatalog.appSearchEntries.forEach { entry ->
-            val child = FeatureCatalog[entry.destination.pageId]
-            assertNotNull("missing app page for ${entry.destination.pageId}", child)
-            val row = rows.first { it.pageId == entry.destination.pageId }
-            assertEquals(row.titleRes, entry.titleRes)
-            assertEquals(row.iconPackage, entry.iconPackage)
-            assertNull("${entry.destination.pageId} app entry should open page root", entry.destination.searchTarget)
-            assertEquals(child!!.aliases, entry.aliases)
-            assertEquals(FeatureCatalog.featureCountByPage[child.id] ?: 0, entry.featureCount)
+            val pageId = entry.destination.pageId
+            val child = FeatureCatalog[pageId]
+            assertNotNull("missing page for $pageId", child)
+            child!!
+            val row = rows.firstOrNull { it.pageId == pageId }
+            assertEquals(row?.titleRes ?: R.string.extra_barrage_title, entry.titleRes)
+            assertEquals(row?.iconPackage ?: "com.xiaomi.barrage", entry.iconPackage)
+            assertNull("$pageId entry should open page root", entry.destination.searchTarget)
+            assertEquals(child.aliases, entry.aliases)
+            assertEquals(FeatureCatalog.featureCountByPage[pageId] ?: 0, entry.featureCount)
             val expectedScope = pageScopePackages(child.appPackages, child.sections)
-            assertEquals("${child.id} packageNames should match functional scope", expectedScope, entry.packageNames)
-            assertEquals("${child.id} availability should match functional scope", expectedScope, entry.availabilityPackages)
+            if (expectedScope.isNotEmpty()) {
+                assertEquals("$pageId packageNames should match functional scope", expectedScope, entry.packageNames)
+                assertEquals("$pageId availability should match functional scope", expectedScope, entry.availabilityPackages)
+            }
+            assertEquals(entry.availabilityPackages, entry.packageNames)
             assertEquals(entry.availabilityPackages.distinct(), entry.availabilityPackages)
+            assertEquals(entry.gateAvailabilityPackages, FeatureCatalog.pageAvailabilityPackages(pageId))
+            assertEquals(entry.scopePackages, FeatureCatalog.requiredScopePackages(pageId))
         }
 
         val voice = FeatureCatalog.appSearchEntries.first { it.destination.pageId == "app.voiceassist" }
@@ -283,31 +287,26 @@ class FeatureCatalogTest {
         assertTrue(voice.aliases.isNotEmpty())
 
         val phone = FeatureCatalog.appSearchEntries.first { it.destination.pageId == "app.phone" }
-        assertEquals(setOf("com.android.phone", "com.android.incallui"), phone.packageNames.toSet())
-        val phonePage = FeatureCatalog["app.phone"]!!
-        assertEquals(listOf("com.android.phone", "com.android.incallui"), phonePage.appPackages)
-        assertEquals(
-            setOf("com.android.phone", "com.android.incallui"),
-            phonePage.sections.mapNotNull { it.componentPackage }.toSet(),
-        )
-        assertEquals(3, phone.featureCount)
+        assertEquals(listOf("com.android.incallui"), phone.packageNames)
+        assertEquals(2, phone.featureCount)
+        val phoneService = FeatureCatalog.appSearchEntry("app.phone_service")!!
+        assertEquals(listOf("com.android.phone"), phoneService.packageNames)
+        assertEquals(4, phoneService.featureCount)
 
         val downloads = FeatureCatalog.appSearchEntries.first { it.destination.pageId == "app.downloads" }
         assertEquals(
             setOf("com.android.providers.downloads", "com.android.providers.downloads.ui"),
             downloads.packageNames.toSet(),
         )
-
-        val barrage = FeatureCatalog.appSearchEntries.first { it.destination.pageId == KEY_BARRAGE }
-        assertEquals(KEY_BARRAGE, barrage.destination.pageId)
+        val barrage = FeatureCatalog.appSearchEntry(KEY_BARRAGE)!!
         assertEquals(4, barrage.featureCount)
     }
 
     @Test
     fun everyPageHasSectionsOrGroups() {
         val empty = FeatureCatalog.pages.filter { page ->
-            page.sections.isEmpty() && page.appGroups.isEmpty() &&
-                page.kind !in setOf(CatalogPageKind.APP_FONT)
+            page.sections.isEmpty() &&
+                page.kind != CatalogPageKind.APP_FONT
         }.map { it.id }
         assertTrue("empty pages: $empty", empty.isEmpty())
         assertFalse(FeatureCatalog.pages.any { it.id.isBlank() })
@@ -321,15 +320,16 @@ class FeatureCatalogTest {
                 .flatMap { it.specs }
                 .count { it.type != OptionType.ARROW },
         )
-        assertEquals(46, FeatureCatalog.featureCountByPage["app.securitycenter"])
+        assertEquals(49, FeatureCatalog.featureCountByPage["app.securitycenter"])
         assertEquals(10, FeatureCatalog.featureCountByPage["app.sc.sec_settings"])
         assertEquals(7, FeatureCatalog.featureCountByPage["app.sc.video"])
-        assertEquals(2, FeatureCatalog.featureCountByPage["app.sc.app_list"])
+        assertEquals(5, FeatureCatalog.featureCountByPage["app.sc.app_list"])
 
         val scEntry = FeatureCatalog.appSearchEntries.first { it.destination.pageId == "app.securitycenter" }
-        assertEquals(46, scEntry.featureCount)
+        assertEquals(49, scEntry.featureCount)
 
-        assertEquals(3, FeatureCatalog.featureCountByPage["app.phone"])
+        assertEquals(2, FeatureCatalog.featureCountByPage["app.phone"])
+        assertEquals(4, FeatureCatalog.featureCountByPage["app.phone_service"])
         assertEquals(4, FeatureCatalog.featureCountByPage[KEY_BARRAGE])
     }
 
@@ -383,47 +383,57 @@ class FeatureCatalogTest {
     }
 
     @Test
-    fun aodGroupsArePromotedIntoLockDisplayPage() {
+    fun aodGroupsArePromotedIntoAodPageAndLockToastInNotificationCenter() {
         assertNull(FeatureCatalog[KEY_AOD])
         assertNull(specsByKey[KEY_AOD])
         assertEquals(
-            CatalogDestination(KEY_LOCK_DISPLAY, KEY_AOD_FULL),
+            CatalogDestination(KEY_AOD_DISPLAY, KEY_AOD_FULL),
             FeatureCatalog.destinationFor(KEY_AOD),
         )
-        val page = FeatureCatalog[KEY_LOCK_DISPLAY]
-        assertNotNull(page)
-        assertEquals(2, page!!.sections.size)
-        assertEquals(R.string.lockscreen_section_features, page.sections[0].titleRes)
+        assertNull(FeatureCatalog["feature_lock_display"])
         assertEquals(
-            listOf(LockScreenExtraKeys.BLE_UNLOCK_TOAST_HIDE),
-            page.sections[0].specs.map { it.key },
+            KEY_NOTIFICATION_CENTER,
+            FeatureCatalog.ownerOf(LockScreenExtraKeys.BLE_UNLOCK_TOAST_HIDE)?.id,
         )
-        assertEquals(R.string.aod_section_display, page.sections[1].titleRes)
+        assertEquals(
+            listOf(
+                NotificationKeys.KEEP_ON_LOCKSCREEN,
+                NotificationKeys.ALLOW_LOCKSCREEN,
+                LockScreenExtraKeys.BLE_UNLOCK_TOAST_HIDE,
+            ),
+            sectionOf(KEY_NOTIFICATION_CENTER, LockScreenExtraKeys.BLE_UNLOCK_TOAST_HIDE).specs.map { it.key },
+        )
+
+        val aodPage = FeatureCatalog[KEY_AOD_DISPLAY]
+        assertNotNull(aodPage)
+        assertNull(aodPage!!.parentId)
+        assertEquals(1, aodPage.sections.size)
+        assertEquals(R.string.aod_section_display, aodPage.sections[0].titleRes)
         assertEquals(
             listOf(KEY_AOD_FULL, KEY_AOD_BATTERY, KEY_AOD_BOTTOM_ICONS, AodKeys.UNLOCK_AI_WALLPAPER),
-            page.sections[1].specs.map { it.key },
+            aodPage.sections[0].specs.map { it.key },
         )
     }
 
     @Test
-    fun appearanceCombinesGlassAndRadiusIntoOneSection() {
+    fun appearanceGroupsWallpaperAndRadiusUnderSystemUi() {
         val page = FeatureCatalog[KEY_APPEARANCE]
         assertNotNull(page)
-        val sections = page!!.sections
-        assertEquals(1, sections.size)
-        assertEquals(0, sections.single().titleRes)
+        assertEquals(KEY_SYSTEM_UI, page!!.parentId)
         assertEquals(
-            listOf(KEY_GLASS, KEY_CC_RADIUS),
-            sections.single().specs.map { it.key },
+            listOf(KEY_WALLPAPER, KEY_CC_RADIUS),
+            page.sections.single().specs.map { it.key },
         )
+        assertEquals(KEY_APPEARANCE, FeatureCatalog[KEY_WALLPAPER]?.parentId)
+        assertEquals(KEY_APPEARANCE, FeatureCatalog[KEY_CC_RADIUS]?.parentId)
+        assertEquals(KEY_SYSTEM_UI, FeatureCatalog[KEY_GLASS]?.parentId)
     }
 
     @Test
     fun noNonRootPageIsASingleChildPassThrough() {
-        val rootEntries = FeatureCatalog.rootGroups.flatMap { it.entryKeys }.toSet()
+        val rootEntries = FeatureCatalog.homeGroups.flatMap { group -> group.rows.map { it.pageId } }.toSet()
         val offenders = FeatureCatalog.pages.filter { page ->
             page.id !in rootEntries &&
-                page.appGroups.isEmpty() &&
                 page.sections.isNotEmpty() &&
                 FeatureCatalog.childrenOf(page.id).size == 1 &&
                 FeatureCatalog.childrenOf(page.id).single().parentId == page.id &&
@@ -506,7 +516,7 @@ class FeatureCatalogTest {
                 assertNotNull(spec.key, destination)
                 add(spec.key to destination!!)
             }
-            FeatureCatalog.rootGroups.flatMap { it.entryKeys }.forEach { key ->
+            FeatureCatalog.homeGroups.flatMap { group -> group.rows.map { it.pageId } }.forEach { key ->
                 FeatureCatalog.destinationFor(key)?.let { add(key to it) }
             }
             FeatureCatalog.appSearchEntries.forEach { add(it.destination.pageId to it.destination) }
@@ -630,45 +640,35 @@ class FeatureCatalogTest {
 
     @Test
     fun compactGroupingKeepsRelatedEntriesTogetherWithoutChangingScope() {
-        val multitask = FeatureCatalog[KEY_MULTITASK_HOME]!!
-        assertEquals(3, multitask.sections.size)
+        val home = FeatureCatalog[KEY_MULTITASK_HOME]!!
+        assertEquals(R.string.feature_system_home_title, home.titleRes)
+        assertNull(home.parentId)
+        assertEquals(1, home.sections.size)
+        assertEquals(0, home.sections.single().titleRes)
         assertEquals(
             listOf(
-                R.string.home_section_appearance,
-                R.string.home_section_behavior,
-                R.string.home_section_recents,
+                HomeExtraKeys.APPEARANCE,
+                HomeExtraKeys.ALLOW_ROTATION,
+                HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD,
+                HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE,
+                HomeKeys.HIDE_REPORT_TEXT,
             ),
-            multitask.sections.map { it.titleRes },
+            home.sections.single().specs.map { it.key },
         )
-        assertEquals(
-            listOf(HomeExtraKeys.APPEARANCE),
-            multitask.sections[0].specs.map { it.key },
-        )
-        assertEquals(
-            listOf(HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD, HomeExtraKeys.ALLOW_ROTATION),
-            multitask.sections[1].specs.map { it.key },
-        )
-        assertEquals(
-            listOf(HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
-            multitask.sections[2].specs.map { it.key },
-        )
+        assertEquals(listOf("com.miui.home"), FeatureCatalog.requiredScopePackages(KEY_MULTITASK_HOME))
 
         val connect = FeatureCatalog[KEY_DEVICE_CONNECT]!!
-        assertEquals(2, connect.sections.size)
-        assertEquals(0, connect.sections[0].titleRes)
+        assertNull(connect.parentId)
+        assertEquals(1, connect.sections.size)
+        assertEquals(0, connect.sections.single().titleRes)
         assertEquals(
-            listOf(KEY_CROSS_DEVICE, KEY_MIRROR, KEY_DEVICE_CENTER, KEY_CARLINK),
-            connect.sections[0].specs.map { it.key },
+            listOf(KEY_CROSS_DEVICE, KEY_MIRROR, KEY_CARLINK),
+            connect.sections.single().specs.map { it.key },
         )
-        assertTrue(connect.sections[0].specs.all { it.type == OptionType.ARROW })
-        assertEquals(
-            listOf(MiShareKeys.NO_AUTO_TURN_OFF),
-            connect.sections[1].specs.map { it.key },
-        )
+        assertEquals("app.mishare", FeatureCatalog.ownerOf(MiShareKeys.NO_AUTO_TURN_OFF)?.id)
 
         val appearance = FeatureCatalog[KEY_APPEARANCE]!!
-        assertEquals(1, appearance.sections.size)
-        assertEquals(listOf(KEY_GLASS, KEY_CC_RADIUS), appearance.sections.single().specs.map { it.key })
+        assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), appearance.sections.single().specs.map { it.key })
     }
 
     @Test
@@ -716,12 +716,11 @@ class FeatureCatalogTest {
             }
         }
         assertEquals(
-            mapOf(
-                "com.android.phone" to R.string.phone_section_call_service,
-                "com.android.incallui" to R.string.phone_section_incall_ui,
-            ),
+            mapOf("com.android.incallui" to R.string.phone_section_incall_ui),
             titleByPackage,
         )
+        val phoneServiceSection = FeatureCatalog["app.phone_service"]!!.sections.single()
+        assertEquals("com.android.phone", phoneServiceSection.componentPackage)
     }
 
     @Test
@@ -993,14 +992,15 @@ class FeatureCatalogTest {
             KEY_CONTROL_CENTER,
             KEY_NOTIFICATION_CENTER,
             KEY_VOLUME_SOUND,
-            KEY_LOCK_DISPLAY,
             KEY_MULTITASK_HOME,
             KEY_DISPLAY_SCREEN,
-            KEY_SYSTEM_PERFORMANCE,
+            KEY_BACKUP_POWER,
+            "app.settings",
+            KEY_APP_MANAGEMENT,
             KEY_NETWORK_COMMUNICATION,
             KEY_SECURITY_PRIVACY,
             KEY_WINDOW_MANAGER,
-            KEY_APP_ENHANCEMENTS,
+            KEY_SYSTEM_UI,
             "app.screenshot",
         )
         for (pageId in reorganizedPages) {
@@ -1026,98 +1026,72 @@ class FeatureCatalogTest {
         FeatureCatalog[pageId]!!.sections.first { section -> section.specs.any { it.key == key } }
 
     @Test
-    fun informationArchitectureConvergesIntoScenarioSections() {
+    fun informationArchitectureConvergesIntoScopeSections() {
         val statusBar = FeatureCatalog[KEY_STATUS_BAR_ROOT]!!
+        assertEquals(KEY_SYSTEM_UI, statusBar.parentId)
         assertEquals(
-            listOf(
-                R.string.sb_section_icons_layout,
-                R.string.section_capsule,
-                R.string.ext_sec_sb_behavior,
-            ),
+            listOf(0, R.string.ext_sec_sb_behavior),
             statusBar.sections.map { it.titleRes },
         )
-        assertEquals(listOf(KEY_STATUS_BAR), statusBar.sections[0].specs.map { it.key })
-        assertEquals(listOf(KEY_STATUS_BAR_CAPSULE), statusBar.sections[1].specs.map { it.key })
 
         val cc = FeatureCatalog[KEY_CONTROL_CENTER]!!
+        assertEquals(KEY_SYSTEM_UI, cc.parentId)
         assertEquals(
             listOf(
                 R.string.section_cc_style_buttons,
                 R.string.section_cc_tile_extensions,
                 R.string.section_cc_tile_effects,
-                R.string.cc_section_sliders,
                 R.string.section_cc_media,
+                R.string.cc_section_sliders,
                 R.string.section_related_settings,
             ),
             cc.sections.map { it.titleRes },
         )
-        assertEquals(
-            sectionOf(KEY_CONTROL_CENTER, ControlCenterExtraKeys.TILE_AUTO_COLLAPSE).titleRes,
-            R.string.section_cc_tile_effects,
-        )
-        assertEquals(
-            listOf(KEY_GLASS, KEY_CC_RADIUS),
-            cc.sections.last().specs.map { it.key },
-        )
+        assertEquals(listOf(KEY_GLASS, KEY_CC_RADIUS), cc.sections.last().specs.map { it.key })
         assertTrue(cc.sections.last().isRelatedJump)
-        assertTrue(cc.sections.dropLast(1).none { it.isRelatedJump })
 
         assertEquals(
             R.string.ext_sec_notif_expand,
             sectionOf(KEY_NOTIFICATION_CENTER, NotificationExtraKeys.DEFAULT_EXPAND).titleRes,
         )
         assertEquals(
-            listOf(
-                NotificationExtraKeys.DEFAULT_EXPAND,
-                NotificationExtraKeys.DEFAULT_EXPAND_PACKAGES,
-            ),
-            sectionOf(KEY_NOTIFICATION_CENTER, NotificationExtraKeys.DEFAULT_EXPAND).specs.map { it.key },
+            KEY_DISPLAY_SCREEN,
+            FeatureCatalog.ownerOf(SystemServerExtraKeys.OVERLAY_NOTIFICATION_BLOCK)?.id,
         )
-        assertEquals(
-            R.string.notification_section_heads_up,
-            sectionOf(KEY_NOTIFICATION_CENTER, NotificationExtraKeys.HEADS_UP_AUTO_COLLAPSE).titleRes,
+
+        val framework = FeatureCatalog[KEY_SYSTEM_FRAMEWORK]!!
+        assertNull(framework.parentId)
+        val frameworkChildIds = listOf(
+            KEY_DISPLAY_SCREEN,
+            KEY_WINDOW_MANAGER,
+            KEY_VOLUME_SOUND,
+            KEY_APP_MANAGEMENT,
+            KEY_PACKAGE_SERVICE,
+            KEY_NETWORK_COMMUNICATION,
+            KEY_SECURITY_PRIVACY,
         )
-        assertEquals(
-            listOf(
-                NotificationExtraKeys.HEADS_UP_AUTO_COLLAPSE,
-                NotificationExtraKeys.HEADS_UP_COLLAPSE_DELAY,
-            ),
-            sectionOf(KEY_NOTIFICATION_CENTER, NotificationExtraKeys.HEADS_UP_AUTO_COLLAPSE)
-                .specs.map { it.key },
+        assertEquals(frameworkChildIds, framework.sections.single().specs.map { it.key })
+        assertEquals(frameworkChildIds, FeatureCatalog.childrenOf(KEY_SYSTEM_FRAMEWORK).map { it.id })
+        for (id in frameworkChildIds) assertEquals(KEY_SYSTEM_FRAMEWORK, FeatureCatalog[id]?.parentId)
+
+        val systemUi = FeatureCatalog[KEY_SYSTEM_UI]!!
+        assertNull(systemUi.parentId)
+        val systemUiChildIds = listOf(
+            KEY_STATUS_BAR_ROOT,
+            KEY_CONTROL_CENTER,
+            KEY_NOTIFICATION_CENTER,
+            KEY_VOLUME_PANEL,
+            KEY_GLASS,
+            KEY_APPEARANCE,
         )
-        assertEquals(
-            R.string.notification_section_permissions,
-            sectionOf(KEY_NOTIFICATION_CENTER, NotificationKeys.IMPORTANCE).titleRes,
-        )
-        for (key in listOf(
-            NotificationKeys.ALLOW_FLOAT,
-            NotificationKeys.ALLOW_EDIT,
-            NotificationKeys.IMPORTANCE,
-            SettingsExtraKeys.MORE_NOTIFICATION_PREFS,
-            NotificationExtraKeys.CHANNEL_MENU_REDIRECT,
-        )) {
-            assertEquals(R.string.notification_section_permissions, sectionOf(KEY_NOTIFICATION_CENTER, key).titleRes)
-        }
+        assertEquals(systemUiChildIds, systemUi.sections.single().specs.map { it.key })
+        assertEquals(systemUiChildIds, FeatureCatalog.childrenOf(KEY_SYSTEM_UI).map { it.id })
+        for (id in systemUiChildIds) assertEquals(KEY_SYSTEM_UI, FeatureCatalog[id]?.parentId)
 
         val volume = FeatureCatalog[KEY_VOLUME_SOUND]!!
         assertEquals(
-            listOf(
-                R.string.volume_sound_section_side,
-                R.string.ext_sec_vol_limit,
-                R.string.volume_section_audio_quality,
-                R.string.volume_sound_section_silent,
-                R.string.ext_sec_haptic_feedback,
-                R.string.section_related_settings,
-            ),
+            listOf(R.string.ext_sec_vol_limit, R.string.volume_sound_section_silent, R.string.section_related_settings),
             volume.sections.map { it.titleRes },
-        )
-        assertEquals(
-            listOf(BluetoothHighestSampleRateHook.KEY),
-            sectionOf(KEY_VOLUME_SOUND, BluetoothHighestSampleRateHook.KEY).specs.map { it.key },
-        )
-        assertEquals(
-            R.string.volume_section_audio_quality,
-            sectionOf(KEY_VOLUME_SOUND, BluetoothHighestSampleRateHook.KEY).titleRes,
         )
         assertEquals(
             listOf(
@@ -1126,149 +1100,149 @@ class FeatureCatalogTest {
                 MediaVolumeStepsKeys.MASTER,
                 MediaVolumeStepsKeys.STEPS,
             ),
-            sectionOf(KEY_VOLUME_SOUND, SystemServerExtraKeys.DEFAULT_VOLUME_STREAM).specs.map { it.key },
+            volume.sections[0].specs.map { it.key },
         )
+        assertEquals("app.bluetooth", FeatureCatalog.ownerOf(BluetoothHighestSampleRateHook.KEY)?.id)
+        val volumePanel = FeatureCatalog[KEY_VOLUME_PANEL]!!
+        assertEquals(KEY_SYSTEM_UI, volumePanel.parentId)
         assertEquals(
-            R.string.ext_sec_vol_limit,
-            sectionOf(KEY_VOLUME_SOUND, SystemServerExtraKeys.SAFE_VOLUME_MODE).titleRes,
+            listOf(KEY_VOLUME_BAR_LAYOUT, sideVolumeKey(), KEY_APP_VOLUME),
+            volumePanel.sections.single().specs.map { it.key },
         )
-        assertEquals(
-            listOf(SettingsExtraKeys.ENTRY_NOVELTY_HAPTIC),
-            sectionOf(KEY_VOLUME_SOUND, SettingsExtraKeys.ENTRY_NOVELTY_HAPTIC).specs.map { it.key },
-        )
-        assertTrue(volume.sections.last().isRelatedJump)
+        assertEquals(KEY_VOLUME_PANEL, FeatureCatalog[KEY_APP_VOLUME]?.parentId)
+        assertEquals(KEY_VOLUME_PANEL, FeatureCatalog[KEY_VOLUME_BAR_LAYOUT]?.parentId)
 
         val display = FeatureCatalog[KEY_DISPLAY_SCREEN]!!
-        assertEquals(
-            listOf(KEY_WALLPAPER, SystemServerExtraKeys.DISABLE_GLOBAL_WATERMARK),
-            sectionOf(KEY_DISPLAY_SCREEN, SystemServerExtraKeys.DISABLE_GLOBAL_WATERMARK).specs.map { it.key },
-        )
-        assertEquals(R.string.display_section_wallpaper, sectionOf(KEY_DISPLAY_SCREEN, KEY_WALLPAPER).titleRes)
-        assertEquals(
-            R.string.display_section_dark_mode,
-            sectionOf(KEY_DISPLAY_SCREEN, SettingsExtraKeys.ENTRY_AUTO_UI_MODE).titleRes,
-        )
-        assertTrue(display.sections.none { it.titleRes == 0 })
-
-        val performance = FeatureCatalog[KEY_SYSTEM_PERFORMANCE]!!
+        assertEquals(KEY_SYSTEM_FRAMEWORK, display.parentId)
+        assertEquals(listOf(0, 0), display.sections.map { it.titleRes })
         assertEquals(
             listOf(
-                SettingsExtraKeys.DEV_FREEZER_SHOW,
-                SettingsExtraKeys.DEV_SPEED_MODE_SHOW,
-                SettingsExtraKeys.DEV_PEAK_FPS_SHOW,
+                KEY_DARK_MODE_SCHEDULE,
+                SystemServerExtraKeys.FORCE_DARK_ALL_APPS,
+                SystemServerExtraKeys.ALLOW_ALL_ROTATIONS,
             ),
-            sectionOf(KEY_SYSTEM_PERFORMANCE, SettingsExtraKeys.DEV_FREEZER_SHOW).specs.map { it.key },
+            display.sections[0].specs.map { it.key },
         )
         assertEquals(
-            R.string.section_system_entries,
-            sectionOf(KEY_SYSTEM_PERFORMANCE, SettingsExtraKeys.ENTRY_HYPER_AI).titleRes,
+            listOf(
+                SystemServerExtraKeys.DISABLE_GLOBAL_WATERMARK,
+                SystemServerExtraKeys.OVERLAY_NOTIFICATION_BLOCK,
+                SystemServerExtraKeys.ALLOW_SCREEN_CAPTURE,
+            ),
+            display.sections[1].specs.map { it.key },
         )
-        assertTrue(performance.sections.none { s -> s.specs.any { it.key == SystemServerExtraKeys.SCREENSHOT_CHORD_NO_DELAY } })
+        assertEquals(emptyList<String>(), FeatureCatalog.pageAvailabilityPackages(KEY_DISPLAY_SCREEN))
+        assertEquals(listOf("system"), FeatureCatalog.requiredScopePackages(KEY_DISPLAY_SCREEN))
+        assertEquals(KEY_BACKUP_POWER, FeatureCatalog.ownerOf(PowerKeeperKeys.CUSTOM_REFRESH_RATE)?.id)
+        assertEquals(KEY_BACKUP_POWER, FeatureCatalog.ownerOf(MiSettingsExtraKeys.CUSTOM_REFRESH_RATE)?.id)
+        assertEquals(
+            listOf(R.string.display_section_refresh, 0, R.string.ext_sec_gms_doze),
+            FeatureCatalog[KEY_BACKUP_POWER]!!.sections.map { it.titleRes },
+        )
+        assertEquals(10, FeatureCatalog.featureCountByPage[KEY_BACKUP_POWER])
+        assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.ENTRY_AUTO_UI_MODE)?.id)
+        assertEquals(KEY_APPEARANCE, FeatureCatalog[KEY_WALLPAPER]?.parentId)
+
+        val settingsPage = FeatureCatalog["app.settings"]!!
+        assertNull(settingsPage.parentId)
+        assertEquals(
+            listOf(
+                R.string.settings_section_feature_entries,
+                R.string.settings_section_dev_tools,
+                R.string.display_screen_title,
+            ),
+            settingsPage.sections.map { it.titleRes },
+        )
+        assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.NEVER_SCREEN_TIMEOUT)?.id)
+        assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.DISPLAY_ENHANCE_AI)?.id)
+        assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.DISPLAY_ENHANCE_MEMC)?.id)
+        assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.DISPLAY_ENHANCE_SR)?.id)
+        assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.ENTRY_HYPER_AI)?.id)
+        assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.DEV_FREEZER_SHOW)?.id)
+        assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.DEV_SPEED_MODE_SHOW)?.id)
+        assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.DEV_PEAK_FPS_SHOW)?.id)
 
         val network = FeatureCatalog[KEY_NETWORK_COMMUNICATION]!!
+        assertEquals(KEY_SYSTEM_FRAMEWORK, network.parentId)
+        assertEquals(2, network.sections.size)
         assertEquals(
-            listOf(KEY_FIVE_G, PhoneKeys.NETWORK_MODE_MENU, NfcKeys.DISABLE_SOUND),
-            network.sections.first().specs.map { it.key },
+            listOf(
+                KEY_FIVE_G,
+                SettingsExtraKeys.WIFI_PASSWORD_VIEW,
+                SettingsExtraKeys.LINK_TURBO_RELAX,
+                SystemServerExtraKeys.LINK_TURBO_TOAST_HIDE,
+                SettingsExtraKeys.MORE_VPN_TYPES,
+            ),
+            network.sections[0].specs.map { it.key },
         )
-        assertEquals(R.string.net_section_mobile, sectionOf(KEY_NETWORK_COMMUNICATION, NfcKeys.DISABLE_SOUND).titleRes)
-        assertEquals(6, network.sections.size)
-        assertEquals(R.string.net_section_wlan, sectionOf(KEY_NETWORK_COMMUNICATION, SettingsExtraKeys.WIFI_PASSWORD_VIEW).titleRes)
         assertEquals(
-            R.string.net_section_device_hotspot_name,
-            sectionOf(KEY_NETWORK_COMMUNICATION, DeviceNameBypassKeys.MASTER).titleRes,
+            listOf(DeviceNameBypassKeys.MASTER, DeviceNameBypassKeys.SETTINGS_SIDE, DeviceNameBypassKeys.SERVER_SIDE),
+            network.sections[1].specs.map { it.key },
         )
-        for (key in listOf(DeviceNameBypassKeys.SETTINGS_SIDE, DeviceNameBypassKeys.SERVER_SIDE)) {
-            assertEquals(R.string.net_section_device_hotspot_name, sectionOf(KEY_NETWORK_COMMUNICATION, key).titleRes)
-        }
-        assertEquals(R.string.ext_sec_net_boost, sectionOf(KEY_NETWORK_COMMUNICATION, SettingsExtraKeys.LINK_TURBO_RELAX).titleRes)
-        assertEquals(
-            listOf(SettingsExtraKeys.LINK_TURBO_RELAX, SystemServerExtraKeys.LINK_TURBO_TOAST_HIDE),
-            sectionOf(KEY_NETWORK_COMMUNICATION, SettingsExtraKeys.LINK_TURBO_RELAX).specs.map { it.key },
-        )
-        assertEquals(R.string.net_section_vpn, sectionOf(KEY_NETWORK_COMMUNICATION, SettingsExtraKeys.MORE_VPN_TYPES).titleRes)
+        assertEquals("app.nfc", FeatureCatalog.ownerOf(NfcKeys.DISABLE_SOUND)?.id)
+        assertEquals("app.phone_service", FeatureCatalog.ownerOf(PhoneKeys.NETWORK_MODE_MENU)?.id)
 
         val security = FeatureCatalog[KEY_SECURITY_PRIVACY]!!
-        assertEquals(6, security.sections.size)
+        assertEquals(KEY_SYSTEM_FRAMEWORK, security.parentId)
+        assertEquals(
+            listOf(
+                R.string.security_section_auth,
+                R.string.ext_sec_touch_auth,
+                R.string.ext_sec_clipboard,
+                R.string.ext_sec_storage_permission,
+            ),
+            security.sections.map { it.titleRes },
+        )
         assertEquals(
             listOf(
                 SettingsExtraKeys.OVERLAY_PERMISSION_DIRECT,
                 SettingsExtraKeys.A11Y_DIRECT_PAGE,
                 SettingsExtraKeys.A11Y_AUTO_GRANT,
                 SettingsExtraKeys.A11Y_WHITELIST,
+                ExternalStorageExtraKeys.DISABLE_FOLDER_CANT_USE,
             ),
             sectionOf(KEY_SECURITY_PRIVACY, SettingsExtraKeys.OVERLAY_PERMISSION_DIRECT).specs.map { it.key },
         )
-        assertEquals(
-            R.string.ext_sec_storage_permission,
-            sectionOf(KEY_SECURITY_PRIVACY, SettingsExtraKeys.A11Y_DIRECT_PAGE).titleRes,
-        )
-        assertEquals(
-            R.string.security_section_file_storage,
-            sectionOf(KEY_SECURITY_PRIVACY, ExternalStorageExtraKeys.DISABLE_FOLDER_CANT_USE).titleRes,
-        )
+        assertNull(FeatureCatalog[KEY_PACKAGE_INSTALLER]?.parentId)
+        assertTrue(FeatureCatalog.isHomeEntry(KEY_PACKAGE_INSTALLER))
+        assertEquals(KEY_SECURITY_PRIVACY, FeatureCatalog[KEY_PASSKEY]?.parentId)
 
-        val appEnhance = FeatureCatalog[KEY_APP_ENHANCEMENTS]!!
-        assertEquals(
-            listOf(
-                R.string.app_enhance_section_ui_font,
-                R.string.section_input_voice,
-                R.string.app_enhance_section_interaction,
-            ),
-            appEnhance.sections.map { it.titleRes },
-        )
-        assertEquals(
-            listOf(
-                listOf(KEY_TOP_BAR_BLUR, KEY_APP_FONT),
-                listOf(KEY_IME, KEY_VOICE_TRIGGER),
-                listOf(KEY_BROWSER, "feature_system_menu"),
-            ),
-            appEnhance.sections.map { section -> section.specs.map { it.key } },
-        )
-        assertTrue(appEnhance.sections.flatMap { it.specs }.all { it.type == OptionType.ARROW })
-        for (childKey in listOf(KEY_TOP_BAR_BLUR, KEY_APP_FONT, KEY_IME, KEY_VOICE_TRIGGER, KEY_BROWSER, "feature_system_menu")) {
-            assertEquals(KEY_APP_ENHANCEMENTS, FeatureCatalog[childKey]?.parentId)
-        }
-
-        val appearance = FeatureCatalog[KEY_APPEARANCE]!!
-        assertEquals(listOf(KEY_GLASS, KEY_CC_RADIUS), appearance.sections.single().specs.map { it.key })
-        assertFalse(appearance.sections.single().isRelatedJump)
-        assertEquals(10, FeatureCatalog.CATALOG_VERSION)
+        assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), FeatureCatalog[KEY_APPEARANCE]!!.sections.single().specs.map { it.key })
+        assertFalse(FeatureCatalog[KEY_APPEARANCE]!!.sections.single().isRelatedJump)
+        assertEquals(13, FeatureCatalog.CATALOG_VERSION)
     }
 
+    private fun sideVolumeKey(): String = PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)
+
     @Test
-    fun appStatusTextResMatchesAcrossListSearchAndDetail() {
-        val screenshotEntry = FeatureCatalog.appSearchEntry("app.screenshot")!!
-        val hostInstalled = false
-        val entryAvailable = pageEntryInstallEnabled(
-            screenshotEntry.gateAvailabilityPackages,
-            hostInstalled,
-        )
-        assertEquals(
-            R.string.catalog_app_status_checking,
-            catalogAppStatusTextRes(loading = true, hostInstalled = false, entryAvailable = false),
-        )
-        assertEquals(
-            R.string.catalog_app_status_installed,
-            catalogAppStatusTextRes(loading = false, hostInstalled = true, entryAvailable = true),
-        )
-        assertEquals(
-            R.string.catalog_app_partial_available,
-            catalogAppStatusTextRes(
-                loading = false,
-                hostInstalled = hostInstalled,
-                entryAvailable = entryAvailable,
-            ),
+    fun homeDetailAndSearchShareSummaryStatusPriority() {
+        fun summary(
+            loading: Boolean = false,
+            hostInstalled: Boolean = true,
+            entryAvailable: Boolean = true,
+            scopeMissing: Boolean = false,
+            custom: String? = null,
+        ) = resolveHomeEntrySummary(
+            loading = loading,
+            hostInstalled = hostInstalled,
+            entryAvailable = entryAvailable,
+            scopeMissing = scopeMissing,
+            featureCount = 0,
+            summaryText = custom,
+            checkingText = "checking",
+            installedText = "installed",
+            partialText = "partial",
+            notInstalledText = "not_installed",
+            scopeMissingText = "scope_missing",
+            featureCountText = "",
         )
 
-        val ordinaryAppGate = listOf("com.miui.notes")
-        assertEquals(
-            R.string.catalog_app_not_installed,
-            catalogAppStatusTextRes(
-                loading = false,
-                hostInstalled = false,
-                entryAvailable = pageEntryInstallEnabled(ordinaryAppGate, hostInstalled = false),
-            ),
-        )
+        assertEquals("checking", summary(loading = true, hostInstalled = false, entryAvailable = false))
+        assertEquals("not_installed", summary(hostInstalled = false, entryAvailable = false))
+        assertEquals("partial", summary(hostInstalled = false, entryAvailable = true))
+        assertEquals("scope_missing", summary(scopeMissing = true))
+        assertEquals("installed", summary())
+        assertEquals("custom", summary(custom = "custom"))
     }
 
     @Test
@@ -1279,7 +1253,7 @@ class FeatureCatalogTest {
             .first { it.key == chordKey }
         assertEquals(listOf("system"), spec.targetPackages)
         assertFalse(spec.defaultBoolean)
-        assertEquals(KEY_SYSTEM_PERFORMANCE, FeatureCatalog.ownerOf(SettingsExtraKeys.ENTRY_HYPER_AI)?.id)
+        assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.ENTRY_HYPER_AI)?.id)
         assertEquals("app.screenshot", FeatureCatalog.ownerOf(chordKey)?.id)
         assertEquals("app.screenshot", FeatureCatalog.destinationFor(chordKey)?.pageId)
         assertEquals(chordKey, FeatureCatalog.destinationFor(chordKey)?.searchTarget)
@@ -1295,9 +1269,18 @@ class FeatureCatalogTest {
         assertTrue(pageEntryInstallEnabled(listOf("com.miui.screenshot"), hostInstalled = true))
 
         FeatureCatalog.appSearchEntries.forEach { entry ->
-            if (entry.destination.pageId != "app.screenshot") {
-                assertEquals(entry.availabilityPackages, entry.gateAvailabilityPackages)
-                assertEquals(entry.availabilityPackages, FeatureCatalog.pageAvailabilityPackages(entry.destination.pageId))
+            assertEquals(entry.gateAvailabilityPackages, FeatureCatalog.pageAvailabilityPackages(entry.destination.pageId))
+            val page = FeatureCatalog[entry.destination.pageId]!!
+            val directScope = pageScopePackages(page.appPackages, page.sections)
+            val hasDirectLeaves = page.sections.any { section ->
+                !section.isRelatedJump && section.specs.any { it.type != OptionType.ARROW }
+            }
+            if (hasDirectLeaves || directScope.isNotEmpty()) {
+                assertEquals(
+                    page.id,
+                    pageEntryGatePackages(directScope, page.sections),
+                    entry.gateAvailabilityPackages,
+                )
             }
         }
         val pureSystemSpec = OptionSpec(
@@ -1329,6 +1312,19 @@ class FeatureCatalogTest {
                     CatalogSection(
                         titleRes = 1,
                         specs = listOf(pureSystemSpec.copy(type = OptionType.ARROW)),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            basePackages,
+            pageEntryGatePackages(
+                basePackages,
+                listOf(
+                    CatalogSection(
+                        titleRes = 1,
+                        componentPackage = "com.miui.screenshot",
+                        specs = listOf(pureSystemSpec),
                     ),
                 ),
             ),
@@ -1418,18 +1414,17 @@ class FeatureCatalogTest {
     @Test
     fun availabilityPackagesSeparateIconPackageAndKeepPageConsistency() {
         val phoneEntry = FeatureCatalog.appSearchEntry("app.phone")!!
-        assertEquals("com.android.phone", phoneEntry.iconPackage)
-        assertEquals(
-            setOf("com.android.phone", "com.android.incallui"),
-            realTargetPackages(phoneEntry.packageNames).toSet(),
-        )
+        assertEquals("com.android.incallui", phoneEntry.iconPackage)
+        assertEquals(listOf("com.android.incallui"), phoneEntry.packageNames)
         val phonePage = FeatureCatalog["app.phone"]!!
-        val incallSection = phonePage.sections.first { it.componentPackage == "com.android.incallui" }
-        val callServiceSection = phonePage.sections.first { it.componentPackage == "com.android.phone" }
+        val incallSection = phonePage.sections.single { it.componentPackage == "com.android.incallui" }
         incallSection.specs.forEach { spec ->
             assertEquals(listOf("com.android.incallui"), FeatureCatalog.availabilityPackages(spec.key))
         }
-        callServiceSection.specs.forEach { spec ->
+        val serviceEntry = FeatureCatalog.appSearchEntry("app.phone_service")!!
+        assertEquals("com.android.phone", serviceEntry.iconPackage)
+        assertEquals(listOf("com.android.phone"), serviceEntry.packageNames)
+        FeatureCatalog["app.phone_service"]!!.sections.single().specs.forEach { spec ->
             assertEquals(listOf("com.android.phone"), FeatureCatalog.availabilityPackages(spec.key))
         }
 
@@ -1452,12 +1447,16 @@ class FeatureCatalogTest {
             val page = FeatureCatalog[entry.destination.pageId]!!
             val entryPackages = realTargetPackages(entry.availabilityPackages).toSet()
             val expectedScope = pageScopePackages(page.appPackages, page.sections)
-            assertEquals(page.id, expectedScope, entry.availabilityPackages)
-            assertTrue(entryPackages.isNotEmpty())
+            if (expectedScope.isNotEmpty()) {
+                assertEquals(page.id, expectedScope, entry.availabilityPackages)
+            }
+            if (entryPackages.isEmpty()) {
+                assertTrue("${page.id} without real packages must not be install-gated", entry.gateAvailabilityPackages.isEmpty())
+            }
             page.sections.forEach { section ->
                 section.specs.filter { it.type != OptionType.ARROW }.forEach { spec ->
                     val availability = FeatureCatalog.availabilityPackages(spec.key)
-                    if (spec.targetPackages.isNotEmpty() && realTargetPackages(spec.targetPackages).isEmpty()) {
+                    if (section.componentPackage.isNullOrBlank() && spec.targetPackages.isNotEmpty() && realTargetPackages(spec.targetPackages).isEmpty()) {
                         assertEquals(
                             "${spec.key} explicit system-scoped leaf must not be gated by host app",
                             emptyList<String>(),
@@ -1483,6 +1482,82 @@ class FeatureCatalogTest {
             realTargetPackages(nonAppLeaf.targetPackages),
             FeatureCatalog.availabilityPackages(nonAppLeaf.key),
         )
+    }
+
+    @Test
+    fun homeGroupsFlattenScopeFirstEntriesAndKeepSystemScopeUngated() {
+        val groups = FeatureCatalog.homeGroups
+        assertEquals(6, groups.size)
+        assertEquals(53, groups.flatMap { it.rows }.size)
+        assertTrue(groups.all { it.rows.isNotEmpty() })
+        assertEquals(KEY_SYSTEM_FRAMEWORK, groups.first().rows.first().pageId)
+        assertTrue(FeatureCatalog.isHomeEntry(KEY_SYSTEM_FRAMEWORK))
+        assertTrue(FeatureCatalog.isHomeEntry(KEY_SYSTEM_UI))
+        assertTrue(FeatureCatalog.isHomeEntry(KEY_MULTITASK_HOME))
+
+        val entryIds = FeatureCatalog.appSearchEntries.map { it.destination.pageId }
+        assertEquals(entryIds.size, entryIds.distinct().size)
+        assertTrue(entryIds.containsAll(groups.flatMap { it.rows }.map { it.pageId }))
+        assertTrue(entryIds.contains(KEY_BARRAGE))
+
+        val frameworkEntry = FeatureCatalog.appSearchEntry(KEY_SYSTEM_FRAMEWORK)!!
+        assertEquals("android", frameworkEntry.iconPackage)
+        assertEquals(listOf("system"), frameworkEntry.scopePackages)
+        assertTrue(frameworkEntry.gateAvailabilityPackages.isEmpty())
+        assertTrue(FeatureCatalog.availabilityPackages(KEY_VOICE_TRIGGER).isNotEmpty())
+
+        assertEquals(listOf(R.string.app_camera_title), FeatureCatalog.pageTitlePath("app.camera"))
+        assertEquals(
+            listOf(R.string.feature_system_ui, R.string.section_status_bar, R.string.sb_icon_title),
+            FeatureCatalog.pageTitlePath(KEY_STATUS_BAR),
+        )
+        assertFalse(FeatureCatalog.pageTitlePath(KEY_STATUS_BAR).contains(groups.first().titleRes))
+
+        FeatureCatalog.pages.forEach { page ->
+            val scopes = FeatureCatalog.requiredScopePackages(page.id)
+            assertTrue("required scopes must be at most one package for ${page.id}: $scopes", scopes.size <= 1)
+            assertFalse("required scopes must not contain wildcard for ${page.id}", "*" in scopes)
+            assertFalse("required scopes must canonicalize android for ${page.id}", "android" in scopes)
+        }
+        assertEquals(listOf("com.android.incallui"), FeatureCatalog.requiredScopePackages("app.phone"))
+        assertEquals(listOf("system"), FeatureCatalog.requiredScopePackages(KEY_SYSTEM_FRAMEWORK))
+        assertEquals(listOf("com.miui.home"), FeatureCatalog.requiredScopePackages(KEY_MULTITASK_HOME))
+        assertEquals(emptyList<String>(), FeatureCatalog.requiredScopePackages("app.downloads"))
+        assertEquals(emptyList<String>(), FeatureCatalog.requiredScopePackages(KEY_AOD_DISPLAY))
+        assertEquals(emptyList<String>(), FeatureCatalog.requiredScopePackages(KEY_NETWORK_COMMUNICATION))
+        FeatureCatalog.appSearchEntries.forEach { entry ->
+            assertEquals(entry.scopePackages, FeatureCatalog.requiredScopePackages(entry.destination.pageId))
+        }
+    }
+
+    @Test
+    fun pureNavigationPagesDeriveTargetsInsteadOfTreatingEmptyTargetsAsInstalled() {
+        val homeEntry = FeatureCatalog.appSearchEntry(KEY_MULTITASK_HOME)!!
+        assertEquals(listOf("com.miui.home"), homeEntry.availabilityPackages)
+        assertEquals(listOf("com.miui.home"), homeEntry.gateAvailabilityPackages)
+        assertEquals(listOf("com.miui.home"), homeEntry.scopePackages)
+
+        val aggregateUninstalled = aggregateInstallStatus(
+            listOf(AppInstallStatus(loading = false, installed = false)),
+        )
+        assertFalse("uninstalled launcher must not be reported installed", aggregateUninstalled.installed)
+        assertFalse(pageEntryInstallEnabled(homeEntry.gateAvailabilityPackages, aggregateUninstalled.installed))
+
+        val deviceConnect = FeatureCatalog.appSearchEntry(KEY_DEVICE_CONNECT)!!
+        assertTrue("device connect pure navigation page must derive real target packages", deviceConnect.availabilityPackages.isNotEmpty())
+        val deviceAllUninstalled = aggregateInstallStatus(
+            deviceConnect.availabilityPackages.map { AppInstallStatus(loading = false, installed = false) },
+        )
+        assertFalse(deviceAllUninstalled.installed)
+        if (deviceConnect.gateAvailabilityPackages.isNotEmpty()) {
+            assertFalse(pageEntryInstallEnabled(deviceConnect.gateAvailabilityPackages, deviceAllUninstalled.installed))
+        }
+
+        assertTrue(FeatureCatalog.pageAvailabilityPackages(KEY_APP_FONT).isEmpty())
+        assertTrue(FeatureCatalog.requiredScopePackages(KEY_APP_FONT).isEmpty())
+        val appearanceGate = FeatureCatalog.pageAvailabilityPackages(KEY_APPEARANCE)
+        assertFalse(appearanceGate.contains("system"))
+        assertFalse(appearanceGate.contains("*"))
     }
 
     @Test
@@ -1592,14 +1667,11 @@ class FeatureCatalogTest {
         val phoneEntry = FeatureCatalog.appSearchEntry("app.phone")!!
         val phoneTracking = FeatureCatalog.pageTrackingPackages("app.phone")
         assertEquals(
-            setOf("com.android.phone", "com.android.incallui", phoneEntry.iconPackage),
+            setOf("com.android.incallui"),
             phoneTracking.toSet(),
         )
         assertFalse(phoneTracking.contains("com.android.camera"))
-        assertEquals(
-            emptyList<String>(),
-            FeatureCatalog.pageTrackingPackages(KEY_SYSTEM_APPS),
-        )
+        assertTrue(FeatureCatalog.pageTrackingPackages(KEY_SYSTEM_UI).contains("com.android.systemui"))
         assertEquals(emptyList<String>(), FeatureCatalog.pageTrackingPackages("unknown"))
 
         assertTrue(FeatureCatalog.appTrackingPackages.containsAll(FeatureCatalog.appAvailabilityPackages))
@@ -1677,9 +1749,9 @@ class FeatureCatalogTest {
             .specs.forEach { spec ->
                 assertTrue(status(FeatureCatalog.availabilityPackages(spec.key), incallOnly).installed)
             }
-        FeatureCatalog["app.phone"]!!.sections
-            .first { it.componentPackage == "com.android.phone" }
-            .specs.forEach { spec ->
+        FeatureCatalog["app.phone_service"]!!.sections
+            .flatMap { it.specs }
+            .forEach { spec ->
                 assertFalse(status(FeatureCatalog.availabilityPackages(spec.key), incallOnly).installed)
             }
 
@@ -1729,7 +1801,7 @@ class FeatureCatalogTest {
     @Test
     fun catalogDerivationIsIndependentOfDeclarationOrder() {
         val reversed = FeatureCatalogData(featureSpecs().reversed())
-        assertEquals(FeatureCatalog.rootGroups, reversed.rootGroups)
+        assertEquals(FeatureCatalog.homeGroups, reversed.homeGroups)
         assertEquals(FeatureCatalog.pages, reversed.pages)
         assertEquals(FeatureCatalog.searchLabels, reversed.searchLabels)
         assertEquals(FeatureCatalog.featureCountByPage, reversed.featureCountByPage)

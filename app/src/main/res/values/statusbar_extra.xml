@@ -10,6 +10,8 @@
     <string name="sb_ext_bat_hide_mark_summary">隐藏电量数字旁的百分号符号</string>
     <string name="sb_ext_ble_unlock_toast">屏蔽蓝牙设备解锁成功提示</string>
     <string name="sb_ext_ble_unlock_toast_summary">不再弹出蓝牙设备解锁成功提示，不影响其他通知</string>
+    <string name="sb_ext_mobile_hide_activity">隐藏移动网络活动指示器</string>
+    <string name="sb_ext_mobile_hide_activity_summary">隐藏移动网络信号旁的上下行活动箭头，不影响信号格与网络类型文字</string>
     <string name="sb_ext_mobile_type_text">自定义移动网络类型文字</string>
     <string name="sb_ext_mobile_type_text_summary">非空时将所有网络类型文字替换为输入内容（不仅 5G），留空恢复默认</string>
     <string name="sb_ext_sb_double_tap">双击状态栏锁屏</string>

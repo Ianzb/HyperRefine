@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-//! nativehook —— 桌面原生 Hook（最近任务妙享中心按钮隐藏、无字模式抽屉显示标题）。
+//! nativehook —— 桌面原生 Hook（最近任务妙享中心按钮隐藏、无字模式抽屉显示标题、卸载举报入口隐藏）。
 //!
 //! 仅面向桌面进程（`com.miui.home`）：Flutter + Dart AOT（`libapp.so`）中按版本签名
 //! 定位并改写目标指令：
@@ -7,6 +7,8 @@
 //!   恒返回 false，最近任务侧边菜单不再生成妙享中心（WorldCirculate）按钮。
 //! - `home_show_drawer_titles_in_no_word`：无字模式下应用抽屉仍显示应用标题；同一版本
 //!   的三个站点作为一次全有或全无事务写入，工作区与应用抽屉热座保持原行为。
+//! - `home_title_hide_report_text`：`UninstallController._shouldShowReport` 恒返回 false，
+//!   部分应用卸载对话框不再显示「举报该应用」入口。
 //!
 //! 桌面补丁默认关闭：纯原生桌面（无 classes.dex，Java 入口不运行）由原生库直接读取
 //! App 写入的配置文件。设备保护路径 `/data/user_de/0/com.miui.home/files/hyperrefine-native.conf`
@@ -57,6 +59,7 @@ const HOME_APP_LIB: &str = "libapp.so";
 /// 纯原生桌面进程读取的配置文件与键（App 侧 `HomeNativeConfigMirror` 原子写入）。
 const HOME_CONFIG_KEY: &str = "home_hide_recents_world_circulate";
 const HOME_CONFIG_DRAWER_KEY: &str = "home_show_drawer_titles_in_no_word";
+const HOME_CONFIG_REPORT_KEY: &str = "home_title_hide_report_text";
 const HOME_CONFIG_UPDATED_KEY: &str = "updated_at";
 const HOME_CONFIG_FILE: &str = "hyperrefine-native.conf";
 /// 设备保护存储中的配置：桌面 directBootAware，首次解锁前外部媒体路径不可读但此路径可读。
@@ -890,11 +893,53 @@ static HOME_DRAWER_THIRD_PATCHES: &[AotPatch] = &[AotPatch {
     derive: PatchDerive::Fixed,
 }];
 
+// `UninstallController._shouldShowReport`：入口改写为 `add x0, x22, #0x30; ret`
+// （Dart AOT false 单例恒返回 false）；固定 9 字骨架跨手机 / 平板版本一致。
+static HOME_REPORT_TEMPLATE_BYTES: &[u8] = &[
+    0xfd, 0x79, 0xbf, 0xa9, // stp fp, lr, [sp, #-0x10]!
+    0xfd, 0x03, 0x0f, 0xaa, // mov fp, sp
+    0xef, 0x41, 0x00, 0xd1, // sub sp, sp, #0x10
+    0x40, 0xb0, 0x40, 0xb8, // ldur w0, [x2, #0xb]
+    0x01, 0x7c, 0x41, 0x93, // sbfx x1, x0, #1, #31
+    0x61, 0x00, 0x00, 0xb4, // cbz x1, +0xc
+    0x3f, 0x04, 0x00, 0xf1, // cmp x1, #1
+    0x6d, 0x00, 0x00, 0x54, // b.le +0xc
+    0xc1, 0x82, 0x00, 0x91, // add x1, x22, #0x20
+];
+static HOME_REPORT_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_REPORT_PRIMARY_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 0,
+        expected: 0xa9bf79fd,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100c2c0, // add x0, x22, #0x30
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 4,
+        expected: 0xaa0f03fd,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd65f03c0, // ret
+        derive: PatchDerive::Fixed,
+    },
+];
+
 const HOME_AOT_WORLD_TEMPLATE_INDEX: usize = 0;
 const HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX: usize = 1;
 const HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX: usize = 2;
 const HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX: usize = 3;
 const HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX: usize = 4;
+const HOME_AOT_REPORT_TEMPLATE_INDEX: usize = 5;
 
 static AOT_SIGNATURES: &[AotSignature] = &[
     AotSignature {
@@ -942,6 +987,15 @@ static AOT_SIGNATURES: &[AotSignature] = &[
         fallback_patches: &[],
         validation_only: true,
     },
+    AotSignature {
+        name: "home-report-entry-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_REPORT_TEMPLATE_BYTES,
+        mask: HOME_REPORT_TEMPLATE_MASK,
+        patches: HOME_REPORT_PRIMARY_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
 ];
 
 const HOME_WORLD_SITES: [usize; 1] = [HOME_AOT_WORLD_TEMPLATE_INDEX];
@@ -951,10 +1005,12 @@ const HOME_DRAWER_SITES: [usize; 4] = [
     HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX,
     HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX,
 ];
+const HOME_REPORT_SITES: [usize; 1] = [HOME_AOT_REPORT_TEMPLATE_INDEX];
 
 const HOME_FEATURE_WORLD: usize = 0;
 const HOME_FEATURE_DRAWER: usize = 1;
-const HOME_FEATURE_COUNT: usize = 2;
+const HOME_FEATURE_REPORT: usize = 2;
+const HOME_FEATURE_COUNT: usize = 3;
 
 static HOME_FEATURE_SPECS: [HomeFeatureSpec; HOME_FEATURE_COUNT] = [
     HomeFeatureSpec {
@@ -966,6 +1022,11 @@ static HOME_FEATURE_SPECS: [HomeFeatureSpec; HOME_FEATURE_COUNT] = [
         name: "drawer_titles",
         config_key: HOME_CONFIG_DRAWER_KEY,
         sites: &HOME_DRAWER_SITES,
+    },
+    HomeFeatureSpec {
+        name: "hide_report",
+        config_key: HOME_CONFIG_REPORT_KEY,
+        sites: &HOME_REPORT_SITES,
     },
 ];
 /// 桌面补丁的定位/启用/恢复串行化；保证 `MOD_*` 扫描上下文不被并发覆盖。
@@ -987,6 +1048,7 @@ const HOME_STATUS_PATCH_FAILED: i32 = 4;
 const HOME_STATUS_DISABLED: i32 = 5;
 
 static HOME_FEATURE_STATES: [HomeFeatureState; HOME_FEATURE_COUNT] = [
+    HomeFeatureState::new(),
     HomeFeatureState::new(),
     HomeFeatureState::new(),
 ];
@@ -2898,6 +2960,7 @@ const HOME_CONFIG_MAX_BYTES: usize = 64 * 1024;
 struct HomeNativeConfig {
     enabled: bool,
     show_drawer_titles: bool,
+    hide_report: bool,
     updated_at: u64,
 }
 
@@ -2910,11 +2973,12 @@ fn parse_home_native_bool(raw_value: &str) -> Result<bool, &'static str> {
     }
 }
 
-/// 解析原生配置文件：只认两个功能开关与可选 `updated_at`，缺单个开关时该项按关闭处理；
+/// 解析原生配置文件：只认三个功能开关与可选 `updated_at`，缺单个开关时该项按关闭处理；
 /// 无任何功能键返回 None，重复键或非法布尔值返回错误。
 fn parse_home_native_config_entry(text: &str) -> Result<Option<HomeNativeConfig>, &'static str> {
     let mut enabled: Option<bool> = None;
     let mut show_drawer_titles: Option<bool> = None;
+    let mut hide_report: Option<bool> = None;
     let mut updated_at: Option<u64> = None;
     for raw in text.lines() {
         let line = raw.trim();
@@ -2948,14 +3012,22 @@ fn parse_home_native_config_entry(text: &str) -> Result<Option<HomeNativeConfig>
                 return Err("duplicate key");
             }
             show_drawer_titles = Some(parse_home_native_bool(raw_value)?);
+            continue;
+        }
+        if key == HOME_CONFIG_REPORT_KEY {
+            if hide_report.is_some() {
+                return Err("duplicate key");
+            }
+            hide_report = Some(parse_home_native_bool(raw_value)?);
         }
     }
-    if enabled.is_none() && show_drawer_titles.is_none() {
+    if enabled.is_none() && show_drawer_titles.is_none() && hide_report.is_none() {
         return Ok(None);
     }
     Ok(Some(HomeNativeConfig {
         enabled: enabled.unwrap_or(false),
         show_drawer_titles: show_drawer_titles.unwrap_or(false),
+        hide_report: hide_report.unwrap_or(false),
         updated_at: updated_at.unwrap_or(0),
     }))
 }
@@ -3020,48 +3092,54 @@ fn read_home_native_config(paths: &[&str]) -> HomeConfigRead {
 }
 
 /// 纯原生桌面入口的配置读取：任何失败/缺省均 fail-closed 为关闭；Java JNI 已设置的
-/// 功能保持其显式启停决策，不被磁盘配置覆盖。返回两个功能当前生效的开启状态。
-fn reload_home_native_config(trigger: &str) -> (bool, bool) {
+/// 功能保持其显式启停决策，不被磁盘配置覆盖。返回三个功能当前生效的开启状态。
+fn reload_home_native_config(trigger: &str) -> (bool, bool, bool) {
     let outcome = read_home_native_config(HOME_CONFIG_PATHS);
-    let apply = |world: bool, drawer: bool| {
+    let apply = |world: bool, drawer: bool, report: bool| {
         let world_state = &HOME_FEATURE_STATES[HOME_FEATURE_WORLD];
         let drawer_state = &HOME_FEATURE_STATES[HOME_FEATURE_DRAWER];
+        let report_state = &HOME_FEATURE_STATES[HOME_FEATURE_REPORT];
         if !world_state.from_jni.load(Ordering::Acquire) {
             world_state.enabled.store(world, Ordering::Release);
         }
         if !drawer_state.from_jni.load(Ordering::Acquire) {
             drawer_state.enabled.store(drawer, Ordering::Release);
         }
+        if !report_state.from_jni.load(Ordering::Acquire) {
+            report_state.enabled.store(report, Ordering::Release);
+        }
         (
             world_state.enabled.load(Ordering::Acquire),
             drawer_state.enabled.load(Ordering::Acquire),
+            report_state.enabled.load(Ordering::Acquire),
         )
     };
-    let (world, drawer) = match outcome {
+    let (world, drawer, report) = match outcome {
         HomeConfigRead::Loaded { path, config } => {
             log(&format!(
-                "home: native config [{trigger}] path={path} {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={}",
+                "home: native config [{trigger}] path={path} {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={} {HOME_CONFIG_REPORT_KEY}={}",
                 u8::from(config.enabled),
-                u8::from(config.show_drawer_titles)
+                u8::from(config.show_drawer_titles),
+                u8::from(config.hide_report)
             ));
-            apply(config.enabled, config.show_drawer_titles)
+            apply(config.enabled, config.show_drawer_titles, config.hide_report)
         }
         HomeConfigRead::Missing => {
             log(&format!(
-                "home: native config [{trigger}] {HOME_CONFIG_FILE} not found in {} candidates; fail-closed {HOME_CONFIG_KEY}=0 {HOME_CONFIG_DRAWER_KEY}=0",
+                "home: native config [{trigger}] {HOME_CONFIG_FILE} not found in {} candidates; fail-closed {HOME_CONFIG_KEY}=0 {HOME_CONFIG_DRAWER_KEY}=0 {HOME_CONFIG_REPORT_KEY}=0",
                 HOME_CONFIG_PATHS.len()
             ));
-            apply(false, false)
+            apply(false, false, false)
         }
         HomeConfigRead::Invalid(path, reason) => {
             log(&format!(
-                "home: native config [{trigger}] invalid at {path}: {reason}; fail-closed {HOME_CONFIG_KEY}=0 {HOME_CONFIG_DRAWER_KEY}=0"
+                "home: native config [{trigger}] invalid at {path}: {reason}; fail-closed {HOME_CONFIG_KEY}=0 {HOME_CONFIG_DRAWER_KEY}=0 {HOME_CONFIG_REPORT_KEY}=0"
             ));
-            apply(false, false)
+            apply(false, false, false)
         }
     };
     notify_home_watchdog();
-    (world, drawer)
+    (world, drawer, report)
 }
 
 #[cfg(test)]
@@ -4959,10 +5037,14 @@ unsafe extern "C" fn on_module_loaded(name: *const c_char, handle: *mut c_void) 
         let drawer_enabled = HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]
             .enabled
             .load(Ordering::Acquire);
+        let report_enabled = HOME_FEATURE_STATES[HOME_FEATURE_REPORT]
+            .enabled
+            .load(Ordering::Acquire);
         log(&format!(
-            "home: on_module_loaded library={lib_name}; config {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={}",
+            "home: on_module_loaded library={lib_name}; config {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={} {HOME_CONFIG_REPORT_KEY}={}",
             u8::from(world_enabled),
-            u8::from(drawer_enabled)
+            u8::from(drawer_enabled),
+            u8::from(report_enabled)
         ));
         for feature in 0..HOME_FEATURE_COUNT {
             let spec = &HOME_FEATURE_SPECS[feature];
@@ -5099,6 +5181,59 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
     feature_status(HOME_FEATURE_DRAWER)
 }
 
+/// JNI：隐藏部分应用卸载对话框中的举报入口，enabled=1 启用并立即尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetHideReportText(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    if !is_process(HOME_PROCESS) {
+        log("home: setHideReportText ignored (not com.miui.home)");
+        return HOME_STATUS_NOT_PROCESS;
+    }
+    IS_HOME_PROCESS.store(true, Ordering::Release);
+    let feature = HOME_FEATURE_REPORT;
+    let spec = &HOME_FEATURE_SPECS[feature];
+    let state = &HOME_FEATURE_STATES[feature];
+    if enabled > 1 {
+        let status = feature_status(feature);
+        log(&format!(
+            "home: JNI setHideReportText invalid value={enabled}; ignored, status={} ({status})",
+            home_status_name(status)
+        ));
+        return status;
+    }
+    let _guard = lock_home_sync();
+    state.from_jni.store(true, Ordering::Release);
+    let desired = enabled != 0;
+    state.enabled.store(desired, Ordering::Release);
+    let status = if desired {
+        apply_home_feature(feature)
+    } else {
+        restore_home_feature(feature)
+    };
+    log(&format!(
+        "home: JNI setHideReportText={desired} feature={} -> status={} ({status})",
+        spec.name,
+        home_status_name(status)
+    ));
+    notify_home_watchdog();
+    status
+}
+
+/// JNI：查询隐藏举报入口补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetHideReportTextStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    if !is_process(HOME_PROCESS) {
+        return HOME_STATUS_NOT_PROCESS;
+    }
+    feature_status(HOME_FEATURE_REPORT)
+}
+
 /// 框架入口：与 libxposed 原生入口 `native_init` 一一对应（C ABI）。
 #[no_mangle]
 pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<NativeOnModuleLoaded> {
@@ -5144,6 +5279,9 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
         let drawer_enabled = HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]
             .enabled
             .load(Ordering::Acquire);
+        let report_enabled = HOME_FEATURE_STATES[HOME_FEATURE_REPORT]
+            .enabled
+            .load(Ordering::Acquire);
         let all_from_jni = HOME_FEATURE_STATES
             .iter()
             .all(|state| state.from_jni.load(Ordering::Acquire));
@@ -5158,9 +5296,10 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
             "native_config"
         };
         log(&format!(
-            "home: native_init config source={source} {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={}",
+            "home: native_init config source={source} {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={} {HOME_CONFIG_REPORT_KEY}={}",
             u8::from(world_enabled),
-            u8::from(drawer_enabled)
+            u8::from(drawer_enabled),
+            u8::from(report_enabled)
         ));
         let mut any_enabled_or_applied = false;
         for feature in 0..HOME_FEATURE_COUNT {
@@ -5586,6 +5725,17 @@ mod tests {
         0xf81f03a0,
         0x94121f84,
     ];
+    const REPORT_WORDS: [u32; 9] = [
+        0xa9bf79fd,
+        0xaa0f03fd,
+        0xd10041ef,
+        0xb840b040,
+        0x93417c01,
+        0xb4000061,
+        0xf100043f,
+        0x5400006d,
+        0x910082c1,
+    ];
 
     fn stamp_words(hit: usize, words: &[u32]) {
         for (i, word) in words.iter().enumerate() {
@@ -5610,6 +5760,21 @@ mod tests {
     }
 
     fn concrete_world_primary(base: usize) -> Vec<ConcretePatch> {
+        vec![
+            ConcretePatch {
+                addr: base,
+                original: 0xa9bf79fd,
+                replacement: 0x9100c2c0,
+            },
+            ConcretePatch {
+                addr: base + 4,
+                original: 0xaa0f03fd,
+                replacement: 0xd65f03c0,
+            },
+        ]
+    }
+
+    fn concrete_report_primary(base: usize) -> Vec<ConcretePatch> {
         vec![
             ConcretePatch {
                 addr: base,
@@ -6381,12 +6546,13 @@ mod tests {
 
     #[test]
     fn home_signatures_are_registered_as_templates() {
-        assert_eq!(AOT_SIGNATURES.len(), 5);
+        assert_eq!(AOT_SIGNATURES.len(), 6);
         assert_eq!(HOME_AOT_WORLD_TEMPLATE_INDEX, 0);
         assert_eq!(HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX, 1);
         assert_eq!(HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX, 2);
         assert_eq!(HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX, 3);
         assert_eq!(HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX, 4);
+        assert_eq!(HOME_AOT_REPORT_TEMPLATE_INDEX, 5);
         for sig in AOT_SIGNATURES {
             assert_eq!(sig.module, HOME_APP_LIB);
             assert!(validate_signature(sig).is_ok());
@@ -6535,7 +6701,26 @@ mod tests {
         assert!(config.patches.is_empty());
         assert!(config.fallback_patches.is_empty());
 
+        let report = &AOT_SIGNATURES[HOME_AOT_REPORT_TEMPLATE_INDEX];
+        assert_eq!(report.name, "home-report-entry-template");
+        assert!(!report.validation_only);
+        assert_eq!(report.bytes.len(), 36);
+        assert_eq!(report.patches, HOME_REPORT_PRIMARY_PATCHES);
+        assert_eq!(report.patches.len(), 2);
+        assert_eq!(report.patches[0].offset, 0);
+        assert_eq!(report.patches[0].expected, 0xa9bf79fd);
+        assert_eq!(report.patches[0].expected_mask, PATCH_MASK_EXACT);
+        assert_eq!(report.patches[0].replacement, 0x9100c2c0);
+        assert_eq!(report.patches[0].derive, PatchDerive::Fixed);
+        assert_eq!(report.patches[1].offset, 4);
+        assert_eq!(report.patches[1].expected, 0xaa0f03fd);
+        assert_eq!(report.patches[1].expected_mask, PATCH_MASK_EXACT);
+        assert_eq!(report.patches[1].replacement, 0xd65f03c0);
+        assert_eq!(report.patches[1].derive, PatchDerive::Fixed);
+        assert!(report.fallback_patches.is_empty());
+
         assert_eq!(HOME_FEATURE_SPECS.len(), HOME_FEATURE_COUNT);
+        assert_eq!(HOME_FEATURE_COUNT, 3);
         assert_eq!(HOME_FEATURE_SPECS[HOME_FEATURE_WORLD].name, "world_circulate");
         assert_eq!(
             HOME_FEATURE_SPECS[HOME_FEATURE_WORLD].config_key,
@@ -6566,6 +6751,19 @@ mod tests {
                 HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX,
                 HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX,
             ]
+        );
+        assert_eq!(HOME_FEATURE_SPECS[HOME_FEATURE_REPORT].name, "hide_report");
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_REPORT].config_key,
+            HOME_CONFIG_REPORT_KEY
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_REPORT].sites,
+            &HOME_REPORT_SITES
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_REPORT].sites,
+            &[HOME_AOT_REPORT_TEMPLATE_INDEX]
         );
         for feature in &HOME_FEATURE_SPECS {
             assert!(!feature.sites.is_empty());
@@ -6623,6 +6821,53 @@ mod tests {
     }
 
     #[test]
+    fn report_entry_roundtrip_restores_original_instructions() {
+        let sig = &AOT_SIGNATURES[HOME_AOT_REPORT_TEMPLATE_INDEX];
+        let mem = AlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base, &REPORT_WORDS);
+        let backend = FakeBackend::new(PAGE, base, 128, vec![]);
+        let plan = select_signature_plan(sig, base, PAGE).unwrap();
+        let site = TemplateSite {
+            sig,
+            hit: base,
+            plan,
+        };
+        let patches = apply_template_sites("hide_report", &[site], base, 128, &backend)
+            .expect("report template apply should succeed");
+        assert_eq!(patches, concrete_report_primary(base));
+        assert_eq!(read_word(base), 0x9100c2c0);
+        assert_eq!(read_word(base + 4), 0xd65f03c0);
+        assert_eq!(read_word(base + 8), REPORT_WORDS[2]);
+
+        assert!(rewrite_concrete_patches(
+            "hide_report",
+            &patches,
+            1,
+            base,
+            128,
+            &backend,
+            false
+        ));
+        assert_eq!(read_word(base), 0xa9bf79fd);
+        assert_eq!(read_word(base + 4), 0xaa0f03fd);
+        assert_eq!(read_word(base + 8), REPORT_WORDS[2]);
+    }
+
+    #[test]
+    fn report_template_does_not_match_other_home_features() {
+        let report = &AOT_SIGNATURES[HOME_AOT_REPORT_TEMPLATE_INDEX];
+        let mem = AlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base, &WORLD_WORDS);
+        let backend = FakeBackend::new(PAGE, base, 128, vec![]);
+        assert_eq!(
+            scan_signature_with(report, base, 128, &backend),
+            ScanOutcome::NotFound
+        );
+    }
+
+    #[test]
     fn home_native_config_parser_accepts_only_explicit_booleans() {
         assert_eq!(parse_home_native_config(""), Ok(None));
         assert_eq!(parse_home_native_config("# comment\nversion=1\n"), Ok(None));
@@ -6644,6 +6889,14 @@ mod tests {
         );
         assert_eq!(
             parse_home_native_config("home_hide_recents_world_circulate=yes"),
+            Err("invalid boolean value")
+        );
+        assert_eq!(
+            parse_home_native_config("home_title_hide_report_text=1"),
+            Ok(Some(false))
+        );
+        assert_eq!(
+            parse_home_native_config("home_title_hide_report_text=maybe"),
             Err("invalid boolean value")
         );
         assert_eq!(
@@ -6679,6 +6932,7 @@ mod tests {
                 assert_eq!(found, path_str);
                 assert!(config.enabled);
                 assert!(!config.show_drawer_titles);
+                assert!(!config.hide_report);
             }
             _ => panic!("expected enabled config from readable candidate"),
         }
@@ -6739,6 +6993,7 @@ mod tests {
             Ok(Some(HomeNativeConfig {
                 enabled: true,
                 show_drawer_titles: false,
+                hide_report: false,
                 updated_at: 42,
             }))
         );
@@ -6747,6 +7002,7 @@ mod tests {
             Ok(Some(HomeNativeConfig {
                 enabled: false,
                 show_drawer_titles: false,
+                hide_report: false,
                 updated_at: 0,
             }))
         );
@@ -6755,6 +7011,16 @@ mod tests {
             Ok(Some(HomeNativeConfig {
                 enabled: false,
                 show_drawer_titles: true,
+                hide_report: false,
+                updated_at: 0,
+            }))
+        );
+        assert_eq!(
+            parse_home_native_config_entry("home_title_hide_report_text=1\n"),
+            Ok(Some(HomeNativeConfig {
+                enabled: false,
+                show_drawer_titles: false,
+                hide_report: true,
                 updated_at: 0,
             }))
         );
@@ -6765,8 +7031,19 @@ mod tests {
             Ok(Some(HomeNativeConfig {
                 enabled: true,
                 show_drawer_titles: true,
+                hide_report: false,
                 updated_at: 7,
             }))
+        );
+        assert_eq!(
+            parse_home_native_config_entry(
+                "home_title_hide_report_text=1\nhome_title_hide_report_text=0\n"
+            ),
+            Err("duplicate key")
+        );
+        assert_eq!(
+            parse_home_native_config_entry("home_title_hide_report_text=maybe\n"),
+            Err("invalid boolean value")
         );
         assert_eq!(
             parse_home_native_config_entry(
@@ -8239,6 +8516,17 @@ mod tests {
         }
 
         // 未知构建的固定骨架不匹配时必须跳过，不能靠版本号或邻近指令强行写入。
+        let report = &HOME_FEATURE_SPECS[HOME_FEATURE_REPORT];
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let hit = base + 0x100;
+        stamp_words(hit, &REPORT_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(report, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::One { hits: vec![hit] }
+        );
+
         let mut unrecognized = WORLD_WORDS;
         unrecognized[0] ^= 0x1;
         let mem = PageAlignedMemory::new();
@@ -8951,7 +9239,7 @@ mod tests {
 
         std::fs::write(
             &device,
-            "version=1\nupdated_at=100\nhome_hide_recents_world_circulate=1\nhome_show_drawer_titles_in_no_word=1\n",
+            "version=1\nupdated_at=100\nhome_hide_recents_world_circulate=1\nhome_show_drawer_titles_in_no_word=1\nhome_title_hide_report_text=1\n",
         )
         .unwrap();
         match read_home_native_config(&[device_str.as_str()]) {
@@ -8962,6 +9250,7 @@ mod tests {
                     HomeNativeConfig {
                         enabled: true,
                         show_drawer_titles: true,
+                        hide_report: true,
                         updated_at: 100,
                     }
                 );
@@ -8983,6 +9272,7 @@ mod tests {
                     HomeNativeConfig {
                         enabled: false,
                         show_drawer_titles: false,
+                        hide_report: false,
                         updated_at: 200,
                     }
                 );

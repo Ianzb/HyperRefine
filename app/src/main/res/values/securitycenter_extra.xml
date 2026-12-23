@@ -19,6 +19,8 @@
     <string name="sc_ext_sc_bat_more_summary">补充显示电压、设计容量与循环次数等，支持项因设备而异</string>
     <string name="sc_ext_sc_beauty_face">解锁视频通话美颜</string>
     <string name="sc_ext_sc_beauty_face_summary">显示视频通话美颜入口，实际效果取决于相机与美颜支持</string>
+    <string name="sc_ext_sc_beauty_light">解锁智能调节补光灯亮度</string>
+    <string name="sc_ext_sc_beauty_light_summary">在补光设置与视频通话工具箱中显示智能调节补光灯亮度选项，按机身温度自动调节补光亮度，需设备支持前置补光灯</string>
     <string name="sc_ext_sc_beauty_pc">解锁人像居中</string>
     <string name="sc_ext_sc_beauty_pc_summary">显示人像居中入口，能否使用取决于相机硬件支持</string>
     <string name="sc_ext_sc_beauty_privacy">解锁隐私拍摄</string>
@@ -51,10 +53,14 @@
     <string name="sc_ext_sc_lowbat_dialog_summary">低电量时不再弹出「开启省电模式」提醒对话框</string>
     <string name="sc_ext_sc_macro_bl">移除自动连招黑名单</string>
     <string name="sc_ext_sc_macro_bl_summary">允许更多游戏使用自动连招辅助，不修改游戏文件</string>
+    <string name="sc_ext_sc_malicious_notify_block">禁止发送「发现恶意应用」通知</string>
+    <string name="sc_ext_sc_malicious_notify_block_summary">隐藏后台扫描发现恶意应用的通知，开启后真实的恶意应用警告也会被隐藏，请谨慎开启</string>
     <string name="sc_ext_sc_mishare_ps">禁止妙享省电</string>
     <string name="sc_ext_sc_mishare_ps_summary">镜像流转屏幕时不自动触发省电模式</string>
     <string name="sc_ext_sc_more_details">显示更多应用信息</string>
     <string name="sc_ext_sc_more_details_summary">补充显示安装路径、UID、安装时间等，部分支持点击复制</string>
+    <string name="sc_ext_sc_permission_use_tip_hide">隐藏权限使用提示</string>
+    <string name="sc_ext_sc_permission_use_tip_hide_summary">隐藏应用访问相机、麦克风或位置权限时的提醒，不影响其它安全提醒</string>
     <string name="sc_ext_sc_power_detail">显示详细耗电数据</string>
     <string name="sc_ext_sc_power_detail_summary">在耗电排行中显示屏幕耗电以及更多应用的耗电量与时长</string>
     <string name="sc_ext_sc_privacy_blur">锁定后台预览模糊设置</string>

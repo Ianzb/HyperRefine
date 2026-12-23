@@ -10,4 +10,7 @@ object HomeKeys {
 
     /** 无字模式下应用抽屉仍显示应用标题。 */
     const val SHOW_DRAWER_TITLES_IN_NO_WORD = "home_show_drawer_titles_in_no_word"
+
+    /** 隐藏部分应用卸载对话框中的「举报该应用」入口。 */
+    const val HIDE_REPORT_TEXT = "home_title_hide_report_text"
 }

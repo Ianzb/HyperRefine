@@ -65,6 +65,15 @@ internal object StatusBarExtraSpecs {
             targetPackages = listOf("com.android.systemui"),
         ),
         OptionSpec(
+            key = StatusBarExtraKeys.MOBILE_ACTIVITY,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sb_ext_mobile_hide_activity,
+            summaryRes = R.string.sb_ext_mobile_hide_activity_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.android.systemui"),
+        ),
+        OptionSpec(
             key = StatusBarExtraKeys.MOBILE_TYPE_TEXT_CUSTOM,
             type = OptionType.TEXT,
             titleRes = R.string.sb_ext_mobile_type_text,

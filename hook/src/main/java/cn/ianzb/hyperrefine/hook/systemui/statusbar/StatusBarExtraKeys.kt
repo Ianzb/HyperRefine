@@ -11,5 +11,6 @@ object StatusBarExtraKeys {
     const val BATTERY_HIDE_PERCENT_MARK = "battery_detail_hide_percent_mark"
     const val BATTERY_HIDE_CHARGE = "battery_detail_hide_charge"
 
+    const val MOBILE_ACTIVITY = "statusbar_mobile_hide_activity"
     const val MOBILE_TYPE_TEXT_CUSTOM = "statusbar_mobile_type_custom_text"
 }

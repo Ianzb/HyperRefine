@@ -39,6 +39,7 @@ import cn.ianzb.hyperrefine.hook.screenrecorder.ScreenRecorderKeys
 import cn.ianzb.hyperrefine.hook.screenshot.ScreenshotKeys
 import cn.ianzb.hyperrefine.hook.securityadd.SecurityAddKeys
 import cn.ianzb.hyperrefine.hook.soundrecorder.SoundRecorderKeys
+import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
 import cn.ianzb.hyperrefine.hook.thememanager.ThemeManagerKeys
 import cn.ianzb.hyperrefine.hook.trustservice.TrustServiceKeys
 import cn.ianzb.hyperrefine.hook.updater.UpdaterKeys
@@ -593,6 +594,13 @@ internal object AppSpecs {
                         R.string.app_contentextension_double_press,
                         R.string.app_contentextension_double_press_summary,
                         listOf(ContentExtensionKeys.TARGET_PACKAGE),
+                    ),
+                    switchSpec(
+                        ContentExtensionKeys.PORTAL_FREEFORM_JUMP,
+                        R.string.app_contentextension_freeform_jump,
+                        R.string.app_contentextension_freeform_jump_summary,
+                        listOf(ContentExtensionKeys.TARGET_PACKAGE),
+                        SystemServerExtraKeys.FREEFORM_JUMP,
                     ),
                 ),
             ),

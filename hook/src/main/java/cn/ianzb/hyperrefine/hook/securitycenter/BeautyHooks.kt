@@ -10,10 +10,13 @@
 package cn.ianzb.hyperrefine.hook.securitycenter
 
 import cn.ianzb.hyperrefine.hook.base.BaseHook
+import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys as SecurityCenterExtraKeys
+import cn.ianzb.hyperrefine.hook.xposed.methodOrNull
 import cn.ianzb.hyperrefine.hook.xposed.safeBefore
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import org.luckypray.dexkit.query.enums.MatchType
 
 /**
  * 美颜页解锁（三项独立子开关）：
@@ -24,9 +27,9 @@ import java.lang.reflect.Modifier
  * - [BeautyPcUnlockHook]：人像居中/电脑美颜支持判定（`category_key_beauty_pc` 移除谓词），
  *   含 `persist.vendor.camera.facetracker.support` 的 0 参 boolean 方法（`e0()`）返回 true。
  *
- * `BEAUTY_LIGHT` 未落地：当前版本 `category_key_beauty_light` 支持谓词 `Lp8/i.P()Z` 已是硬编码 `const/4 1; return`，
- * 唯一控制 `preference_key_beauty_auto_light` 的 `taoyao` 判定是机型判断（`DeviceUtils` `Build.DEVICE == "taoyao"`），
- * 强改它会同时改变亮度算法分支并隐藏补光灯图标，无独立可靠的补光能力锚点。
+ * - [BeautyLightUnlockHook]：智能调节补光灯亮度解锁（[BeautyLightUnlockHook]）。补光智能调节门控 `w8.d.j()`
+ *   原本返回 `isTaoyao && n()`，改为返回原生物理补光谓词 `n()`（含 `pref_support_front_light` 与当前应用补光能力位），
+ *   并按 `preference_key_beauty_auto_light` 保留设置页原生复选框；不全局改机型判断，避免亮度公式与图标分支外溢。
  */
 
 /** 隐私替身 setter 首参处理的纯逻辑：仅当首参确为 Boolean 时返回 true 供 `setArg(0, it)`。 */
@@ -170,5 +173,171 @@ class BeautyPcUnlockHook : BaseHook() {
     override fun init() {
         val method = pcSupportMethod ?: throw IllegalStateException("$tag: beauty pc method missing")
         safeBefore(method, "beauty_pc_support") { param -> param.setResultValue(true) }
+    }
+}
+
+internal object BeautyLightPolicy {
+    const val AUTO_LIGHT_PREF_KEY = "preference_key_beauty_auto_light"
+    const val SUPPORT_FRONT_LIGHT_PREF = "pref_support_front_light"
+
+    fun shouldKeepRemovedPref(prefKey: String?, supportFrontLight: Boolean?, enabled: Boolean): Boolean =
+        enabled && prefKey == AUTO_LIGHT_PREF_KEY && supportFrontLight == true
+}
+
+/**
+ * 解锁原生「智能调节补光灯亮度」。
+ *
+ * 补光智能调节门控 `j()` 同时控制工具箱 `LightView` 中 `fl_auto_light` 行显隐与温度观察器启动条件 `p()`；
+ * 将其返回值改为本实例物理补光谓词 `n()`，并拦截设置页移除 `preference_key_beauty_auto_light`（仅在
+ * `pref_support_front_light` 为 true 时保留）。关闭开关时主动调用 `Q1()` 移除已在运行的 5 秒温度观察回调，
+ * 不改动 `sp_auto_change_brightness` 等用户偏好。
+ */
+class BeautyLightUnlockHook : BaseHook() {
+
+    override val key: String = SecurityCenterExtraKeys.BEAUTY_LIGHT
+
+    override fun useDexKit(): Boolean = true
+
+    private var gateMethod: Method? = null
+    private var physicalSupportMethod: Method? = null
+    private var prefBoolGetterMethod: Method? = null
+    private var stopObserverMethod: Method? = null
+
+    override fun initDexKit(): Boolean {
+        gateMethod = findClassZeroBoolean("light_auto_gate_method", LIGHT_CLASS_ANCHOR) { caller ->
+            caller.declaredClass { usingEqStrings(LIGHT_CLASS_ANCHOR) }
+            caller.paramCount(0)
+            caller.returnType(Boolean::class.javaPrimitiveType!!)
+        }
+        physicalSupportMethod = findClassZeroBoolean("light_physical_support_method", LIGHT_CLASS_ANCHOR) { caller ->
+            caller.declaredClass { usingEqStrings(LIGHT_CLASS_ANCHOR) }
+            caller.paramTypes("int")
+            caller.paramCount(1)
+            caller.returnType(Void.TYPE)
+        }
+
+        prefBoolGetterMethod = optionalMember<Method>("preference_store_bool_getter") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    usingEqStrings("default", "GET")
+                    paramTypes("java.lang.String", "boolean")
+                    paramCount(2)
+                    returnType(Boolean::class.javaPrimitiveType!!)
+                    modifiers(Modifier.PUBLIC or Modifier.STATIC, MatchType.Equals)
+                }
+            }.singleOrNull() ?: throw IllegalStateException("$tag: preference_store_bool_getter not unique")
+        }?.takeIf {
+            it.returnType == Boolean::class.javaPrimitiveType &&
+                it.parameterTypes.contentEquals(arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!)) &&
+                Modifier.isPublic(it.modifiers) &&
+                Modifier.isStatic(it.modifiers) &&
+                !Modifier.isAbstract(it.modifiers)
+        }
+
+        stopObserverMethod = optionalMember<Method>("conversation_stop_light_observer") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    usingEqStrings("never register temperature observer.")
+                    paramCount(0)
+                    returnType(Void.TYPE)
+                    modifiers(Modifier.PUBLIC, MatchType.Equals)
+                }
+            }.singleOrNull() ?: throw IllegalStateException("$tag: conversation_stop_light_observer not unique")
+        }?.takeIf {
+            it.returnType == Void.TYPE &&
+                it.parameterTypes.isEmpty() &&
+                Modifier.isPublic(it.modifiers) &&
+                !Modifier.isStatic(it.modifiers) &&
+                !Modifier.isAbstract(it.modifiers)
+        }
+
+        val gate = gateMethod
+        val support = physicalSupportMethod
+        return gate != null && support != null &&
+            gate.declaringClass == support.declaringClass && gate != support &&
+            prefBoolGetterMethod != null && stopObserverMethod != null
+    }
+
+    override fun init() {
+        val gate = gateMethod ?: throw IllegalStateException("$tag: light auto gate missing")
+        val physical = physicalSupportMethod ?: throw IllegalStateException("$tag: physical light support missing")
+        val prefBoolGetter = prefBoolGetterMethod ?: throw IllegalStateException("$tag: pref bool getter missing")
+        val stopObserver = stopObserverMethod ?: throw IllegalStateException("$tag: stop observer missing")
+
+        val loader = target.classLoader
+        val preferenceClass = Class.forName("androidx.preference.Preference", false, loader)
+        val groupClass = Class.forName("androidx.preference.PreferenceGroup", false, loader)
+        val removePreference = groupClass.methodOrNull("removePreference", preferenceClass)
+            ?.takeIf { it.returnType == Boolean::class.javaPrimitiveType && !Modifier.isAbstract(it.modifiers) }
+            ?: throw IllegalStateException("$tag: removePreference missing")
+        val getKey = preferenceClass.methodOrNull("getKey")
+            ?.takeIf { it.returnType == String::class.java }
+            ?: throw IllegalStateException("$tag: Preference.getKey missing")
+
+        val managerClass = stopObserver.declaringClass
+        val managerGetter = managerClass.declaredMethods.filter {
+            Modifier.isStatic(it.modifiers) && it.parameterTypes.isEmpty() && it.returnType == managerClass
+        }.singleOrNull() ?: throw IllegalStateException("$tag: ConversationManager singleton getter missing")
+
+        safeBefore(gate, "beauty_light_auto_gate") { param ->
+            if (!HookPrefs.getBoolean(key, false)) return@safeBefore
+            val receiver = param.thisObject ?: return@safeBefore
+            val support = runCatching { physical.invoke(receiver) as? Boolean }.getOrNull()
+                ?: return@safeBefore
+            param.setResultValue(support)
+        }
+
+        safeBefore(removePreference, "beauty_light_keep_pref") { param ->
+            if (!HookPrefs.getBoolean(key, false)) return@safeBefore
+            val pref = param.args.getOrNull(0) ?: return@safeBefore
+            val prefKey = runCatching { getKey.invoke(pref) as? String }.getOrNull()
+            if (prefKey != BeautyLightPolicy.AUTO_LIGHT_PREF_KEY) return@safeBefore
+            val supportFrontLight = runCatching {
+                prefBoolGetter.invoke(null, BeautyLightPolicy.SUPPORT_FRONT_LIGHT_PREF, false) as? Boolean
+            }.getOrNull()
+            if (BeautyLightPolicy.shouldKeepRemovedPref(prefKey, supportFrontLight, true)) {
+                param.setResultValue(false)
+            }
+        }
+
+        runCatching {
+            HookPrefs.registerListener {
+                if (!HookPrefs.getBoolean(key, false)) {
+                    runCatching {
+                        val instance = managerGetter.invoke(null) ?: return@runCatching
+                        stopObserver.invoke(instance)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun findClassZeroBoolean(
+        memberKey: String,
+        anchorString: String,
+        callerSpec: (org.luckypray.dexkit.query.matchers.MethodMatcher) -> Unit,
+    ): Method? = optionalMember<Method>(memberKey) { bridge ->
+        bridge.findMethod {
+            matcher {
+                declaredClass { usingEqStrings(anchorString) }
+                paramCount(0)
+                returnType(Boolean::class.javaPrimitiveType!!)
+                modifiers(Modifier.PUBLIC or Modifier.FINAL, MatchType.Equals)
+                addCaller(callerSpec)
+            }
+        }.singleOrNull() ?: throw IllegalStateException("$tag: $memberKey not unique")
+    }?.takeIf {
+        SignaturePolicy.isZeroParamBoolean(
+            returnType = it.returnType,
+            paramCount = it.parameterTypes.size,
+            isAbstract = Modifier.isAbstract(it.modifiers),
+        ) &&
+            !Modifier.isStatic(it.modifiers) &&
+            it.modifiers and Modifier.FINAL != 0 &&
+            it.modifiers and Modifier.PUBLIC != 0
+    }
+
+    private companion object {
+        const val LIGHT_CLASS_ANCHOR = "updatePhysicalLightEnhanceProp - open : "
     }
 }

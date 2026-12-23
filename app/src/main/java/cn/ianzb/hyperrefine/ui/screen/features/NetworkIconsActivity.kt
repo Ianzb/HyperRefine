@@ -150,6 +150,7 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
             ),
         contentPadding = contentPadding,
     ) {
+        catalogPageHeaderItems(KEY_STATUS_BAR)
         searchSectionItem(masterSection) {
             HookSectionCard(masterSection) {
                 HookSwitchCard(masterSpec)

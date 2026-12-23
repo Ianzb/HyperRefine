@@ -12,8 +12,8 @@ object GmsDozeFixKeys {
     const val TARGET_POWERKEEPER = "com.miui.powerkeeper"
 
     fun isServerEnabled(): Boolean =
-        HookPrefs.getBoolean(MASTER, false) && HookPrefs.getBoolean(SERVER, false)
+        HookPrefs.getBoolean(MASTER, false) && HookPrefs.getBoolean(SERVER, true)
 
     fun isPowerKeeperEnabled(): Boolean =
-        HookPrefs.getBoolean(MASTER, false) && HookPrefs.getBoolean(POWERKEEPER, false)
+        HookPrefs.getBoolean(MASTER, false) && HookPrefs.getBoolean(POWERKEEPER, true)
 }

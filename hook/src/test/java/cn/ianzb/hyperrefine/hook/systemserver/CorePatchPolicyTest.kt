@@ -122,4 +122,26 @@ class CorePatchPolicyTest {
         assertFalse(CorePatchPolicy.isNoSignatureSchemeError(-102))
         assertFalse(CorePatchPolicy.isNoSignatureSchemeError(null))
     }
+
+    private interface FakeParseResult
+
+    private class FakeParseResultImpl : FakeParseResult
+
+    @Test
+    fun resultValueGuardRejectsNullForPrimitivesAndMismatchedObjects() {
+        assertTrue(CorePatchPolicy.isResultValueCompatible(Void.TYPE, null))
+        assertTrue(CorePatchPolicy.isResultValueCompatible(Void.TYPE, "ignored"))
+        assertTrue(CorePatchPolicy.isResultValueCompatible(java.lang.Integer.TYPE, 1))
+        assertFalse(CorePatchPolicy.isResultValueCompatible(java.lang.Integer.TYPE, null))
+        assertFalse(CorePatchPolicy.isResultValueCompatible(java.lang.Integer.TYPE, 1L))
+        assertFalse(CorePatchPolicy.isResultValueCompatible(java.lang.Boolean.TYPE, 1))
+
+        assertTrue(CorePatchPolicy.isResultValueCompatible(FakeParseResult::class.java, FakeParseResultImpl()))
+        assertTrue(CorePatchPolicy.isResultValueCompatible(FakeParseResult::class.java, null))
+        assertFalse(CorePatchPolicy.isResultValueCompatible(FakeParseResult::class.java, Any()))
+        assertFalse(CorePatchPolicy.isResultValueCompatible(FakeParseResult::class.java, "not a parse result"))
+
+        assertTrue(CorePatchPolicy.isResultValueCompatible(Array<Any>::class.java, arrayOf("a")))
+        assertFalse(CorePatchPolicy.isResultValueCompatible(Array<String>::class.java, arrayOf(1)))
+    }
 }

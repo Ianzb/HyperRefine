@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
             var isBlurEnabled by remember { mutableStateOf(savedSettings.isBlurEnabled) }
             var checkUpdateOnLaunch by remember { mutableStateOf(savedSettings.checkUpdateOnLaunch) }
             var hideLauncherIcon by remember { mutableStateOf(savedSettings.hideLauncherIcon) }
+            var hideUninstalledFeatures by remember { mutableStateOf(savedSettings.hideUninstalledFeatures) }
 
             var monetColor by remember { mutableStateOf(savedSettings.monetColor) }
             var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
@@ -206,6 +207,7 @@ class MainActivity : ComponentActivity() {
                         isBlurEnabled = isBlurEnabled,
                         checkUpdateOnLaunch = checkUpdateOnLaunch,
                         hideLauncherIcon = hideLauncherIcon,
+                        hideUninstalledFeatures = hideUninstalledFeatures,
                         language = LocaleHelper.getSavedLanguage(this@MainActivity).code,
                     )
                 )
@@ -233,6 +235,7 @@ class MainActivity : ComponentActivity() {
                                 isBlurEnabled = isBlurEnabled,
                                 checkUpdateOnLaunch = checkUpdateOnLaunch,
                                 hideLauncherIcon = hideLauncherIcon,
+                                hideUninstalledFeatures = hideUninstalledFeatures,
                                 isCheckingUpdate = isCheckingUpdate,
                                 onThemeModeChange = { themeMode = it; persistState() },
                                 onMonetColorChange = { monetColor = it; persistState() },
@@ -245,6 +248,7 @@ class MainActivity : ComponentActivity() {
                                     LauncherIconController.apply(this@MainActivity, it)
                                     persistState()
                                 },
+                                onHideUninstalledFeaturesChange = { hideUninstalledFeatures = it; persistState() },
                                 onCheckUpdate = { checkUpdate() },
                             ) {
                                 updateInfo?.let { info ->
@@ -271,6 +275,7 @@ private fun MainScreen(
     isBlurEnabled: Boolean,
     checkUpdateOnLaunch: Boolean,
     hideLauncherIcon: Boolean,
+    hideUninstalledFeatures: Boolean,
     isCheckingUpdate: Boolean,
     onThemeModeChange: (ColorSchemeMode) -> Unit,
     onMonetColorChange: (Int?) -> Unit,
@@ -279,6 +284,7 @@ private fun MainScreen(
     onBlurEnabledChange: (Boolean) -> Unit,
     onCheckUpdateOnLaunchChange: (Boolean) -> Unit,
     onHideLauncherIconChange: (Boolean) -> Unit,
+    onHideUninstalledFeaturesChange: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
     modalContent: @Composable () -> Unit,
 ) {
@@ -425,6 +431,8 @@ private fun MainScreen(
                     1 -> FeaturesPageView(
                         isBlurEnabled = isBlurEnabled,
                         extraBottomPadding = navBarHeight,
+                        hideUninstalledFeatures = hideUninstalledFeatures,
+                        onHideUninstalledFeaturesChange = onHideUninstalledFeaturesChange,
                     )
                     2 -> SettingsPageView(
                         currentMode = themeMode,

@@ -10,10 +10,11 @@ import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
 import cn.ianzb.hyperrefine.ui.screen.features.catalog.buildDomainCatalogPages
+import cn.ianzb.hyperrefine.ui.screen.features.catalog.extraCatalogAppRows
+import cn.ianzb.hyperrefine.ui.screen.features.catalog.homeCatalogGroups
 
 internal enum class CatalogPageKind {
     GENERIC,
-    SYSTEM_APPS,
     NETWORK_ICONS,
     ICON_SETTINGS,
     CAPSULE,
@@ -35,9 +36,12 @@ internal data class CatalogAppRow(
     val pageId: String,
     val titleRes: Int,
     val iconPackage: String,
+    val summaryRes: Int = 0,
+    /** 显式必要作用域；为空时由 `pageRequiredScopePackages` 按单一作用域规则推导，跨多作用域页返回空列表。 */
+    val scopePackages: List<String> = emptyList(),
 )
 
-internal data class CatalogAppGroup(
+internal data class CatalogHomeGroup(
     val titleRes: Int,
     val rows: List<CatalogAppRow>,
 )
@@ -48,17 +52,11 @@ internal data class CatalogPage(
     val kind: CatalogPageKind = CatalogPageKind.GENERIC,
     val parentId: String? = null,
     val sections: List<CatalogSection> = emptyList(),
-    val appGroups: List<CatalogAppGroup> = emptyList(),
     val experimental: Boolean = false,
     val crossDeviceSettingsAction: Boolean = false,
     val appPackages: List<String> = emptyList(),
     val aliases: List<Int> = emptyList(),
     val headerNoteRes: Int = 0,
-)
-
-internal data class CatalogRootGroup(
-    val titleRes: Int,
-    val entryKeys: List<String>,
 )
 
 internal data class CatalogDestination(
@@ -81,6 +79,9 @@ internal data class CatalogAppSearchEntry(
     val featureCount: Int,
     /** 页面进入/跳转门控可用性目标：页内含纯系统作用域叶子时为空（不按宿主应用安装状态拦截进入）。 */
     val gateAvailabilityPackages: List<String> = availabilityPackages,
+    val summaryRes: Int = 0,
+    /** 必要作用域（含 system 归一化包名），用于已激活状态下的作用域未勾选异常提示。 */
+    val scopePackages: List<String> = emptyList(),
 )
 
 /** 动态页面在运行时登记的搜索目标（例如单个状态栏图标设置项）。 */
@@ -139,50 +140,16 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
     private val specs: List<OptionSpec> = declaration
     private val specsByKey: Map<String, OptionSpec> = specs.associateBy { it.key }
 
-    val rootGroups: List<CatalogRootGroup> = listOf(
-        CatalogRootGroup(
-            R.string.feature_group_system_ui,
-            listOf(
-                KEY_STATUS_BAR_ROOT,
-                KEY_CONTROL_CENTER,
-                KEY_NOTIFICATION_CENTER,
-                KEY_VOLUME_SOUND,
-                KEY_LOCK_DISPLAY,
-                KEY_MULTITASK_HOME,
-                KEY_APPEARANCE,
-            ),
-        ),
-        CatalogRootGroup(
-            R.string.feature_group_system_features,
-            listOf(
-                KEY_DISPLAY_SCREEN,
-                KEY_WINDOW_MANAGER,
-                KEY_SYSTEM_PERFORMANCE,
-                KEY_NETWORK_COMMUNICATION,
-                KEY_SECURITY_PRIVACY,
-                KEY_DEVICE_CONNECT,
-            ),
-        ),
-        CatalogRootGroup(
-            R.string.feature_group_apps,
-            listOf(
-                KEY_APP_ENHANCEMENTS,
-                KEY_SYSTEM_APPS,
-            ),
-        ),
-        CatalogRootGroup(
-            R.string.feature_group_experimental,
-            listOf(KEY_ASSISTANT),
-        ),
-    )
+    val homeGroups: List<CatalogHomeGroup> = homeCatalogGroups()
 
-    private val rootEntryKeys: Set<String> = rootGroups.flatMap { it.entryKeys }.toSet()
+    private val homeEntryKeys: Set<String> =
+        homeGroups.flatMap { group -> group.rows }.map(CatalogAppRow::pageId).toSet()
+
+    private val rowByPageId: Map<String, CatalogAppRow> =
+        (homeGroups.flatMap { it.rows } + extraCatalogAppRows()).associateBy(CatalogAppRow::pageId)
 
     val pages: List<CatalogPage> = buildDomainCatalogPages(specsByKey)
     val pagesById: Map<String, CatalogPage> = pages.associateBy { it.id }
-    private val pageScopePackagesById: Map<String, List<String>> = pages.associate { page ->
-        page.id to pageScopePackages(page.appPackages, page.sections)
-    }
 
     private val ownerByKey: Map<String, CatalogPage> = buildMap {
         pages.forEach { page ->
@@ -204,9 +171,6 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
     }
 
     val searchLabels: Map<String, List<Int>> = buildMap {
-        rootGroups.forEach { group ->
-            group.entryKeys.forEach { key -> put(key, listOf(group.titleRes)) }
-        }
         pages.forEach { page ->
             page.sections.forEach { section ->
                 val labels = labelsFor(page.id, section.titleRes)
@@ -223,32 +187,100 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
     private val childrenByParentId: Map<String, List<CatalogPage>> =
         pages.filter { it.parentId != null }.groupBy { it.parentId!! }
 
+    /**
+     * 全目录页面（含纯导航页）的统一可用性与必要作用域模型：
+     * - 有自身叶子或显式 `appPackages` 的页面按本页实际功能推导；
+     * - 纯导航页（无直接叶子且直接作用域为空）沿 `parentId` 子页递归汇总可用性目标，
+     *   只要任一子分支不按应用安装门控即可进入，父页同样不按应用安装门控；
+     * - 必要作用域统一由 [pageRequiredScopePackages] 计算，入口行、搜索、详情共用同一结果。
+     */
+    private val pageScopeModelById: Map<String, PageScopeModel> by lazy {
+        val memo = HashMap<String, PageScopeModel>()
+        val visiting = HashSet<String>()
+        fun compute(pageId: String): PageScopeModel {
+            memo[pageId]?.let { return it }
+            val page = pagesById[pageId] ?: return PageScopeModel(emptyList(), emptyList(), emptyList())
+            if (!visiting.add(pageId)) return PageScopeModel(emptyList(), emptyList(), emptyList())
+            try {
+                val directScope = pageScopePackages(page.appPackages, page.sections)
+                val hasDirectLeaves = page.sections.any { section ->
+                    !section.isRelatedJump && section.specs.any { it.type != OptionType.ARROW }
+                }
+                val explicitRowScopes = rowByPageId[page.id]?.scopePackages.orEmpty()
+                val model = if (hasDirectLeaves || directScope.isNotEmpty()) {
+                    PageScopeModel(
+                        availabilityPackages = directScope,
+                        gateAvailabilityPackages = pageEntryGatePackages(directScope, page.sections),
+                        requiredScopePackages = pageRequiredScopePackages(
+                            explicitRowScopes = explicitRowScopes,
+                            appPackages = page.appPackages,
+                            sections = page.sections,
+                        ),
+                    )
+                } else {
+                    val childModels = childrenByParentId[page.id].orEmpty().map { compute(it.id) }
+                    if (childModels.isNotEmpty()) {
+                        val childGates = childModels.map { it.gateAvailabilityPackages }
+                        PageScopeModel(
+                            availabilityPackages = realTargetPackages(childModels.flatMap { it.availabilityPackages }),
+                            gateAvailabilityPackages = if (childGates.any { it.isEmpty() }) {
+                                emptyList()
+                            } else {
+                                realTargetPackages(childGates.flatten())
+                            },
+                            requiredScopePackages = pageRequiredScopePackages(
+                                explicitRowScopes = explicitRowScopes,
+                                appPackages = page.appPackages,
+                                sections = page.sections,
+                                childRequiredScopes = childModels.map { it.requiredScopePackages },
+                            ),
+                        )
+                    } else {
+                        PageScopeModel(
+                            availabilityPackages = emptyList(),
+                            gateAvailabilityPackages = emptyList(),
+                            requiredScopePackages = pageRequiredScopePackages(
+                                explicitRowScopes = explicitRowScopes,
+                                appPackages = page.appPackages,
+                                sections = page.sections,
+                            ),
+                        )
+                    }
+                }
+                memo[pageId] = model
+                return model
+            } finally {
+                visiting.remove(pageId)
+            }
+        }
+        pages.associate { page -> page.id to compute(page.id) }
+    }
+
     /** 当前页及目录归属子页面的配置叶子数：递归汇总、按配置键去重、排除 ARROW 与关联跳转分区。 */
     val featureCountByPage: Map<String, Int> = pages.associate { page ->
         page.id to countCatalogFeatureLeaves(pages, page.id)
     }
 
     val appSearchEntries: List<CatalogAppSearchEntry> = buildList {
-        val systemApps = pages.firstOrNull { it.id == KEY_SYSTEM_APPS } ?: return@buildList
-        for (group in systemApps.appGroups) {
-            for (row in group.rows) {
-                val page = pagesById[row.pageId] ?: continue
-                val scopePackages = pageScopePackagesById[page.id].orEmpty()
-                add(
-                    CatalogAppSearchEntry(
-                        destination = CatalogDestination(page.id),
-                        titleRes = row.titleRes,
-                        iconPackage = row.iconPackage,
-                        packageNames = scopePackages,
-                        availabilityPackages = scopePackages,
-                        aliases = page.aliases,
-                        featureCount = featureCountByPage[page.id] ?: 0,
-                        gateAvailabilityPackages = pageEntryGatePackages(scopePackages, page.sections),
-                    ),
-                )
-            }
+        for (row in homeGroups.flatMap { it.rows } + extraCatalogAppRows()) {
+            val page = pagesById[row.pageId] ?: continue
+            val model = pageScopeModelById[page.id] ?: continue
+            add(
+                CatalogAppSearchEntry(
+                    destination = CatalogDestination(page.id),
+                    titleRes = row.titleRes,
+                    iconPackage = row.iconPackage,
+                    packageNames = model.availabilityPackages,
+                    availabilityPackages = model.availabilityPackages,
+                    aliases = page.aliases,
+                    featureCount = featureCountByPage[page.id] ?: 0,
+                    gateAvailabilityPackages = model.gateAvailabilityPackages,
+                    summaryRes = row.summaryRes,
+                    scopePackages = model.requiredScopePackages,
+                ),
+            )
         }
-    }
+    }.distinctBy { it.destination.pageId }
 
     private val appSearchEntriesByPageId: Map<String, CatalogAppSearchEntry> =
         appSearchEntries.associateBy { it.destination.pageId }
@@ -280,13 +312,11 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
 
     /**
      * 单个目录页打开时需要跟踪安装状态的真实应用包：
-     * - 系统应用聚合列表页由全局 appTrackingPackages 统一刷新，返回空列表；
      * - 应用详情页保留自身可用性目标与图标来源包；
      * - 其余页面汇总本页组件分区包、各叶子与 ARROW（含跨页关联入口）的可用性目标包，过滤非真实应用包。
      */
     fun pageTrackingPackages(pageId: String): List<String> {
         val page = pagesById[pageId] ?: return emptyList()
-        if (page.appGroups.isNotEmpty()) return emptyList()
         val packages = buildList {
             appSearchEntriesByPageId[pageId]?.let { entry ->
                 addAll(entry.availabilityPackages)
@@ -300,9 +330,9 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
         return realTargetPackages(packages)
     }
 
-    /** 页面进入/跨页跳转门控的可用性目标包：与页面内叶子可用性口径一致，页内含纯系统叶子时不门控应用安装。 */
+    /** 页面进入/跨页跳转门控的可用性目标包：与首页入口行 `gateAvailabilityPackages` 完全一致。 */
     fun pageAvailabilityPackages(pageId: String): List<String> =
-        appSearchEntry(pageId)?.gateAvailabilityPackages ?: pageScopePackagesById[pageId].orEmpty()
+        pageScopeModelById[pageId]?.gateAvailabilityPackages.orEmpty()
 
     private val iconDetailComponentByKey: Map<String, String> = mapOf(
         StatusBarKeys.WIFI_ACTIVITY to StatusBarIconRegistry.WIFI,
@@ -311,6 +341,7 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
         StatusBarKeys.DUAL_SCALE to StatusBarIconRegistry.MOBILE,
         StatusBarKeys.DUAL_LEFT_GAP to StatusBarIconRegistry.MOBILE,
         StatusBarKeys.DUAL_RIGHT_GAP to StatusBarIconRegistry.MOBILE,
+        StatusBarExtraKeys.MOBILE_ACTIVITY to StatusBarIconRegistry.MOBILE,
         StatusBarExtraKeys.MOBILE_TYPE_TEXT_CUSTOM to StatusBarIconRegistry.MOBILE,
         StatusBarExtraKeys.BATTERY_HIDE_ICON to StatusBarIconRegistry.BATTERY,
         StatusBarExtraKeys.BATTERY_HIDE_DIGITAL to StatusBarIconRegistry.BATTERY,
@@ -339,14 +370,15 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
         availabilityPackagesByKey[specKey].orEmpty()
 
     private fun resolveAvailabilityPackages(specKey: String): List<String> {
-        val owner = ownerByKey[specKey] ?: return emptyList()
         val spec = specsByKey[specKey] ?: return emptyList()
+        val owner = ownerByKey[specKey]
         if (spec.type == OptionType.ARROW) {
             val destinationPageId = destinationFor(specKey)?.pageId
-            if (destinationPageId != null && destinationPageId != owner.id) {
+            if (destinationPageId != null && destinationPageId != owner?.id) {
                 return pageAvailabilityPackages(destinationPageId)
             }
         }
+        if (owner == null) return emptyList()
         return featureAvailabilityPackages(
             appEntry = appSearchEntriesByPageId[owner.id],
             sectionComponentPackage = sectionByKey[specKey]?.componentPackage,
@@ -356,28 +388,20 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
 
     fun childrenOf(pageId: String): List<CatalogPage> = childrenByParentId[pageId].orEmpty()
 
-    fun isRootEntry(key: String): Boolean = key in rootEntryKeys
+    fun isHomeEntry(key: String): Boolean = key in homeEntryKeys
 
-    fun rootGroupFor(pageId: String): CatalogRootGroup? {
-        val page = pagesById[pageId] ?: return null
-        var top = page
-        while (true) {
-            val parent = top.parentId?.let { pagesById[it] } ?: break
-            top = parent
-        }
-        return rootGroups.firstOrNull { top.id in it.entryKeys }
-    }
-
-    /** 页面在导航中的完整标题链：根分组 → 各层页面标题。 */
+    /** 页面在导航中的完整标题链：首页根入口页 → 各层 parentId 子页标题（首页分组名只是分组标题，不入链）。 */
     fun pageTitlePath(pageId: String): List<Int> {
         val page = pagesById[pageId] ?: return emptyList()
-        val root = rootGroupFor(pageId) ?: return emptyList()
-        val chain = generateSequence(page) { it.parentId?.let { pagesById[it] } }
+        return generateSequence(page) { it.parentId?.let { pagesById[it] } }
             .map { it.titleRes }
             .toList()
             .asReversed()
-        return listOf(root.titleRes) + chain
     }
+
+    /** 页面必要作用域（与 [CatalogAppSearchEntry.scopePackages] 同源），仅用于缺失提示与按需申请。 */
+    fun requiredScopePackages(pageId: String): List<String> =
+        pageScopeModelById[pageId]?.requiredScopePackages.orEmpty()
 
     fun labelsFor(pageId: String, sectionTitleRes: Int = 0): List<Int> {
         val path = pageTitlePath(pageId)
@@ -386,7 +410,7 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
     }
 
     fun destinationFor(key: String): CatalogDestination? {
-        if (key == KEY_AOD) return CatalogDestination(KEY_LOCK_DISPLAY, KEY_AOD_FULL)
+        if (key == KEY_AOD) return CatalogDestination(KEY_AOD_DISPLAY, KEY_AOD_FULL)
         val page = pagesById[key]
         if (page != null && page.kind != CatalogPageKind.ICON_SETTINGS) {
             return CatalogDestination(page.id)
@@ -403,7 +427,6 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
      */
     fun restartPackages(pageId: String): List<String> {
         val page = pagesById[pageId] ?: return emptyList()
-        if (page.appGroups.isNotEmpty()) return emptyList()
         return realTargetPackages(
             page.sections
                 .flatMap { it.specs }
@@ -413,13 +436,19 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
     }
 }
 
+private data class PageScopeModel(
+    val availabilityPackages: List<String>,
+    val gateAvailabilityPackages: List<String>,
+    val requiredScopePackages: List<String>,
+)
+
 internal object FeatureCatalog {
     const val SB_ICON_DETAIL_ID = CATALOG_SB_ICON_DETAIL_ID
-    const val CATALOG_VERSION = 10
+    const val CATALOG_VERSION = 13
 
     private val data = FeatureCatalogData()
 
-    val rootGroups: List<CatalogRootGroup> get() = data.rootGroups
+    val homeGroups: List<CatalogHomeGroup> get() = data.homeGroups
     val pages: List<CatalogPage> get() = data.pages
     val pagesById: Map<String, CatalogPage> get() = data.pagesById
     val searchLabels: Map<String, List<Int>> get() = data.searchLabels
@@ -444,9 +473,7 @@ internal object FeatureCatalog {
 
     fun childrenOf(pageId: String): List<CatalogPage> = data.childrenOf(pageId)
 
-    fun isRootEntry(key: String): Boolean = data.isRootEntry(key)
-
-    fun rootGroupFor(pageId: String): CatalogRootGroup? = data.rootGroupFor(pageId)
+    fun isHomeEntry(key: String): Boolean = data.isHomeEntry(key)
 
     fun pageTitlePath(pageId: String): List<Int> = data.pageTitlePath(pageId)
 
@@ -456,4 +483,6 @@ internal object FeatureCatalog {
     fun destinationFor(key: String): CatalogDestination? = data.destinationFor(key)
 
     fun restartPackages(pageId: String): List<String> = data.restartPackages(pageId)
+
+    fun requiredScopePackages(pageId: String): List<String> = data.requiredScopePackages(pageId)
 }

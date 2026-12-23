@@ -2,16 +2,13 @@ package cn.ianzb.hyperrefine.ui.screen.features.catalog
 
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.aod.AodKeys
-import cn.ianzb.hyperrefine.hook.connect.BluetoothHighestSampleRateHook
 import cn.ianzb.hyperrefine.hook.home.HomeExtraKeys
 import cn.ianzb.hyperrefine.hook.home.HomeKeys
 import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
 import cn.ianzb.hyperrefine.hook.notification.NotificationKeys
 import cn.ianzb.hyperrefine.hook.settings.SettingsExtraKeys
-import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.CcTileTiltHook
 import cn.ianzb.hyperrefine.hook.systemui.VolumeBarKeys
-import cn.ianzb.hyperrefine.hook.systemui.VolumeTimerHook
 import cn.ianzb.hyperrefine.hook.systemui.controlcenter.ControlCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
 import cn.ianzb.hyperrefine.hook.systemui.lockscreen.LockScreenExtraKeys
@@ -21,18 +18,32 @@ import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleBarKeys
-import cn.ianzb.hyperrefine.hook.volume.MediaVolumeStepsKeys
 import cn.ianzb.hyperrefine.hook.xmsf.XmsfKeys
 import cn.ianzb.hyperrefine.ui.screen.features.*
 
 internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f) {
     listOf(
         CatalogPage(
+            id = KEY_SYSTEM_UI,
+            titleRes = R.string.feature_system_ui,
+            sections = listOf(
+                keySection(
+                    0,
+                    KEY_STATUS_BAR_ROOT,
+                    KEY_CONTROL_CENTER,
+                    KEY_NOTIFICATION_CENTER,
+                    KEY_VOLUME_PANEL,
+                    KEY_GLASS,
+                    KEY_APPEARANCE,
+                ),
+            ),
+        ),
+        CatalogPage(
             id = KEY_STATUS_BAR_ROOT,
             titleRes = R.string.section_status_bar,
+            parentId = KEY_SYSTEM_UI,
             sections = listOf(
-                keySection(R.string.sb_section_icons_layout, KEY_STATUS_BAR),
-                keySection(R.string.section_capsule, KEY_STATUS_BAR_CAPSULE),
+                keySection(0, KEY_STATUS_BAR, KEY_STATUS_BAR_CAPSULE),
                 keySection(
                     R.string.ext_sec_sb_behavior,
                     StatusBarExtraKeys.DOUBLE_TAP_SLEEP,
@@ -43,11 +54,14 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
         CatalogPage(
             id = KEY_CONTROL_CENTER,
             titleRes = R.string.feature_control_center,
+            parentId = KEY_SYSTEM_UI,
             sections = listOf(
                 keySection(
                     R.string.section_cc_style_buttons,
                     ControlCenterExtraKeys.STYLE_UNLOCK,
                     ControlCenterExtraKeys.HIDE_EDIT_BUTTON,
+                    ControlCenterExtraKeys.SHOW_WEATHER,
+                    ControlCenterExtraKeys.SHOW_WEATHER_CITY,
                 ),
                 keySection(
                     R.string.section_cc_tile_extensions,
@@ -62,13 +76,13 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     ControlCenterExtraKeys.TILE_AUTO_COLLAPSE,
                 ),
                 keySection(
+                    R.string.section_cc_media,
+                    NotificationExtraKeys.MEDIA_CUSTOM_ACTIONS_UNLOCK,
+                ),
+                keySection(
                     R.string.cc_section_sliders,
                     ccBrightnessArrow,
                     ccVolumeArrow,
-                ),
-                keySection(
-                    R.string.section_cc_media,
-                    NotificationExtraKeys.MEDIA_CUSTOM_ACTIONS_UNLOCK,
                 ),
                 keySection(
                     R.string.section_related_settings,
@@ -81,18 +95,19 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
         CatalogPage(
             id = KEY_NOTIFICATION_CENTER,
             titleRes = R.string.notification_center_title,
+            parentId = KEY_SYSTEM_UI,
             sections = listOf(
                 keySection(
                     R.string.notification_section_display,
                     NotificationKeys.GROUP_SWIPE_CLIP,
                     NotificationKeys.DISABLE_FOLD,
                     NotificationKeys.REMOVE_LIMIT,
-                    SystemServerExtraKeys.OVERLAY_NOTIFICATION_BLOCK,
                 ),
                 keySection(
                     R.string.notification_section_lockscreen,
                     NotificationKeys.KEEP_ON_LOCKSCREEN,
                     NotificationKeys.ALLOW_LOCKSCREEN,
+                    LockScreenExtraKeys.BLE_UNLOCK_TOAST_HIDE,
                 ),
                 keySection(
                     R.string.ext_sec_notif_expand,
@@ -124,49 +139,20 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     KEY_BARRAGE,
                 ),
             ),
+            aliases = listOf(R.string.feature_lockscreen_title),
         ),
         CatalogPage(
-            id = KEY_VOLUME_SOUND,
-            titleRes = R.string.category_volume_sound,
+            id = KEY_VOLUME_PANEL,
+            titleRes = R.string.feature_volume_panel_title,
+            parentId = KEY_SYSTEM_UI,
             sections = listOf(
-                keySection(
-                    R.string.volume_sound_section_side,
-                    sideVolumeArrow,
-                    KEY_VOLUME_BAR_LAYOUT,
-                    KEY_APP_VOLUME,
-                ),
-                keySection(
-                    R.string.ext_sec_vol_limit,
-                    SystemServerExtraKeys.DEFAULT_VOLUME_STREAM,
-                    SystemServerExtraKeys.SAFE_VOLUME_MODE,
-                    MediaVolumeStepsKeys.MASTER,
-                    MediaVolumeStepsKeys.STEPS,
-                ),
-                keySection(
-                    R.string.volume_section_audio_quality,
-                    BluetoothHighestSampleRateHook.KEY,
-                ),
-                keySection(R.string.volume_sound_section_silent, VolumeTimerHook.KEY, VolumeTimerHook.MINUTES),
-                keySection(
-                    R.string.ext_sec_haptic_feedback,
-                    SettingsExtraKeys.ENTRY_NOVELTY_HAPTIC,
-                ),
-                keySection(
-                    R.string.section_related_settings,
-                    ccVolumeArrow,
-                    KEY_CC_RADIUS,
-                    isRelatedJump = true,
-                ),
+                keySection(0, KEY_VOLUME_BAR_LAYOUT, sideVolumeArrow, KEY_APP_VOLUME),
             ),
         ),
         CatalogPage(
-            id = KEY_LOCK_DISPLAY,
-            titleRes = R.string.category_lock_display,
+            id = KEY_AOD_DISPLAY,
+            titleRes = R.string.feature_aod_display_title,
             sections = listOf(
-                keySection(
-                    R.string.lockscreen_section_features,
-                    LockScreenExtraKeys.BLE_UNLOCK_TOAST_HIDE,
-                ),
                 keySection(
                     R.string.aod_section_display,
                     KEY_AOD_FULL,
@@ -178,22 +164,55 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
         ),
         CatalogPage(
             id = KEY_MULTITASK_HOME,
-            titleRes = R.string.category_multitask_home,
+            titleRes = R.string.feature_system_home_title,
             sections = listOf(
-                keySection(R.string.home_section_appearance, HomeExtraKeys.APPEARANCE),
                 keySection(
-                    R.string.home_section_behavior,
-                    HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD,
+                    0,
+                    HomeExtraKeys.APPEARANCE,
                     HomeExtraKeys.ALLOW_ROTATION,
+                    HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD,
+                    HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE,
+                    HomeKeys.HIDE_REPORT_TEXT,
                 ),
-                keySection(R.string.home_section_recents, HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE),
+            ),
+            aliases = listOf(
+                R.string.category_multitask_home,
+                R.string.home_layout_page_title,
+                R.string.home_drawer_page_title,
+                R.string.home_recents_page_title,
+            ),
+        ),
+        CatalogPage(
+            id = KEY_GLASS,
+            titleRes = R.string.feature_glass,
+            parentId = KEY_SYSTEM_UI,
+            sections = listOf(
+                keySection(
+                    R.string.glass_section_global,
+                    CcGlassKeys.MASTER,
+                    CcGlassKeys.THEME_MATERIAL,
+                ),
+                keySection(
+                    R.string.glass_section_cc,
+                    CcGlassKeys.BRIGHTNESS,
+                    CcGlassKeys.NETWORK,
+                    CcGlassKeys.MEDIA,
+                    CcGlassKeys.CC_VOLUME,
+                ),
+                keySection(0, CcGlassKeys.NOTIFICATION_MEDIA, CcGlassKeys.SIDE_VOLUME),
+                keySection(
+                    R.string.glass_section_device_connect,
+                    CcGlassKeys.DEVICE_CENTER,
+                    CcGlassKeys.DEVICE_CARD,
+                ),
             ),
         ),
         CatalogPage(
             id = KEY_APPEARANCE,
             titleRes = R.string.section_appearance_root,
+            parentId = KEY_SYSTEM_UI,
             sections = listOf(
-                keySection(0, KEY_GLASS, KEY_CC_RADIUS),
+                keySection(0, KEY_WALLPAPER, KEY_CC_RADIUS),
             ),
         ),
         CatalogPage(
@@ -213,6 +232,7 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                 keySection(
                     R.string.sb_icon_mobile,
                     StatusBarKeys.HIDE_TYPE,
+                    StatusBarExtraKeys.MOBILE_ACTIVITY,
                     StatusBarKeys.DUAL_MODE,
                     StatusBarKeys.DUAL_SCALE,
                     StatusBarKeys.DUAL_LEFT_GAP,
@@ -300,32 +320,6 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
             sections = listOf(percentDisplaySection(PercentLocation.CC_VOLUME)),
         ),
         CatalogPage(
-            id = KEY_GLASS,
-            titleRes = R.string.feature_glass,
-            parentId = KEY_APPEARANCE,
-            sections = listOf(
-                keySection(
-                    R.string.glass_section_global,
-                    CcGlassKeys.MASTER,
-                    CcGlassKeys.THEME_MATERIAL,
-                ),
-                keySection(
-                    R.string.glass_section_cc,
-                    CcGlassKeys.BRIGHTNESS,
-                    CcGlassKeys.NETWORK,
-                    CcGlassKeys.MEDIA,
-                    CcGlassKeys.CC_VOLUME,
-                ),
-                keySection(R.string.glass_section_notification, CcGlassKeys.NOTIFICATION_MEDIA),
-                keySection(R.string.glass_section_side_volume, CcGlassKeys.SIDE_VOLUME),
-                keySection(
-                    R.string.glass_section_device_connect,
-                    CcGlassKeys.DEVICE_CENTER,
-                    CcGlassKeys.DEVICE_CARD,
-                ),
-            ),
-        ),
-        CatalogPage(
             id = KEY_CC_RADIUS,
             titleRes = R.string.cc_radius_title,
             parentId = KEY_APPEARANCE,
@@ -369,7 +363,7 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
             id = sideVolumeArrow,
             titleRes = R.string.appearance_side_volume,
             kind = CatalogPageKind.PERCENT_SIDE_VOLUME,
-            parentId = KEY_VOLUME_SOUND,
+            parentId = KEY_VOLUME_PANEL,
             sections = listOf(
                 keySection(
                     R.string.percent_display_section,
@@ -391,7 +385,7 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
         CatalogPage(
             id = KEY_APP_VOLUME,
             titleRes = R.string.app_volume_section,
-            parentId = KEY_VOLUME_SOUND,
+            parentId = KEY_VOLUME_PANEL,
             sections = listOf(
                 keySection(
                     R.string.app_volume_group_entry,
@@ -416,7 +410,7 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
         CatalogPage(
             id = KEY_VOLUME_BAR_LAYOUT,
             titleRes = R.string.volume_bar_layout_title,
-            parentId = KEY_VOLUME_SOUND,
+            parentId = KEY_VOLUME_PANEL,
             sections = listOf(
                 keySection(
                     R.string.volume_bar_panel_group_section,

@@ -30,7 +30,6 @@
     <string name="ext_sec_a11y">Accessibility</string>
     <string name="ext_sec_clipboard">Clipboard</string>
     <string name="ext_sec_dev_entries">Developer options</string>
-    <string name="ext_sec_display_enhance">Display enhancements</string>
     <string name="ext_sec_ff_ui">Floating window buttons and bar</string>
     <string name="ext_sec_gms_doze">Google Play services networking</string>
     <string name="ext_sec_haptic_feedback">Haptic feedback</string>
@@ -48,10 +47,9 @@
     <string name="ext_sec_preload_wake">App preload and chain wakeups</string>
     <string name="ext_sec_protected_apps">Protected app disabling</string>
     <string name="ext_sec_sb_behavior">Gestures &amp; behavior</string>
-    <string name="cross_section_mi_share_power">Mi Share power saving</string>
-    <string name="ext_sc_sec_music_redirect">Music recognition shortcut</string>
+    <string name="sc_nav_general">General settings</string>
+    <string name="sc_page_apps_title">Apps and details</string>
     <string name="window_section_bubbles">Bubbles</string>
-    <string name="ext_sec_screenshot_chord">Shortcut key response</string>
     <string name="ext_sec_settings_home_inner">Home display</string>
     <string name="ext_sec_storage_permission">App permissions</string>
     <string name="ext_sec_touch_auth">Touch occlusion and lock screen verification</string>

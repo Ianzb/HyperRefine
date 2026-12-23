@@ -315,5 +315,8 @@ class ServerDisplayWindowExtraLoad : BaseLoad() {
         if (HookPrefs.getBoolean(SystemServerExtraKeys.ALLOW_UNTRUSTED_TOUCH, false)) {
             initHook(UntrustedTouchHook(), true)
         }
+        if (HookPrefs.getBoolean(SystemServerExtraKeys.ALLOW_SCREEN_CAPTURE, false)) {
+            initHook(FlagSecureHook(), true)
+        }
     }
 }

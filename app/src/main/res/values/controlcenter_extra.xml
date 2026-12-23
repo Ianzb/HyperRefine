@@ -14,4 +14,8 @@
     <string name="cc_ext_cc_stock_tiles_summary">在可选列表中补充内置磁贴，第三方插件提供的动态磁贴不保证补齐</string>
     <string name="cc_ext_cc_style_sysui">解锁控制中心样式切换</string>
     <string name="cc_ext_cc_style_sysui_summary">在设置中自由选择经典版或新版控制中心样式，不受机型限制</string>
+    <string name="cc_ext_cc_show_weather">显示天气</string>
+    <string name="cc_ext_cc_show_weather_summary">在控制中心顶部显示天气信息，点击可打开天气应用</string>
+    <string name="cc_ext_cc_show_weather_city">显示地区</string>
+    <string name="cc_ext_cc_show_weather_city_summary">在天气信息中显示所在地区名称</string>
 </resources>

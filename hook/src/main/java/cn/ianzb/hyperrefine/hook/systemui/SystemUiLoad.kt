@@ -13,9 +13,11 @@ import cn.ianzb.hyperrefine.hook.systemui.radius.CcRadiusKeys
 import cn.ianzb.hyperrefine.hook.systemui.wallpaper.LockGlassDimHook
 import cn.ianzb.hyperrefine.hook.systemui.wallpaper.WallpaperDarkDimHook
 import cn.ianzb.hyperrefine.hook.systemui.wallpaper.WallpaperDimKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.HideMobileActivityHook
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.HideWifiActivityHook
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.DualSimSignalHook
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.MobileIndicatorVisibilityHook
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconHook
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
@@ -34,6 +36,10 @@ class SystemUiLoad : BaseLoad() {
 
     override fun onPackageLoaded(target: PackageTarget) {
         initHook(HideWifiActivityHook(), HookPrefs.getBoolean(StatusBarKeys.WIFI_ACTIVITY))
+        initHook(
+            HideMobileActivityHook(),
+            HookPrefs.getBoolean(StatusBarExtraKeys.MOBILE_ACTIVITY),
+        )
         initHook(MobileIndicatorVisibilityHook(), HookPrefs.getBoolean(StatusBarKeys.HIDE_TYPE))
         initHook(DualSimSignalHook(), StatusBarKeys.dualMode() != StatusBarKeys.DUAL_HIDDEN)
         initHook(

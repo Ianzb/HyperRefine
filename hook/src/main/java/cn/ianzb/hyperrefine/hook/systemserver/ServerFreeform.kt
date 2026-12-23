@@ -258,5 +258,6 @@ class ServerFreeformExtraLoad : BaseLoad() {
         if (HookPrefs.getBoolean(SystemServerExtraKeys.FREEFORM_PIN_FOREGROUND, false)) {
             initHook(FreeformPinForegroundHook(), true)
         }
+        initHook(FreeformJumpHook(), true)
     }
 }

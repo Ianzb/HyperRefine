@@ -46,12 +46,12 @@ class PackageServiceCatalogTest {
     private fun specOf(key: String): OptionSpec = featureSpecs().first { it.key == key }
 
     @Test
-    fun packageServiceIsStandaloneSubpageUnderSystemPerformance() {
+    fun packageServiceIsStandaloneSubpageUnderSystemFramework() {
         val page = FeatureCatalog[KEY_PACKAGE_SERVICE]
         assertNotNull(page)
         page!!
         assertEquals(R.string.package_service_title, page.titleRes)
-        assertEquals(KEY_SYSTEM_PERFORMANCE, page.parentId)
+        assertEquals(KEY_SYSTEM_FRAMEWORK, page.parentId)
         assertEquals(R.string.package_service_tip, page.headerNoteRes)
         assertEquals("包管理服务", textOf(page.titleRes))
         assertEquals("Package manager service", textOf(page.titleRes, "en"))
@@ -61,16 +61,18 @@ class PackageServiceCatalogTest {
         assertTrue(page.appPackages.isEmpty())
         assertFalse(page.id == KEY_PACKAGE_INSTALLER)
 
-        // Parent page surfaces its ARROW entry.
-        val perf = FeatureCatalog[KEY_SYSTEM_PERFORMANCE]!!
-        assertTrue(perf.sections.flatMap { it.specs }.any { it.key == KEY_PACKAGE_SERVICE && it.type == OptionType.ARROW })
-        assertEquals(KEY_SYSTEM_PERFORMANCE, FeatureCatalog.ownerOf(KEY_PACKAGE_SERVICE)?.id)
+        // System framework parent surfaces its ARROW entry; installer stays a separate home entry.
+        val framework = FeatureCatalog[KEY_SYSTEM_FRAMEWORK]!!
+        assertTrue(framework.sections.flatMap { it.specs }.any { it.key == KEY_PACKAGE_SERVICE && it.type == OptionType.ARROW })
+        assertEquals(KEY_SYSTEM_FRAMEWORK, FeatureCatalog.ownerOf(KEY_PACKAGE_SERVICE)?.id)
+        assertNull(FeatureCatalog[KEY_PACKAGE_INSTALLER]?.parentId)
+        assertTrue(FeatureCatalog.isHomeEntry(KEY_PACKAGE_INSTALLER))
     }
 
     @Test
     fun packageInstallerPageContainsOnlyInstallerScopedOptions() {
         val installer = FeatureCatalog[KEY_PACKAGE_INSTALLER]!!
-        assertEquals(KEY_SECURITY_PRIVACY, installer.parentId)
+        assertNull(installer.parentId)
         val keys = installer.sections.flatMap { it.specs }.map { it.key }
         assertFalse(keys.isEmpty())
         assertTrue(keys.all { key -> key !in packageServiceAllKeys })
@@ -81,9 +83,10 @@ class PackageServiceCatalogTest {
             assertTrue(spec.targetPackages.none { it == "system" })
         }
 
-        // Non-package-service system_server switches moved to System & performance page.
-        val perf = FeatureCatalog[KEY_SYSTEM_PERFORMANCE]!!
-        val perfKeys = perf.sections.flatMap { it.specs }.map { it.key }
+        // Non-package-service system_server switches live on System framework App management page.
+        val appMgmt = FeatureCatalog[KEY_APP_MANAGEMENT]!!
+        assertEquals(KEY_SYSTEM_FRAMEWORK, appMgmt.parentId)
+        val appMgmtKeys = appMgmt.sections.flatMap { it.specs }.map { it.key }
         for (moved in listOf(
             SystemServerExtraKeys.SPEED_INSTALL_V2,
             SystemServerExtraKeys.BYPASS_UNKNOWN_SOURCES,
@@ -91,7 +94,7 @@ class PackageServiceCatalogTest {
             SystemServerExtraKeys.PROTECTED_FREEZE_ALLOW,
             SystemServerExtraKeys.PROTECTED_DISABLE_GLOBAL,
         )) {
-            assertTrue("$moved should be on system performance page", moved in perfKeys)
+            assertTrue("$moved should be on app management page", moved in appMgmtKeys)
         }
     }
 

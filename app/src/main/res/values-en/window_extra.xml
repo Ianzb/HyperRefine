@@ -14,4 +14,16 @@
     <string name="win_ext_ff_max_stack_summary">Raises the limit of mini windows kept open at once to 6–8 so fewer get closed to make room.</string>
     <string name="win_ext_ff_pin_fg">Keep docked mini windows active</string>
     <string name="win_ext_ff_pin_fg_summary">Keeps edge-docked mini windows running instead of being restricted or suspended as background tasks.</string>
+    <string name="win_ext_ff_open_section">Open in mini windows by default</string>
+    <string name="win_ext_ff_jump">Open apps in mini windows when jumping</string>
+    <string name="win_ext_ff_jump_summary">Opens apps in mini windows for enabled scenarios or default rules below; unsupported apps stay unchanged unless Ignore mini window blocklist is on.</string>
+    <string name="win_ext_ff_jump_share">Share to third-party apps</string>
+    <string name="win_ext_ff_jump_share_summary">Opens shared content in a mini window when sharing to another app, except from Screenshots.</string>
+    <string name="win_ext_ff_jump_default_mode">Default mini window rule</string>
+    <string name="win_ext_ff_jump_default_mode_summary">Chooses which cross-app launches open in a mini window by default; in-app navigation is unaffected.</string>
+    <string name="win_ext_ff_jump_mode_scene">Enabled scenarios only</string>
+    <string name="win_ext_ff_jump_mode_selected">Specific target apps</string>
+    <string name="win_ext_ff_jump_mode_all">All cross-app launches</string>
+    <string name="win_ext_ff_jump_default_pkgs">Default mini window package names</string>
+    <string name="win_ext_ff_jump_default_pkgs_summary">Target package names separated by commas, spaces, or new lines; applies when Default mini window rule is set to \"Specific target apps\".</string>
 </resources>

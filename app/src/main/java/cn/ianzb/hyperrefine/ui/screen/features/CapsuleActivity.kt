@@ -153,6 +153,7 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
             ),
         contentPadding = contentPadding,
     ) {
+        catalogPageHeaderItems(KEY_STATUS_BAR_CAPSULE)
         searchSectionItem(generalSection) {
             HookSectionCard(generalSection) {
                 generalSection.specs.forEach { option ->

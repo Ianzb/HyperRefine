@@ -1,5 +1,6 @@
 package cn.ianzb.hyperrefine.ui.screen.features
 
+import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.browser.BrowserKeys
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.settings.SettingsExtraKeys
@@ -55,9 +56,13 @@ class DomainExtraCatalogTest {
             destination!!
             assertNotNull("destination page missing for ${spec.key}", FeatureCatalog[destination.pageId])
             if (spec.type == OptionType.ARROW) {
-                val owner = FeatureCatalog.ownerOf(spec.key)!!
+                val owner = FeatureCatalog.ownerOf(spec.key)
                 assertEquals("page arrow key must equal target page id", destination.pageId, spec.key)
-                assertTrue("page arrow must leave ordinary page", destination.pageId != owner.id)
+                if (owner != null) {
+                    assertTrue("page arrow must leave ordinary page", destination.pageId != owner.id)
+                } else {
+                    assertTrue("unowned arrow must be a home root entry", FeatureCatalog.isHomeEntry(spec.key))
+                }
                 assertNull("ordinary page arrow must not trigger highlight", destination.searchTarget)
             } else {
                 assertEquals("leaf destination must target concrete key ${spec.key}", spec.key, destination.searchTarget)
@@ -130,6 +135,7 @@ class DomainExtraCatalogTest {
             SystemServerExtraKeys.PROTECTED_DISABLE_GLOBAL,
             SystemServerExtraKeys.ALLOW_UNTRUSTED_TOUCH,
             SystemServerExtraKeys.DISABLE_72H_PIN_VERIFY,
+            SystemServerExtraKeys.ALLOW_SCREEN_CAPTURE,
             SystemServerExtraKeys.PMS_BYPASS_LOW_API,
             SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
             SystemServerExtraKeys.PMS_DISABLE_PERSISTENT,
@@ -137,6 +143,8 @@ class DomainExtraCatalogTest {
             SecurityCenterExtraKeys.VIDEO_TEMP_LIMIT_REMOVE,
             SecurityCenterExtraKeys.SIMLOCK_MI_ACCOUNT_BYPASS,
             SecurityCenterExtraKeys.BUBBLE_ACTIVE_WHITELIST,
+            SecurityCenterExtraKeys.SC_PERMISSION_USE_TIP_HIDE,
+            SecurityCenterExtraKeys.SC_MALICIOUS_APP_NOTIFY_BLOCK,
         )
         for (key in highRiskKeys) {
             val spec = allByKey[key]
@@ -192,6 +200,38 @@ class DomainExtraCatalogTest {
     }
 
     @Test
+    fun wifiAndMobileDetailSpecsRenderOnlyOnTheirOwnIconPages() {
+        val detailSections = FeatureCatalog[CATALOG_SB_ICON_DETAIL_ID]!!.sections
+        val expectedWifi = detailSections.first { it.titleRes == R.string.sb_icon_wifi }.specs.map { it.key }
+        val expectedMobile = detailSections.first { it.titleRes == R.string.sb_icon_mobile }.specs.map { it.key }
+
+        assertEquals(expectedWifi, iconWifiSectionSpecs(StatusBarIconRegistry.WIFI).map { it.key })
+        assertTrue(iconMobileSectionSpecs(StatusBarIconRegistry.WIFI).isEmpty())
+
+        assertEquals(expectedMobile, iconMobileSectionSpecs(StatusBarIconRegistry.MOBILE).map { it.key })
+        assertTrue(iconWifiSectionSpecs(StatusBarIconRegistry.MOBILE).isEmpty())
+
+        StatusBarIconRegistry.components
+            .map { it.id }
+            .filter { it != StatusBarIconRegistry.WIFI && it != StatusBarIconRegistry.MOBILE }
+            .forEach { otherId ->
+                assertTrue(iconWifiSectionSpecs(otherId).isEmpty())
+                assertTrue(iconMobileSectionSpecs(otherId).isEmpty())
+            }
+
+        for (key in expectedWifi + expectedMobile) {
+            val dest = FeatureCatalog.destinationFor(key)!!
+            assertEquals(CATALOG_SB_ICON_DETAIL_ID, dest.pageId)
+            val matchingSpecs = if (dest.argument == StatusBarIconRegistry.WIFI) {
+                iconWifiSectionSpecs(dest.argument)
+            } else {
+                iconMobileSectionSpecs(dest.argument.orEmpty())
+            }
+            assertTrue("$key must be rendered on target icon detail ${dest.argument}", matchingSpecs.any { it.key == key })
+        }
+    }
+
+    @Test
     fun routerEntryIsUnifiedInBrowserPageWithoutDuplicateRouterBrowserSwitch() {
         val browserPage = FeatureCatalog[KEY_BROWSER]!!
         val routerSpecs = browserPage.sections.flatMap { it.specs }.filter { it.key == BrowserKeys.ROUTER_SETTINGS }
@@ -215,11 +255,10 @@ class DomainExtraCatalogTest {
         assertEquals(KEY_BROWSER, ownerId(SystemServerExtraKeys.MARKET_OPEN_FREEFORM))
         assertEquals(KEY_BROWSER, ownerId(SystemServerExtraKeys.FORCE_DOWNLOADUI_BYPASS))
 
-        assertEquals(KEY_DISPLAY_SCREEN, ownerId(SettingsExtraKeys.NEVER_SCREEN_TIMEOUT))
-        assertTrue(ownerId(SettingsExtraKeys.NEVER_SCREEN_TIMEOUT) != KEY_LOCK_DISPLAY)
-        assertEquals(KEY_VOLUME_SOUND, ownerId(SettingsExtraKeys.ENTRY_NOVELTY_HAPTIC))
-        assertEquals(KEY_SYSTEM_PERFORMANCE, ownerId(SettingsExtraKeys.ENTRY_HYPER_AI))
-        assertEquals(KEY_SYSTEM_PERFORMANCE, ownerId(SettingsExtraKeys.DEV_FREEZER_SHOW))
+        assertEquals("app.settings", ownerId(SettingsExtraKeys.NEVER_SCREEN_TIMEOUT))
+        assertEquals("app.settings", ownerId(SettingsExtraKeys.ENTRY_NOVELTY_HAPTIC))
+        assertEquals("app.settings", ownerId(SettingsExtraKeys.ENTRY_HYPER_AI))
+        assertEquals("app.settings", ownerId(SettingsExtraKeys.DEV_FREEZER_SHOW))
         assertEquals(KEY_SECURITY_PRIVACY, ownerId(SettingsExtraKeys.A11Y_DIRECT_PAGE))
         assertEquals(KEY_SECURITY_PRIVACY, ownerId(SettingsExtraKeys.A11Y_AUTO_GRANT))
         assertEquals("app.settings", ownerId(SettingsExtraKeys.GOOGLE_HEADER_SHOW))
@@ -254,6 +293,9 @@ class DomainExtraCatalogTest {
             FeatureCatalog.availabilityPackages(SecurityCenterExtraKeys.MISHARE_POWER_SAVE_BLOCK),
         )
         assertEquals("app.sc.video", ownerId(SecurityCenterExtraKeys.REDIRECT_BGM_COMPONENT))
+        assertEquals("app.sc.tips", ownerId(SecurityCenterExtraKeys.SC_PERMISSION_USE_TIP_HIDE))
+        assertEquals("app.sc.tips", ownerId(SecurityCenterExtraKeys.SC_MALICIOUS_APP_NOTIFY_BLOCK))
+        assertEquals("app.sc.beauty", ownerId(SecurityCenterExtraKeys.BEAUTY_LIGHT))
         assertEquals(
             listOf("com.miui.securitycenter"),
             FeatureCatalog.availabilityPackages(SecurityCenterExtraKeys.REDIRECT_BGM_COMPONENT),
@@ -285,7 +327,7 @@ class DomainExtraCatalogTest {
         assertEquals("com.android.settings", entry.iconPackage)
 
         val page = FeatureCatalog["app.settings"]!!
-        assertEquals(KEY_SYSTEM_APPS, page.parentId)
+        assertNull(page.parentId)
         assertTrue(page.sections.isNotEmpty())
         assertTrue(FeatureCatalog.appTrackingPackages.contains("com.android.settings"))
     }
@@ -298,7 +340,7 @@ class DomainExtraCatalogTest {
         val children = FeatureCatalog.childrenOf("app.securitycenter")
         assertTrue("expected subpages under app.securitycenter, got ${children.size}", children.size >= 6)
         val navSections = scPage.sections.filter { section -> section.specs.all { it.type == OptionType.ARROW } && section.specs.isNotEmpty() }
-        assertTrue("expected grouped navigation sections on app.securitycenter", navSections.size >= 4)
+        assertTrue("expected grouped navigation sections on app.securitycenter", navSections.size >= 3)
         for (nav in navSections) {
             assertTrue("navigation section on SC parent should not be single-entry", nav.specs.size >= 2)
         }
@@ -317,8 +359,9 @@ class DomainExtraCatalogTest {
 
     @Test
     fun newPagesPushEncodeDecodeAndPopPreserveHistoryInstances() {
-        val childIds = listOf("feature_system_menu", "app.settings") +
-            FeatureCatalog.childrenOf("app.securitycenter").map { it.id }
+        val childIds = FeatureCatalog.pages
+            .filter { it.parentId != null && it.kind != CatalogPageKind.ICON_SETTINGS }
+            .map { it.id }
         for (childId in childIds) {
             val page = FeatureCatalog[childId]!!
             assertTrue("AppSubPage.isKnown must accept $childId", AppSubPage.isKnown(childId))
@@ -330,14 +373,8 @@ class DomainExtraCatalogTest {
             val parentArrow = parentPage.sections
                 .flatMap { it.specs }
                 .firstOrNull { it.type == OptionType.ARROW && FeatureCatalog.destinationFor(it.key)?.pageId == childId }
-            val appRow = parentPage.appGroups.flatMap { it.rows }.firstOrNull { it.pageId == childId }
-            assertTrue("parent $parentId must expose an ARROW or app row to $childId", parentArrow != null || appRow != null)
-
-            val destination = if (parentArrow != null) {
-                FeatureCatalog.destinationFor(parentArrow.key)!!
-            } else {
-                FeatureCatalog.appSearchEntry(childId)!!.destination
-            }
+            assertNotNull("parent $parentId must expose an ARROW to $childId", parentArrow)
+            val destination = FeatureCatalog.destinationFor(parentArrow!!.key)!!
             assertNull("ordinary navigation must not carry searchTarget", destination.searchTarget)
             val initial = listOf(AppPageRoute.SubPage(AppSubPage(parentId)))
             val targetRoute = AppPageRoute.SubPage(AppSubPage(destination.pageId), destination.searchTarget, destination.argument)
@@ -392,5 +429,35 @@ class DomainExtraCatalogTest {
         assertTrue("STYLE_UNLOCK must include SystemUI scope", spec.targetPackages.contains("com.android.systemui"))
         assertTrue("STYLE_UNLOCK must include Settings scope", spec.targetPackages.contains("com.android.settings"))
         assertEquals(KEY_CONTROL_CENTER, FeatureCatalog.ownerOf(ControlCenterExtraKeys.STYLE_UNLOCK)?.id)
+    }
+
+    @Test
+    fun controlCenterWeatherMasterAndCityChildShareLayoutSection() {
+        val main = allByKey[ControlCenterExtraKeys.SHOW_WEATHER]
+        val city = allByKey[ControlCenterExtraKeys.SHOW_WEATHER_CITY]
+        assertNotNull("missing weather master spec", main)
+        assertNotNull("missing weather city spec", city)
+        main!!
+        city!!
+        assertEquals(OptionType.SWITCH, main.type)
+        assertEquals(OptionType.SWITCH, city.type)
+        assertFalse("weather master must default off", main.defaultBoolean)
+        assertFalse("weather city child must default off", city.defaultBoolean)
+        assertEquals(ControlCenterExtraKeys.SHOW_WEATHER, city.dependsOn)
+        assertEquals(listOf("com.android.systemui"), main.targetPackages)
+        assertEquals(listOf("com.android.systemui"), city.targetPackages)
+        assertTrue("weather master must report status", main.showStatus)
+        assertTrue("weather city child must report status", city.showStatus)
+        assertEquals(KEY_CONTROL_CENTER, FeatureCatalog.ownerOf(ControlCenterExtraKeys.SHOW_WEATHER)?.id)
+        assertEquals(KEY_CONTROL_CENTER, FeatureCatalog.ownerOf(ControlCenterExtraKeys.SHOW_WEATHER_CITY)?.id)
+
+        val section = FeatureCatalog[KEY_CONTROL_CENTER]!!.sections.first { item ->
+            item.specs.any { it.key == ControlCenterExtraKeys.SHOW_WEATHER }
+        }
+        assertEquals(R.string.section_cc_style_buttons, section.titleRes)
+        assertTrue(
+            "weather city child must stay in the same section as its master",
+            section.specs.any { it.key == ControlCenterExtraKeys.SHOW_WEATHER_CITY },
+        )
     }
 }

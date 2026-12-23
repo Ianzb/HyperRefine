@@ -124,6 +124,8 @@
     <string name="app_mishare_no_auto_turn_off_summary">Keeps MiShare enabled when idle instead of turning it off automatically.</string>
     <string name="app_contentextension_double_press">Enable two-finger long press</string>
     <string name="app_contentextension_double_press_summary">Enables two-finger long press in any app; may conflict with system gestures.</string>
+    <string name="app_contentextension_freeform_jump">Open links in mini windows</string>
+    <string name="app_contentextension_freeform_jump_summary">Tries opening links tapped in Content portal in a mini window; also requires opening apps in mini windows under System framework.</string>
 
     <string name="app_nfc_disable_sound">Mute NFC sounds</string>
     <string name="app_nfc_disable_sound_summary">Mutes sounds during NFC taps and tag reading.</string>

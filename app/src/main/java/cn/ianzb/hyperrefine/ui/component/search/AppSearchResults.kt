@@ -28,20 +28,20 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.ianzb.hyperrefine.R
+import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import cn.ianzb.hyperrefine.prefs.OptionRegistry
 import cn.ianzb.hyperrefine.ui.component.appTopBarSafeInsets
-import cn.ianzb.hyperrefine.ui.screen.features.AppInstallStatus
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogDestination
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogRuntimeDestinations
 import cn.ianzb.hyperrefine.ui.screen.features.FeatureCatalog
 import cn.ianzb.hyperrefine.ui.screen.features.SystemAppIcon
 import cn.ianzb.hyperrefine.ui.screen.features.SystemAppInstallRefresh
-import cn.ianzb.hyperrefine.ui.screen.features.buildCatalogOptionAvailability
-import cn.ianzb.hyperrefine.ui.screen.features.catalogAppStatusTextRes
-import cn.ianzb.hyperrefine.ui.screen.features.pageEntryInstallEnabled
-import cn.ianzb.hyperrefine.ui.screen.features.rememberCatalogOptionAvailability
 import cn.ianzb.hyperrefine.ui.screen.features.realTargetPackages
 import cn.ianzb.hyperrefine.ui.screen.features.rememberAppInstallState
+import cn.ianzb.hyperrefine.ui.screen.features.rememberCatalogOptionAvailability
+import cn.ianzb.hyperrefine.ui.screen.features.rememberEntryInstall
+import cn.ianzb.hyperrefine.ui.screen.features.resolveHomeEntrySummary
+import cn.ianzb.hyperrefine.xposed.XposedServiceManager
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.glass.GlassSearchOverlayDefaults
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -255,39 +255,41 @@ private fun AppSearchResultRow(
     onPick: (CatalogDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
     val state = rememberAppInstallState(
         packages = result.availabilityPackages,
         preferredIconPackage = result.iconPackage,
     )
-    val gateTargets = remember(result.gateAvailabilityPackages) {
-        realTargetPackages(result.gateAvailabilityPackages)
-    }
-    val availability = buildCatalogOptionAvailability(
-        targets = gateTargets,
-        statuses = if (gateTargets.isEmpty()) {
-            emptyList()
-        } else {
-            listOf(AppInstallStatus(loading = state.loading, installed = state.installed))
-        },
-        labels = emptyList(),
-        deviceScope = null,
+    val entryInstall = rememberEntryInstall(
+        gatePackages = result.gateAvailabilityPackages,
+        availabilityPackages = result.availabilityPackages,
+        availabilityState = state,
     )
-    val hostInstalled = !state.loading && state.installed
-    val entryAvailable = pageEntryInstallEnabled(result.gateAvailabilityPackages, hostInstalled)
-    val statusNote = stringResource(
-        catalogAppStatusTextRes(
-            loading = state.loading,
-            hostInstalled = hostInstalled,
-            entryAvailable = entryAvailable,
-        ),
+    val pageId = result.destination?.pageId ?: result.key
+    val requiredScopes = remember(pageId) { FeatureCatalog.requiredScopePackages(pageId) }
+    val scope = XposedServiceManager.scope
+    val activated = XposedServiceManager.isActivated
+    val scopeMissing = activated && requiredScopes.isNotEmpty() &&
+        !HookStatusTargets.isScopeGranted(requiredScopes, scope)
+    val statusNote = resolveHomeEntrySummary(
+        loading = state.loading || entryInstall.loading,
+        hostInstalled = !state.loading && state.installed,
+        entryAvailable = entryInstall.entryAvailable,
+        scopeMissing = scopeMissing,
+        featureCount = 0,
+        summaryText = null,
+        checkingText = stringResource(R.string.catalog_app_status_checking),
+        installedText = stringResource(R.string.catalog_app_status_installed),
+        partialText = stringResource(R.string.catalog_app_partial_available),
+        notInstalledText = stringResource(R.string.catalog_app_not_installed),
+        scopeMissingText = stringResource(R.string.catalog_scope_not_granted),
+        featureCountText = "",
     )
     BasicComponent(
         modifier = modifier,
         onClick = {
-            if (availability.available) onPick(result.destination ?: CatalogDestination(result.key))
+            if (entryInstall.entryAvailable) onPick(result.destination ?: CatalogDestination(result.key))
         },
-        enabled = availability.available,
+        enabled = entryInstall.entryAvailable,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -298,7 +300,7 @@ private fun AppSearchResultRow(
                 SearchResultTexts(
                     result = result,
                     keyword = keyword,
-                    reason = availability.reason,
+                    reason = null,
                     statusNote = statusNote,
                 )
             }

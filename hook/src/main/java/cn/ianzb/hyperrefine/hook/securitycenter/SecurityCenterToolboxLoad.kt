@@ -15,10 +15,10 @@ import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys as SecurityCenterExtraKeys
 
 /**
- * 手机管家扩展功能 Load：仅声明 `com.miui.securitycenter` 作用域，不按进程名过滤。
- * - 21 个 SWITCH 子键各自独立 `BaseHook` 与配置开关，关闭时不安装、DexKit 失败只影响自身 key。
+ * 手机管家扩展功能 Load：仅声明 `com.miui.securitycenter` 作用域，不按进程名过滤（覆盖主进程、`:ui` 与 `.remote`）。
+ * - 多数 SWITCH 子键各自独立 `BaseHook` 与配置开关，关闭时不安装、DexKit 失败只影响自身 key。
  * - [SecurityCenterExtraKeys.REDIRECT_BGM_COMPONENT] 为 TEXT 文本项：常驻注册，回调实时读取字符串，空值放行。
- * - `SecurityCenterExtraKeys.BEAUTY_LIGHT` 无独立可靠锚点，故意不注册（主会话 UI 同样省略该项）。
+ * - [SecurityCenterExtraKeys.BEAUTY_LIGHT] 常驻注册并在回调实时读键，关闭即恢复原门控并停止温度观察器。
  */
 class SecurityCenterToolboxLoad : BaseLoad() {
 
@@ -49,10 +49,11 @@ class SecurityCenterToolboxLoad : BaseLoad() {
         // 相关功能 原生应用信息入口
         initHook(AospAppInfoEntryHook(), HookPrefs.getBoolean(SecurityCenterExtraKeys.AOSP_APP_INFO_ENTRY, false))
 
-        // 相关功能 美颜子项（不含 BEAUTY_LIGHT）
+        // 相关功能 美颜子项（智能补光需跨主进程、:ui 与 .remote 生效，常驻 + 动态读键）
         initHook(BeautyFaceUnlockHook(), HookPrefs.getBoolean(SecurityCenterExtraKeys.BEAUTY_FACE, false))
         initHook(BeautyPrivacyUnlockHook(), HookPrefs.getBoolean(SecurityCenterExtraKeys.BEAUTY_PRIVACY, false))
         initHook(BeautyPcUnlockHook(), HookPrefs.getBoolean(SecurityCenterExtraKeys.BEAUTY_PC, false))
+        initHook(BeautyLightUnlockHook(), true)
 
         // 相关功能 温度墙、体检分数、SimLock、停用入口、支付安全
         initHook(VideoTempLimitRemoveHook(), HookPrefs.getBoolean(SecurityCenterExtraKeys.VIDEO_TEMP_LIMIT_REMOVE, false))

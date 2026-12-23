@@ -30,7 +30,6 @@
     <string name="ext_sec_a11y">无障碍</string>
     <string name="ext_sec_clipboard">剪贴板</string>
     <string name="ext_sec_dev_entries">开发者选项</string>
-    <string name="ext_sec_display_enhance">屏幕显示增强</string>
     <string name="ext_sec_ff_ui">小窗按钮与手势条</string>
     <string name="ext_sec_gms_doze">Google Play 服务联网</string>
     <string name="ext_sec_haptic_feedback">触感反馈</string>
@@ -48,10 +47,9 @@
     <string name="ext_sec_preload_wake">预加载与链式启动</string>
     <string name="ext_sec_protected_apps">受保护应用停用</string>
     <string name="ext_sec_sb_behavior">手势与行为</string>
-    <string name="cross_section_mi_share_power">妙享联动省电</string>
-    <string name="ext_sc_sec_music_redirect">识曲跳转</string>
+    <string name="sc_nav_general">通用设置</string>
+    <string name="sc_page_apps_title">应用与详情</string>
     <string name="window_section_bubbles">气泡</string>
-    <string name="ext_sec_screenshot_chord">组合键响应</string>
     <string name="ext_sec_settings_home_inner">首页显示</string>
     <string name="ext_sec_storage_permission">应用权限</string>
     <string name="ext_sec_touch_auth">触摸遮挡与锁屏验证</string>

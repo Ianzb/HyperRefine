@@ -44,7 +44,17 @@ object SystemServerExtraKeys {
     const val FREEFORM_MAX_STACK = "freeform_max_stack_relax"
     const val FREEFORM_PIN_FOREGROUND = "freeform_pin_foreground"
 
+    const val FREEFORM_JUMP = "freeform_jump"
+    const val FREEFORM_JUMP_SHARE = "freeform_jump_share"
+    const val FREEFORM_JUMP_DEFAULT_MODE = "freeform_jump_default_mode"
+    const val FREEFORM_JUMP_DEFAULT_PACKAGES = "freeform_jump_default_packages"
+    const val FREEFORM_JUMP_MODE_SCENE = "scene"
+    const val FREEFORM_JUMP_MODE_SELECTED = "selected"
+    const val FREEFORM_JUMP_MODE_ALL = "all"
+    const val EXTRA_OPEN_IN_FREEFORM = "cn.ianzb.hyperrefine.extra.OPEN_IN_FREEFORM"
+
     const val ALLOW_ALL_ROTATIONS = "allow_all_rotations"
+    const val ALLOW_SCREEN_CAPTURE = "allow_screen_capture"
     const val LINK_TURBO_TOAST_HIDE = "link_turbo_toast_hide"
     const val SPEED_INSTALL_V2 = "speed_install_v2"
     const val FORCE_DARK_ALL_APPS = "force_dark_all_apps"

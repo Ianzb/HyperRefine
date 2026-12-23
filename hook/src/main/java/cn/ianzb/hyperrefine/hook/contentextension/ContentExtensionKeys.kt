@@ -11,4 +11,7 @@ object ContentExtensionKeys {
 
     /** 开放双指长按。 */
     const val DOUBLE_PRESS = "b3_contentextension_double_press"
+
+    /** 传送门链接使用小窗打开（依赖 system 侧跳转小窗总开关）。 */
+    const val PORTAL_FREEFORM_JUMP = "freeform_jump_portal"
 }

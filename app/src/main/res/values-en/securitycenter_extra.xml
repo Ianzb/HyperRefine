@@ -19,6 +19,8 @@
     <string name="sc_ext_sc_bat_more_summary">Shows voltage, design capacity, cycle count, and more; available fields vary by device.</string>
     <string name="sc_ext_sc_beauty_face">Unlock video call beauty</string>
     <string name="sc_ext_sc_beauty_face_summary">Shows video call beauty options; actual effect depends on camera support.</string>
+    <string name="sc_ext_sc_beauty_light">Unlock smart fill light adjustment</string>
+    <string name="sc_ext_sc_beauty_light_summary">Shows the smart fill light brightness option in fill light settings and the video call toolbox to adjust front fill light brightness by device temperature; requires front fill light hardware.</string>
     <string name="sc_ext_sc_beauty_pc">Unlock portrait centering</string>
     <string name="sc_ext_sc_beauty_pc_summary">Shows the portrait centering option; availability depends on camera hardware support.</string>
     <string name="sc_ext_sc_beauty_privacy">Unlock privacy camera</string>
@@ -51,10 +53,14 @@
     <string name="sc_ext_sc_lowbat_dialog_summary">Stops the prompt suggesting Battery Saver at low battery levels.</string>
     <string name="sc_ext_sc_macro_bl">Remove macro blocklist</string>
     <string name="sc_ext_sc_macro_bl_summary">Lets more games use auto-combo macros without modifying game files.</string>
+    <string name="sc_ext_sc_malicious_notify_block">Block malicious app notifications</string>
+    <string name="sc_ext_sc_malicious_notify_block_summary">Hides notifications about malicious apps found by background scans. Real malicious app warnings are also hidden, so enable with caution.</string>
     <string name="sc_ext_sc_mishare_ps">Disable casting Battery Saver</string>
     <string name="sc_ext_sc_mishare_ps_summary">Prevents Battery Saver from turning on automatically during screen mirroring.</string>
     <string name="sc_ext_sc_more_details">Show extra app details</string>
     <string name="sc_ext_sc_more_details_summary">Adds install path, UID, install date, and more; some rows support tap to copy.</string>
+    <string name="sc_ext_sc_permission_use_tip_hide">Hide permission usage prompts</string>
+    <string name="sc_ext_sc_permission_use_tip_hide_summary">Hides prompts when apps access camera, microphone, or location; other security alerts are unaffected.</string>
     <string name="sc_ext_sc_power_detail">Show detailed power usage data</string>
     <string name="sc_ext_sc_power_detail_summary">Shows screen power usage and power details for more apps in battery rankings.</string>
     <string name="sc_ext_sc_privacy_blur">Keep background blur preferences</string>

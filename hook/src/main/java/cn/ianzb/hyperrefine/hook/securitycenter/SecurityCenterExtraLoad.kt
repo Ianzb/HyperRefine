@@ -79,6 +79,9 @@ class SecurityCenterExtraLoad : BaseLoad() {
             PrivacyBlurLockHook(),
             HookPrefs.getBoolean(SecurityCenterExtraKeys.SC_PRIVACY_BLUR_LOCK, false),
         )
+        // 常驻安装、回调内实时读键：开关切换即时生效，关闭即恢复原判断且不残留系统设置写入。
+        initHook(PermissionUseTipHideHook(), true)
+        initHook(MaliciousAppNotifyBlockHook(), true)
 
         initHook(RootCheckDisableHook(), HookPrefs.getBoolean(SecurityCenterExtraKeys.SC_ROOT_CHECK_DISABLE, false))
         initHook(

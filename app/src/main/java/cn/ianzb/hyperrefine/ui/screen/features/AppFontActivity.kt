@@ -143,6 +143,7 @@ internal fun AppFontContent(contentPadding: PaddingValues) {
             ),
         contentPadding = contentPadding,
     ) {
+        catalogPageHeaderItems(KEY_APP_FONT)
         searchSectionItem(addSection) {
             HookSectionCard(addSection, topSpace = 12.dp) {
                 AppArrowPreference(

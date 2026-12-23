@@ -2,6 +2,8 @@
 <resources>
     <string name="dsp_ext_all_rotations">All-direction screen rotation</string>
     <string name="dsp_ext_all_rotations_summary">Allows all four screen orientations, including reverse portrait and both landscape directions.</string>
+    <string name="dsp_ext_allow_screenshots">Unrestricted screenshots</string>
+    <string name="dsp_ext_allow_screenshots_summary">Allows screenshots and screen recording of protected app windows, which may expose payment or verification content; DRM and some system privacy pages are not guaranteed.</string>
     <string name="dsp_ext_force_dark_all">Force dark mode for all apps</string>
     <string name="dsp_ext_force_dark_all_summary">Allows force dark for more apps; forced inversion may distort images or contrast.</string>
     <string name="dsp_ext_global_watermark">Disable global watermark</string>

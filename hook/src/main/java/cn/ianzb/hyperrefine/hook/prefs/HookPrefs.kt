@@ -25,8 +25,34 @@ object HookPrefs {
     private val changeListeners =
         java.util.Collections.synchronizedList(mutableListOf<SharedPreferences.OnSharedPreferenceChangeListener>())
 
+    /**
+     * 绑定远程偏好实例；重复调用传入不同实例（如框架重载后重新下发）时，
+     * 已注册的监听会从旧实例注销并迁移到新实例，迁移失败的监听不再保留强引用。
+     */
     fun init(remote: SharedPreferences) {
-        prefs = remote
+        synchronized(changeListeners) {
+            val previous = prefs
+            prefs = remote
+            if (previous === remote) return
+            val existing = changeListeners.toList()
+            changeListeners.clear()
+            if (previous != null) {
+                existing.forEach { listener ->
+                    try {
+                        previous.unregisterOnSharedPreferenceChangeListener(listener)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            existing.forEach { listener ->
+                try {
+                    remote.registerOnSharedPreferenceChangeListener(listener)
+                    changeListeners.add(listener)
+                } catch (_: Throwable) {
+                    // 新实例不支持注册时放弃该监听与强引用，避免泄漏闭包或插件类加载器。
+                }
+            }
+        }
     }
 
     /**
@@ -41,26 +67,32 @@ object HookPrefs {
 
     /**
      * 注册可释放的偏好监听并返回监听句柄，供可重复加载的组件在释放时注销。
-     * 调用方持有句柄期间本对象以强引用防止 GC；[unregisterListener] 会同时移除系统注册与强引用。
+     * 仅在宿主成功注册后才返回句柄并保留强引用；未初始化或注册抛异常时返回 `null` 且不保留强引用。
+     * [unregisterListener] 会同时移除系统注册与强引用。
      */
     fun registerListenerHandle(onChange: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener? {
-        val target = prefs ?: return null
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChange() }
-        changeListeners.add(listener)
-        try {
-            target.registerOnSharedPreferenceChangeListener(listener)
-        } catch (_: Throwable) {
+        synchronized(changeListeners) {
+            val target = prefs ?: return null
+            return try {
+                target.registerOnSharedPreferenceChangeListener(listener)
+                changeListeners.add(listener)
+                listener
+            } catch (_: Throwable) {
+                null
+            }
         }
-        return listener
     }
 
     /** 注销 [registerListenerHandle] 返回的监听，并同步移除强引用防止闭包或插件类加载器泄漏。 */
     fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {
         if (listener == null) return
-        changeListeners.remove(listener)
-        try {
-            prefs?.unregisterOnSharedPreferenceChangeListener(listener)
-        } catch (_: Throwable) {
+        synchronized(changeListeners) {
+            changeListeners.remove(listener)
+            try {
+                prefs?.unregisterOnSharedPreferenceChangeListener(listener)
+            } catch (_: Throwable) {
+            }
         }
     }
 

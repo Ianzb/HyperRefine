@@ -38,6 +38,15 @@ internal object DisplayExtraSpecs {
             targetPackages = listOf("system"),
         ),
         OptionSpec(
+            key = SystemServerExtraKeys.ALLOW_SCREEN_CAPTURE,
+            type = OptionType.SWITCH,
+            titleRes = R.string.dsp_ext_allow_screenshots,
+            summaryRes = R.string.dsp_ext_allow_screenshots_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("system"),
+        ),
+        OptionSpec(
             key = MiSettingsExtraKeys.CUSTOM_REFRESH_RATE,
             type = OptionType.SWITCH,
             titleRes = R.string.dsp_ext_miset_refresh,

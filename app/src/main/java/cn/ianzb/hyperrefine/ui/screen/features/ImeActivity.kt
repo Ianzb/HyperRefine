@@ -68,6 +68,7 @@ internal fun ImeContent(contentPadding: PaddingValues) {
             ),
         contentPadding = contentPadding,
     ) {
+        catalogPageHeaderItems(KEY_IME)
         sections.forEach { section ->
             searchSectionItem(section) {
                 CatalogSectionCard(

@@ -1,13 +1,13 @@
-# 应用包管理组件
+# 应用包安装程序
 
-入口：**系统功能 → 安全与隐私 → 应用安装 → 应用包管理组件**（`KEY_PACKAGE_INSTALLER`，归属 `安全与隐私`）。页面只包含安装器应用（`com.miui.packageinstaller`）界面侧开关：
+入口：首页「系统组件」分组 → **应用包安装程序**（`KEY_PACKAGE_INSTALLER`，`parentId = null`，页面标题资源 `package_installer_app_title`）。页面只包含安装器应用（`com.miui.packageinstaller`）界面侧开关：
 
 - **安装器界面侧 10 个开关**：目标为 `com.miui.packageinstaller`，按 `界面与推广`、`安装包信息`、`安装行为`、`隐私`、`高级设置` 五组展示，独立配置、默认关闭。
 
 作用于系统框架（`system_server`）的包管理签名与安装限制功能不属于本页：
 
-- 「包管理服务」的 14 个开关位于独立子页 **系统功能 → 系统与性能 → 包管理服务**，见 [`PACKAGE_MANAGER_SERVICE.md`](PACKAGE_MANAGER_SERVICE.md)。
-- 极速安装 V2、未知来源安装限制放宽与受保护应用停用三组系统框架开关位于 **系统功能 → 系统与性能** 页自身的 `包管理安装限制放宽` 与 `受保护应用停用` 分区。
+- 「包管理服务」的 14 个开关位于独立子页 **系统框架 → 包管理服务**（首页「核心系统」分组 → 系统框架），见 [`PACKAGE_MANAGER_SERVICE.md`](PACKAGE_MANAGER_SERVICE.md)。
+- 极速安装 V2 与放宽未知来源安装限制位于 **系统框架 → 应用管理 → 安装与来源** 分区；受保护应用停用三组系统框架开关位于 **系统框架 → 应用管理 → 应用保护** 分区。
 
 ## 使用与范围
 

@@ -10,6 +10,8 @@
     <string name="sb_ext_bat_hide_mark_summary">Hides the percent sign next to the battery percentage.</string>
     <string name="sb_ext_ble_unlock_toast">Hide Bluetooth unlock toast</string>
     <string name="sb_ext_ble_unlock_toast_summary">Suppresses the Bluetooth unlock success toast; other notifications are unaffected.</string>
+    <string name="sb_ext_mobile_hide_activity">Hide mobile network activity indicators</string>
+    <string name="sb_ext_mobile_hide_activity_summary">Hides the upload and download activity arrows next to the mobile signal icon; signal bars and network type labels are unaffected.</string>
     <string name="sb_ext_mobile_type_text">Custom mobile network type text</string>
     <string name="sb_ext_mobile_type_text_summary">Replaces all network type labels with your text when non-empty (not just 5G); leave blank to restore default.</string>
     <string name="sb_ext_sb_double_tap">Double-tap status bar to lock</string>

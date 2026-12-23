@@ -40,6 +40,7 @@ import cn.ianzb.hyperrefine.ui.component.AppLazyPage
 import cn.ianzb.hyperrefine.ui.component.CurrentChangelogSheet
 import cn.ianzb.hyperrefine.ui.component.AppCardRow
 import cn.ianzb.hyperrefine.ui.component.appGroupedCardItems
+import cn.ianzb.hyperrefine.ui.screen.features.scopeRequestToastText
 import cn.ianzb.hyperrefine.ui.util.LocalPreferenceBackdrop
 import cn.ianzb.hyperrefine.xposed.RootHelper
 import cn.ianzb.hyperrefine.xposed.SafeModeReader
@@ -184,13 +185,8 @@ fun SettingsPageView(
                         val packages = OptionRegistry.all()
                             .flatMap { it.targetPackages }
                             .distinct()
-                        XposedServiceManager.ensureScope(packages) { ok, message ->
-                            val text = if (ok) {
-                                resources.getString(R.string.module_scope_request_success)
-                            } else {
-                                resources.getString(R.string.module_scope_request_failed, message ?: "")
-                            }
-                            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+                        XposedServiceManager.ensureScope(packages) { result ->
+                            Toast.makeText(context, scopeRequestToastText(context, result), Toast.LENGTH_SHORT).show()
                         }
                     },
                 )

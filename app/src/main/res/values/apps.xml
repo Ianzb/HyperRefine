@@ -124,6 +124,8 @@
     <string name="app_mishare_no_auto_turn_off_summary">空闲时保持互传开启，不自动关闭</string>
     <string name="app_contentextension_double_press">开放双指长按</string>
     <string name="app_contentextension_double_press_summary">任意应用均可触发双指长按，可能与系统手势冲突</string>
+    <string name="app_contentextension_freeform_jump">链接使用小窗打开</string>
+    <string name="app_contentextension_freeform_jump_summary">在传送门中点击链接跳转时，尝试以小窗打开目标页面，需同时开启系统框架中的「跳转应用使用小窗打开」</string>
 
     <string name="app_nfc_disable_sound">禁用 NFC 提示音</string>
     <string name="app_nfc_disable_sound_summary">刷卡与读写时不播放提示音</string>

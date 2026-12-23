@@ -60,20 +60,21 @@ const val KEY_CONTROL_CENTER = "feature_control_center"
 const val KEY_NOTIFICATION_CENTER = "feature_notification_center"
 const val KEY_APPEARANCE = "feature_appearance"
 const val KEY_DISPLAY_SCREEN = "feature_display_screen"
-const val KEY_SYSTEM_PERFORMANCE = "feature_system_performance"
 const val KEY_SYSTEM_UPDATER = "feature_system_updater"
 const val KEY_BACKUP_POWER = "feature_backup_power"
 const val KEY_GAME_PERFORMANCE = "feature_game_performance"
 const val KEY_NETWORK_COMMUNICATION = "feature_network_communication"
 const val KEY_SECURITY_PRIVACY = "feature_security_privacy"
-const val KEY_SYSTEM_APPS = "feature_system_apps"
 const val KEY_VOLUME_SOUND = "feature_volume_sound"
-const val KEY_LOCK_DISPLAY = "feature_lock_display"
 const val KEY_MULTITASK_HOME = "feature_multitask_home"
+const val KEY_SYSTEM_FRAMEWORK = "feature_system_framework"
+const val KEY_SYSTEM_UI = "feature_system_ui_root"
+const val KEY_VOLUME_PANEL = "feature_volume_panel"
+const val KEY_APP_MANAGEMENT = "feature_app_management"
+const val KEY_AOD_DISPLAY = "feature_aod_display"
 const val KEY_CROSS_DEVICE = "feature_cross_device"
 const val KEY_MIRROR = "feature_mirror"
 const val KEY_CARLINK = "feature_carlink"
-const val KEY_APP_ENHANCEMENTS = "feature_app_enhancements"
 const val KEY_APP_FONT = "feature_app_font"
 const val KEY_TOP_BAR_BLUR = "feature_top_bar_blur"
 const val KEY_VOICE_TRIGGER = "feature_voice_trigger"
@@ -263,17 +264,12 @@ internal fun featureSpecs(): List<OptionSpec> {
         OptionSpec(
             key = KEY_VOLUME_SOUND,
             type = OptionType.ARROW,
-            titleRes = R.string.category_volume_sound,
-        ),
-        OptionSpec(
-            key = KEY_LOCK_DISPLAY,
-            type = OptionType.ARROW,
-            titleRes = R.string.category_lock_display,
+            titleRes = R.string.feature_volume_audio_title,
         ),
         OptionSpec(
             key = KEY_MULTITASK_HOME,
             type = OptionType.ARROW,
-            titleRes = R.string.category_multitask_home,
+            titleRes = R.string.feature_system_home_title,
         ),
         OptionSpec(
             key = KEY_APPEARANCE,
@@ -281,19 +277,9 @@ internal fun featureSpecs(): List<OptionSpec> {
             titleRes = R.string.section_appearance_root,
         ),
         OptionSpec(
-            key = KEY_APP_ENHANCEMENTS,
-            type = OptionType.ARROW,
-            titleRes = R.string.category_app_enhancements,
-        ),
-        OptionSpec(
             key = KEY_DISPLAY_SCREEN,
             type = OptionType.ARROW,
             titleRes = R.string.display_screen_title,
-        ),
-        OptionSpec(
-            key = KEY_SYSTEM_PERFORMANCE,
-            type = OptionType.ARROW,
-            titleRes = R.string.feature_system_performance,
         ),
         OptionSpec(
             key = KEY_SYSTEM_UPDATER,
@@ -303,7 +289,7 @@ internal fun featureSpecs(): List<OptionSpec> {
         OptionSpec(
             key = KEY_BACKUP_POWER,
             type = OptionType.ARROW,
-            titleRes = R.string.backup_power_title,
+            titleRes = R.string.feature_battery_performance_title,
         ),
         OptionSpec(
             key = KEY_GAME_PERFORMANCE,
@@ -313,7 +299,7 @@ internal fun featureSpecs(): List<OptionSpec> {
         OptionSpec(
             key = KEY_NETWORK_COMMUNICATION,
             type = OptionType.ARROW,
-            titleRes = R.string.feature_network_communication,
+            titleRes = R.string.feature_network_connection_title,
         ),
         OptionSpec(
             key = KEY_DEVICE_CONNECT,
@@ -323,12 +309,17 @@ internal fun featureSpecs(): List<OptionSpec> {
         OptionSpec(
             key = KEY_SECURITY_PRIVACY,
             type = OptionType.ARROW,
-            titleRes = R.string.feature_security_privacy,
+            titleRes = R.string.feature_permission_privacy_title,
         ),
         OptionSpec(
-            key = KEY_SYSTEM_APPS,
+            key = KEY_VOLUME_PANEL,
             type = OptionType.ARROW,
-            titleRes = R.string.feature_system_apps,
+            titleRes = R.string.feature_volume_panel_title,
+        ),
+        OptionSpec(
+            key = KEY_APP_MANAGEMENT,
+            type = OptionType.ARROW,
+            titleRes = R.string.feature_app_management_title,
         ),
         OptionSpec(
             key = KEY_CROSS_DEVICE,
@@ -374,6 +365,15 @@ internal fun featureSpecs(): List<OptionSpec> {
             showStatus = true,
         ),
         OptionSpec(
+            key = HomeKeys.HIDE_REPORT_TEXT,
+            type = OptionType.SWITCH,
+            titleRes = R.string.hme_ext_hide_report,
+            summaryRes = R.string.hme_ext_hide_report_summary,
+            defaultBoolean = false,
+            targetPackages = listOf(HomeKeys.TARGET_PACKAGE),
+            showStatus = true,
+        ),
+        OptionSpec(
             key = KEY_APP_FONT,
             type = OptionType.ARROW,
             titleRes = R.string.feature_app_font,
@@ -381,7 +381,7 @@ internal fun featureSpecs(): List<OptionSpec> {
         OptionSpec(
             key = KEY_TOP_BAR_BLUR,
             type = OptionType.ARROW,
-            titleRes = R.string.feature_top_bar_blur,
+            titleRes = R.string.feature_top_bar_blur_short,
         ),
         OptionSpec(
             key = KEY_VOICE_TRIGGER,
@@ -396,7 +396,7 @@ internal fun featureSpecs(): List<OptionSpec> {
         OptionSpec(
             key = KEY_WINDOW_MANAGER,
             type = OptionType.ARROW,
-            titleRes = R.string.section_split_window,
+            titleRes = R.string.feature_window_multitask_title,
         ),
         OptionSpec(
             key = KEY_GLASS,
@@ -1278,7 +1278,7 @@ internal fun featureSpecs(): List<OptionSpec> {
     specs += OptionSpec(
         key = KEY_PACKAGE_INSTALLER,
         type = OptionType.ARROW,
-        titleRes = R.string.package_installer_title,
+        titleRes = R.string.package_installer_app_title,
     )
     specs += OptionSpec(
         key = KEY_PACKAGE_SERVICE,

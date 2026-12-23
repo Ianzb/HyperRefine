@@ -55,6 +55,7 @@ data class AppSettings(
     val language: String = "",
     val hideLauncherIcon: Boolean = false,
     val monetColor: Int? = null,
+    val hideUninstalledFeatures: Boolean = false,
 ) {
     fun toJson(): String = toJsonObject().toString(2)
 
@@ -68,6 +69,7 @@ data class AppSettings(
         json.put("checkUpdateOnLaunch", checkUpdateOnLaunch)
         json.put("language", language)
         json.put("hideLauncherIcon", hideLauncherIcon)
+        json.put("hideUninstalledFeatures", hideUninstalledFeatures)
         return json
     }
 
@@ -81,6 +83,7 @@ data class AppSettings(
         private const val KEY_BLUR_ENABLED = "blur_enabled"
         private const val KEY_CHECK_UPDATE_ON_LAUNCH = "check_update_on_launch"
         private const val KEY_HIDE_LAUNCHER_ICON = "hide_launcher_icon"
+        private const val KEY_HIDE_UNINSTALLED_FEATURES = "hide_uninstalled_features"
 
         private fun legacyBottomBarStyle(floating: Boolean, liquid: Boolean): BottomBarStyle =
             if (floating && liquid) BottomBarStyle.IOS else BottomBarStyle.HyperOS
@@ -109,6 +112,7 @@ data class AppSettings(
                 checkUpdateOnLaunch = obj.optBoolean("checkUpdateOnLaunch", true),
                 language = obj.optString("language", ""),
                 hideLauncherIcon = obj.optBoolean("hideLauncherIcon", false),
+                hideUninstalledFeatures = obj.optBoolean("hideUninstalledFeatures", false),
             )
 
         fun load(context: Context): AppSettings {
@@ -130,6 +134,7 @@ data class AppSettings(
                 checkUpdateOnLaunch = prefs.getBoolean(KEY_CHECK_UPDATE_ON_LAUNCH, true),
                 language = LocaleHelper.getSavedLanguage(context).code,
                 hideLauncherIcon = prefs.getBoolean(KEY_HIDE_LAUNCHER_ICON, false),
+                hideUninstalledFeatures = prefs.getBoolean(KEY_HIDE_UNINSTALLED_FEATURES, false),
             )
         }
 
@@ -143,6 +148,7 @@ data class AppSettings(
                 putBoolean(KEY_BLUR_ENABLED, settings.isBlurEnabled)
                 putBoolean(KEY_CHECK_UPDATE_ON_LAUNCH, settings.checkUpdateOnLaunch)
                 putBoolean(KEY_HIDE_LAUNCHER_ICON, settings.hideLauncherIcon)
+                putBoolean(KEY_HIDE_UNINSTALLED_FEATURES, settings.hideUninstalledFeatures)
             }
             val language = LocaleHelper.Language.entries
                 .firstOrNull { it.code == settings.language }

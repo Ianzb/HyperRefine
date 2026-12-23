@@ -227,6 +227,9 @@ internal object FeatureSearchKeywords {
         R.string.sys_ext_prot_freeze_allow_summary to R.string.search_kw_217,
         R.string.sys_ext_unknown_sources_summary to R.string.search_kw_218,
         R.string.win_ext_ff_max_stack_summary to R.string.search_kw_219,
+        R.string.win_ext_ff_jump_summary to R.string.search_kw_220,
+        R.string.cc_ext_cc_show_weather_summary to R.string.search_kw_221,
+        R.string.cc_ext_cc_show_weather_city_summary to R.string.search_kw_222,
     )
 
     fun resourceIdFor(summaryRes: Int): Int = resBySummary[summaryRes] ?: 0

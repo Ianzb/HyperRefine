@@ -82,10 +82,8 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         stringResource(categoryTitleRes(id)),
         stringResource(displayTitleRes(display)),
     ).joinToString(" · ")
-    val wifiSpecs = remember { statusBarSpecs(featureSpecs()).filter { it.key == StatusBarKeys.WIFI_ACTIVITY } }
-    val mobileSpecs = remember {
-        statusBarSpecs(featureSpecs()).filter { it.key != StatusBarKeys.WIFI_ACTIVITY }
-    }
+    val wifiSpecs = remember(id) { iconWifiSectionSpecs(id) }
+    val mobileSectionSpecs = remember(id) { iconMobileSectionSpecs(id) }
     val deviceType = rememberEffectiveDeviceType()
     val supportsPad = deviceType == DeviceType.PAD || deviceType == DeviceType.FOLD
     val supportsHorizontalClock = deviceType == DeviceType.PHONE
@@ -129,9 +127,6 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         clockAmPm?.let(::add)
         padClockSpec?.let(::add)
     }
-    val mobileTypeCustomSpec = remember(id) {
-        if (id == StatusBarIconRegistry.MOBILE) featureSpec(StatusBarExtraKeys.MOBILE_TYPE_TEXT_CUSTOM) else null
-    }
     val batteryDetailSpecs = remember(id) {
         if (id == StatusBarIconRegistry.BATTERY) {
             val keys = setOf(
@@ -150,13 +145,12 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         clockWidth?.let(::add)
         addAll(speedOptions)
         addAll(notificationSpecs)
-        addAll(wifiSpecs)
-        addAll(mobileSpecs)
-        mobileTypeCustomSpec?.let(::add)
     }
     val allSpecs = buildList {
         add(masterSpec())
         addAll(displaySectionSpecs)
+        addAll(wifiSpecs)
+        addAll(mobileSectionSpecs)
         addAll(batteryDetailSpecs)
         addAll(textSectionSpecs)
         addAll(sizeSpacingOptions)
@@ -191,6 +185,7 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         ),
         contentPadding = contentPadding,
     ) {
+        catalogPageHeaderItems(CATALOG_SB_ICON_DETAIL_ID)
         val previewSection = HookSection(
             titleRes = R.string.sb_icon_preview,
             specs = emptyList(),
@@ -218,6 +213,30 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         searchSectionItem(displaySection) {
             HookSectionCard(displaySection) {
                 displaySectionSpecs.forEach { spec -> HookOptionView(spec) }
+            }
+        }
+
+        if (wifiSpecs.isNotEmpty()) {
+            val wifiSection = HookSection(
+                titleRes = R.string.sb_icon_wifi,
+                specs = wifiSpecs,
+            )
+            searchSectionItem(wifiSection) {
+                HookSectionCard(wifiSection) {
+                    wifiSpecs.forEach { spec -> HookOptionView(spec) }
+                }
+            }
+        }
+
+        if (mobileSectionSpecs.isNotEmpty()) {
+            val mobileSection = HookSection(
+                titleRes = R.string.sb_icon_mobile,
+                specs = mobileSectionSpecs,
+            )
+            searchSectionItem(mobileSection) {
+                HookSectionCard(mobileSection) {
+                    mobileSectionSpecs.forEach { spec -> HookOptionView(spec) }
+                }
             }
         }
 
@@ -288,6 +307,26 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         }
     }
 }
+
+/** Wi-Fi 专属详情项：仅在 Wi-Fi 图标详情页返回，与目录 `sb_icon_wifi` 分区一致。 */
+internal fun iconWifiSectionSpecs(id: String): List<OptionSpec> =
+    if (id == StatusBarIconRegistry.WIFI) {
+        statusBarSpecs(featureSpecs()).filter { it.key == StatusBarKeys.WIFI_ACTIVITY }
+    } else {
+        emptyList()
+    }
+
+/** 移动网络专属详情项：仅在移动网络图标详情页返回，与目录 `sb_icon_mobile` 分区一致。 */
+internal fun iconMobileSectionSpecs(id: String): List<OptionSpec> =
+    if (id == StatusBarIconRegistry.MOBILE) {
+        val base = statusBarSpecs(featureSpecs()).filter { it.key != StatusBarKeys.WIFI_ACTIVITY }
+        val activity = featureSpec(StatusBarExtraKeys.MOBILE_ACTIVITY)
+        base.flatMap { spec ->
+            if (spec.key == StatusBarKeys.HIDE_TYPE) listOf(spec, activity) else listOf(spec)
+        } + listOf(featureSpec(StatusBarExtraKeys.MOBILE_TYPE_TEXT_CUSTOM))
+    } else {
+        emptyList()
+    }
 
 private fun masterSpec() = OptionSpec(
     key = StatusBarIconKeys.ENABLED,

@@ -27,6 +27,8 @@ object SecurityCenterExtraKeys {
     const val SC_LOW_BATTERY_DIALOG_HIDE = "sc_low_battery_dialog_hide"
     const val SC_SIMLOCK_SUCCESS_FINISH = "sc_simlock_success_finish"
     const val SC_PRIVACY_BLUR_LOCK = "sc_privacy_thumbnail_blur_lock"
+    const val SC_PERMISSION_USE_TIP_HIDE = "sc_permission_use_tip_hide"
+    const val SC_MALICIOUS_APP_NOTIFY_BLOCK = "sc_malicious_app_notify_block"
 
     const val SC_ROOT_CHECK_DISABLE = "sc_root_check_disable"
     const val SC_ROOTED_ENV_CHECK_DISABLE = "sc_rooted_env_check_disable"
@@ -59,6 +61,7 @@ object SecurityCenterExtraKeys {
     const val BEAUTY_FACE = "sc_beauty_face_unlock"
     const val BEAUTY_PRIVACY = "sc_beauty_privacy_unlock"
     const val BEAUTY_PC = "sc_beauty_pc_unlock"
+    const val BEAUTY_LIGHT = "sc_beauty_light_unlock"
 
     const val VIDEO_TEMP_LIMIT_REMOVE = "video_temp_limit_remove"
     const val LOCK_HUNDRED_SCORE = "security_lock_100_score"

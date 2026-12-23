@@ -61,5 +61,24 @@ internal object ControlCenterExtraSpecs {
             defaultBoolean = false,
             targetPackages = listOf("com.android.systemui"),
         ),
+        OptionSpec(
+            key = ControlCenterExtraKeys.SHOW_WEATHER,
+            type = OptionType.SWITCH,
+            titleRes = R.string.cc_ext_cc_show_weather,
+            summaryRes = R.string.cc_ext_cc_show_weather_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.android.systemui"),
+        ),
+        OptionSpec(
+            key = ControlCenterExtraKeys.SHOW_WEATHER_CITY,
+            type = OptionType.SWITCH,
+            titleRes = R.string.cc_ext_cc_show_weather_city,
+            summaryRes = R.string.cc_ext_cc_show_weather_city_summary,
+            defaultBoolean = false,
+            dependsOn = ControlCenterExtraKeys.SHOW_WEATHER,
+            showStatus = true,
+            targetPackages = listOf("com.android.systemui"),
+        ),
     )
 }

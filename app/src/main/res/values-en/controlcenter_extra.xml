@@ -14,4 +14,8 @@
     <string name="cc_ext_cc_stock_tiles_summary">Adds missing built-in tiles to the available list; dynamically provided plugin tiles are not guaranteed.</string>
     <string name="cc_ext_cc_style_sysui">Unlock Control center style selection</string>
     <string name="cc_ext_cc_style_sysui_summary">Lets you freely choose classic or new Control Center style in Settings, regardless of device model.</string>
+    <string name="cc_ext_cc_show_weather">Show weather</string>
+    <string name="cc_ext_cc_show_weather_summary">Shows weather information at the top of Control Center; tap to open the Weather app.</string>
+    <string name="cc_ext_cc_show_weather_city">Show city</string>
+    <string name="cc_ext_cc_show_weather_city_summary">Shows the city name in the weather information.</string>
 </resources>

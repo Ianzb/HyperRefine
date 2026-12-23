@@ -596,12 +596,21 @@ object HookPrefs {
     fun getStringSet(key: String, defaultValue: Set<String> = emptySet()): Set<String>
     fun getAll(): Map<String, *>
     fun registerListener(onChange: () -> Unit)   // 偏好变化回调（不支持时静默忽略）
+    fun registerListenerHandle(onChange: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener?
+    fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?)
 }
 ```
 
 `registerListener` 用于「改配置即时生效」的功能（例如滑条调整后立刻重算画面）：宿主 / 框架不支持
 偏好变化监听时会静默忽略，此时功能退化为目标进程重启后生效，因此不要把它当作唯一生效路径，
 仍要在 `init()` 中按当前配置套用一次。
+
+`registerListenerHandle` 供可重复加载的组件（如系统界面插件会话 `PluginSessionController`）持有可注销句柄：
+仅在 `prefs` 已初始化且宿主 `registerOnSharedPreferenceChangeListener` 成功后才把监听加入内部强引用列表并返回句柄；
+未初始化或注册抛异常时返回 `null` 且不保留强引用。`unregisterListener`（句柄可空，`null` 直接返回）同时移除强引用
+并对当前 `prefs` 注销系统监听。`init(remote)` 在 `synchronized(changeListeners)` 内处理绑定：传入同一实例幂等不重复注册；
+传入不同实例时把已持有监听逐一从旧实例注销并尝试注册到新实例，只把注册成功的监听重新加入强引用列表（迁移失败的丢弃强引用）。
+可重载会话在句柄为 `null` 时仍正常挂载视图与维持幂等，`release` 时按可空句柄注销，不依赖非空监听才能释放视图绑定。
 
 ---
 
@@ -623,14 +632,24 @@ object XposedServiceManager {
     fun getService(): XposedService?
     fun refreshScope()
     fun isInScope(packageName: String): Boolean
-    fun ensureScope(packages: List<String>, onResult: ((Boolean, String?) -> Unit)? = null)
+    fun ensureScope(packages: List<String>, onResult: ((ScopeRequestResult) -> Unit)? = null)
     fun removeScope(packages: List<String>)
 }
+
+data class ScopeRequestResult(
+    val ok: Boolean,                              // 仅全部确认已授权时为 true
+    val missingPackages: List<String> = emptyList(), // 部分授权时仍未授权的包（system → android）
+    val errorMessage: String? = null,             // 显式失败原因（部分授权时为 null）
+)
 ```
 
 **Root 检测时机**：`checkRoot()` 会真正拉起一次 `su`，在部分 Root 管理器上会弹出授权 / 使用
 提示，因此只在两个时机调用——应用启动（`init()`）与用户在主页手动点按状态卡片；不要做定时轮询
 或每次回到前台都检测，其余场景复用上一次结果（`isRootAvailable` / `rootChecked`）。
+
+**作用域刷新与申请结果核对**：
+- **前台统一刷新**：`TemplateApp.onCreate` 注册 `Application.ActivityLifecycleCallbacks`，由纯类 `ForegroundActivityTracker`（`xposed/ForegroundActivityTracker.kt`）统计处于 STARTED 状态的 Activity 数；应用从后台回到前台（`startedCount` 0 → 1，含从 LSPosed 管理器或外部应用切回任一 Activity）时统一调用 `XposedServiceManager.refreshScope()`，因此用户在 LSPosed 修改作用域后返回模块任意页面授权状态都会刷新（不触发 `checkRoot`）。`refreshScope()` 在 `service == null` 时置空 `scope`，读取 `service.scope` 抛异常时保留上次值。
+- **`ensureScope` 实际结果核对**：先调用 `refreshScope()` 读取最新已授权作用域再计算 `missingScopePackages`，仅对缺失项调用 `requestScope`（缺失为空直接回调 `ok = true`）；`onScopeRequestApproved(approved)` 后先 `refreshScope()`，再由纯函数 `evaluateScopeRequest(missing, scope, approved)`（`xposed/ScopeRequestPolicy.kt`）按 `scope ∪ approved` 的 canonical 集合重新核对请求缺失集：全部确认授权才 `ok = true`；部分授权返回 `ok = false, errorMessage = null, missingPackages = <仍未授权包>`（`system` 归一为 `android`），`onScopeRequestFailed` 返回 `errorMessage` 且同样先 `refreshScope()`。调用方 Toast 统一用 `scopeRequestToastText(context, result)` 格式化：`ok` → `module_scope_request_success`；`errorMessage != null` → `module_scope_request_failed`；部分授权 → `module_scope_request_partial`（`部分作用域未勾选：%s`，填入缺失作用域短名称）。`SettingsPage`「申请全部作用域」与详情页 `CatalogScopePrompt` 均走该入口。
 
 ### 4.2 `RootHelper`
 
@@ -1114,7 +1133,7 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
 **两个搜索入口**（与 miuix 示例 `GlassPage` 一致）：
 
 1. 底部玻璃底栏右侧的独立搜索圆钮（`GlassNavigationBar` 的 `trailingAction`，胶囊之外的一颗 `GlassIconButton`）——**只在「功能」页出现**（可搜索的内容都在该页）；
-2. 功能页顶栏右侧的搜索按钮（主页容器提供 `LocalAppSearchState`，功能页通过 `AppPageScaffold(topBarSearchAction = true)` 启用入口）。`AppTopAppBar` 为相邻的右侧操作按钮统一提供 8 dp 间距。
+2. 功能页顶栏右侧的搜索按钮（主页容器提供 `LocalAppSearchState`，`FeaturesPageView` 通过 `AppLazyPage(topBarSearchAction = true)` 启用入口；顶栏另有「隐藏未安装应用」筛选按钮 `Filter` 图标，开启时着色 `primary`）。`AppTopAppBar` 为相邻的右侧操作按钮统一提供 8 dp 间距。
 
 两处入口共用同一个 `AppSearchState`，唤起同一个搜索界面。
 
@@ -1147,15 +1166,19 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
 - 匹配与隐藏关键词：`AppSearchRanking` 对功能候选依次匹配标题精确 / 前缀 / 包含 → 路径包含 → 摘要（`summaryRes` 文本）包含 → 隐藏关键词（`FeatureSearchCandidate.keywords`，由 `FeatureSearchKeywords.textFor(context, spec.summaryRes)` 提供）包含。隐藏关键词优先级最低，仅用于承接精简文案前的旧标题与专有名词，不写入 `RankedSearchItem.summary`（未命中摘要时结果摘要只显示面包屑路径）。
 - 点击结果：`AppSearchResults` 回调完整 `CatalogDestination`（含 `pageId`、`searchTarget`、`argument`），`MainActivity` 直接调用 `openSubPage` 压入 `AppPageRoute.SubPage`（`searchTarget` 经 `normalizeSearchTarget` 规范化），同时清除输入焦点并收起键盘。**不关闭搜索会话、不清空关键词、不切换 Pager 标签**：搜索浮层（`rememberTextFieldState` 与共享 `searchListState`）在二级页下方保持展开，返回时原样恢复关键词、结果列表与滚动位置。系统应用结果与普通页面结果 `searchTarget == null`，具体配置项结果带 `searchTarget` 用于定位并闪烁一次。
 - 目录搜索、可用性与重启约定（`FeatureCatalogTest` / `SearchRankingTest` 覆盖；目录规范见 [`STRUCTURE.md`](STRUCTURE.md) §6.6）：
-  - 每个配置项在目录中只归属一次；页面标题 / 分区构成搜索路径，最多 4 级，且与导航标题链一致；
-  - 系统应用条目只来自系统应用行：`iconPackage` 仅用于图标来源，`packageNames` 为功能实际作用域（包名搜索与详情展示），`availabilityPackages` 为页面可用性目标；三者不混用；
-  - 应用详情页顶部 `SystemAppDetailCard` 为紧凑两行结构：48 dp 图标与文字块垂直居中，文字列为应用名称（主标题）与「安装状态 · N 项功能」（`body2` + `onSurfaceVariantSummary`，`weight(1f)` 自然换行），不显示常驻包名行。多组件应用仅在组件检测完成且部分已安装、部分缺失时（`partialMissingPackages`）追加一行单行省略的缺失提示：缺失名称由 `missingComponentDisplayNames` 解析（优先 `shortPackageNameRes` 短名称，其次组件分区标题，解析不到简短名称则跳过，绝不回退原始包名；全无可解析名称时用 `catalog_app_partial_missing_short`）；`rememberAppInstallState`、`rememberSystemAppState`、`SystemAppInstallRefresh` 与 `LocalOptionAvailability` 灰显机制保持不变；
-  - `FeatureCatalog.availabilityPackages(specKey)`：跨页跳转入口取最终目标页的 `pageAvailabilityPackages(destination.pageId)`；页内配置项依次取组件分区包、自身 `targetPackages` 中的真实应用包；显式声明了 `targetPackages` 但只含 `system` 等系统占位符时返回空列表（按系统作用域处理，不被所属应用安装状态门控），仅当未声明 `targetPackages`（空列表）时才回退所属应用页可用性目标；非应用页叶子按自身真实目标判定，空目标或 `*` / `system` 不门控。应用详情页 `CatalogSectionCard` 逐配置项包裹 `CatalogOptionAvailabilityScope`，同页内个别纯系统作用域配置项不被宿主应用安装状态误门控；
-  - 页面进入门控可用性目标 `CatalogAppSearchEntry.gateAvailabilityPackages`（纯函数 `pageEntryGatePackages` 计算，跨页跳转经 `FeatureCatalog.pageAvailabilityPackages(pageId)` 取同一值）：普通应用页与 `availabilityPackages` 相同；若页内直接非 `isRelatedJump` 分区含纯系统作用域叶子（显式声明 `targetPackages` 且无真实应用包），则返回空列表表示页面进入不依赖宿主应用安装（返回集要么等于 `availabilityPackages` 要么为空，保证调用方复用同一次安装订阅）。系统应用列表行（`SystemAppRow`）、搜索应用结果行（`AppSearchResultRow`）与跨页跳转入口统一按该门控目标判定能否进入/点击，与页内纯系统开关可用性一致；应用图标按 `iconPackage` / `availabilityPackages` 展示；列表行 `SystemAppRow` 摘要、详情卡 `SystemAppDetailCard` 状态行与搜索应用条目 `AppSearchResultRow` 的状态文字统一由 `catalogAppStatusTextRes(loading, hostInstalled, entryAvailable)`（其中 `entryAvailable = pageEntryInstallEnabled(gateAvailabilityPackages, hostInstalled)`）计算：检查中显示 `catalog_app_status_checking`，宿主已安装显示 `catalog_app_status_installed`，宿主未安装但页面门控可进入时三处统一显示「部分功能可用」（`catalog_app_partial_available`），其余显示 `catalog_app_not_installed`；列表行摘要与详情卡状态行同时拼接 `catalog_app_feature_count`（「状态 · N 项功能」），搜索条目以独立中性色 `statusNote` 行显示同一状态文案；
-  - `FeatureCatalog.appAvailabilityPackages` 只含系统应用可用性目标，`appIconPackages` 只含图标来源，`appTrackingPackages` 为两者并集；系统应用列表与全局搜索刷新 `appTrackingPackages`，单个应用详情页只刷新 `pageTrackingPackages(pageId)`；
-  - 可用性与不可用原因统一由纯函数 `resolveOptionAvailability` 与组合入口 `rememberCatalogOptionAvailability` / `buildCatalogOptionAvailability` 计算：同时输入 `FeatureCatalog.availabilityPackages(specKey)`（或对应目标包集合）与 `spec.deviceScope`。详情页 `CatalogOptionAvailabilityScope`（含跨页跳转与关联入口 `ARROW`）、输入法页、调节条详情页 `PercentStyleContent` 与全局搜索结果行（`FeatureSearchResultRow` / `AppSearchResultRow`）全部共用这一入口；每个目标包只订阅一次安装状态；设备形态不在 `deviceScope` 内时详情与搜索均禁用灰显、不可点击并提示适用设备类型，目标包全部未安装且检测完成时优先提示未安装原因；
+  - 每个非 `ARROW` 配置项在目录分区中只归属一次；搜索路径由 `pageTitlePath`（`parentId` 页面标题链，不含首页分组标题）加非零分区标题（`labelsFor` 在 `path.size < 4` 时追加）构成，最多 4 级，与目录导航标题链一致；
+  - 应用条目来自 `FeatureCatalog.appSearchEntries`：由 `homeGroups` 全部入口行与 `extraCatalogAppRows()` 派生，按目标 `pageId` 去重。`iconPackage` 仅用于图标来源；`packageNames` 与 `availabilityPackages` 取统一页面模型 `pageScopeModelById` 的 `availabilityPackages`（有自身直接非 `ARROW` 叶子或 `appPackages` 的页取 `pageScopePackages`，纯导航页沿 `parentId` 子树汇总子页可用性目标）；`gateAvailabilityPackages` 为入口门控包（等于 `FeatureCatalog.pageAvailabilityPackages(pageId)`）；`scopePackages` 等于 `FeatureCatalog.requiredScopePackages(pageId)`（单一必要作用域，规则见下）；`summaryRes` 为入口自定义副标题（0 表示无）；几者不混用；
+  - 首页结构（`FeaturesPageView`）：用 `AppLazyPage` 直接渲染 `FeatureCatalog.homeGroups` 6 个分组卡片，组名只作 `HookSection` 标题；组内由 `HomeGroupCard` 对每个 row 在 `key(row.pageId)` 内各读取一次 `rememberAppInstallState(entry?.availabilityPackages, row.iconPackage)` 与 `rememberEntryInstall(entry?.gateAvailabilityPackages, entry?.availabilityPackages, state)`，按 `shouldShowHomeEntry(entryInstall.entryAvailable, state.loading || entryInstall.loading, hideUninstalledFeatures)` 收集可见行，再对可见行用 `SystemAppRowContent(row, entry, state, entryEnabled)` 渲染（内部 `AppArrowPreference`），筛选与行渲染复用同一份状态、不重复订阅，组内全部隐藏时整组不渲染。`hideUninstalledFeatures` 持久化在 `AppSettings`（偏好键 `hide_uninstalled_features`，备份 JSON 字段 `hideUninstalledFeatures`，默认 `false`），由 `MainActivity` 提升状态并在 `persistState` 同步写回。
+  - 目录页统一头部 `LazyListScope.catalogPageHeaderItems(pageId)`（`CatalogGenericPageContent` 及图标设置、应用字体、输入法、胶囊、网络图标、调节条详情页共用）：`appSearchEntry(pageId)` 非空时插入 `app_detail`（`SystemAppDetailCard(entry)`），`FeatureCatalog.requiredScopePackages(pageId)` 非空时插入 `page_scope_prompt`（`CatalogScopePrompt`），均位于 `headerNoteRes` 提示卡与页面分区之前。`SystemAppDetailCard` 为紧凑结构：48 dp 图标与文字块垂直居中，文字列为名称（主标题）与副标题行（`body2` + `onSurfaceVariantSummary`，`weight(1f)`），不显示常驻包名行。副标题行与首页入口行 `SystemAppRowContent` 共用 `rememberCatalogEntrySummary(entry, state, entryAvailable)` → 纯函数 `resolveHomeEntrySummary`：`loading`（`state.loading`）显示 `catalog_app_status_checking`；否则 `!entryAvailable` 显示 `catalog_app_not_installed`（拼接 `catalog_app_feature_count` 功能计数）；否则 `!hostInstalled` 显示「部分功能可用」（`catalog_app_partial_available`，拼接功能计数）；否则模块已激活且 `entry.scopePackages` 未全部勾选（`HookStatusTargets.isScopeGranted`）显示 `catalog_scope_not_granted`（「必要作用域未勾选」）；否则 `summaryRes != 0` 时显示自定义副标题，最后回退「已安装」（`catalog_app_status_installed`）拼接功能计数（无计数时不拼接）。`rememberAppInstallState` 在首选 `iconPackage` 仍在加载或已安装时优先返回其图标，避免加载期闪变其它目标图标；详情卡 `entryInstall` 同样经 `rememberEntryInstall` 复用 `appState`。搜索应用条目 `AppSearchResultRow` 同样用 `rememberAppInstallState` 与 `rememberEntryInstall` 复用同一 `state` 计算 `entryInstall`，`enabled = entryInstall.entryAvailable` 且点击有守卫；状态行调 `resolveHomeEntrySummary(loading = state.loading || entryInstall.loading, ..., featureCount = 0, summaryText = null)` 并经 `SearchResultTexts(..., reason = null, statusNote = statusNote)` 以单行中性色文本显示，与首页/详情状态优先级一致且不重复显示原因行。
+  - 多组件部分缺失提示：`SystemAppDetailCard` 的组件缺失检测包只取本页分区的 `componentPackage`（`realTargetPackages`），仅在组件检测完成且部分已安装、部分缺失时（`partialMissingPackages`）在副标题下追加一行单行省略提示：缺失名称由 `missingComponentDisplayNames` 解析（优先 `shortPackageNameRes` 短名称，其次组件分区标题，解析不到简短名称则跳过，绝不回退原始包名；全无可解析名称时用 `catalog_app_partial_missing_short`）。`rememberAppInstallState`、`rememberSystemAppState`、`SystemAppInstallRefresh` 与 `LocalOptionAvailability` 灰显机制保持不变。
+  - 安装状态仓库与图标缓存（`SystemAppPackages`，`SystemAppPackageRepository.kt`）：包状态保存在共享 `mutableStateMapOf` 中，多处 `rememberSystemAppState` 读取同一缓存项；`request` 只在没有缓存且未加载时入队，`refresh` 经纯 Kotlin 协调器 `InstallRefreshTracker`（`AppInstallCachePolicy.kt`）调度——当目标包正在加载中又收到 `refresh` 时记入 `pendingRefresh` 而不丢弃，当前解析完成写回 `states` 后 `onComplete` 保持 `inFlight` 占位并立即补跑一次解析，直到某次执行期间没有新 `refresh` 才释放 `inFlight`；首次 `request` 的重复请求不额外排队。`resolve` 每次都会重新查询 `getApplicationInfo` 与 `label`（未安装时清除图标缓存并返回未安装），但位图解码经 `AppIconCache`（LRU，上限 128 项，同包写入新键时清理该包旧键）按 `(packageName, sourceDir, lastModified, sizePx)` 缓存——APK 未更新、路径未变且尺寸未变时直接复用缓存 `ImageBitmap`，不重复 `getApplicationIcon` / `toBitmap` 解码。`SystemAppInstallRefresh(packages)` 在所属 `LifecycleOwner` `ON_RESUME` 时对 `packages` 逐项调用 `SystemAppPackages.refresh`。
+  - 必要作用域模型（`FeatureCatalog.requiredScopePackages(pageId)` 与 `CatalogScopePrompt`）：纯函数 `pageRequiredScopePackages(explicitRowScopes, appPackages, sections, childRequiredScopes)` 依次判定——① 入口行显式 `CatalogAppRow.scopePackages` canonical 非空时返回；② `appPackages` canonical 后恰为 1 个包时返回；③ 本页直接非 `isRelatedJump` 分区的 `componentPackage` 与非 `ARROW` 叶子 `targetPackages` canonical 并集恰为 1 个包时返回；④ 直接并集为空且所有子页 `requiredScopePackages` 均为同一个单元素列表时继承该值；⑤ 跨多个应用/进程或声明多个 `appPackages` 的页面返回空列表（绝不把整页目标合并成一次必需申请；各开关开启时由 `ensureScopeFor(spec)` 按自身 `targetPackages` 单独申请作用域，Hook 徽标在 `!scopeGranted` 时显示未生效）。canonical（`canonicalScopePackages`）滤除空白与 `*`，并经 `HookStatusTargets.canonical` 把 `android`/`system` 归一为 `system` 后去重。`CatalogScopePrompt` 仅在 `requiredScopePackages` 非空时挂载 lazy item，内部 `AnimatedVisibility(visible = activated && missingPackages.isNotEmpty(), enter = expandVertically(MiuixExpandSpec), exit = shrinkVertically(MiuixExpandSpec))` 控制无标题 `AppSectionCard` 展开/收起：第一行标题 `catalog_scope_not_granted`、副标题为 `missingScopePackages(packages, scope)` 的短名称（`rememberScopeShortName`），点击调用 `XposedServiceManager.ensureScope(missingPackages)` 只请求当前缺失必要作用域，结果经 `scopeRequestToastText` 提示 `module_scope_request_success` / `module_scope_request_failed` / `module_scope_request_partial`（`ensureScope` 内部已按最新实际授权结果核对并刷新 `scope`）；第二行 `catalog_scope_open_list` 经 `openAppSubPage(context, openInHost, AppSubPage.Scope)` 打开作用域页；模块未激活或授权完整时不可见且高度为 0。
+  - `FeatureCatalog.availabilityPackages(specKey)`：若 `spec.type == ARROW` 且 `destinationFor(specKey).pageId` 与所属页 id 不同（或所属页为 null），取最终目标页的 `pageAvailabilityPackages(destination.pageId)`（即目标页门控可用性目标）；无所属页的其余规格返回空列表；页内非跨页项依次取组件分区包、自身 `targetPackages` 中的真实应用包；显式声明了 `targetPackages` 但只含 `system` 等系统占位符时返回空列表（按系统作用域处理，不被所属应用安装状态门控），仅当未声明 `targetPackages`（空列表）时才回退所属应用页可用性目标。应用详情页 `CatalogSectionCard` 逐配置项包裹 `CatalogOptionAvailabilityScope`，同页内个别纯系统作用域配置项不被宿主应用安装状态误门控；
+  - 页面进入门控可用性目标 `CatalogAppSearchEntry.gateAvailabilityPackages`（由 `pageScopeModelById` 统一计算，`FeatureCatalog.pageAvailabilityPackages(pageId)` 对所有页面返回同一值）：有自身直接非 `ARROW` 叶子或 `directScope` 非空的页面用纯函数 `pageEntryGatePackages`——若页内直接非 `isRelatedJump`、且 `componentPackage` 为空的分区含纯系统作用域叶子（非 `ARROW`，显式声明 `targetPackages` 且无真实应用包），返回空列表表示页面进入不依赖宿主应用安装，否则等于 `directScope`；纯导航页（无直接非 `ARROW` 叶子且 `directScope` 为空）沿 `childrenByParentId` 子页递归——任一子页 `gateAvailabilityPackages` 为空则父页为空，否则取所有子页门控并集经 `realTargetPackages` 过滤（恒为 `availabilityPackages` 子集）。首页入口行（`HomeGroupCard` / `SystemAppRowContent`）、搜索应用结果行（`AppSearchResultRow`）与跨页跳转入口统一经 `rememberEntryInstall(gateAvailabilityPackages, availabilityPackages, state)` 计算入口状态：纯函数 `canReuseAvailabilityForEntry` 判定门控与可用性真实目标包集合相同时，直接复用已聚合的 `state` 经 `entryInstallFromAggregate` 推导（首页、详情卡与搜索不再对同一组包二次订阅/聚合）；目标集合不一致时由 `rememberPageEntryInstall` 单独聚合门控包（空门控直接返回 `entryAvailable = true`，不借用可用性聚合出的 `hostInstalled`）；最终按 `entryAvailable = pageEntryInstallEnabled(gateAvailabilityPackages, hostInstalled)`（`gatePackages.isEmpty() || hostInstalled`）判定能否进入/点击；应用图标按 `iconPackage` / `availabilityPackages` 展示；
+  - `FeatureCatalog.appAvailabilityPackages` 只含应用条目可用性目标，`appIconPackages` 只含图标来源，`appTrackingPackages` 为两者并集；首页与全局搜索刷新 `appTrackingPackages`，单个目录页只刷新 `pageTrackingPackages(pageId)`；
+  - 可用性与不可用原因统一由纯函数 `resolveOptionAvailability` 与组合入口 `rememberCatalogOptionAvailability` / `buildCatalogOptionAvailability` 计算：同时输入 `FeatureCatalog.availabilityPackages(specKey)`（或对应目标包集合）与 `spec.deviceScope`。详情页 `CatalogOptionAvailabilityScope`（含跨页跳转与关联入口 `ARROW`）、输入法页、调节条详情页 `PercentStyleContent` 与功能搜索结果行（`FeatureSearchResultRow`）全部共用这一入口（应用入口搜索结果 `AppSearchResultRow` 按页面门控 `entryAvailable` 与 `resolveHomeEntrySummary` 判定）；每个目标包只订阅一次安装状态；设备形态不在 `deviceScope` 内时详情与搜索均禁用灰显、不可点击并提示适用设备类型，目标包全部未安装且检测完成时优先提示未安装原因；
   - `FeatureCatalog.restartPackages(pageId)` 只汇总本页直接叶子配置项的真实目标，不汇总子页面、系统应用行或图标包，排除 `*` / `system` / 空值；
-  - 根入口与跨页 `ARROW` 指向的二级页通过 `parentId` 形成可达树，不允许重复键、孤立页面或错误的父子关系；`parentId` 只用于目录归属、`childrenOf`、面包屑与搜索路径标题链（`pageTitlePath`），导航跳转只压入实际目标页，不按 `parentId` 重建父级链或裁剪历史；
+  - 首页根入口页与跨页 `ARROW` 指向的二级页通过 `parentId` 形成可达树（首页根入口页 `parentId = null`，不在任何页 `sections` 中出现），不允许重复键、孤立页面或错误的父子关系；`parentId` 只用于目录归属、`childrenOf`、面包屑与搜索路径标题链（`pageTitlePath`），导航跳转只压入实际目标页，不按 `parentId` 重建父级链或裁剪历史；
   - 搜索结果按最终 `CatalogDestination` 去重，同一目的页优先保留应用入口并保留指向具体配置项的功能结果；候选与本地化文本按语言、屏幕配置、注册版本、索引版本、动态目标版本与目录版本缓存；结果列表使用 `LazyColumn` 分项渲染并保留 Miuix 分组圆角。
 - 定位落地与一次性高亮（`SearchLandingLazyColumn`、`CatalogPageScreen` 与 `HookOptionsPage`）：
   - `SearchLandingLazyColumn` 以规范化后的 `LocalSearchTarget.current` 为 key，`handled` 使用 `rememberSaveable(key)` 记录：同一目标页实例在栈内被压到后台再返回（经 `SaveableStateHolder` 恢复）时不会重复滚动或重复闪烁；原地更新为新的非空 `searchTarget` 时 key 改变，重新落地一次。普通导航 `searchTarget == null` 不进入落地分支。
@@ -1465,4 +1488,4 @@ Card { HookSwitchCard(spec) }
 | 顶栏重启应用 | `app/.../ui/component/QuickActionsAction.kt` |
 | 显隐动画 | `app/.../ui/util/MiuixAnimations.kt`（`MiuixExpandSpec`） |
 | 二级页面模板 | `app/.../ui/component/SubPageScaffold.kt`、`app/.../ui/screen/subpage/AppSubPage.kt`、`BaseSubPageActivity.kt` |
-| 功能页 | `app/.../ui/screen/features/FeatureCatalog.kt`（目录数据派生与查询门面）、`catalog/`（领域 `CatalogPage` 与系统应用行声明）、`FeaturesPage.kt`、`CatalogPageActivity.kt` |
+| 功能页 | `app/.../ui/screen/features/FeatureCatalog.kt`（目录数据派生与查询门面）、`catalog/`（领域 `CatalogPage` 与 `HomeCatalog.kt` 首页分组/入口行声明）、`FeaturesPage.kt`、`CatalogPageActivity.kt` |

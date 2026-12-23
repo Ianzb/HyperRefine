@@ -170,7 +170,7 @@ class CatalogNavigationReturnTest {
         assertTrue("expected cross-page arrows to traverse, got $crossPageCount", crossPageCount >= 15)
         assertTrue("expected cross-parent arrows to traverse, got $crossParentCount", crossParentCount >= 5)
 
-        for (entryKey in FeatureCatalog.rootGroups.flatMap { it.entryKeys }) {
+        for (entryKey in FeatureCatalog.homeGroups.flatMap { group -> group.rows.map { it.pageId } }) {
             val destination = FeatureCatalog.destinationFor(entryKey)!!
             assertEquals(entryKey, destination.pageId)
             assertNull(destination.searchTarget)
@@ -181,18 +181,17 @@ class CatalogNavigationReturnTest {
     }
 
     @Test
-    fun everySystemAppRowPushesDetailDirectlyAndReturnsToSource() {
-        val systemApps = pagesById[KEY_SYSTEM_APPS]!!
-        val rows = systemApps.appGroups.flatMap { it.rows }
+    fun homeEntryRowsPushDetailDirectlyAndReturnToSource() {
+        val rows = FeatureCatalog.homeGroups.flatMap { it.rows }
         assertTrue(rows.isNotEmpty())
-        val source = sourceRoute(KEY_SYSTEM_APPS)
+        val source = sourceRoute(KEY_SYSTEM_UI)
 
         for (row in rows) {
             assertNotNull(FeatureCatalog[row.pageId])
             val destination = CatalogDestination(row.pageId)
             val route = routeFor(destination)
             assertNull(route.searchTarget)
-            assertPurePushThenExactPop(listOf(source), destination, "app row ${row.pageId}")
+            assertPurePushThenExactPop(listOf(source), destination, "home row ${row.pageId}")
         }
     }
 
@@ -205,7 +204,7 @@ class CatalogNavigationReturnTest {
         assertTrue(KEY_GLASS in relatedKeys)
         assertTrue(KEY_CC_RADIUS in relatedKeys)
 
-        assertEquals(KEY_APPEARANCE, pagesById[KEY_GLASS]!!.parentId)
+        assertEquals(KEY_SYSTEM_UI, pagesById[KEY_GLASS]!!.parentId)
         assertEquals(KEY_APPEARANCE, pagesById[KEY_CC_RADIUS]!!.parentId)
 
         for (key in listOf(KEY_GLASS, KEY_CC_RADIUS)) {
@@ -254,7 +253,7 @@ class CatalogNavigationReturnTest {
             .first { it.isRelatedJump }
             .specs.filter { it.type == OptionType.ARROW }.map { it.key }
         assertTrue(KEY_VOICE_ASSIST_PAGE in relatedKeys)
-        assertEquals(KEY_SYSTEM_APPS, pagesById[KEY_VOICE_ASSIST_PAGE]!!.parentId)
+        assertNull(pagesById[KEY_VOICE_ASSIST_PAGE]!!.parentId)
 
         val destination = FeatureCatalog.destinationFor(KEY_VOICE_ASSIST_PAGE)!!
         assertEquals(KEY_VOICE_ASSIST_PAGE, destination.pageId)
@@ -271,13 +270,11 @@ class CatalogNavigationReturnTest {
     fun barrageNotificationReturnsToWhicheverSourceOpenedIt() {
         assertEquals(KEY_NOTIFICATION_CENTER, pagesById[KEY_BARRAGE]!!.parentId)
 
-        val row = pagesById[KEY_SYSTEM_APPS]!!.appGroups.flatMap { it.rows }
-            .first { it.pageId == KEY_BARRAGE }
-        val appSource = sourceRoute(KEY_SYSTEM_APPS)
-        val appPushed = pushAppSubPage(listOf(appSource), routeFor(CatalogDestination(row.pageId)))
-        assertEquals(listOf(KEY_SYSTEM_APPS, KEY_BARRAGE), appPushed.map { it.page.id })
+        val homeSource = sourceRoute("app.mms")
+        val appPushed = pushAppSubPage(listOf(homeSource), routeFor(CatalogDestination(KEY_BARRAGE)))
+        assertEquals(listOf("app.mms", KEY_BARRAGE), appPushed.map { it.page.id })
         assertNull(appPushed.last().searchTarget)
-        assertSame(appSource, popAppSubPage(appPushed).single())
+        assertSame(homeSource, popAppSubPage(appPushed).single())
 
         val notificationSource = sourceRoute(KEY_NOTIFICATION_CENTER)
         val notifDestination = FeatureCatalog.destinationFor(KEY_BARRAGE)!!

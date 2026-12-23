@@ -85,15 +85,15 @@ class AppNavigationPolicyTest {
         val cc = route("feature_control_center")
         val glass = route("feature_glass")
         val ccRadius = route("feature_cc_radius")
-        val radiusParent = FeatureCatalog["feature_glass"]!!.parentId
-        assertEquals("feature_appearance", radiusParent)
+        val glassParent = FeatureCatalog["feature_glass"]!!.parentId
+        assertEquals("feature_system_ui_root", glassParent)
 
         var list = listOf(cc)
         list = pushAppSubPage(list, glass)
         assertEquals(listOf(cc, glass), list)
         list = pushAppSubPage(list, ccRadius)
         assertEquals(listOf(cc, glass, ccRadius), list)
-        assertTrue(list.none { it.page.id == radiusParent })
+        assertTrue(list.none { it.page.id == glassParent })
 
         list = popRetainingReferences(list)
         assertEquals(listOf(cc, glass), list)

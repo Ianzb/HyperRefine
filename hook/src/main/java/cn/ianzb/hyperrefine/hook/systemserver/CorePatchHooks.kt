@@ -21,19 +21,19 @@ import cn.ianzb.hyperrefine.hook.base.PackageTarget
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.rule.HookSkippedException
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import cn.ianzb.hyperrefine.hook.xposed.HookParam
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
 import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
-import cn.ianzb.hyperrefine.hook.xposed.safeBefore
-import cn.ianzb.hyperrefine.hook.xposed.safeReplace
+import io.github.libxposed.api.XposedInterface.ExceptionMode
 import java.io.RandomAccessFile
 import java.lang.reflect.Array as ReflectArray
 import java.lang.reflect.Constructor
+import java.lang.reflect.Executable
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
-import java.security.MessageDigest
 import java.security.cert.Certificate
 import java.security.cert.X509Certificate
 import java.util.zip.ZipEntry
@@ -98,6 +98,25 @@ internal object CorePatchPolicy {
             "com.android.server.pm.pkg.AndroidPackage",
             "com.android.server.pm.parsing.pkg.AndroidPackage",
         )
+    }
+
+    /** Hook 短路或替换返回值前校验类型兼容：void 忽略返回值；基本类型拒绝 null 且要求装箱类型一致；引用类型要求 isInstance。 */
+    fun isResultValueCompatible(returnType: Class<*>, value: Any?): Boolean {
+        if (returnType == Void.TYPE) return true
+        if (value == null) return !returnType.isPrimitive
+        if (!returnType.isPrimitive) return returnType.isInstance(value)
+        val boxed = when (returnType) {
+            java.lang.Boolean.TYPE -> Boolean::class.javaObjectType
+            java.lang.Byte.TYPE -> Byte::class.javaObjectType
+            java.lang.Character.TYPE -> Char::class.javaObjectType
+            java.lang.Short.TYPE -> Short::class.javaObjectType
+            java.lang.Integer.TYPE -> Int::class.javaObjectType
+            java.lang.Long.TYPE -> Long::class.javaObjectType
+            java.lang.Float.TYPE -> Float::class.javaObjectType
+            java.lang.Double.TYPE -> Double::class.javaObjectType
+            else -> return false
+        }
+        return boxed.isInstance(value)
     }
 }
 
@@ -210,6 +229,36 @@ private object CorePatchReflect {
     fun callStaticBestMatch(clazz: Class<*>, name: String, vararg args: Any?): Any? =
         Reflect.callStaticMethod(clazz, name, *args)
 
+    fun findNoArgMethod(clazz: Class<*>, name: String): Method? {
+        var current: Class<*>? = clazz
+        while (current != null) {
+            val m = runCatching { current.getDeclaredMethod(name) }.getOrNull()
+            if (m != null && !Modifier.isStatic(m.modifiers)) {
+                try { m.isAccessible = true } catch (_: Throwable) {}
+                return m
+            }
+            current = current.superclass
+        }
+        return null
+    }
+
+    fun findOneArgMethod(clazz: Class<*>, name: String, arg: Any): Method? {
+        var current: Class<*>? = clazz
+        while (current != null) {
+            val methods = runCatching { current.declaredMethods }.getOrNull().orEmpty()
+            val m = methods.firstOrNull {
+                it.name == name && !Modifier.isStatic(it.modifiers) &&
+                    it.parameterTypes.size == 1 && it.parameterTypes[0].isInstance(arg)
+            }
+            if (m != null) {
+                try { m.isAccessible = true } catch (_: Throwable) {}
+                return m
+            }
+            current = current.superclass
+        }
+        return null
+    }
+
     fun hexToByteArray(hex: String): ByteArray {
         val out = ByteArray(hex.length / 2)
         for (i in out.indices) {
@@ -238,6 +287,57 @@ private object CorePatchReflect {
             result[i] = chainObj[i] as? X509Certificate ?: return null
         }
         return result
+    }
+}
+
+private val corePatchHookWarned = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+private fun logCorePatchHookError(label: String, t: Throwable) {
+    if (corePatchHookWarned.add(label)) {
+        try { HookHelper.log("$label callback failed, keep original behavior", t) } catch (_: Throwable) {}
+    }
+}
+
+private fun Executable.corePatchReturnType(): Class<*> = (this as? Method)?.returnType ?: Void.TYPE
+
+/**
+ * CorePatch 专用安全 before Hook：显式 PROTECTIVE，回调异常全部兜底；短路返回值须通过返回类型守卫，否则回退执行原方法。
+ */
+private fun safeCoreHookBefore(
+    executable: Executable,
+    label: String,
+    deoptimize: Boolean = true,
+    callback: (HookParam) -> Unit,
+) {
+    if (deoptimize) HookHelper.deoptimize(executable)
+    HookHelper.intercept(executable, mode = ExceptionMode.PROTECTIVE) { chain ->
+        val param = HookParam(executable, chain.thisObject, chain.args)
+        runCatching { callback(param) }.onFailure { logCorePatchHookError(label, it) }
+        when {
+            param.hasResult && CorePatchPolicy.isResultValueCompatible(executable.corePatchReturnType(), param.result) -> param.result
+            param.argsModified -> chain.proceed(param.args.toTypedArray())
+            else -> chain.proceed()
+        }
+    }
+}
+
+/**
+ * CorePatch 专用安全 after Hook：chain.proceed() 直接执行不 catch 原异常；仅在原方法正常返回后回调，返回值经类型守卫。
+ */
+private fun safeCoreHookAfter(
+    executable: Executable,
+    label: String,
+    deoptimize: Boolean = true,
+    callback: (HookParam) -> Unit,
+) {
+    if (deoptimize) HookHelper.deoptimize(executable)
+    HookHelper.intercept(executable, mode = ExceptionMode.PROTECTIVE) { chain ->
+        val origResult = chain.proceed()
+        val param = HookParam(executable, chain.thisObject, chain.args)
+        param.result = origResult
+        param.hasResult = true
+        runCatching { callback(param) }.onFailure { logCorePatchHookError(label, it) }
+        if (CorePatchPolicy.isResultValueCompatible(executable.corePatchReturnType(), param.result)) param.result else origResult
     }
 }
 
@@ -285,11 +385,13 @@ class CorePatchDowngradeHook : BaseHook() {
         val utilClass = findClassOrNull("com.android.server.pm.PackageManagerServiceUtils", loader)
             ?: throw HookSkippedException("PackageManagerServiceUtils not found")
         val methods = utilClass.methodsNamed("checkDowngrade") { m ->
-            !Modifier.isAbstract(m.modifiers) && CorePatchPolicy.downgradeSignatureMatches(m.parameterTypes.map { it.name })
+            !Modifier.isAbstract(m.modifiers) &&
+                m.returnType == Void.TYPE &&
+                CorePatchPolicy.downgradeSignatureMatches(m.parameterTypes.map { it.name })
         }
         if (methods.isEmpty()) throw HookSkippedException("checkDowngrade matching overloads not found")
         for (m in methods) {
-            safeBefore(m, label = "${key}_checkDowngrade") { param ->
+            safeCoreHookBefore(m, label = "${key}_checkDowngrade") { param ->
                 if (HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_DOWNGR, false)) {
                     param.setResultValue(null)
                 }
@@ -309,7 +411,9 @@ class CorePatchAuthCreakHook(private val minSchemeForced: Boolean) : BaseHook() 
         try {
             val scanUtils = findClassOrNull("com.android.server.pm.ScanPackageUtils", loader)
             val methods = scanUtils?.methodsNamed("assertMinSignatureSchemeIsValid") { m ->
-                m.parameterTypes.size == 2 &&
+                !Modifier.isAbstract(m.modifiers) &&
+                    m.returnType == Void.TYPE &&
+                    m.parameterTypes.size == 2 &&
                     m.parameterTypes[1] == Int::class.javaPrimitiveType &&
                     m.parameterTypes[0].name in setOf(
                         "com.android.server.pm.pkg.AndroidPackage",
@@ -318,12 +422,12 @@ class CorePatchAuthCreakHook(private val minSchemeForced: Boolean) : BaseHook() 
             }.orEmpty()
             for (m in methods) {
                 HookHelper.deoptimize(m)
-                HookHelper.intercept(m) { chain ->
+                HookHelper.intercept(m, mode = ExceptionMode.PROTECTIVE) { chain ->
                     if (!isAuthCreakOn()) return@intercept chain.proceed()
                     try {
                         chain.proceed()
-                    } catch (_: Throwable) {
-                        // 原方法校验失败抛异常时吞掉异常，等价于 after 中 setResult(null)
+                    } catch (t: Throwable) {
+                        logCorePatchHookError("${key}_assertMinSignatureSchemeIsValid", t)
                     }
                     null
                 }
@@ -337,17 +441,18 @@ class CorePatchAuthCreakHook(private val minSchemeForced: Boolean) : BaseHook() 
             val strictJarVerifier = findClassOrNull("android.util.jar.StrictJarVerifier", loader)
             if (strictJarVerifier != null) {
                 for (ctor in strictJarVerifier.declaredConstructors) {
-                    HookHelper.hookAfter(ctor) { param ->
-                        if (!isAuthCreakOn()) return@hookAfter
-                        try {
-                            param.thisObject?.let { CorePatchReflect.setField(it, "signatureSchemeRollbackProtectionsEnforced", false) }
-                        } catch (_: Throwable) {
+                    safeCoreHookAfter(ctor, label = "${key}_strictJarCtor") { param ->
+                        if (!isAuthCreakOn()) return@safeCoreHookAfter
+                        param.thisObject?.let { obj ->
+                            try { CorePatchReflect.setField(obj, "signatureSchemeRollbackProtectionsEnforced", false) } catch (_: Throwable) {}
                         }
                     }
                     mounted++
                 }
                 for (name in listOf("verifyMessageDigest", "verify")) {
-                    val methods = strictJarVerifier.methodsNamed(name)
+                    val methods = strictJarVerifier.methodsNamed(name) { m ->
+                        m.returnType == Boolean::class.javaPrimitiveType
+                    }
                     for (m in methods) {
                         hookReturnTrueWhen(m) { isAuthCreakOn() }
                         mounted++
@@ -359,24 +464,13 @@ class CorePatchAuthCreakHook(private val minSchemeForced: Boolean) : BaseHook() 
         }
 
         try {
-            for (m in MessageDigest::class.java.methodsNamed("isEqual")) {
-                hookReturnTrueWhen(m) { isAuthCreakOn() }
-                mounted++
-            }
-        } catch (t: Throwable) {
-            HookHelper.log("$tag: MessageDigest.isEqual failed", t)
-        }
-
-        try {
             val amClass = findClassOrNull("android.content.res.AssetManager", loader)
-            val methods = amClass?.methodsNamed("containsAllocatedTable").orEmpty()
+            val methods = amClass?.methodsNamed("containsAllocatedTable") { m ->
+                m.returnType == Boolean::class.javaPrimitiveType && m.parameterTypes.isEmpty()
+            }.orEmpty()
             for (m in methods) {
-                HookHelper.deoptimize(m)
-                HookHelper.hookBefore(m) { param ->
-                    try {
-                        if (isAuthCreakOn()) param.setResultValue(false)
-                    } catch (_: Throwable) {
-                    }
+                safeCoreHookBefore(m, label = "${key}_containsAllocatedTable", deoptimize = false) { param ->
+                    if (isAuthCreakOn()) param.setResultValue(false)
                 }
                 mounted++
             }
@@ -399,18 +493,14 @@ class CorePatchAuthCreakHook(private val minSchemeForced: Boolean) : BaseHook() 
                     ByteArray::class.java,
                     java.lang.Long.TYPE,
                     sigInfoClass,
-                )
+                )?.takeIf { it.returnType == ByteArray::class.java }
                 if (parseVerity != null) {
-                    HookHelper.deoptimize(parseVerity)
-                    HookHelper.hookBefore(parseVerity) { param ->
-                        try {
-                            if (isAuthCreakOn()) {
-                                val bytes = param.args.getOrNull(0) as? ByteArray
-                                if (bytes != null) {
-                                    param.setResultValue(bytes.copyOfRange(0, minOf(32, bytes.size)))
-                                }
+                    safeCoreHookBefore(parseVerity, label = "${key}_parseVerityDigest") { param ->
+                        if (isAuthCreakOn()) {
+                            val bytes = param.args.getOrNull(0) as? ByteArray
+                            if (bytes != null && bytes.size >= 32) {
+                                param.setResultValue(bytes.copyOfRange(0, 32))
                             }
-                        } catch (_: Throwable) {
                         }
                     }
                     mounted++
@@ -420,14 +510,10 @@ class CorePatchAuthCreakHook(private val minSchemeForced: Boolean) : BaseHook() 
                     ByteArray::class.java,
                     RandomAccessFile::class.java,
                     sigInfoClass,
-                )
+                )?.takeIf { it.returnType == Void.TYPE }
                 if (verifyVerity != null) {
-                    HookHelper.deoptimize(verifyVerity)
-                    HookHelper.hookBefore(verifyVerity) { param ->
-                        try {
-                            if (isAuthCreakOn()) param.setResultValue(null)
-                        } catch (_: Throwable) {
-                        }
+                    safeCoreHookBefore(verifyVerity, label = "${key}_verifyIntegrityVerity") { param ->
+                        if (isAuthCreakOn()) param.setResultValue(null)
                     }
                     mounted++
                 }
@@ -439,31 +525,25 @@ class CorePatchAuthCreakHook(private val minSchemeForced: Boolean) : BaseHook() 
         try {
             val asvClass = findClassOrNull("android.util.apk.ApkSignatureVerifier", loader)
             val minSchemeMethods = asvClass?.methodsNamed("getMinimumSignatureSchemeVersionForTargetSdk") { m ->
-                m.parameterTypes.size == 1 && m.parameterTypes[0] == Int::class.javaPrimitiveType
+                m.returnType == Int::class.javaPrimitiveType &&
+                    m.parameterTypes.size == 1 && m.parameterTypes[0] == Int::class.javaPrimitiveType
             }.orEmpty()
             for (m in minSchemeMethods) {
-                HookHelper.deoptimize(m)
-                HookHelper.hookAfter(m) { param ->
-                    try {
-                        val scheme = CorePatchPolicy.resolveFrameworkMinScheme(minSchemeForced, isAuthCreakOn())
-                        if (scheme != null) param.result = scheme
-                    } catch (_: Throwable) {
-                    }
+                safeCoreHookAfter(m, label = "${key}_minSchemeAsv") { param ->
+                    val scheme = CorePatchPolicy.resolveFrameworkMinScheme(minSchemeForced, isAuthCreakOn())
+                    if (scheme != null) param.result = scheme
                 }
                 mounted++
             }
 
             val apksigVerifierClass = findClassOrNull("com.android.apksig.ApkVerifier", loader)
             val apksigMethods = apksigVerifierClass?.methodsNamed("getMinimumSignatureSchemeVersionForTargetSdk") { m ->
-                m.parameterTypes.size == 1 && m.parameterTypes[0] == Int::class.javaPrimitiveType
+                m.returnType == Int::class.javaPrimitiveType &&
+                    m.parameterTypes.size == 1 && m.parameterTypes[0] == Int::class.javaPrimitiveType
             }.orEmpty()
             for (m in apksigMethods) {
-                HookHelper.deoptimize(m)
-                HookHelper.hookAfter(m) { param ->
-                    try {
-                        if (isAuthCreakOn()) param.result = CorePatchPolicy.MIN_SCHEME_ALLOW_V1_OR_LOWER
-                    } catch (_: Throwable) {
-                    }
+                safeCoreHookAfter(m, label = "${key}_minSchemeApksig") { param ->
+                    if (isAuthCreakOn()) param.result = CorePatchPolicy.MIN_SCHEME_ALLOW_V1_OR_LOWER
                 }
                 mounted++
             }
@@ -490,105 +570,78 @@ class CorePatchAuthCreakHook(private val minSchemeForced: Boolean) : BaseHook() 
     private fun isDigestCreakOn(): Boolean = HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_DIGEST_CREAK, false)
 
     private fun hookReturnTrueWhen(method: Method, condition: () -> Boolean) {
-        HookHelper.deoptimize(method)
-        HookHelper.hookBefore(method) { param ->
-            try {
-                if (condition()) param.setResultValue(true)
-            } catch (_: Throwable) {
-            }
+        safeCoreHookBefore(method, label = "${key}_${method.name}", deoptimize = false) { param ->
+            if (condition()) param.setResultValue(true)
         }
     }
 
+    /**
+     * 仅在原 verifyV1Signature 正常返回 ParseResult 且错误码为 -103（NO_CERTIFICATES）时尝试替换为成功 ParseResult。
+     * chain.proceed() 抛出的异常不在此处 catch/rethrow；替换前备齐全部方法与签名详情，避免留下半修改的 ParseInput 状态。
+     */
     private fun installVerifyV1Hooks(loader: ClassLoader?): Boolean {
         val sJarClass = findClassOrNull("android.util.jar.StrictJarFile", loader)
         val sJarCtor = sJarClass?.let {
             runCatching { it.getConstructor(String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType) }.getOrNull()
         }
         val asvClass = findClassOrNull("android.util.apk.ApkSignatureVerifier", loader) ?: return false
-        val signingDetailsClass = CorePatchReflect.signingDetailsClass(loader)
-        if (signingDetailsClass == null) return false
-        val parserExceptionClass = findClassOrNull("android.content.pm.PackageParser\$PackageParserException", loader)
-        val errorField = parserExceptionClass?.let { CorePatchReflect.findFieldAny(it, "error") }
-        val parseResultClass = findClassOrNull("android.content.pm.parsing.result.ParseResult", loader)
+        val signingDetailsClass = CorePatchReflect.signingDetailsClass(loader) ?: return false
+        val parseResultClass = findClassOrNull("android.content.pm.parsing.result.ParseResult", loader) ?: return false
 
-        val methods = asvClass.methodsNamed("verifyV1Signature")
+        val methods = asvClass.methodsNamed("verifyV1Signature") { m ->
+            !Modifier.isAbstract(m.modifiers) && m.returnType == parseResultClass
+        }
         if (methods.isEmpty()) return false
         for (m in methods) {
-            HookHelper.deoptimize(m)
-            HookHelper.intercept(m) { chain ->
-                var thrown: Throwable? = null
-                var result: Any? = null
-                try {
-                    result = chain.proceed()
-                } catch (t: Throwable) {
-                    thrown = t
+            safeCoreHookAfter(m, label = "${key}_verifyV1Signature") { param ->
+                if (!isAuthCreakOn()) return@safeCoreHookAfter
+                val origResult = param.result ?: return@safeCoreHookAfter
+                if (!parseResultClass.isInstance(origResult) || !m.returnType.isInstance(origResult)) return@safeCoreHookAfter
+
+                val isErrorMethod = CorePatchReflect.findNoArgMethod(origResult.javaClass, "isError") ?: return@safeCoreHookAfter
+                val getErrorCodeMethod = CorePatchReflect.findNoArgMethod(origResult.javaClass, "getErrorCode") ?: return@safeCoreHookAfter
+                val isError = runCatching { isErrorMethod.invoke(origResult) as? Boolean }.getOrNull() ?: return@safeCoreHookAfter
+                if (!isError) return@safeCoreHookAfter
+                val parseErr = runCatching { (getErrorCodeMethod.invoke(origResult) as? Number)?.toInt() }.getOrNull()
+                if (!CorePatchPolicy.isNoSignatureSchemeError(parseErr)) return@safeCoreHookAfter
+
+                val input = param.args.getOrNull(0) ?: return@safeCoreHookAfter
+                val resetMethod = CorePatchReflect.findNoArgMethod(input.javaClass, "reset") ?: return@safeCoreHookAfter
+                val inputIsErrorMethod = CorePatchReflect.findNoArgMethod(input.javaClass, "isError") ?: return@safeCoreHookAfter
+
+                var lastSigs: Array<Signature>? = null
+                if (isUsePreSigOn()) {
+                    lastSigs = runCatching { queryInstalledSignatures(loader, param.args, 1) }.getOrNull()
                 }
-
-                if (!isAuthCreakOn()) {
-                    if (thrown != null) throw thrown
-                    return@intercept result
+                if (lastSigs.isNullOrEmpty() && isDigestCreakOn() && sJarCtor != null) {
+                    lastSigs = runCatching { loadArchiveSignatures(loader, asvClass, sJarCtor, param.args) }.getOrNull()
                 }
+                val sigs = if (lastSigs.isNullOrEmpty()) arrayOf(CorePatchReflect.fallbackSignature()) else lastSigs
+                val rawDetails = CorePatchReflect.buildSigningDetails(loader, sigs) ?: return@safeCoreHookAfter
+                val newDetails = CorePatchReflect.wrapSigningDetailsWithDigests(loader, rawDetails) ?: return@safeCoreHookAfter
+                val successMethod = CorePatchReflect.findOneArgMethod(input.javaClass, "success", newDetails)
+                    ?: return@safeCoreHookAfter
+                if (!m.returnType.isAssignableFrom(successMethod.returnType)) return@safeCoreHookAfter
 
-                try {
-                    var parseErr: Int? = null
-                    val executable = chain.executable as? Method
-                    if (parseResultClass != null && executable != null && executable.returnType == parseResultClass && result != null) {
-                        if (CorePatchReflect.callBestMatch(result, "isError") == true) {
-                            parseErr = (CorePatchReflect.callBestMatch(result, "getErrorCode") as? Number)?.toInt()
-                        }
-                    }
-
-                    if (thrown != null || parseErr != null) {
-                        var lastSigs: Array<Signature>? = null
-                        if (isUsePreSigOn()) {
-                            lastSigs = try {
-                                queryInstalledSignatures(loader, chain.args, parseErr)
-                            } catch (_: Throwable) {
-                                null
-                            }
-                        }
-                        if (lastSigs == null && isDigestCreakOn() && sJarCtor != null) {
-                            lastSigs = try {
-                                loadArchiveSignatures(loader, asvClass, sJarCtor, chain.args, parseErr)
-                            } catch (_: Throwable) {
-                                null
-                            }
-                        }
-                        val sigs = lastSigs ?: arrayOf(CorePatchReflect.fallbackSignature())
-                        var newDetails = CorePatchReflect.buildSigningDetails(loader, sigs)
-                        newDetails = CorePatchReflect.wrapSigningDetailsWithDigests(loader, newDetails)
-
-                        if (newDetails != null) {
-                            if (thrown != null && isParserNoSignatureError(thrown, parserExceptionClass, errorField)) {
-                                return@intercept newDetails
-                            }
-                            if (CorePatchPolicy.isNoSignatureSchemeError(parseErr)) {
-                                val input = chain.args.getOrNull(0)
-                                if (input != null) {
-                                    CorePatchReflect.callBestMatch(input, "reset")
-                                    return@intercept CorePatchReflect.callBestMatch(input, "success", newDetails)
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Throwable) {
-                    // 构造替换签名详情失败时回退原异常/原结果，不影响系统稳定性
+                resetMethod.invoke(input)
+                val replaced = successMethod.invoke(input, newDetails)
+                val replacedOk = replaced != null &&
+                    m.returnType.isInstance(replaced) &&
+                    (runCatching { inputIsErrorMethod.invoke(replaced) as? Boolean }.getOrNull() == false)
+                if (replacedOk) {
+                    param.result = replaced
                 }
-
-                if (thrown != null) throw thrown
-                return@intercept result
             }
         }
         return true
     }
 
     @Suppress("DEPRECATION")
-    private fun queryInstalledSignatures(loader: ClassLoader?, args: List<Any?>, parseErr: Int?): Array<Signature>? {
+    private fun queryInstalledSignatures(loader: ClassLoader?, args: List<Any?>, pathArgIndex: Int): Array<Signature>? {
         val atClass = findClassOrNull("android.app.ActivityThread", loader) ?: return null
         val currentAppMethod = atClass.getDeclaredMethod("currentApplication").apply { isAccessible = true }
         val app = currentAppMethod.invoke(null) as? Application ?: return null
         val pm: PackageManager = app.packageManager ?: return null
-        val pathArgIndex = if (parseErr != null) 1 else 0
         val apkPath = args.getOrNull(pathArgIndex) as? String ?: return null
         val archiveInfo: PackageInfo = pm.getPackageArchiveInfo(apkPath, 0) ?: return null
         val installed: PackageInfo = pm.getPackageInfo(archiveInfo.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
@@ -602,39 +655,20 @@ class CorePatchAuthCreakHook(private val minSchemeForced: Boolean) : BaseHook() 
         asvClass: Class<*>,
         sJarCtor: Constructor<*>,
         args: List<Any?>,
-        parseErr: Int?,
     ): Array<Signature>? {
-        val jarPath = args.getOrNull(if (parseErr == null) 0 else 1) as? String ?: return null
+        val jarPath = args.getOrNull(1) as? String ?: return null
         val origJar = sJarCtor.newInstance(jarPath, true, false) ?: return null
         try {
             val manifestEntry = CorePatchReflect.callBestMatch(origJar, "findEntry", "AndroidManifest.xml") as? ZipEntry
                 ?: return null
-            val certs: Array<Array<Certificate>>? = if (parseErr != null) {
-                val res = CorePatchReflect.callStaticBestMatch(asvClass, "loadCertificates", args.getOrNull(0), origJar, manifestEntry)
-                res?.let { CorePatchReflect.callBestMatch(it, "getResult") as? Array<Array<Certificate>> }
-            } else {
-                CorePatchReflect.callStaticBestMatch(asvClass, "loadCertificates", origJar, manifestEntry) as? Array<Array<Certificate>>
-            } ?: return null
+            val res = CorePatchReflect.callStaticBestMatch(asvClass, "loadCertificates", args.getOrNull(0), origJar, manifestEntry)
+                ?: return null
+            val certs = CorePatchReflect.callBestMatch(res, "getResult") as? Array<Array<Certificate>> ?: return null
             val sigs = CorePatchReflect.callStaticBestMatch(asvClass, "convertToSignatures", certs) as? Array<Signature>
             return if (!sigs.isNullOrEmpty()) sigs else null
         } finally {
-            try {
-                CorePatchReflect.callBestMatch(origJar, "close")
-            } catch (_: Throwable) {
-            }
+            try { CorePatchReflect.callBestMatch(origJar, "close") } catch (_: Throwable) {}
         }
-    }
-
-    private fun isParserNoSignatureError(thrown: Throwable, parserClass: Class<*>?, errorField: Field?): Boolean {
-        if (parserClass == null || errorField == null) return false
-        val candidates = listOfNotNull(thrown, thrown.cause)
-        for (t in candidates) {
-            if (t.javaClass == parserClass) {
-                val code = runCatching { errorField.getInt(t) }.getOrNull()
-                if (CorePatchPolicy.isNoSignatureSchemeError(code)) return true
-            }
-        }
-        return false
     }
 }
 
@@ -649,24 +683,21 @@ class CorePatchDigestCreakHook : BaseHook() {
         try {
             val helperClass = findClassOrNull("com.android.server.pm.InstallPackageHelper", loader)
             val methods = helperClass?.methodsNamed("doesSignatureMatchForPermissions") { m ->
-                m.parameterTypes.size == 3 &&
+                m.returnType == Boolean::class.javaPrimitiveType &&
+                    m.parameterTypes.size == 3 &&
                     m.parameterTypes[0] == String::class.java &&
                     m.parameterTypes[2] == Int::class.javaPrimitiveType
             }.orEmpty()
             for (m in methods) {
-                HookHelper.deoptimize(m)
-                HookHelper.hookAfter(m) { param ->
-                    try {
-                        val usePreSig = isUsePreSigOn()
-                        val current = param.result as? Boolean ?: return@hookAfter
-                        val targetPkg = param.args.getOrNull(0) as? String
-                        val parsedPkg = param.args.getOrNull(1)?.let {
-                            CorePatchReflect.callBestMatch(it, "getPackageName") as? String
-                        }
-                        if (CorePatchPolicy.shouldOverridePermissionSignatureMatch(usePreSig, current, targetPkg, parsedPkg)) {
-                            param.result = true
-                        }
-                    } catch (_: Throwable) {
+                safeCoreHookAfter(m, label = "${key}_doesSignatureMatchForPermissions") { param ->
+                    val usePreSig = isUsePreSigOn()
+                    val current = param.result as? Boolean ?: return@safeCoreHookAfter
+                    val targetPkg = param.args.getOrNull(0) as? String
+                    val parsedPkg = param.args.getOrNull(1)?.let {
+                        CorePatchReflect.callBestMatch(it, "getPackageName") as? String
+                    }
+                    if (CorePatchPolicy.shouldOverridePermissionSignatureMatch(usePreSig, current, targetPkg, parsedPkg)) {
+                        param.result = true
                     }
                 }
                 mounted++
@@ -677,16 +708,15 @@ class CorePatchDigestCreakHook : BaseHook() {
 
         try {
             val signingDetails = CorePatchReflect.signingDetailsClass(loader)
-            val methods = signingDetails?.methodsNamed("checkCapability").orEmpty()
+            val methods = signingDetails?.methodsNamed("checkCapability") { m ->
+                m.returnType == Boolean::class.javaPrimitiveType &&
+                    m.parameterTypes.size >= 2 && m.parameterTypes[1] == Int::class.javaPrimitiveType
+            }.orEmpty()
             for (m in methods) {
-                HookHelper.deoptimize(m)
-                HookHelper.hookBefore(m) { param ->
-                    try {
-                        val cap = param.args.getOrNull(1) as? Int
-                        if (CorePatchPolicy.shouldBypassCapability(isDigestCreakOn(), cap)) {
-                            param.setResultValue(true)
-                        }
-                    } catch (_: Throwable) {
+                safeCoreHookBefore(m, label = "${key}_checkCapability") { param ->
+                    val cap = param.args.getOrNull(1) as? Int
+                    if (CorePatchPolicy.shouldBypassCapability(isDigestCreakOn(), cap)) {
+                        param.setResultValue(true)
                     }
                 }
                 mounted++
@@ -701,33 +731,18 @@ class CorePatchDigestCreakHook : BaseHook() {
                 runCatching { it.getConstructor(ByteArray::class.java).apply { isAccessible = true } }.getOrNull()
             }
             val strictJarVerifier = findClassOrNull("android.util.jar.StrictJarVerifier", loader)
-            val methods = strictJarVerifier?.methodsNamed("verifyBytes").orEmpty()
+            val methods = strictJarVerifier?.methodsNamed("verifyBytes") { m ->
+                java.lang.reflect.Array.newInstance(java.security.cert.Certificate::class.java, 0).javaClass.isAssignableFrom(m.returnType)
+            }.orEmpty()
             if (pkcs7Ctor != null) {
                 for (m in methods) {
-                    HookHelper.deoptimize(m)
-                    HookHelper.intercept(m) { chain ->
-                        var thrown: Throwable? = null
-                        var result: Any? = null
-                        try {
-                            result = chain.proceed()
-                        } catch (t: Throwable) {
-                            thrown = t
+                    safeCoreHookAfter(m, label = "${key}_verifyBytes") { param ->
+                        if (!isDigestCreakOn() || isUsePreSigOn()) return@safeCoreHookAfter
+                        val blockBytes = param.args.getOrNull(0) as? ByteArray ?: return@safeCoreHookAfter
+                        val certs = CorePatchReflect.extractPkcs7CertChain(pkcs7Ctor, blockBytes)
+                        if (certs != null && certs.isNotEmpty() && CorePatchPolicy.isResultValueCompatible(m.returnType, certs)) {
+                            param.result = certs
                         }
-                        if (isDigestCreakOn() && !isUsePreSigOn()) {
-                            val blockBytes = chain.args.getOrNull(0) as? ByteArray
-                            val certs = if (blockBytes != null) {
-                                try {
-                                    CorePatchReflect.extractPkcs7CertChain(pkcs7Ctor, blockBytes)
-                                } catch (_: Throwable) {
-                                    null
-                                }
-                            } else {
-                                null
-                            }
-                            if (certs != null) return@intercept certs
-                        }
-                        if (thrown != null) throw thrown
-                        return@intercept result
                     }
                     mounted++
                 }
@@ -738,21 +753,18 @@ class CorePatchDigestCreakHook : BaseHook() {
 
         try {
             val m = ApplicationInfo::class.java.methodOrNull("isPackageWhitelistedForHiddenApis")
+                ?.takeIf { it.returnType == Boolean::class.javaPrimitiveType }
             if (m != null) {
-                HookHelper.deoptimize(m)
-                HookHelper.hookBefore(m) { param ->
-                    try {
-                        val info = param.thisObject as? ApplicationInfo
-                        if (info != null && CorePatchPolicy.shouldBypassHiddenApis(
-                                isDigestCreakOn(),
-                                info.flags,
-                                ApplicationInfo.FLAG_SYSTEM,
-                                ApplicationInfo.FLAG_UPDATED_SYSTEM_APP,
-                            )
-                        ) {
-                            param.setResultValue(true)
-                        }
-                    } catch (_: Throwable) {
+                safeCoreHookBefore(m, label = "${key}_isPackageWhitelistedForHiddenApis") { param ->
+                    val info = param.thisObject as? ApplicationInfo
+                    if (info != null && CorePatchPolicy.shouldBypassHiddenApis(
+                            isDigestCreakOn(),
+                            info.flags,
+                            ApplicationInfo.FLAG_SYSTEM,
+                            ApplicationInfo.FLAG_UPDATED_SYSTEM_APP,
+                        )
+                    ) {
+                        param.setResultValue(true)
                     }
                 }
                 mounted++
@@ -765,25 +777,20 @@ class CorePatchDigestCreakHook : BaseHook() {
             val ksClass = findClassOrNull("com.android.server.pm.KeySetManagerService", loader)
             if (ksClass != null) {
                 val shouldBypass = ThreadLocal<Boolean>()
-                for (m in ksClass.methodsNamed("shouldCheckUpgradeKeySetLocked")) {
-                    HookHelper.deoptimize(m)
-                    HookHelper.hookAfter(m) { param ->
-                        try {
-                            val inInstall = Thread.currentThread().stackTrace.any { CorePatchPolicy.isPreparePackageFrame(it.methodName) }
-                            if (isDigestCreakOn() && inInstall) {
-                                shouldBypass.set(true)
-                                param.result = true
-                            } else {
-                                shouldBypass.remove()
-                            }
-                        } catch (_: Throwable) {
+                for (m in ksClass.methodsNamed("shouldCheckUpgradeKeySetLocked") { it.returnType == Boolean::class.javaPrimitiveType }) {
+                    safeCoreHookAfter(m, label = "${key}_shouldCheckUpgradeKeySet") { param ->
+                        val inInstall = Thread.currentThread().stackTrace.take(100).any { CorePatchPolicy.isPreparePackageFrame(it.methodName) }
+                        if (isDigestCreakOn() && inInstall) {
+                            shouldBypass.set(true)
+                            param.result = true
+                        } else {
+                            shouldBypass.remove()
                         }
                     }
                     mounted++
                 }
-                for (m in ksClass.methodsNamed("checkUpgradeKeySetLocked")) {
-                    HookHelper.deoptimize(m)
-                    HookHelper.hookAfter(m) { param ->
+                for (m in ksClass.methodsNamed("checkUpgradeKeySetLocked") { it.returnType == Boolean::class.javaPrimitiveType }) {
+                    safeCoreHookAfter(m, label = "${key}_checkUpgradeKeySet") { param ->
                         try {
                             if (isDigestCreakOn() && shouldBypass.get() == true) {
                                 param.result = true
@@ -817,16 +824,14 @@ class CorePatchExactSignCheckHook : BaseHook() {
     override fun init() {
         val signingDetails = CorePatchReflect.signingDetailsClass(target.classLoader)
             ?: throw HookSkippedException("SigningDetails class not found")
-        val methods = signingDetails.methodsNamed("signaturesMatchExactly")
+        val methods = signingDetails.methodsNamed("signaturesMatchExactly") { m ->
+            m.returnType == Boolean::class.javaPrimitiveType
+        }
         if (methods.isEmpty()) throw HookSkippedException("signaturesMatchExactly not found")
         for (m in methods) {
-            HookHelper.deoptimize(m)
-            HookHelper.hookBefore(m) { param ->
-                try {
-                    if (HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_EXACT_SIGNATURE_CHECK, false)) {
-                        param.setResultValue(true)
-                    }
-                } catch (_: Throwable) {
+            safeCoreHookBefore(m, label = "${key}_signaturesMatchExactly") { param ->
+                if (HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_EXACT_SIGNATURE_CHECK, false)) {
+                    param.setResultValue(true)
                 }
             }
         }
@@ -855,18 +860,16 @@ class CorePatchSharedUserHook : BaseHook() {
 
         try {
             val signingDetails = CorePatchReflect.signingDetailsClass(loader)
-            val methods = signingDetails?.methodsNamed("hasCommonAncestor").orEmpty()
+            val methods = signingDetails?.methodsNamed("hasCommonAncestor") { m ->
+                m.returnType == Boolean::class.javaPrimitiveType
+            }.orEmpty()
             for (m in methods) {
-                HookHelper.deoptimize(m)
-                HookHelper.hookBefore(m) { param ->
-                    try {
-                        if (isSharedUserEnabled()) {
-                            val inVerify = Thread.currentThread().stackTrace.any {
-                                CorePatchPolicy.isVerifySignaturesFrame(it.methodName)
-                            }
-                            if (inVerify) param.setResultValue(true)
+                safeCoreHookBefore(m, label = "${key}_hasCommonAncestor") { param ->
+                    if (isSharedUserEnabled()) {
+                        val inVerify = Thread.currentThread().stackTrace.take(100).any {
+                            CorePatchPolicy.isVerifySignaturesFrame(it.methodName)
                         }
-                    } catch (_: Throwable) {
+                        if (inVerify) param.setResultValue(true)
                     }
                 }
                 mounted++
@@ -882,12 +885,9 @@ class CorePatchSharedUserHook : BaseHook() {
                 allVerify.forEach { HookHelper.deoptimize(it) }
                 for (m in allVerify) {
                     if (m.returnType != Boolean::class.javaPrimitiveType) continue
-                    HookHelper.hookBefore(m) { param ->
-                        try {
-                            if (HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK, false)) {
-                                param.setResultValue(false)
-                            }
-                        } catch (_: Throwable) {
+                    safeCoreHookBefore(m, label = "${key}_verifySignatures", deoptimize = false) { param ->
+                        if (HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK, false)) {
+                            param.setResultValue(false)
                         }
                     }
                     mounted++
@@ -901,24 +901,14 @@ class CorePatchSharedUserHook : BaseHook() {
             val susClass = findClassOrNull("com.android.server.pm.SharedUserSetting", loader)
             if (susClass != null) {
                 for (m in susClass.methodsNamed("removePackage")) {
-                    HookHelper.deoptimize(m)
-                    HookHelper.hookBefore(m) { param ->
-                        try {
-                            handleRemovePackage(param.thisObject, param.args.getOrNull(0))
-                        } catch (t: Throwable) {
-                            HookHelper.log("$tag: removePackage error", t)
-                        }
+                    safeCoreHookBefore(m, label = "${key}_removePackage") { param ->
+                        handleRemovePackage(param.thisObject, param.args.getOrNull(0))
                     }
                     mounted++
                 }
                 for (m in susClass.methodsNamed("addPackage")) {
-                    HookHelper.deoptimize(m)
-                    HookHelper.hookBefore(m) { param ->
-                        try {
-                            handleAddPackage(param.thisObject, param.args.getOrNull(0))
-                        } catch (t: Throwable) {
-                            HookHelper.log("$tag: addPackage error", t)
-                        }
+                    safeCoreHookBefore(m, label = "${key}_addPackage") { param ->
+                        handleAddPackage(param.thisObject, param.args.getOrNull(0))
                     }
                     mounted++
                 }
@@ -1064,10 +1054,12 @@ class CorePatchVerificationAgentHook : BaseHook() {
         ).distinct()
         for (name in candidates) {
             val clazz = findClassOrNull(name, loader) ?: continue
-            val methods = clazz.methodsNamed("isVerificationEnabled")
+            val methods = clazz.methodsNamed("isVerificationEnabled") { m ->
+                m.returnType == Boolean::class.javaPrimitiveType
+            }
             if (methods.isEmpty()) continue
             for (m in methods) {
-                safeBefore(m, label = "${key}_isVerificationEnabled") { param ->
+                safeCoreHookBefore(m, label = "${key}_isVerificationEnabled") { param ->
                     if (HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_DISABLE_VERIFICATION_AGENT, false)) {
                         param.setResultValue(false)
                     }
@@ -1086,10 +1078,16 @@ class CorePatchFingerprintKeepHook : BaseHook() {
     override fun init() {
         val clazz = findClassOrNull("com.android.server.biometrics.sensors.fingerprint.aidl.FingerprintProvider", target.classLoader)
             ?: throw HookSkippedException("FingerprintProvider not found")
-        val methods = clazz.methodsNamed("copyFingerprintXml")
+        val methods = clazz.methodsNamed("copyFingerprintXml") { m ->
+            m.returnType == Void.TYPE
+        }
         if (methods.isEmpty()) throw HookSkippedException("copyFingerprintXml not found")
         for (m in methods) {
-            safeReplace(m, label = "${key}_copyFingerprintXml", onError = { null }) { null }
+            safeCoreHookBefore(m, label = "${key}_copyFingerprintXml") { param ->
+                if (HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_UNLOSS_FINGERPRINT, false)) {
+                    param.setResultValue(null)
+                }
+            }
         }
     }
 }

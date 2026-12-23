@@ -12,4 +12,6 @@ object ControlCenterExtraKeys {
     const val GMS_TILE = "cc_gms_tile"
     const val STOCK_TILES_COMPLETE = "cc_stock_tiles_complete"
     const val EXTRA_DIM_ICON_FIX = "cc_extra_dim_icon_fix"
+    const val SHOW_WEATHER = "cc_show_weather"
+    const val SHOW_WEATHER_CITY = "cc_show_weather_city"
 }

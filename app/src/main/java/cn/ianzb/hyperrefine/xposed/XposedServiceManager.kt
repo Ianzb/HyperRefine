@@ -86,34 +86,43 @@ object XposedServiceManager {
     fun getService(): XposedService? = service
 
     fun refreshScope() {
-        scope = service?.scope ?: emptyList()
+        val current = service
+        scope = if (current == null) {
+            emptyList()
+        } else {
+            runCatching { current.scope }.getOrDefault(scope)
+        }
     }
 
     @Suppress("unused")
     fun isInScope(packageName: String): Boolean = scope.contains(packageName)
 
     /**
-     * 主动申请作用域：仅对尚未授权的包发起请求。
+     * 主动申请作用域：先刷新实际已授权作用域，仅对尚未授权的包发起请求；
+     * 回调后再次核对实际授权结果，只有全部确认授权才返回 [ScopeRequestResult.ok] 为 true。
      */
-    fun ensureScope(packages: List<String>, onResult: ((Boolean, String?) -> Unit)? = null) {
+    fun ensureScope(packages: List<String>, onResult: ((ScopeRequestResult) -> Unit)? = null) {
         val current = service
         if (current == null) {
-            onResult?.invoke(false, "service unavailable")
+            scope = emptyList()
+            onResult?.invoke(ScopeRequestResult(ok = false, errorMessage = "service unavailable"))
             return
         }
+        refreshScope()
         val missing = HookStatusTargets.missingScopePackages(packages, scope)
         if (missing.isEmpty()) {
-            onResult?.invoke(true, null)
+            onResult?.invoke(ScopeRequestResult(ok = true))
             return
         }
         current.requestScope(missing, object : XposedService.OnScopeEventListener {
             override fun onScopeRequestApproved(approved: List<String>) {
                 refreshScope()
-                onResult?.invoke(true, null)
+                onResult?.invoke(evaluateScopeRequest(missing, scope, approved))
             }
 
             override fun onScopeRequestFailed(message: String) {
-                onResult?.invoke(false, message)
+                refreshScope()
+                onResult?.invoke(ScopeRequestResult(ok = false, errorMessage = message))
             }
         })
     }

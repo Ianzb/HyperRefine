@@ -27,5 +27,9 @@ class ControlCenterExtraLoad : BaseLoad() {
             TileAutoCollapseHook(),
             HookPrefs.getBoolean(ControlCenterExtraKeys.TILE_AUTO_COLLAPSE, false),
         )
+        initHook(
+            ControlCenterWeatherHook(),
+            HookPrefs.getBoolean(ControlCenterExtraKeys.SHOW_WEATHER, false),
+        )
     }
 }

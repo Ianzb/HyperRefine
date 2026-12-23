@@ -53,6 +53,7 @@ internal fun PercentStyleContent(location: String, contentPadding: PaddingValues
             ),
         contentPadding = contentPadding,
     ) {
+        catalogPageHeaderItems(pageId)
         // 规范：依赖百分比总开关的样式项始终显示，未开启时禁用灰显（不隐藏）。
         sections.forEach { section ->
             searchSectionItem(section) {

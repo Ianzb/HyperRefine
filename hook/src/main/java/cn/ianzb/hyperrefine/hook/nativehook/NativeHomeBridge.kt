@@ -33,6 +33,12 @@ object NativeHomeBridge {
     private external fun nativeGetShowDrawerTitlesInNoWordStatus(): Int
 
     @JvmStatic
+    private external fun nativeSetHideReportText(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetHideReportTextStatus(): Int
+
+    @JvmStatic
     fun setHideWorldCirculate(enabled: Boolean): Int {
         if (!NativeHookHelper.isLoaded("nativehook")) {
             HookHelper.log("NativeHomeBridge: nativehook not loaded")
@@ -70,6 +76,27 @@ object NativeHomeBridge {
         if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
         return runCatching { nativeGetShowDrawerTitlesInNoWordStatus() }.getOrElse { t ->
             HookHelper.log("NativeHomeBridge: nativeGetShowDrawerTitlesInNoWordStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setHideReportText(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetHideReportText(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetHideReportText failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getHideReportTextStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetHideReportTextStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetHideReportTextStatus failed", t)
             STATUS_BRIDGE_UNAVAILABLE
         }
     }

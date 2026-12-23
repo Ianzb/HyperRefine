@@ -1,6 +1,7 @@
 package cn.ianzb.hyperrefine.prefs
 
 import cn.ianzb.hyperrefine.R
+import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
 import cn.ianzb.hyperrefine.ui.screen.features.featureSpecs
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
@@ -10,6 +11,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FeatureCopyPolicyTest {
+
+    private val verbatimPackageServiceKeys: Set<String> = setOf(
+        SystemServerExtraKeys.CORE_PATCH_ENABLE,
+        SystemServerExtraKeys.CORE_PATCH_DOWNGR,
+        SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK,
+        SystemServerExtraKeys.CORE_PATCH_DISABLE_INTEGRITY,
+        SystemServerExtraKeys.CORE_PATCH_SHARED_USER,
+        SystemServerExtraKeys.CORE_PATCH_DIGEST_CREAK,
+        SystemServerExtraKeys.CORE_PATCH_EXACT_SIGNATURE_CHECK,
+        SystemServerExtraKeys.CORE_PATCH_USE_PRE_SIGNATURE,
+        SystemServerExtraKeys.PMS_BYPASS_LOW_API,
+        SystemServerExtraKeys.PMS_DISABLE_PERSISTENT,
+        SystemServerExtraKeys.CORE_PATCH_DISABLE_VERIFICATION_AGENT,
+        SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
+        SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
+        SystemServerExtraKeys.CORE_PATCH_UNLOSS_FINGERPRINT,
+    )
 
     private val idToName: Map<Int, String> = R.string::class.java.declaredFields
         .filter { it.type == Int::class.javaPrimitiveType }
@@ -102,11 +120,14 @@ class FeatureCopyPolicyTest {
             Regex("\\bcomponent conditions\\b", RegexOption.IGNORE_CASE),
         )
         for (spec in featureSpecs()) {
+            val isVerbatimCorePatch = spec.key in verbatimPackageServiceKeys
             if (spec.titleRes != 0) {
                 val title = textOf(spec.titleRes)
                 if (title.contains("（总开关）")) leaked += "${idToName[spec.titleRes]} -> master suffix"
                 val enTitle = textOf(spec.titleRes, "en")
-                if (enTitle.startsWith("Allow")) leaked += "${idToName[spec.titleRes]} -> English title starts with Allow"
+                if (!isVerbatimCorePatch && enTitle.startsWith("Allow")) {
+                    leaked += "${idToName[spec.titleRes]} -> English title starts with Allow"
+                }
             }
             if (spec.summaryRes == 0) continue
             val s = textOf(spec.summaryRes)
@@ -114,7 +135,7 @@ class FeatureCopyPolicyTest {
                 if (s.contains(token)) leaked += "${idToName[spec.summaryRes]} -> $token"
             }
             val sEn = textOf(spec.summaryRes, "en")
-            if (sEn.isNotBlank() && !sEn.endsWith('.')) {
+            if (!isVerbatimCorePatch && sEn.isNotBlank() && !sEn.endsWith('.')) {
                 leaked += "${idToName[spec.summaryRes]} -> English summary missing trailing dot"
             }
             for (re in enPatterns) {

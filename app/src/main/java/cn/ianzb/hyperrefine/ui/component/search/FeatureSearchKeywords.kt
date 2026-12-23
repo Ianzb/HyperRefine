@@ -200,7 +200,7 @@ internal object FeatureSearchKeywords {
         R.string.sys_ext_force_store_bypass_summary to R.string.search_kw_190,
         R.string.sys_ext_isolation_bypass_summary to R.string.search_kw_191,
         R.string.sys_ext_link_turbo_toast_summary to R.string.search_kw_192,
-        R.string.sys_ext_min_sign_v1_summary to R.string.search_kw_193,
+        R.string.package_service_auth_creak_summary to R.string.search_kw_193,
         R.string.sys_ext_pms_low_api_summary to R.string.search_kw_194,
         R.string.sys_ext_pms_persistent_summary to R.string.search_kw_195,
         R.string.sys_ext_pms_sys_update_summary to R.string.search_kw_196,

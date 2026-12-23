@@ -53,6 +53,7 @@ internal data class CatalogPage(
     val crossDeviceSettingsAction: Boolean = false,
     val appPackages: List<String> = emptyList(),
     val aliases: List<Int> = emptyList(),
+    val headerNoteRes: Int = 0,
 )
 
 internal data class CatalogRootGroup(
@@ -414,7 +415,7 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
 
 internal object FeatureCatalog {
     const val SB_ICON_DETAIL_ID = CATALOG_SB_ICON_DETAIL_ID
-    const val CATALOG_VERSION = 9
+    const val CATALOG_VERSION = 10
 
     private val data = FeatureCatalogData()
 

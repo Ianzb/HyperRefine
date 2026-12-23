@@ -41,6 +41,7 @@ class XposedEntry : XposedModule() {
     }
 
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
+        HookPrefs.init(getRemotePreferences(HookPrefs.GROUP))
         // 接入兜底机制，防止 system_server 崩溃导致无法开机。
         SafeModeManager.init(this)
         if (SafeModeManager.handleStart("system")) {

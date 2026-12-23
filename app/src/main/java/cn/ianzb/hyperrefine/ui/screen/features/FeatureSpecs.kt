@@ -120,6 +120,7 @@ const val KEY_VOICE_ASSIST_PAGE = "app.voiceassist"
 const val KEY_ASSISTANT = "feature_assistant"
 const val KEY_CC_RADIUS = "feature_cc_radius"
 const val KEY_PACKAGE_INSTALLER = "feature_packageinstaller"
+const val KEY_PACKAGE_SERVICE = "feature_package_service"
 const val KEY_TOOLBOX_SIDEBAR_GLASS = "security_center_toolbox_sidebar_glass"
 const val KEY_FAST_CHARGE_ENTER = "security_center_fast_charge_enter_notify"
 const val KEY_FAST_CHARGE_EXIT = "security_center_fast_charge_exit_notify"
@@ -1278,6 +1279,11 @@ internal fun featureSpecs(): List<OptionSpec> {
         key = KEY_PACKAGE_INSTALLER,
         type = OptionType.ARROW,
         titleRes = R.string.package_installer_title,
+    )
+    specs += OptionSpec(
+        key = KEY_PACKAGE_SERVICE,
+        type = OptionType.ARROW,
+        titleRes = R.string.package_service_title,
     )
     specs += AppExtrasSpecs.installerSpecs()
     specs += AppExtrasSpecs.soundRecorderSpecs()

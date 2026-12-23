@@ -1232,7 +1232,7 @@ class FeatureCatalogTest {
         val appearance = FeatureCatalog[KEY_APPEARANCE]!!
         assertEquals(listOf(KEY_GLASS, KEY_CC_RADIUS), appearance.sections.single().specs.map { it.key })
         assertFalse(appearance.sections.single().isRelatedJump)
-        assertEquals(9, FeatureCatalog.CATALOG_VERSION)
+        assertEquals(10, FeatureCatalog.CATALOG_VERSION)
     }
 
     @Test

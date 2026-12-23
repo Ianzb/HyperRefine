@@ -22,6 +22,7 @@ import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.SplitScreenKeys
 import cn.ianzb.hyperrefine.hook.systemui.freeform.FreeformExtraKeys
 import cn.ianzb.hyperrefine.ui.screen.features.*
+import cn.ianzb.hyperrefine.ui.screen.features.systemserver.SystemServerExtraSpecs
 
 internal fun systemFeaturesPages(f: CatalogSectionFactory): List<CatalogPage> = with(f) {
     listOf(
@@ -71,6 +72,7 @@ internal fun systemFeaturesPages(f: CatalogSectionFactory): List<CatalogPage> = 
                     KEY_BACKUP_POWER,
                     KEY_GAME_PERFORMANCE,
                     SettingsExtraKeys.ENTRY_HYPER_AI,
+                    KEY_PACKAGE_SERVICE,
                 ),
                 keySection(
                     R.string.ext_sec_preload_wake,
@@ -88,6 +90,37 @@ internal fun systemFeaturesPages(f: CatalogSectionFactory): List<CatalogPage> = 
                     SettingsExtraKeys.DEV_FREEZER_SHOW,
                     SettingsExtraKeys.DEV_SPEED_MODE_SHOW,
                     SettingsExtraKeys.DEV_PEAK_FPS_SHOW,
+                ),
+                keySection(
+                    R.string.ext_sec_pms_flags,
+                    SystemServerExtraKeys.SPEED_INSTALL_V2,
+                    SystemServerExtraKeys.BYPASS_UNKNOWN_SOURCES,
+                ),
+                keySection(
+                    R.string.ext_sec_protected_apps,
+                    SystemServerExtraKeys.PROTECTED_DISABLE_BYPASS,
+                    SystemServerExtraKeys.PROTECTED_FREEZE_ALLOW,
+                    SystemServerExtraKeys.PROTECTED_DISABLE_GLOBAL,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_PACKAGE_SERVICE,
+            titleRes = R.string.package_service_title,
+            parentId = KEY_SYSTEM_PERFORMANCE,
+            headerNoteRes = R.string.package_service_tip,
+            sections = listOf(
+                keySection(
+                    R.string.package_service_section_default,
+                    *SystemServerExtraSpecs.packageServiceRegularKeys.toTypedArray(),
+                ),
+                keySection(
+                    R.string.package_service_section_expand,
+                    *SystemServerExtraSpecs.packageServiceExpandKeys.toTypedArray(),
+                ),
+                keySection(
+                    0,
+                    SystemServerExtraKeys.CORE_PATCH_UNLOSS_FINGERPRINT,
                 ),
             ),
         ),
@@ -260,27 +293,7 @@ internal fun systemFeaturesPages(f: CatalogSectionFactory): List<CatalogPage> = 
             id = KEY_PACKAGE_INSTALLER,
             titleRes = R.string.package_installer_title,
             parentId = KEY_SECURITY_PRIVACY,
-            sections = AppExtrasSpecs.installerSections().map { specSection(it.titleRes, it.specs) } + listOf(
-                keySection(
-                    R.string.ext_sec_pms_flags,
-                    SystemServerExtraKeys.PMS_BYPASS_LOW_API,
-                    SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
-                    SystemServerExtraKeys.PMS_DISABLE_PERSISTENT,
-                    SystemServerExtraKeys.SPEED_INSTALL_V2,
-                ),
-                keySection(
-                    R.string.ext_sec_pms_sign,
-                    SystemServerExtraKeys.MIN_SIGN_SCHEME_V1,
-                    SystemServerExtraKeys.BYPASS_UNKNOWN_SOURCES,
-                    SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
-                ),
-                keySection(
-                    R.string.ext_sec_protected_apps,
-                    SystemServerExtraKeys.PROTECTED_DISABLE_BYPASS,
-                    SystemServerExtraKeys.PROTECTED_FREEZE_ALLOW,
-                    SystemServerExtraKeys.PROTECTED_DISABLE_GLOBAL,
-                ),
-            ),
+            sections = AppExtrasSpecs.installerSections().map { specSection(it.titleRes, it.specs) },
         ),
         CatalogPage(
             id = KEY_CROSS_DEVICE,

@@ -65,13 +65,12 @@ internal fun resolvePreparePackageMethod(loader: ClassLoader?): Method {
         ?: throw ClassNotFoundException("com.android.server.pm.InstallRequest")
     val helperClass = findClassOrNull("com.android.server.pm.InstallPackageHelper", loader)
         ?: throw ClassNotFoundException("com.android.server.pm.InstallPackageHelper")
-    val prepareMethod = helperClass.methodOrNull("preparePackage", installRequestClass)
-    if (prepareMethod == null ||
-        prepareMethod.returnType != Void.TYPE ||
-        prepareMethod.parameterTypes.size != 1 ||
-        prepareMethod.parameterTypes[0] != installRequestClass
-    ) {
-        throw IllegalStateException("InstallPackageHelper.preparePackage(InstallRequest)V mismatch")
+    val preferredName = if (android.os.Build.VERSION.SDK_INT >= 36) "preparePackage" else "preparePackageLI"
+    val fallbackName = if (preferredName == "preparePackage") "preparePackageLI" else "preparePackage"
+    val prepareMethod = helperClass.methodOrNull(preferredName, installRequestClass)
+        ?: helperClass.methodOrNull(fallbackName, installRequestClass)
+    if (prepareMethod == null || prepareMethod.parameterTypes.size != 1) {
+        throw IllegalStateException("InstallPackageHelper.preparePackage(InstallRequest) mismatch")
     }
     return prepareMethod
 }

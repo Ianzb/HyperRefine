@@ -220,6 +220,18 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
                 SystemAppDetailCard(appEntry, componentPackages, componentTitleResByPackage)
             }
         }
+        if (page.headerNoteRes != 0) {
+            item(key = "page_header_note") {
+                AppSectionCard(topSpace = 12.dp) {
+                    MiuixText(
+                        text = stringResource(page.headerNoteRes),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = MiuixTheme.textStyles.footnote2,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        }
         sections.forEach { section ->
             searchSectionItem(section) {
                 CatalogSectionCard(

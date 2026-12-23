@@ -190,12 +190,12 @@
     <string name="search_kw_188">禁用应用预启动与预加载 Disable app preloading</string>
     <string name="search_kw_189">下载页面不强制系统下载器 Unbind downloads page from stock downloader</string>
     <string name="search_kw_190">商店链接不强制小米商店 Unbind store links from Mi Store mimarket</string>
-    <string name="search_kw_191">APK</string>
+    <string name="search_kw_191">APK 禁用隔离应用安装检查 Bypass app isolation install checks</string>
     <string name="search_kw_192">屏蔽「正在使用流量加速」提示 Hide LinkTurbo active toast LinkTurbo</string>
-    <string name="search_kw_193">降低最低签名方案版本至 v1 Minimum signature scheme v1 APK v1</string>
-    <string name="search_kw_194">targetSdk SDK 禁用低 targetSdk 安装拦截 Bypass low target SDK block</string>
-    <string name="search_kw_195">安装窗口绕过常驻应用保护 Bypass persistent flag during install APK</string>
-    <string name="search_kw_196">放开系统应用覆盖更新（服务端） System app update check bypass MIUI APK</string>
+    <string name="search_kw_193">降低最低签名方案版本至 v1 Minimum signature scheme v1 APK v1 最低签名方案降至 v1</string>
+    <string name="search_kw_194">targetSdk SDK 禁用低 targetSdk 安装拦截 Bypass low target SDK block 解除低版本应用安装限制 Install apps for older Android</string>
+    <string name="search_kw_195">安装窗口绕过常驻应用保护 Bypass persistent flag during install APK 绕过常驻应用安装保护 Bypass persistent protection</string>
+    <string name="search_kw_196">放开系统应用覆盖更新（服务端） System app update check bypass MIUI APK 放开系统应用覆盖更新 System app update override</string>
     <string name="search_kw_197">允许在设置中停用受保护应用 Allow disabling protected apps in Settings</string>
     <string name="search_kw_198">更广泛放开受保护应用停用判定 Broader protected app unblocking 广泛放开受保护停用 Broader protected app disabling</string>
     <string name="search_kw_199">V2 启用极速安装 V2 通道 Enable Speed Install V2 support</string>

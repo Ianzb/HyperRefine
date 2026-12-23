@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="package_service_title">Package manager service</string>
+    <string name="package_service_tip">The features under this list should be enabled selectively only after you understand them; some options carry certain risks, please be aware.&#10;The normal options take effect immediately except for the master switch; extended features require a restart to take effect regardless of their switch state.</string>
+    <string name="package_service_section_default">Default</string>
+    <string name="package_service_section_expand">Expand</string>
+    <string name="package_service_enable">Enable</string>
+    <string name="package_service_enable_summary">Reboot to apply</string>
+    <string name="package_service_downgr">Allow downgrade apps</string>
+    <string name="package_service_downgr_summary">Allow downgrade app when the app is at higher version</string>
+    <string name="package_service_auth_creak">Disable digest verify</string>
+    <string name="package_service_auth_creak_summary">Disable signature verification when installing the app. Modified apps can be installed.</string>
+    <string name="package_service_disable_integrity">Disable system integrity checks</string>
+    <string name="package_service_disable_integrity_summary">Prohibit automatic recovery of modified content. This will be enabled by default when the Disable digest verify feature is enabled.</string>
+    <string name="package_service_shared_user">Bypass shared user signature verify</string>
+    <string name="package_service_shared_user_summary">Allow installation of apps that differerent signature from shared user signatures. This feature is somewhat dangerous and should only be enabled when needed.</string>
+    <string name="package_service_digest_creak">Disable APK signature verification</string>
+    <string name="package_service_digest_creak_summary">Allow override app with different signatures</string>
+    <string name="package_service_exact_signature_check">Disable exact signature match</string>
+    <string name="package_service_exact_signature_check_summary">Disables exact signature matching between APKs, allowing installation when each APK split has a different signature. Enable only when absolutely necessary.</string>
+    <string name="package_service_use_pre_signature">Use installed app signatures</string>
+    <string name="package_service_use_pre_signature_summary">This feature is extremely dangerous and should only be enabled when absolutely necessary</string>
+    <string name="package_service_disable_verification_agent">Disable package verification agent</string>
+    <string name="package_service_disable_verification_agent_summary">e.g. Google Play Protection</string>
+    <string name="package_service_unloss_fingerprint">Disable reset fingerprint</string>
+    <string name="package_service_unloss_fingerprint_summary">May help resolve the issue of fingerprints resetting after reboot when certain package management services are enabled. Intended only for devices affected by this problem.</string>
+</resources>

@@ -30,6 +30,7 @@ internal object DomainExtraSpecs {
         addAll(SecurityCenterExtraSpecs.all())
         addAll(SettingsExtraSpecs.all())
         addAll(SystemServerExtraSpecs.all())
+        addAll(SystemServerExtraSpecs.packageServiceSpecs())
         addAll(PowerExtraSpecs.all())
         addAll(AssistantExtraSpecs.all())
         addAll(StorageExtraSpecs.all())

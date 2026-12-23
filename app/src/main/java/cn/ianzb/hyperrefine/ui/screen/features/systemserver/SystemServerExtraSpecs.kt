@@ -140,33 +140,6 @@ internal object SystemServerExtraSpecs {
             targetPackages = listOf("system"),
         ),
         OptionSpec(
-            key = SystemServerExtraKeys.PMS_BYPASS_LOW_API,
-            type = OptionType.SWITCH,
-            titleRes = R.string.sys_ext_pms_low_api,
-            summaryRes = R.string.sys_ext_pms_low_api_summary,
-            defaultBoolean = false,
-            showStatus = true,
-            targetPackages = listOf("system"),
-        ),
-        OptionSpec(
-            key = SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
-            type = OptionType.SWITCH,
-            titleRes = R.string.sys_ext_pms_sys_update,
-            summaryRes = R.string.sys_ext_pms_sys_update_summary,
-            defaultBoolean = false,
-            showStatus = true,
-            targetPackages = listOf("system"),
-        ),
-        OptionSpec(
-            key = SystemServerExtraKeys.PMS_DISABLE_PERSISTENT,
-            type = OptionType.SWITCH,
-            titleRes = R.string.sys_ext_pms_persistent,
-            summaryRes = R.string.sys_ext_pms_persistent_summary,
-            defaultBoolean = false,
-            showStatus = true,
-            targetPackages = listOf("system"),
-        ),
-        OptionSpec(
             key = SystemServerExtraKeys.SPEED_INSTALL_V2,
             type = OptionType.SWITCH,
             titleRes = R.string.sys_ext_speed_install_v2,
@@ -176,28 +149,10 @@ internal object SystemServerExtraSpecs {
             targetPackages = listOf("system"),
         ),
         OptionSpec(
-            key = SystemServerExtraKeys.MIN_SIGN_SCHEME_V1,
-            type = OptionType.SWITCH,
-            titleRes = R.string.sys_ext_min_sign_v1,
-            summaryRes = R.string.sys_ext_min_sign_v1_summary,
-            defaultBoolean = false,
-            showStatus = true,
-            targetPackages = listOf("system"),
-        ),
-        OptionSpec(
             key = SystemServerExtraKeys.BYPASS_UNKNOWN_SOURCES,
             type = OptionType.SWITCH,
             titleRes = R.string.sys_ext_unknown_sources,
             summaryRes = R.string.sys_ext_unknown_sources_summary,
-            defaultBoolean = false,
-            showStatus = true,
-            targetPackages = listOf("system"),
-        ),
-        OptionSpec(
-            key = SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
-            type = OptionType.SWITCH,
-            titleRes = R.string.sys_ext_isolation_bypass,
-            summaryRes = R.string.sys_ext_isolation_bypass_summary,
             defaultBoolean = false,
             showStatus = true,
             targetPackages = listOf("system"),
@@ -256,5 +211,112 @@ internal object SystemServerExtraSpecs {
             showStatus = true,
             targetPackages = listOf("system"),
         ),
+    )
+
+    val packageServiceRegularKeys: List<String> = listOf(
+        SystemServerExtraKeys.CORE_PATCH_ENABLE,
+        SystemServerExtraKeys.CORE_PATCH_DOWNGR,
+        SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK,
+        SystemServerExtraKeys.CORE_PATCH_DISABLE_INTEGRITY,
+        SystemServerExtraKeys.CORE_PATCH_SHARED_USER,
+        SystemServerExtraKeys.CORE_PATCH_DIGEST_CREAK,
+        SystemServerExtraKeys.CORE_PATCH_EXACT_SIGNATURE_CHECK,
+        SystemServerExtraKeys.CORE_PATCH_USE_PRE_SIGNATURE,
+    )
+
+    val packageServiceExpandKeys: List<String> = listOf(
+        SystemServerExtraKeys.PMS_BYPASS_LOW_API,
+        SystemServerExtraKeys.PMS_DISABLE_PERSISTENT,
+        SystemServerExtraKeys.CORE_PATCH_DISABLE_VERIFICATION_AGENT,
+        SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
+        SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
+    )
+
+    fun packageServiceSpecs(): List<OptionSpec> = listOf(
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_ENABLE,
+            R.string.package_service_enable,
+            R.string.package_service_enable_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_DOWNGR,
+            R.string.package_service_downgr,
+            R.string.package_service_downgr_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK,
+            R.string.package_service_auth_creak,
+            R.string.package_service_auth_creak_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_INTEGRITY,
+            R.string.package_service_disable_integrity,
+            R.string.package_service_disable_integrity_summary,
+        ),
+        OptionSpec(
+            key = SystemServerExtraKeys.CORE_PATCH_SHARED_USER,
+            type = OptionType.SWITCH,
+            titleRes = R.string.package_service_shared_user,
+            summaryRes = R.string.package_service_shared_user_summary,
+            defaultBoolean = false,
+            showStatus = false,
+            targetPackages = listOf("system"),
+            dependsOn = SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_DIGEST_CREAK,
+            R.string.package_service_digest_creak,
+            R.string.package_service_digest_creak_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_EXACT_SIGNATURE_CHECK,
+            R.string.package_service_exact_signature_check,
+            R.string.package_service_exact_signature_check_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_USE_PRE_SIGNATURE,
+            R.string.package_service_use_pre_signature,
+            R.string.package_service_use_pre_signature_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.PMS_BYPASS_LOW_API,
+            R.string.sys_ext_pms_low_api,
+            R.string.sys_ext_pms_low_api_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.PMS_DISABLE_PERSISTENT,
+            R.string.sys_ext_pms_persistent,
+            R.string.sys_ext_pms_persistent_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_VERIFICATION_AGENT,
+            R.string.package_service_disable_verification_agent,
+            R.string.package_service_disable_verification_agent_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
+            R.string.sys_ext_isolation_bypass,
+            R.string.sys_ext_isolation_bypass_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
+            R.string.sys_ext_pms_sys_update,
+            R.string.sys_ext_pms_sys_update_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_UNLOSS_FINGERPRINT,
+            R.string.package_service_unloss_fingerprint,
+            R.string.package_service_unloss_fingerprint_summary,
+        ),
+    )
+
+    private fun switchSpec(key: String, titleRes: Int, summaryRes: Int): OptionSpec = OptionSpec(
+        key = key,
+        type = OptionType.SWITCH,
+        titleRes = titleRes,
+        summaryRes = summaryRes,
+        defaultBoolean = false,
+        showStatus = false,
+        targetPackages = listOf("system"),
     )
 }

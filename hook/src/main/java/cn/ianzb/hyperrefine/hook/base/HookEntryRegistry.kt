@@ -82,6 +82,7 @@ import cn.ianzb.hyperrefine.hook.settings.SettingsExtraLoad
 import cn.ianzb.hyperrefine.hook.sogou.SogouImeExtraLoad
 import cn.ianzb.hyperrefine.hook.systemserver.AudioServerExtraLoad
 import cn.ianzb.hyperrefine.hook.systemserver.ClipboardServerExtraLoad
+import cn.ianzb.hyperrefine.hook.systemserver.CorePatchLoad
 import cn.ianzb.hyperrefine.hook.systemserver.MenuAndNotifyExtraLoad
 import cn.ianzb.hyperrefine.hook.systemserver.PackageMgmtExtraLoad
 import cn.ianzb.hyperrefine.hook.systemserver.PreloadWakeExtraLoad
@@ -197,6 +198,7 @@ object HookEntryRegistry {
         AudioServerExtraLoad(),
         ClipboardServerExtraLoad(),
         MenuAndNotifyExtraLoad(),
+        CorePatchLoad(),
         PackageMgmtExtraLoad(),
         PreloadWakeExtraLoad(),
         DeviceNameServerExtraLoad(),

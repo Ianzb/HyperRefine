@@ -63,37 +63,6 @@ class SpeedInstallV2Hook : BaseHook() {
 }
 
 /**
- * 最低签名方案版本降为 v1（参考 BypassSignCheckForT，prefs 键 corepatch_min_sign_scheme_v1）。
- * 真实效果仅为把最低签名方案要求降为 v1，仍需有效签名，并不跳过或免验签。
- */
-class MinSignSchemeV1Hook : BaseHook() {
-    override val key: String = SystemServerExtraKeys.MIN_SIGN_SCHEME_V1
-
-    override fun init() {
-        val clazz = findClassOrNull("android.util.apk.ApkSignatureVerifier", target.classLoader)
-            ?: throw ClassNotFoundException("android.util.apk.ApkSignatureVerifier")
-        val methods = clazz.methodsNamed("getMinimumSignatureSchemeVersionForTargetSdk") { m ->
-            !Modifier.isAbstract(m.modifiers) &&
-                m.returnType == Int::class.javaPrimitiveType &&
-                m.parameterCount >= 1 &&
-                m.parameterTypes[0] == Int::class.javaPrimitiveType
-        }
-        if (methods.isEmpty()) {
-            throw IllegalStateException("$tag: getMinimumSignatureSchemeVersionForTargetSdk not found")
-        }
-        for (m in methods) {
-            safeAfter(m, label = "${tag}_minScheme") { param ->
-                param.result = MIN_SCHEME_V1
-            }
-        }
-    }
-
-    private companion object {
-        const val MIN_SCHEME_V1: Int = 1
-    }
-}
-
-/**
  * 默认允许全部应用请求未知来源安装（参考 BypassUnknownSourcesRestrictions，严格收窄到 op 66）。
  *
  * 当前 DEX 类型核对：
@@ -256,9 +225,6 @@ class ServerPackageInstallExtraLoad : BaseLoad() {
         }
         if (HookPrefs.getBoolean(SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION, false)) {
             initHook(BypassIsolationViolationHook(), true)
-        }
-        if (HookPrefs.getBoolean(SystemServerExtraKeys.MIN_SIGN_SCHEME_V1, false)) {
-            initHook(MinSignSchemeV1Hook(), true)
         }
     }
 }

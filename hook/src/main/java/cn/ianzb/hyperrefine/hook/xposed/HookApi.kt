@@ -224,6 +224,19 @@ object HookHelper {
 
     // ---------------- 调用原方法 ----------------
 
+    /** 绕过所有 hook 直接调用原方法实现，供 hook 回调内部调用已被拦截的方法（防递归）。 */
+    fun invokeOrigin(method: Method, thisObject: Any?, vararg args: Any?): Any? {
+        if (!::xposed.isInitialized) {
+            method.isAccessible = true
+            return method.invoke(thisObject, *args)
+        }
+        return try {
+            xposed.getInvoker(method).setType(XposedInterface.Invoker.Type.ORIGIN).invoke(thisObject, *args)
+        } catch (e: java.lang.reflect.InvocationTargetException) {
+            throw e.cause ?: e
+        }
+    }
+
     fun invokeOriginal(method: Method, thisObject: Any?, vararg args: Any?): Any? {
         method.isAccessible = true
         return method.invoke(thisObject, *args)

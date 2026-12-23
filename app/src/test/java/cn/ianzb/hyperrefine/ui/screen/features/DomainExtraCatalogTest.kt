@@ -113,7 +113,16 @@ class DomainExtraCatalogTest {
     @Test
     fun highRiskSystemSwitchesDefaultOffAndHaveSummaries() {
         val highRiskKeys = listOf(
-            SystemServerExtraKeys.MIN_SIGN_SCHEME_V1,
+            SystemServerExtraKeys.CORE_PATCH_ENABLE,
+            SystemServerExtraKeys.CORE_PATCH_DOWNGR,
+            SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK,
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_INTEGRITY,
+            SystemServerExtraKeys.CORE_PATCH_SHARED_USER,
+            SystemServerExtraKeys.CORE_PATCH_DIGEST_CREAK,
+            SystemServerExtraKeys.CORE_PATCH_EXACT_SIGNATURE_CHECK,
+            SystemServerExtraKeys.CORE_PATCH_USE_PRE_SIGNATURE,
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_VERIFICATION_AGENT,
+            SystemServerExtraKeys.CORE_PATCH_UNLOSS_FINGERPRINT,
             SystemServerExtraKeys.BYPASS_UNKNOWN_SOURCES,
             SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
             SystemServerExtraKeys.PROTECTED_DISABLE_BYPASS,

@@ -697,7 +697,7 @@ object SafeModeReader {
 
 **兜底机制（`:hook` 的 `SafeModeManager`）**
 
-- 目标进程在 Hook 初始化前先发送仅含启动信号的广播（`startup_only`），随后生效状态上报复用同一 `start_token`；App 侧仅计一次进程启动，含 `:` 的子进程不计入。即使 Hook 初始化阶段崩溃，启动信号也已发出。
+- 目标进程在 Hook 初始化前先发送仅含启动信号的广播（`startup_only`），随后生效状态上报复用同一 `start_token`；App 侧仅计一次进程启动，仅统计包名对应的主进程（框架为 `system_server`），忽略独立命名、冒号子进程及缺失进程名的上报。即使 Hook 初始化阶段崩溃，启动信号也已发出。
 - 15s 存活窗口内的重复启动计为一次疑似崩溃并累加，达到阈值（3 次）后自动进入安全模式，跳过该包全部 hook；启动间隔超过 15s 会重置计数。
 - 在应用内主动重启目标应用（含「重启系统界面」）后，其 30s 内的下一次启动不计入计数。
 - 自动安全模式白名单：`system`（兼容 `android`，键名统一为 `safe_mode_system`）/ `com.android.systemui` / `com.miui.home` / `com.android.phone` / `com.miui.securitycenter`。

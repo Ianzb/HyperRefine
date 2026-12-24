@@ -31,7 +31,11 @@ object SafeModePolicy {
     fun isWhitelisted(packageName: String): Boolean = canonical(packageName) in WHITELIST
 
     fun shouldCountStart(packageName: String, processName: String): Boolean =
-        isWhitelisted(packageName) && ':' !in processName
+        when (val target = canonical(packageName)) {
+            "system" -> processName == "system_server"
+            // MIUI also uses globally named processes such as com.miui.securitycenter.power.
+            else -> target in WHITELIST && processName == target
+        }
 
     fun thresholdFor(packageName: String): Int = CRASH_THRESHOLD
 }

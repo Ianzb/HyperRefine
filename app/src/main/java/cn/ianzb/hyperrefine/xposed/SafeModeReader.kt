@@ -102,7 +102,7 @@ object SafeModeReader {
     /**
      * 记录一次目标进程启动。窗口内的重复启动累计为疑似崩溃，达到阈值即置安全模式并同步到远程偏好。
      *
-     * [processName] 含 `:` 的子进程（如 `com.android.systemui:plugin`）不参与计数，
+     * [processName] 仅统计主进程（框架为 `system_server`），忽略独立命名及冒号子进程，
      * 避免与主进程的上报混合造成误判。
      * [startToken] 同一次进程启动的早期信号与生效状态上报共用，重复上报不重复计数。
      */

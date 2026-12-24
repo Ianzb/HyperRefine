@@ -61,7 +61,7 @@ class HookStatusReceiver : BroadcastReceiver() {
             SafeModeReader.initialize(context)
             SafeModeReader.recordProcessStart(
                 source,
-                intent.getStringExtra(HookStatusContract.EXTRA_SOURCE_PROCESS) ?: source,
+                intent.getStringExtra(HookStatusContract.EXTRA_SOURCE_PROCESS).orEmpty(),
                 startToken,
             )
         }

@@ -8,6 +8,15 @@ import org.junit.Test
 class SafeModePolicyTest {
 
     @Test
+    fun securityCenterColdStartCountsOnlyTheMainProcess() {
+        val pkg = "com.miui.securitycenter"
+        val processes = listOf("$pkg:ui", "$pkg.remote", "$pkg.power", "$pkg.cache", pkg)
+        assertEquals(1, processes.count { SafeModePolicy.shouldCountStart(pkg, it) })
+        assertFalse(SafeModePolicy.shouldCountStart("android", "android.process.media"))
+        assertFalse(SafeModePolicy.shouldCountStart(pkg, ""))
+    }
+
+    @Test
     fun whitelistCoversFrameworkSystemUiHomePhoneAndSecurityCenter() {
         for (pkg in listOf(
             "system",

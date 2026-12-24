@@ -793,7 +793,8 @@ fun rememberHookStatus(spec: OptionSpec): HookStatus   // 见 5.3
 | `HookRadioCard` | `RadioButtonPreference` | 右侧单选按钮表示选中项 |
 | `HookSliderCard` | `SliderPreference` | 主开关控制显隐与生效，支持整数/小数/范围，数值类型说明居左、当前值紧邻箭头，点击弹出输入对话框 |
 | `HookTextCard` | `AppArrowPreference` + `AppDialog` + `GlassTextField` | 点击弹出文本输入对话框 |
-| `HookPackageListCard` | `AppArrowPreference` + `AppDialog` + `GlassTextField` | 包名列表输入（多行），驱动页面右上角「重启应用」按钮 |
+| `AppPickerContract` | `rememberLauncherForActivityResult(remember { AppPickerContract() })` | 使用 `launch(AppPickerRequest(selected = packages))` 预选并多选，传 `multiple = false` 切换单选。可传 `launcherOnly`、`excluded`、`disabled` 与 `allowEmpty`。取消返回 null，确认返回包名列表。调用方负责保存和申请作用域。 |
+| `HookPackageListCard` | `AppArrowPreference` + `AppPickerContract` | 独立应用多选页，支持按名称或包名搜索、仅看已选，右上角确认，返回取消，驱动页面右上角「重启应用」按钮 |
 | `HookOptionView` | 分发器 | 按 `OptionSpec.type` 渲染对应组件 |
 | `HookOptionsPage` | `AppLazyPage` | 通用功能页面，支持全局搜索定位 |
 | `HookSubPage` | — | 子页面搜索入口：把子页面（支持多级嵌套）内的功能并入父页搜索 |
@@ -1021,7 +1022,7 @@ HookSectionCard(
 
 **标题规范（强制）：** 实际功能页的分区标题使用**单一语言**（仅 `HookSection.titleRes`）。`titleEn` 仅为模板示例保留：非空时由 `HookSection(titleRes, specs, titleEn)` + `hookSectionTitle()` 拼成单行 `中文（English）`（例如 `开关卡片（SwitchPreference）`），用于展示 API 英文组件名；无论哪种情形都不得拆成「英文标题 + 中文副标题」两行。
 
-**入口卡片文案（强制）：** 作为**二级菜单入口**的卡片（`HookArrowCard` 跳转二级页、`HookTextCard` / `HookPackageListCard` 弹出对话框，以及二级页面里指向更深一层的入口等）按以下要求书写：
+**入口卡片文案（强制）：** 作为**二级菜单入口**的卡片（`HookArrowCard` 跳转二级页、`HookTextCard` 弹出对话框、`HookPackageListCard` 打开选择页，以及二级页面里指向更深一层的入口等）按以下要求书写：
 
 - **尽量不加小标题（`summaryRes`，即副标题）**：入口本身已通过箭头 / 点击语义表达「可进入」，不要再叠加一行解释；确需提示时才写极短补充（如「需 Root」）。
 - **大标题（`titleRes`）用总结性名词短语**：如「高级选项」「重启应用列表」；**不要**写成描述性句子（如「输入包名后可在右上角批量重启」）。

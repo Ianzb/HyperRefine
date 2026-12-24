@@ -1,5 +1,7 @@
 package cn.ianzb.hyperrefine.ui.screen.scope
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import cn.ianzb.hyperrefine.ui.component.AppListSearchBar
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -7,9 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -47,13 +46,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
@@ -93,12 +86,10 @@ internal fun ScopeListContent(contentPadding: PaddingValues) {
     val density = LocalDensity.current
     val resources = LocalResources.current
     val scope = XposedServiceManager.scope
-    val safeModePackages = SafeModeReader.safeModePackages
     val coroutineScope = rememberCoroutineScope()
     val scrollBehavior = LocalSubPageScrollBehavior.current
     val listState = rememberLazyListState()
-    val searchField = rememberTextFieldState()
-    val query = searchField.text.toString()
+    var query by rememberSaveable { mutableStateOf("") }
     val trimmedQuery = query.trim()
     val filteredScope = remember(scope, trimmedQuery) {
         if (trimmedQuery.isEmpty()) {
@@ -134,39 +125,12 @@ internal fun ScopeListContent(contentPadding: PaddingValues) {
         contentPadding = contentPadding,
     ) {
         if (scope.isNotEmpty()) item(key = "scope_search") {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(top = 12.dp)
-            ) {
-                GlassTextField(
-                    state = searchField,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = stringResource(R.string.package_search_hint),
-                    useLabelAsPlaceholder = true,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Search.toImageVector(),
-                            contentDescription = null,
-                            tint = MiuixTheme.colorScheme.onSurfaceContainerHigh,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            GlassIconButton(onClick = searchField::clearText, surfaceAlpha = 0f, size = 36.dp) {
-                                Icon(
-                                    imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
-                                    contentDescription = stringResource(R.string.search_clear),
-                                    modifier = Modifier.size(28.dp),
-                                    tint = MiuixTheme.colorScheme.onSurfaceContainerHighest,
-                                )
-                            }
-                        }
-                    },
-                )
-            }
+            AppListSearchBar(
+                query = query,
+                onQueryChange = { query = it },
+                label = stringResource(R.string.package_search_hint),
+                modifier = Modifier.padding(top = 12.dp),
+            )
         }
         if (filteredScope.isEmpty()) {
             item(key = "scope_search_empty") {
@@ -202,7 +166,7 @@ internal fun ScopeListContent(contentPadding: PaddingValues) {
                         }.getOrNull()
                     }
                 }
-                val inSafeMode = packageName in safeModePackages
+                val inSafeMode = SafeModeReader.isInSafeMode(packageName)
 
                 val summary = buildString {
                     append(packageName)

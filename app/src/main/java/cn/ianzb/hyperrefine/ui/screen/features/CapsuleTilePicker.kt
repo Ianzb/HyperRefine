@@ -1,5 +1,7 @@
 package cn.ianzb.hyperrefine.ui.screen.features
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import cn.ianzb.hyperrefine.ui.component.AppListSearchBar
 import android.app.BroadcastOptions
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -41,14 +42,9 @@ import cn.ianzb.hyperrefine.ui.component.pref.rememberOptionEnabled
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
-import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
@@ -140,8 +136,7 @@ private fun CapsuleTilePickerDialog(
     var attempt by remember { mutableIntStateOf(0) }
     var manualMode by remember { mutableStateOf(false) }
 
-    val searchState = rememberTextFieldState()
-    val query = searchState.text.toString()
+    var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(entries, query) {
         CapsuleTileContract.filterTileEntries(entries, query)
     }
@@ -216,32 +211,11 @@ private fun CapsuleTilePickerDialog(
         onDismissRequest = onDismiss,
     ) {
         Column(modifier = Modifier.fillMaxWidth().heightIn(max = 500.dp)) {
-            GlassTextField(
-                state = searchState,
-                modifier = Modifier.fillMaxWidth(),
+            AppListSearchBar(
+                query = query,
+                onQueryChange = { query = it },
                 label = stringResource(R.string.capsule_tile_search_hint),
-                useLabelAsPlaceholder = true,
-                lineLimits = TextFieldLineLimits.SingleLine,
-                leadingIcon = {
-                    Icon(
-                        imageVector = MiuixIcons.Symbol.Search.toImageVector(),
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onSurfaceContainerHigh,
-                        modifier = Modifier.size(28.dp),
-                    )
-                },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        GlassIconButton(onClick = searchState::clearText, surfaceAlpha = 0f, size = 36.dp) {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
-                                contentDescription = stringResource(R.string.search_clear),
-                                modifier = Modifier.size(28.dp),
-                                tint = MiuixTheme.colorScheme.onSurfaceContainerHighest,
-                            )
-                        }
-                    }
-                },
+                inset = false,
             )
             when {
                 loading && entries.isEmpty() -> {

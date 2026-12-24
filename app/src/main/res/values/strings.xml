@@ -157,9 +157,6 @@
 
     <!-- Package list -->
     <string name="hook_package_list_count">已配置 %d 个包名</string>
-    <string name="hook_package_list_dialog_summary">输入包名列表，每行一个或用逗号分隔</string>
-    <string name="hook_package_list_placeholder">com.example.app</string>
-    <string name="hook_package_list_hint">支持换行、逗号、分号或空格分隔</string>
 
     <!-- Quick actions -->
     <string name="quick_action_title">重启应用</string>
@@ -1273,4 +1270,14 @@
     <string name="catalog_show_uninstalled">显示未安装应用</string>
     <string name="scope_system_framework_name">系统框架</string>
     <string name="app_screenrecorder_page_title">屏幕录制</string>
+    <string name="app_picker_title">选择应用</string>
+    <string name="app_picker_search">搜索应用名称或包名</string>
+    <string name="app_picker_missing">未安装或不可见</string>
+    <string name="app_picker_selected">已选 %1$d 项</string>
+    <string name="app_picker_loading">正在加载应用…</string>
+    <string name="app_picker_retry">加载失败，点击重试</string>
+    <string name="app_picker_empty">没有符合条件的应用</string>
+    <string name="app_picker_added">已添加</string>
+    <string name="app_picker_invalid">请取消选择无效包名「%1$s」</string>
+    <string name="app_picker_only_selected">仅看已选</string>
 </resources>

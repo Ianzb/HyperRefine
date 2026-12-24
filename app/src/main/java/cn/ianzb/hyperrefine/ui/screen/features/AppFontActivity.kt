@@ -1,29 +1,19 @@
 package cn.ianzb.hyperrefine.ui.screen.features
 
-import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import cn.ianzb.hyperrefine.ui.component.pref.AppPickerContract
+import cn.ianzb.hyperrefine.ui.component.pref.AppPickerRequest
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,9 +29,6 @@ import cn.ianzb.hyperrefine.hook.appfont.AppFontEntry
 import cn.ianzb.hyperrefine.hook.appfont.AppFontKeys
 import cn.ianzb.hyperrefine.prefs.ConfigState
 import cn.ianzb.hyperrefine.ui.component.AppArrowPreference
-import cn.ianzb.hyperrefine.ui.component.AppDialog
-import cn.ianzb.hyperrefine.ui.component.AppDialogButton
-import cn.ianzb.hyperrefine.ui.component.AppDialogButtonRow
 import cn.ianzb.hyperrefine.ui.component.AppSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
@@ -51,53 +38,22 @@ import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.claimPagerSwipe
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import cn.ianzb.hyperrefine.xposed.XposedServiceManager
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.preference.SliderPreference
-import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
-private data class InstalledApp(
-    val packageName: String,
-    val label: String,
-    val info: ApplicationInfo,
-)
-
 @Composable
 internal fun AppFontContent(contentPadding: PaddingValues) {
-    val context = LocalContext.current
     val density = LocalDensity.current
     val scrollBehavior = LocalSubPageScrollBehavior.current
     val listState = rememberLazyListState()
     val raw = ConfigState.string(AppFontKeys.CONFIGS, "")
     val entries = remember(raw) { AppFontConfig.parse(raw) }
-    var showPicker by remember { mutableStateOf(false) }
-    var installedApps by remember { mutableStateOf<List<InstalledApp>?>(null) }
-    val searchField = rememberTextFieldState()
-    val query = searchField.text.toString().trim()
-    val filteredApps = remember(installedApps, query) {
-        val apps = installedApps.orEmpty()
-        if (query.isEmpty()) {
-            apps
-        } else {
-            apps.filter {
-                it.label.contains(query, ignoreCase = true) ||
-                    it.packageName.contains(query, ignoreCase = true)
-            }
-        }
-    }
-
     fun persist(map: Map<String, AppFontEntry>) {
         ConfigState.set(AppFontKeys.CONFIGS, AppFontConfig.encode(map.values))
     }
@@ -110,18 +66,15 @@ internal fun AppFontContent(contentPadding: PaddingValues) {
         persist(current)
     }
 
-    fun addApp(packageName: String) {
+    val picker = rememberLauncherForActivityResult(remember { AppPickerContract() }) { packages ->
+        if (packages.isNullOrEmpty()) return@rememberLauncherForActivityResult
         val current = AppFontConfig.parse(ConfigState.string(AppFontKeys.CONFIGS, ""))
-        if (!current.containsKey(packageName)) {
-            current[packageName] = AppFontEntry(packageName)
+        val added = packages.filterNot { it in current || it in AppFontKeys.EXCLUDED_PACKAGES }
+        if (added.isNotEmpty()) {
+            added.forEach { current[it] = AppFontEntry(it) }
             persist(current)
+            XposedServiceManager.ensureScope(added)
         }
-        XposedServiceManager.ensureScope(listOf(packageName))
-    }
-
-    LaunchedEffect(showPicker) {
-        if (!showPicker || installedApps != null) return@LaunchedEffect
-        installedApps = withContext(Dispatchers.IO) { loadLaunchableApps(context.packageManager) }
     }
 
     val addSection = remember { HookSection(specs = emptyList()) }
@@ -149,7 +102,16 @@ internal fun AppFontContent(contentPadding: PaddingValues) {
                 AppArrowPreference(
                     title = stringResource(R.string.app_font_add),
                     summary = stringResource(R.string.app_font_add_summary),
-                    onClick = { showPicker = true },
+                    onClick = {
+                        picker.launch(
+                            AppPickerRequest(
+                                launcherOnly = true,
+                                excluded = AppFontKeys.EXCLUDED_PACKAGES.toSet(),
+                                disabled = entries.keys.toSet(),
+                                allowEmpty = false,
+                            ),
+                        )
+                    },
                 )
             }
         }
@@ -189,100 +151,6 @@ internal fun AppFontContent(contentPadding: PaddingValues) {
                         current.remove(entry.packageName)
                         persist(current)
                     },
-                )
-            }
-        }
-    }
-
-    if (showPicker) {
-        AppDialog(
-            show = true,
-            title = stringResource(R.string.app_font_pick_app),
-            summary = stringResource(R.string.app_font_pick_summary),
-            onDismissRequest = { showPicker = false },
-        ) {
-            GlassTextField(
-                state = searchField,
-                modifier = Modifier.fillMaxWidth(),
-                label = stringResource(R.string.app_font_search_hint),
-                useLabelAsPlaceholder = true,
-                lineLimits = TextFieldLineLimits.SingleLine,
-                leadingIcon = {
-                    Icon(
-                        imageVector = MiuixIcons.Symbol.Search.toImageVector(),
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onSurfaceContainerHigh,
-                        modifier = Modifier.size(28.dp),
-                    )
-                },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        GlassIconButton(onClick = searchField::clearText, surfaceAlpha = 0f, size = 36.dp) {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
-                                contentDescription = stringResource(R.string.search_clear),
-                                modifier = Modifier.size(28.dp),
-                                tint = MiuixTheme.colorScheme.onSurfaceContainerHighest,
-                            )
-                        }
-                    }
-                },
-            )
-            Spacer(Modifier.height(8.dp))
-            when {
-                installedApps == null -> MiuixText(
-                    text = stringResource(R.string.app_font_loading),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.footnote1,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-                filteredApps.isEmpty() -> MiuixText(
-                    text = stringResource(R.string.app_font_no_match),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.footnote1,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-                else -> {
-                    val iconSizePx = with(density) { 36.dp.roundToPx() }
-                    LazyColumn(modifier = Modifier.fillMaxWidth().height(360.dp)) {
-                        items(filteredApps, key = { it.packageName }) { app ->
-                            val alreadyAdded = app.packageName in entries
-                            val icon = remember(app.packageName, app.info, iconSizePx) {
-                                runCatching {
-                                    context.packageManager.getApplicationIcon(app.info)
-                                        .toBitmap(iconSizePx, iconSizePx)
-                                        .asImageBitmap()
-                                }.getOrNull()
-                            }
-                            AppArrowPreference(
-                                title = app.label,
-                                summary = app.packageName,
-                                enabled = !alreadyAdded,
-                                startAction = icon?.let { bitmap ->
-                                    {
-                                        Icon(
-                                            bitmap = bitmap,
-                                            contentDescription = null,
-                                            tint = Color.Unspecified,
-                                            modifier = Modifier.size(36.dp),
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    addApp(app.packageName)
-                                    showPicker = false
-                                    searchField.clearText()
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-            AppDialogButtonRow {
-                AppDialogButton(
-                    text = stringResource(R.string.action_cancel),
-                    onClick = { showPicker = false },
-                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -383,26 +251,4 @@ private fun AppFontEntryCard(
             )
         }
     }
-}
-
-private fun loadLaunchableApps(packageManager: PackageManager): List<InstalledApp> {
-    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    val resolved = runCatching {
-        packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
-    }.getOrDefault(emptyList())
-    val byPackage = LinkedHashMap<String, InstalledApp>()
-    resolved.forEach { resolveInfo ->
-        val info = resolveInfo.activityInfo?.applicationInfo ?: return@forEach
-        val packageName = info.packageName
-        if (packageName.isBlank() || packageName in AppFontKeys.EXCLUDED_PACKAGES) return@forEach
-        if (byPackage.containsKey(packageName)) return@forEach
-        val label = runCatching { packageManager.getApplicationLabel(info).toString() }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?: packageName
-        byPackage[packageName] = InstalledApp(packageName, label, info)
-    }
-    return byPackage.values.sortedWith(
-        Comparator { a, b -> String.CASE_INSENSITIVE_ORDER.compare(a.label, b.label) }
-    )
 }

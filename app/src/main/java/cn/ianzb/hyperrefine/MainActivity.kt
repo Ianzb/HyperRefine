@@ -484,64 +484,68 @@ private fun MainScreen(
                 modifier = Modifier.fillMaxSize()
                     .then(if (useRail && backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
             ) {
-                Scaffold(
-                    modifier = Modifier.zIndex(1f),
-                    containerColor = Color.Transparent,
-                    bottomBar = {
-                        if (!useRail && !isSubPage) {
-                            BottomNavigationBar(
-                                style = bottomBarStyle,
-                                items = items,
-                                icons = icons,
-                                selectedIndex = selectedIndex,
-                                backdrop = backdrop,
-                                blurActive = blurActive,
-                                onItemSelected = onItemSelected,
-                                onSearchClick = if (selectedIndex == 1) searchState::open else null,
-                            )
-                        }
-                    },
-                ) { globalPadding ->
-                    val navigationBarHeight = if (useRail) 0.dp else globalPadding.calculateBottomPadding()
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(if (!useRail && backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-                            .background(if (searchSessionBelowPages) Color.Transparent else surfaceColor),
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(1f)
+                        .then(if (!useRail && backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                        .background(if (searchSessionBelowPages) Color.Transparent else surfaceColor),
+                ) {
+                    NavDisplay(
+                        backStack = backStack,
+                        onBack = closeSubPage,
+                        transition = if (skipRouteTransition) InstantNavTransition else NavTransitions.MiuixDefault,
+                        effects = if (useRail) NavDisplayEffects(cornerClipRadius = 0.dp) else NavDisplayEffects(),
                     ) {
-                        NavDisplay(
-                            backStack = backStack,
-                            onBack = closeSubPage,
-                            transition = if (skipRouteTransition) InstantNavTransition else NavTransitions.MiuixDefault,
-                            effects = if (useRail) NavDisplayEffects(cornerClipRadius = 0.dp) else NavDisplayEffects(),
-                        ) {
-                            entry<AppPageRoute.Main> {
+                        entry<AppPageRoute.Main> {
+                            // The bottom bar belongs to the main route and follows its predictive transition.
+                            val barBackdrop = if (!useRail && blurActive) rememberBlurBackdrop() else null
+                            Scaffold(
+                                modifier = Modifier.fillMaxSize()
+                                    .graphicsLayer { alpha = if (searchSessionBelowPages) 0f else 1f },
+                                containerColor = Color.Transparent,
+                                bottomBar = {
+                                    if (!useRail) {
+                                        BottomNavigationBar(
+                                            style = bottomBarStyle,
+                                            items = items,
+                                            icons = icons,
+                                            selectedIndex = selectedIndex,
+                                            backdrop = barBackdrop,
+                                            blurActive = blurActive,
+                                            onItemSelected = onItemSelected,
+                                            onSearchClick = if (selectedIndex == 1) searchState::open else null,
+                                        )
+                                    }
+                                },
+                            ) { globalPadding ->
+                                val navigationBarHeight = if (useRail) 0.dp else globalPadding.calculateBottomPadding()
                                 Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer { alpha = if (searchSessionBelowPages) 0f else 1f },
+                                    modifier = Modifier.fillMaxSize()
+                                        .then(if (barBackdrop != null) Modifier.layerBackdrop(barBackdrop) else Modifier)
+                                        .background(surfaceColor),
                                 ) {
                                     pagerContent(navigationBarHeight)
                                 }
                             }
-                            entry<AppPageRoute.SubPage>(contentKey = { route -> route.entryKey() }) { route ->
-                                DisposableEffect(Unit) {
-                                    presentedSubPageCount++
-                                    onDispose { presentedSubPageCount-- }
-                                }
-                                val pageVisible = remember(backStack, route) {
-                                    { backStack.lastOrNull() == route }
-                                }
-                                val progress = rememberVisibleRailProgress(railProgress, pageVisible)
-                                val inset: () -> Dp = remember(useRail, progress) {
-                                    { if (useRail) AppExpandedRailWidth * progress() else 0.dp }
-                                }
-                                CompositionLocalProvider(
-                                    LocalAppPageStartInset provides inset,
-                                    LocalAppTopBarCenterObstructionStart provides railTitleObstruction,
-                                ) {
-                                    AppSubPageContent(route.page, isBlurEnabled, closeSubPage, route.searchTarget, route.argument)
-                                }
+                        }
+                        entry<AppPageRoute.SubPage>(contentKey = { route -> route.entryKey() }) { route ->
+                            DisposableEffect(Unit) {
+                                presentedSubPageCount++
+                                onDispose { presentedSubPageCount-- }
+                            }
+                            val pageVisible = remember(backStack, route) {
+                                { backStack.lastOrNull() == route }
+                            }
+                            val progress = rememberVisibleRailProgress(railProgress, pageVisible)
+                            val inset: () -> Dp = remember(useRail, progress) {
+                                { if (useRail) AppExpandedRailWidth * progress() else 0.dp }
+                            }
+                            CompositionLocalProvider(
+                                LocalAppPageStartInset provides inset,
+                                LocalAppTopBarCenterObstructionStart provides railTitleObstruction,
+                            ) {
+                                AppSubPageContent(route.page, isBlurEnabled, closeSubPage, route.searchTarget, route.argument)
                             }
                         }
                     }

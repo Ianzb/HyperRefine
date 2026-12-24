@@ -70,6 +70,9 @@ object SystemServerExtraKeys {
     const val CORE_PATCH_USE_PRE_SIGNATURE = "system_framework_core_patch_use_pre_signature"
     const val CORE_PATCH_DISABLE_VERIFICATION_AGENT = "system_framework_disable_verification_agent"
     const val CORE_PATCH_UNLOSS_FINGERPRINT = "system_framework_core_patch_unloss_fingerprint"
+    const val CORE_PATCH_BYPASS_MIN_SDK = "system_framework_core_patch_bypass_min_sdk"
+    const val CORE_PATCH_DISABLE_DEVELOPER_VERIFICATION = "system_framework_core_patch_disable_developer_verification"
+    const val CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL = "system_framework_core_patch_disable_hyperos_adb_install_restrictions"
 
     const val PROTECTED_DISABLE_BYPASS = "protected_app_disable_bypass"
     const val BYPASS_UNKNOWN_SOURCES = "bypass_unknown_sources_restrictions"

@@ -10,13 +10,13 @@
 
 ## 页面结构与原文文案
 
-页面顶部由 `catalogPageHeaderItems(pageId)` 按需挂载紧凑必要作用域提示（`page_scope_prompt`）：本页 `FeatureCatalog.requiredScopePackages` 为 `["system"]`，仅当模块已激活且系统框架作用域未全部勾选时经 `AnimatedVisibility`（`MiuixExpandSpec`）展开 `CatalogScopePrompt`，列出缺失的「系统框架」短名称并提供一键申请当前缺失作用域与跳转作用域管理入口；授权完整或未激活时高度为 0 不占空间。其后为 `package_service_tip` 提示卡（`CatalogPage.headerNoteRes` 非零时渲染），文案说明功能风险与生效方式。下方分为三个分区，全部 14 个开关 `defaultBoolean = false`：
+页面顶部由 `catalogPageHeaderItems(pageId)` 按需挂载紧凑必要作用域提示（`page_scope_prompt`）：本页 `FeatureCatalog.requiredScopePackages` 为 `["system"]`，仅当模块已激活且系统框架作用域未全部勾选时经 `AnimatedVisibility`（`MiuixExpandSpec`）展开 `CatalogScopePrompt`，列出缺失的「系统框架」短名称并提供一键申请当前缺失作用域与跳转作用域管理入口；授权完整或未激活时高度为 0 不占空间。其后为 `package_service_tip` 提示卡（`CatalogPage.headerNoteRes` 非零时渲染），文案说明功能风险与生效方式。下方分为三个分区，全部 17 个开关 `defaultBoolean = false`：
 
 1. **常规**（`package_service_section_default`，8 项）：启用（总开关）、允许降级安装应用、禁用软件包管理器签名验证、禁用系统完整性校验、绕过共享用户签名验证（`dependsOn = CORE_PATCH_AUTH_CREAK`）、禁用 APK 签名验证、禁用分包签名匹配、安装时始终使用已安装应用的签名。除总开关外的 7 项均直接或经 `CORE_PATCH_AUTH_CREAK` 传递依赖总开关，总开关关闭时统一灰显不可操作。
-2. **扩展**（`package_service_section_expand`，5 项）：禁用低 API 校验、禁用持久性检查、禁用安装包验证代理、禁用隔离应用检查、允许安装系统应用。
+2. **扩展**（`package_service_section_expand`，8 项）：禁用低 API 校验、禁用持久性检查、禁用安装包验证代理、禁用隔离应用检查、允许安装系统应用、绕过最低 SDK 版本限制、禁用 Android 开发者验证、禁用 HyperOS ADB 安装限制。
 3. **无标题分区**（`titleRes = 0`，1 项）：禁用重置指纹。
 
-标题、副标题与顶部提示使用固定中英文原文资源（`values/core_patch.xml`、`values-en/core_patch.xml`，以及更新为对应原文的 `sys_ext_pms_low_api`、`sys_ext_pms_persistent`、`sys_ext_isolation_bypass`、`sys_ext_pms_sys_update` 四组资源），不随用户视角文案规范改写句式或补句号；`FeatureCopyPolicyTest` 仅对这 14 个 key 豁免英文标题 `Allow` 前缀与英文摘要末尾句号两条格式断言，其余泄漏词检查照常执行。
+标题、副标题与顶部提示使用资源文件（`values/core_patch.xml`、`values-en/core_patch.xml`，以及更新为对应原文的 `sys_ext_pms_low_api`、`sys_ext_pms_persistent`、`sys_ext_isolation_bypass`、`sys_ext_pms_sys_update` 四组资源）；`FeatureCopyPolicyTest` 仅对 14 个固定原文 key 豁免英文标题 `Allow` 前缀与英文摘要末尾句号两条格式断言，其余泄漏词检查对全部条目执行。
 
 ## 生效机制与 Hook 实现
 
@@ -37,6 +37,9 @@
 | 扩展 | `CORE_PATCH_DISABLE_VERIFICATION_AGENT`（`system_framework_disable_verification_agent`） | 位于扩展分区，但按功能实现随 `CorePatchLoad` 总开关挂载，回调内实时读取自身开关 | `CorePatchVerificationAgentHook`：`VerifyingSession`（>=34）/`VerificationParams`（33）/`PackageManagerService`（其它）中存在的 `isVerificationEnabled` 在开关开启时返回 false；`VerifyingSession.handleStartVerify` 在开关开启时给 `mInstallFlags` 叠加 `0x00080000`（`INSTALL_DISABLE_VERIFICATION`）；`VerifyingSession.isAdbVerificationEnabled` 在开关开启时返回 false |
 | 扩展 | `BYPASS_ISOLATION_VIOLATION`（`bypass_isolation_violation`） | `ServerPackageInstallExtraLoad` 启动时读取，重启生效 | `BypassIsolationViolationHook`：`PackageManagerServiceImpl.verifyIsolationViolation(ParsedPackage, InstallSource)` 开启时跳过并返回 null |
 | 扩展 | `PMS_ALLOW_SYSTEM_UPDATE`（`pms_allow_system_app_update`） | `PackageMgmtExtraLoad` 启动时读取，重启生效 | `AllowSystemUpdateHook`：`PackageManagerServiceImpl.canBeUpdate(String)` 开启时跳过并返回 null |
+| 扩展 | `CORE_PATCH_BYPASS_MIN_SDK`（`system_framework_core_patch_bypass_min_sdk`） | `PackageMgmtExtraLoad` 启动时读取，重启生效 | `CorePatchMinSdkHook`：在 `PackageParser` / `ParsingPackageUtils` / `FrameworkParsingPackageUtils` 中定位 `computeMinSdkVersion` 且前三参为 `(int, String, int)` 的方法，`minCode` 为空且 `minVers > platformSdkVersion` 时将首参替换为平台版本 |
+| 扩展 | `CORE_PATCH_DISABLE_DEVELOPER_VERIFICATION`（`system_framework_core_patch_disable_developer_verification`） | `PackageMgmtExtraLoad` 启动时读取，重启生效 | `CorePatchDeveloperVerificationHook`：对 `PackageInstallerSession.startDeveloperVerificationSession` 去优化，`shouldUseVerificationService()` 返回 false |
+| 扩展 | `CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL`（`system_framework_core_patch_disable_hyperos_adb_install_restrictions`） | `PackageMgmtExtraLoad` 启动时读取，重启生效 | `CorePatchHyperOsAdbInstallHook`：`PackageManagerServiceImpl.verifyInstallFromShell(Context, int, String)` 跳过执行并返回 null |
 | 无标题 | `CORE_PATCH_UNLOSS_FINGERPRINT`（`system_framework_core_patch_unloss_fingerprint`） | `CorePatchLoad` 仅在 `SDK >= 36` 且启动时开关开启时挂载，重启生效 | `CorePatchFingerprintKeepHook`：开关开启时 `FingerprintProvider.copyFingerprintXml`（void）短路跳过执行 |
 
 ### `verifyV1Signature` 细节
@@ -50,7 +53,7 @@
 
 ## 安全约束
 
-- **默认关闭与显式依赖**：全部 14 项默认关闭；UI 上常规分区除总开关外的 7 项均依赖「启用」总开关（`dependsOn = CORE_PATCH_ENABLE`，其中「绕过共享用户签名验证」同时依赖「禁用软件包管理器签名验证」），总开关关闭时灰显而不隐藏；扩展分区与禁用重置指纹保持独立，不依赖总开关。代码行为同时受 `digest_creak && shared_user` 联合门控。
+- **默认关闭与显式依赖**：全部 17 项默认关闭；UI 上常规分区除总开关外的 7 项均依赖「启用」总开关（`dependsOn = CORE_PATCH_ENABLE`，其中「绕过共享用户签名验证」同时依赖「禁用软件包管理器签名验证」），总开关关闭时灰显而不隐藏；扩展分区与禁用重置指纹保持独立，不依赖总开关。代码行为同时受 `digest_creak && shared_user` 联合门控。
 - **解析失败 fail-closed**：类或方法解析不到对应签名/返回类型重载时跳过该子块并记日志，单个子块解析失败不拖垮同组其它独立 Hook 点；整组一个 Hook 点都未解析到时抛 `HookSkippedException` 主动跳过并标记未生效。
 - **显式异常模式与回调异常隔离**：`CorePatchHooks.kt` 内所有 Hook 统一使用 `safeCoreHookBefore` / `safeCoreHookAfter` 或显式 `ExceptionMode.PROTECTIVE` 的 `intercept` 挂载；回调体内部统一 `runCatching` 兜底并限频记日志。`safeCoreHookAfter` 默认仅原方法正常返回后回调，仅 V1 签名与证书链提取使用 `captureThrowable = true` 捕获原异常并允许回调清除，回调未清除异常时原样抛出原异常，回调自身抛错时恢复原结果与原异常。
 - **返回值类型守卫**：`CorePatchPolicy.isResultValueCompatible` 在每次短路或替换返回前校验返回值与声明返回类型兼容（void 放行任意返回值；基本类型拒绝 null 且要求对应装箱类型；引用类型要求 `isInstance`），不兼容时 before 回退执行原方法、after 回退为原返回值，避免向宿主返回不兼容对象或基本类型 null。
@@ -59,7 +62,7 @@
 
 ## 配置与文案位置
 
-- 配置键常量：`hook/.../systemserver/SystemServerExtraKeys.kt`（10 个 `CORE_PATCH_*` 新键，加上复用的 `PMS_BYPASS_LOW_API`、`PMS_DISABLE_PERSISTENT`、`BYPASS_ISOLATION_VIOLATION`、`PMS_ALLOW_SYSTEM_UPDATE` 四键）。
+- 配置键常量：`hook/.../systemserver/SystemServerExtraKeys.kt`（13 个 `CORE_PATCH_*` 键，加上复用的 `PMS_BYPASS_LOW_API`、`PMS_DISABLE_PERSISTENT`、`BYPASS_ISOLATION_VIOLATION`、`PMS_ALLOW_SYSTEM_UPDATE` 四键）。
 - 配置声明：`app/.../ui/screen/features/systemserver/SystemServerExtraSpecs.kt` 的 `packageServiceRegularKeys`、`packageServiceExpandKeys` 与 `packageServiceSpecs()`，经 `DomainExtraSpecs.all()` 汇入 `featureSpecs()`；`KEY_PACKAGE_SERVICE` 的 ARROW `OptionSpec` 声明在 `FeatureSpecs.kt`。
 - 目录与页面：`catalog/SystemFeaturesCatalog.kt` 中 `KEY_PACKAGE_SERVICE` 子页挂在 `KEY_SYSTEM_FRAMEWORK`（系统框架）下；`FeatureCatalog.kt` 的 `CatalogPage.headerNoteRes` 默认 `0`；`CatalogPageActivity.kt` 经 `catalogPageHeaderItems(page.id)` 在 `FeatureCatalog.requiredScopePackages(page.id)` 非空时挂载 `CatalogScopePrompt`（仅已激活且缺失时可见），并在 `headerNoteRes != 0` 时用 `AppSectionCard` + `MiuixText` 渲染提示卡。
 - 搜索关键词：复用键旧标题与「最低签名方案降至 v1」等历史检索词并入对应 `search_kw_191/193/194/195/196`，`FeatureSearchKeywords.kt` 将 `search_kw_193` 映射到 `package_service_auth_creak_summary`。
@@ -68,6 +71,6 @@
 
 - **JVM 单元测试**：
   - `hook/src/test/.../systemserver/CorePatchPolicyTest.kt`：最低签名方案覆盖条件与动态返回矩阵、`use_pre_signature`/`shared_user` 联合条件、capability 4/16 排除、系统应用 hidden API flag 判定、`preparePackage`/`reconcileInstallPackages`/`preparePackageLI`/`installPackageLI`/`verifySignatures` 栈帧匹配、同包名权限签名放行、`-103` 错误码、指纹保护 SDK 门槛、验证代理类名选择、降级方法签名匹配、返回值类型守卫（void/基本类型/引用类型/数组协变）。
-  - `app/src/test/.../PackageServiceCatalogTest.kt`：独立页面归属（`parentId == KEY_SYSTEM_FRAMEWORK`）与不受安装器可用性门控、`KEY_PACKAGE_INSTALLER` 纯净化（不含任何 `system` 目标项）、三个分区的 key 顺序/默认值/依赖关系（含总开关关闭时常规 7 项与传递依赖灰显）、全部 14 项与顶部提示/分区标题的中英文原文逐字比对。
-  - `FeatureCopyPolicyTest`、`FeatureCatalogTest`、`DomainExtraCatalogTest`：文案策略豁免精确限定在 14 个原文项，目录版本号为 13，高风险开关默认关闭检查覆盖新键。
+  - `app/src/test/.../PackageServiceCatalogTest.kt`：独立页面归属（`parentId == KEY_SYSTEM_FRAMEWORK`）与不受安装器可用性门控、`KEY_PACKAGE_INSTALLER` 纯净化（不含任何 `system` 目标项）、三个分区的 key 顺序/默认值/依赖关系（含总开关关闭时常规 7 项与传递依赖灰显）、全部 17 项与顶部提示/分区标题的中英文文案逐项比对。
+  - `FeatureCopyPolicyTest`、`FeatureCatalogTest`、`DomainExtraCatalogTest`：文案策略豁免精确限定在 14 个固定原文项，目录版本号为 13，高风险开关默认关闭检查覆盖新键。
 - **真机验证边界**：`system_server` 内 Hook 在开机 `onSystemServerStarting` 阶段加载，安装新 APK 后必须重启设备且 LSPosed 作用域包含**系统框架**才会执行。构建与单测通过不等同于各 ROM 版本上所有签名/共享用户路径已实测；各子项实际绕过效果、指纹重置规避效果需在用户授权并重启设备后逐项安装实测。

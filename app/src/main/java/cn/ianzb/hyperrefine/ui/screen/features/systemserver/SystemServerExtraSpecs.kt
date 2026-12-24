@@ -230,6 +230,9 @@ internal object SystemServerExtraSpecs {
         SystemServerExtraKeys.CORE_PATCH_DISABLE_VERIFICATION_AGENT,
         SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
         SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
+        SystemServerExtraKeys.CORE_PATCH_BYPASS_MIN_SDK,
+        SystemServerExtraKeys.CORE_PATCH_DISABLE_DEVELOPER_VERIFICATION,
+        SystemServerExtraKeys.CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL,
     )
 
     fun packageServiceSpecs(): List<OptionSpec> = listOf(
@@ -308,6 +311,21 @@ internal object SystemServerExtraSpecs {
             SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
             R.string.sys_ext_pms_sys_update,
             R.string.sys_ext_pms_sys_update_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_BYPASS_MIN_SDK,
+            R.string.package_service_bypass_min_sdk,
+            R.string.package_service_bypass_min_sdk_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_DEVELOPER_VERIFICATION,
+            R.string.package_service_disable_developer_verification,
+            R.string.package_service_disable_developer_verification_summary,
+        ),
+        switchSpec(
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL,
+            R.string.package_service_disable_hyperos_adb_install,
+            R.string.package_service_disable_hyperos_adb_install_summary,
         ),
         switchSpec(
             SystemServerExtraKeys.CORE_PATCH_UNLOSS_FINGERPRINT,

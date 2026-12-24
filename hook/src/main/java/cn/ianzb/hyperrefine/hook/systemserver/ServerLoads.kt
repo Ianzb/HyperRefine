@@ -75,6 +75,15 @@ class PackageMgmtExtraLoad : BaseLoad() {
         initHook(LowApiBypassHook(), HookPrefs.getBoolean(SystemServerExtraKeys.PMS_BYPASS_LOW_API, false))
         initHook(AllowSystemUpdateHook(), HookPrefs.getBoolean(SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE, false))
         initHook(DisablePersistentHook(), HookPrefs.getBoolean(SystemServerExtraKeys.PMS_DISABLE_PERSISTENT, false))
+        initHook(CorePatchMinSdkHook(), HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_BYPASS_MIN_SDK, false))
+        initHook(
+            CorePatchDeveloperVerificationHook(),
+            HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_DISABLE_DEVELOPER_VERIFICATION, false),
+        )
+        initHook(
+            CorePatchHyperOsAdbInstallHook(),
+            HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL, false),
+        )
         initHook(ForceMiStoreBypassHook(), HookPrefs.getBoolean(SystemServerExtraKeys.FORCE_MI_STORE_BYPASS, false))
         initHook(MarketDetailMiniHook(), HookPrefs.getBoolean(SystemServerExtraKeys.MARKET_OPEN_FREEFORM, false))
         initHook(ForceDownloadUiBypassHook(), HookPrefs.getBoolean(SystemServerExtraKeys.FORCE_DOWNLOADUI_BYPASS, false))

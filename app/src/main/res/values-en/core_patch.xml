@@ -24,4 +24,10 @@
     <string name="package_service_disable_verification_agent_summary">e.g. Google Play Protection</string>
     <string name="package_service_unloss_fingerprint">Disable reset fingerprint</string>
     <string name="package_service_unloss_fingerprint_summary">May help resolve the issue of fingerprints resetting after reboot when certain package management services are enabled. Intended only for devices affected by this problem.</string>
+    <string name="package_service_bypass_min_sdk">Bypass minimum SDK version limit</string>
+    <string name="package_service_bypass_min_sdk_summary">Allow installing APKs that require a newer Android version than the device.</string>
+    <string name="package_service_disable_developer_verification">Disable Android developer verification</string>
+    <string name="package_service_disable_developer_verification_summary">Skip developer verification when installing apps.</string>
+    <string name="package_service_disable_hyperos_adb_install">Disable HyperOS ADB install restrictions</string>
+    <string name="package_service_disable_hyperos_adb_install_summary">Skip HyperOS checks when installing apps over ADB.</string>
 </resources>

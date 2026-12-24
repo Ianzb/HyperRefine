@@ -127,6 +127,9 @@ class PackageServiceCatalogTest {
                 SystemServerExtraKeys.CORE_PATCH_DISABLE_VERIFICATION_AGENT,
                 SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
                 SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
+                SystemServerExtraKeys.CORE_PATCH_BYPASS_MIN_SDK,
+                SystemServerExtraKeys.CORE_PATCH_DISABLE_DEVELOPER_VERIFICATION,
+                SystemServerExtraKeys.CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL,
             ),
             page.sections[1].specs.map { it.key },
         )
@@ -186,6 +189,9 @@ class PackageServiceCatalogTest {
             SystemServerExtraKeys.CORE_PATCH_DISABLE_VERIFICATION_AGENT,
             SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
             SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
+            SystemServerExtraKeys.CORE_PATCH_BYPASS_MIN_SDK,
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_DEVELOPER_VERIFICATION,
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL,
             SystemServerExtraKeys.CORE_PATCH_UNLOSS_FINGERPRINT,
         )
         for (key in independent) {
@@ -267,6 +273,24 @@ class PackageServiceCatalogTest {
                 "Allow update system apps", "Allow installation of system apps when updating system apps is disabled",
             ),
             Expected(
+                SystemServerExtraKeys.CORE_PATCH_BYPASS_MIN_SDK,
+                "绕过最低 SDK 版本限制", "允许安装 minSdkVersion 高于当前系统版本的 APK",
+                "Bypass minimum SDK version limit",
+                "Allow installing APKs that require a newer Android version than the device.",
+            ),
+            Expected(
+                SystemServerExtraKeys.CORE_PATCH_DISABLE_DEVELOPER_VERIFICATION,
+                "禁用 Android 开发者验证", "跳过安装应用时的开发者身份验证",
+                "Disable Android developer verification",
+                "Skip developer verification when installing apps.",
+            ),
+            Expected(
+                SystemServerExtraKeys.CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL,
+                "禁用 HyperOS ADB 安装限制", "跳过 HyperOS 对通过 ADB 安装应用的检查",
+                "Disable HyperOS ADB install restrictions",
+                "Skip HyperOS checks when installing apps over ADB.",
+            ),
+            Expected(
                 SystemServerExtraKeys.CORE_PATCH_UNLOSS_FINGERPRINT,
                 "禁用重置指纹", "也许能解决开启包管理服务部分功能后，重启设备导致指纹被重置的问题，仅供遇到此问题的设备使用",
                 "Disable reset fingerprint",
@@ -311,6 +335,9 @@ class PackageServiceCatalogTest {
             SystemServerExtraKeys.CORE_PATCH_DISABLE_VERIFICATION_AGENT,
             SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
             SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
+            SystemServerExtraKeys.CORE_PATCH_BYPASS_MIN_SDK,
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_DEVELOPER_VERIFICATION,
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL,
             SystemServerExtraKeys.CORE_PATCH_UNLOSS_FINGERPRINT,
         )
     }

@@ -71,6 +71,14 @@ class CorePatchPolicyTest {
     }
 
     @Test
+    fun minSdkVersionClampOnlyWhenCodenameAbsentAndHigherThanPlatform() {
+        assertTrue(CorePatchPolicy.shouldClampMinSdkVersion(36, null, 35))
+        assertFalse(CorePatchPolicy.shouldClampMinSdkVersion(35, null, 35))
+        assertFalse(CorePatchPolicy.shouldClampMinSdkVersion(34, null, 35))
+        assertFalse(CorePatchPolicy.shouldClampMinSdkVersion(36, "Baklava", 35))
+    }
+
+    @Test
     fun permissionSignatureMatchRequiresSamePackageName() {
         assertTrue(CorePatchPolicy.shouldOverridePermissionSignatureMatch(true, currentResult = false, "com.example.a", "com.example.a"))
         assertFalse(CorePatchPolicy.shouldOverridePermissionSignatureMatch(true, currentResult = true, "com.example.a", "com.example.a"))

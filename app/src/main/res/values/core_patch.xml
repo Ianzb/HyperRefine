@@ -24,4 +24,10 @@
     <string name="package_service_disable_verification_agent_summary">如 Play 商店的保护机制</string>
     <string name="package_service_unloss_fingerprint">禁用重置指纹</string>
     <string name="package_service_unloss_fingerprint_summary">也许能解决开启包管理服务部分功能后，重启设备导致指纹被重置的问题，仅供遇到此问题的设备使用</string>
+    <string name="package_service_bypass_min_sdk">绕过最低 SDK 版本限制</string>
+    <string name="package_service_bypass_min_sdk_summary">允许安装 minSdkVersion 高于当前系统版本的 APK</string>
+    <string name="package_service_disable_developer_verification">禁用 Android 开发者验证</string>
+    <string name="package_service_disable_developer_verification_summary">跳过安装应用时的开发者身份验证</string>
+    <string name="package_service_disable_hyperos_adb_install">禁用 HyperOS ADB 安装限制</string>
+    <string name="package_service_disable_hyperos_adb_install_summary">跳过 HyperOS 对通过 ADB 安装应用的检查</string>
 </resources>

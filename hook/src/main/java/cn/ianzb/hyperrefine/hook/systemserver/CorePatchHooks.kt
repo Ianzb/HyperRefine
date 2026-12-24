@@ -10,6 +10,7 @@
 package cn.ianzb.hyperrefine.hook.systemserver
 
 import android.app.Application
+import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -77,6 +78,9 @@ internal object CorePatchPolicy {
 
     fun shouldBypassUpgradeKeySetCheck(digestCreakEnabled: Boolean, inPreparePackage: Boolean): Boolean =
         digestCreakEnabled && inPreparePackage
+
+    fun shouldClampMinSdkVersion(minVers: Int, minCode: String?, platformSdkVersion: Int): Boolean =
+        minCode == null && minVers > platformSdkVersion
 
     fun isVerifySignaturesFrame(methodName: String): Boolean = methodName == "verifySignatures"
 
@@ -1251,6 +1255,93 @@ class CorePatchVerificationAgentHook : BaseHook() {
 
     private companion object {
         const val INSTALL_DISABLE_VERIFICATION: Int = 0x00080000
+    }
+}
+
+/** 绕过最低 SDK 版本限制：将高于当前系统版本的 minSdkVersion 降到平台版本。 */
+class CorePatchMinSdkHook : BaseHook() {
+    override val key: String = SystemServerExtraKeys.CORE_PATCH_BYPASS_MIN_SDK
+
+    override fun init() {
+        val loader = target.classLoader
+        var mounted = 0
+        val classNames = listOf(
+            "android.content.pm.PackageParser",
+            "android.content.pm.parsing.ParsingPackageUtils",
+            "android.content.pm.parsing.FrameworkParsingPackageUtils",
+        )
+        for (className in classNames) {
+            val clazz = findClassOrNull(className, loader) ?: continue
+            val methods = clazz.methodsNamed("computeMinSdkVersion", declaredOnly = true) { m ->
+                !Modifier.isAbstract(m.modifiers) &&
+                    m.parameterTypes.size >= 3 &&
+                    m.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    m.parameterTypes[1] == String::class.java &&
+                    m.parameterTypes[2] == Int::class.javaPrimitiveType
+            }
+            for (m in methods) {
+                safeCoreHookBefore(m, label = "${key}_computeMinSdkVersion") { param ->
+                    val minVers = param.args.getOrNull(0) as? Int ?: return@safeCoreHookBefore
+                    val minCode = param.args.getOrNull(1) as? String
+                    val platformSdkVersion = param.args.getOrNull(2) as? Int ?: return@safeCoreHookBefore
+                    if (CorePatchPolicy.shouldClampMinSdkVersion(minVers, minCode, platformSdkVersion)) {
+                        param.setArg(0, platformSdkVersion)
+                    }
+                }
+                mounted++
+            }
+        }
+        if (mounted == 0) throw HookSkippedException("computeMinSdkVersion not found")
+    }
+}
+
+/** 禁用 Android 开发者验证：跳过安装会话中的开发者验证服务。 */
+class CorePatchDeveloperVerificationHook : BaseHook() {
+    override val key: String = SystemServerExtraKeys.CORE_PATCH_DISABLE_DEVELOPER_VERIFICATION
+
+    override fun init() {
+        val loader = target.classLoader
+        val clazz = findClassOrNull("com.android.server.pm.PackageInstallerSession", loader)
+            ?: throw HookSkippedException("PackageInstallerSession not found")
+        val methods = clazz.methodsNamed("shouldUseVerificationService", declaredOnly = true) { m ->
+            !Modifier.isAbstract(m.modifiers) &&
+                m.returnType == Boolean::class.javaPrimitiveType &&
+                m.parameterTypes.isEmpty()
+        }
+        if (methods.isEmpty()) throw HookSkippedException("shouldUseVerificationService not found")
+        for (m in clazz.methodsNamed("startDeveloperVerificationSession", declaredOnly = true)) {
+            if (!HookHelper.deoptimize(m)) {
+                HookHelper.log("$tag: deoptimize startDeveloperVerificationSession failed")
+            }
+        }
+        for (m in methods) {
+            safeCoreHookBefore(m, label = "${key}_shouldUseVerificationService") { param ->
+                param.setResultValue(false)
+            }
+        }
+    }
+}
+
+/** 禁用 HyperOS ADB 安装限制：跳过 PackageManagerServiceImpl 的 shell 安装检查。 */
+class CorePatchHyperOsAdbInstallHook : BaseHook() {
+    override val key: String = SystemServerExtraKeys.CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL
+
+    override fun init() {
+        val loader = target.classLoader
+        val clazz = findClassOrNull("com.android.server.pm.PackageManagerServiceImpl", loader)
+            ?: throw HookSkippedException("PackageManagerServiceImpl not found")
+        val method = clazz.methodOrNull(
+            "verifyInstallFromShell",
+            Context::class.java,
+            Int::class.javaPrimitiveType!!,
+            String::class.java,
+        ) ?: throw HookSkippedException("verifyInstallFromShell not found")
+        if (method.returnType != Void.TYPE) {
+            throw HookSkippedException("verifyInstallFromShell signature mismatch")
+        }
+        safeCoreHookBefore(method, label = "${key}_verifyInstallFromShell") { param ->
+            param.setResultValue(null)
+        }
     }
 }
 

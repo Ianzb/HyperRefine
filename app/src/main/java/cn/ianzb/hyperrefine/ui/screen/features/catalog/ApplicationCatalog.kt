@@ -121,9 +121,11 @@ internal fun applicationPages(f: CatalogSectionFactory): List<CatalogPage> = wit
                 keySection(
                     R.string.ext_sec_menu_clean,
                     SystemServerExtraKeys.CLEAN_SHARE_MENU,
+                    SystemServerExtraKeys.CLEAN_SHARE_MENU_PACKAGES,
                     SystemServerExtraKeys.CLEAN_OPEN_MENU,
+                    SystemServerExtraKeys.CLEAN_OPEN_MENU_PACKAGES,
                     SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU,
-                    SystemServerExtraKeys.CLEAN_MENU_PACKAGES,
+                    SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU_PACKAGES,
                 ),
             ),
         ),

@@ -53,4 +53,14 @@ internal object PackageInstallerAdditionalReflection {
         }
         return fields
     }
+
+    fun hierarchyMethods(clazz: Class<*>): List<Method> {
+        val methods = ArrayList<Method>()
+        var current: Class<*>? = clazz
+        while (current != null) {
+            methods += current.declaredMethods
+            current = current.superclass
+        }
+        return methods
+    }
 }

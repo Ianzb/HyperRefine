@@ -53,7 +53,8 @@ internal object FullscreenPrivacyIndicator {
                 windows.keys.toList().forEach { view -> apply(view, hide) }
             }
         }
-        HookPrefs.registerListener {
+        HookPrefs.registerForPrefixes(StatusBarIconKeys.LIVE_PREFIXES) {
+            if (windows.isEmpty()) return@registerForPrefixes
             main.removeCallbacks(refresh)
             main.post(refresh)
         }
@@ -61,8 +62,9 @@ internal object FullscreenPrivacyIndicator {
     }
 
     private fun shouldHide(): Boolean {
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return false
-        return when (StatusBarIconConfigReader.display(StatusBarIconRegistry.PRIVACY)) {
+        val snapshot = StatusBarIconConfigReader.load()
+        if (!snapshot.enabled) return false
+        return when (snapshot.display(StatusBarIconRegistry.PRIVACY)) {
             StatusBarIconMode.HIDDEN.value, StatusBarIconMode.CC_ONLY_SHOW.value -> true
             else -> false
         }

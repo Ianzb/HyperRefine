@@ -11,17 +11,24 @@ internal class InstallerNullReturnProof(private val source: String) {
 
     private val results = linkedMapOf<String, Result>()
     private var dexFiles: List<ByteArray>? = null
+    private var dexReaders: List<Dex>? = null
+
+    private fun readers(): List<Dex> {
+        dexReaders?.let { return it }
+        val bytes = dexFiles ?: readApk().also { dexFiles = it }
+        return bytes.map { Dex(it) }.also { dexReaders = it }
+    }
 
     @Synchronized fun hasNullReturn(descriptor: String): Boolean {
         results[descriptor]?.let { return it.proven }
         val result = try {
             demand(results.size < 8, "request_budget")
             demand(validDescriptor(descriptor), "descriptor")
-            val files = dexFiles ?: readApk().also { dexFiles = it }
-            val matches = files.mapNotNull { Dex(it).selected(descriptor) }
+            val readers = readers()
+            val matches = readers.mapNotNull { it.selected(descriptor) }
             demand(matches.size <= 1, "duplicate_method")
-            if (matches.isEmpty()) Result(false, "method_missing", dexFiles = files.size)
-            else analyze(matches.single()).copy(dexFiles = files.size)
+            if (matches.isEmpty()) Result(false, "method_missing", dexFiles = readers.size)
+            else analyze(matches.single()).copy(dexFiles = readers.size)
         } catch (failure: Rejected) {
             Result(false, failure.reason)
         } catch (_: Throwable) {
@@ -63,16 +70,25 @@ internal class InstallerNullReturnProof(private val source: String) {
         }
     }
 
-    private data class TryRange(val start: Int, val end: Int, val handlers: List<Int>)
-    private data class Code(val units: IntArray, val registers: Int, val tries: List<TryRange>,
-        val strings: Int, val types: Int, val fields: Int, val methods: Int)
-    private data class Insn(val address: Int, val opcode: Int, val width: Int, val dest: Int?,
+    internal data class TryRange(val start: Int, val end: Int, val handlers: List<Int>)
+    internal data class Code(
+        val units: IntArray,
+        val registers: Int,
+        val tries: List<TryRange>,
+        val strings: Int,
+        val types: Int,
+        val fields: Int,
+        val methods: Int,
+        val methodResolver: (Int) -> String = { "" },
+    )
+    internal data class Insn(val address: Int, val opcode: Int, val width: Int, val dest: Int?,
         val source: Int?, val zero: Boolean, val wide: Boolean, val canThrow: Boolean,
-        val next: List<Int>, val payload: Boolean = false, val operands: List<Int> = emptyList(), val nonzero: Boolean = false)
+        val next: List<Int>, val payload: Boolean = false, val operands: List<Int> = emptyList(),
+        val nonzero: Boolean = false, val methodDescriptor: String? = null)
     private class Rejected(val reason: String) : IllegalStateException()
 
     /** Classic standalone DEX 035/037-040 only. New container formats deliberately fail closed. */
-    private class Dex(private val bytes: ByteArray) {
+    internal class Dex(private val bytes: ByteArray) {
         private val size = bytes.size
         private val stringCount: Int
         private val stringOffset: Int
@@ -272,7 +288,21 @@ internal class InstallerNullReturnProof(private val source: String) {
                     TryRange(begin, end, handlers[u2(at + 6)] ?: throw Rejected("handler_offset"))
                 }
             }
-            return Code(instructions, registers, ranges, stringCount, typeCount, fieldCount, methodCount)
+            return Code(instructions, registers, ranges, stringCount, typeCount, fieldCount, methodCount) { index ->
+                method(index)
+            }
+        }
+    }
+
+    /** Exposes method bytecode for additional flow proofs without altering this proof's semantics. */
+    @Synchronized
+    internal fun selectedCode(descriptor: String): Code? {
+        if (!validFlowDescriptor(descriptor)) return null
+        return try {
+            val matches = readers().mapNotNull { it.selected(descriptor) }
+            if (matches.size == 1) matches.single() else null
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -281,6 +311,8 @@ internal class InstallerNullReturnProof(private val source: String) {
         private val ROOT_DEX = Regex("classes(?:[2-9]|[1-9][0-9]+)?\\.dex")
         private fun validDescriptor(descriptor: String) = descriptor.length in 5..1_024 &&
             descriptor.startsWith('L') && ";->" in descriptor && descriptor.endsWith(")Ljava/lang/Object;")
+        private fun validFlowDescriptor(descriptor: String) = descriptor.length in 5..1_024 &&
+            descriptor.startsWith('L') && ";->" in descriptor && ')' in descriptor
         private fun demand(value: Boolean, reason: String) { if (!value) throw Rejected(reason) }
         private fun InputStream.boundedBytes(limit: Int): ByteArray {
             val output = java.io.ByteArrayOutputStream()
@@ -396,7 +428,7 @@ internal class InstallerNullReturnProof(private val source: String) {
             return Result(proven, if (proven) "must_null_return" else "no_proven_null_return", executable.size, edges, code.registers)
         }
 
-        private fun decode(code: Code): Map<Int, Insn> {
+        internal fun decode(code: Code): Map<Int, Insn> {
             val units = code.units
             fun word(at: Int): Int { demand(at in units.indices, "instruction_bounds"); return units[at] }
             fun signed32(at: Int) = word(at) or (word(at + 1) shl 16)
@@ -466,7 +498,9 @@ internal class InstallerNullReturnProof(private val source: String) {
                     in 0x52..0x6d -> demand(reference < code.fields, "instruction_field_index")
                     in 0x6e..0x72, in 0x74..0x78 -> demand(reference < code.methods, "instruction_method_index")
                 }
-                demand(opcode !in 0x0e..0x10, "non_object_return")
+                val methodDescriptor = if (opcode in 0x6e..0x72 || opcode in 0x74..0x78) {
+                    code.methodResolver(reference)
+                } else null
                 val moveSource = when (opcode) {
                     0x01, 0x04, 0x07 -> b4
                     0x02, 0x05, 0x08 -> word(address + 1)
@@ -504,7 +538,8 @@ internal class InstallerNullReturnProof(private val source: String) {
                 val nonzero = opcode in setOf(0x0d, 0x1a, 0x1b, 0x1c, 0x22, 0x23) || opcode in 0x12..0x15 && !zero
                 // dexlib's historical flags omit fill-array-data's null/bounds exceptions.
                 result[address] = Insn(address, opcode, width, destination, moveSource, zero, wide,
-                    flags and 4 != 0 || opcode == 0x26, next, operands = registers, nonzero = nonzero)
+                    flags and 4 != 0 || opcode == 0x26, next, operands = registers, nonzero = nonzero,
+                    methodDescriptor = methodDescriptor)
                 address += width
             }
             // A reference must identify a decoded payload start, never a lookalike data word inside code.

@@ -8,47 +8,6 @@ import org.junit.Test
 
 class CapsuleBarSlotsTest {
 
-    @Test fun fixedBlockSlotsMatchCoveredSystemUiSlots() {
-        assertEquals(listOf("wifi", "mobile", "vpn"), CapsuleBarSlots.FIXED_BLOCK_SLOTS)
-    }
-
-    @Test fun targetHiddenSlotRejectsBlankAndQualifiedNames() {
-        assertFalse(CapsuleBarSlots.isTargetHiddenSlot(null))
-        assertFalse(CapsuleBarSlots.isTargetHiddenSlot(""))
-        assertFalse(CapsuleBarSlots.isTargetHiddenSlot("   "))
-        assertFalse(CapsuleBarSlots.isTargetHiddenSlot("com.android.systemui.wifi"))
-        assertFalse(CapsuleBarSlots.isTargetHiddenSlot("statusbar/wifi"))
-    }
-
-    @Test fun targetHiddenSlotMatchesKnownExactNamesCaseInsensitively() {
-        val exact = listOf(
-            "wifi", "slave_wifi", "wifi_slave", "dual_wifi",
-            "vpn",
-            "nosim", "no_sim",
-            "mobile", "mobile2", "mobile_2",
-            "stacked",
-            "5g", "fiveg", "network_type", "mobile_type", "mobile_network_type",
-        )
-        for (slot in exact) {
-            assertTrue(slot, CapsuleBarSlots.isTargetHiddenSlot(slot))
-            assertTrue(slot.uppercase(), CapsuleBarSlots.isTargetHiddenSlot(slot.uppercase()))
-        }
-        assertTrue(CapsuleBarSlots.isTargetHiddenSlot("  Mobile  "))
-        assertTrue(CapsuleBarSlots.isTargetHiddenSlot("VPN"))
-    }
-
-    @Test fun targetHiddenSlotMatchesPrefixAndSuffixVariants() {
-        listOf(
-            "wifi_foo", "foo_wifi", "mobile_foo", "foo_mobile", "stacked_foo",
-            "5g_foo", "foo_5g", "network_type_foo", "mobile_type_foo",
-        ).forEach {
-            assertTrue(it, CapsuleBarSlots.isTargetHiddenSlot(it))
-        }
-        listOf("wifi2", "bluetooth", "foo", "stackedx", "xmobiles", "mobile2x").forEach {
-            assertFalse(it, CapsuleBarSlots.isTargetHiddenSlot(it))
-        }
-    }
-
     @Test fun hostClassesAreExactlyTheFourVerifiedHyperOsHosts() {
         assertEquals(
             listOf(

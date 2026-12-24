@@ -87,6 +87,15 @@ internal object SystemServerExtraSpecs {
             targetPackages = listOf("system"),
         ),
         OptionSpec(
+            key = SystemServerExtraKeys.CLEAN_SHARE_MENU_PACKAGES,
+            type = OptionType.PACKAGE_LIST,
+            titleRes = R.string.sys_ext_clean_share_pkgs,
+            summaryRes = R.string.sys_ext_clean_share_pkgs_summary,
+            defaultString = "",
+            targetPackages = listOf("system"),
+            dependsOn = SystemServerExtraKeys.CLEAN_SHARE_MENU,
+        ),
+        OptionSpec(
             key = SystemServerExtraKeys.CLEAN_OPEN_MENU,
             type = OptionType.SWITCH,
             titleRes = R.string.sys_ext_clean_open,
@@ -94,6 +103,15 @@ internal object SystemServerExtraSpecs {
             defaultBoolean = false,
             showStatus = true,
             targetPackages = listOf("system"),
+        ),
+        OptionSpec(
+            key = SystemServerExtraKeys.CLEAN_OPEN_MENU_PACKAGES,
+            type = OptionType.PACKAGE_LIST,
+            titleRes = R.string.sys_ext_clean_open_pkgs,
+            summaryRes = R.string.sys_ext_clean_open_pkgs_summary,
+            defaultString = "",
+            targetPackages = listOf("system"),
+            dependsOn = SystemServerExtraKeys.CLEAN_OPEN_MENU,
         ),
         OptionSpec(
             key = SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU,
@@ -105,12 +123,13 @@ internal object SystemServerExtraSpecs {
             targetPackages = listOf("system"),
         ),
         OptionSpec(
-            key = SystemServerExtraKeys.CLEAN_MENU_PACKAGES,
+            key = SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU_PACKAGES,
             type = OptionType.PACKAGE_LIST,
-            titleRes = R.string.sys_ext_clean_menu_pkgs,
-            summaryRes = R.string.sys_ext_clean_menu_pkgs_summary,
+            titleRes = R.string.sys_ext_clean_text_menu_pkgs,
+            summaryRes = R.string.sys_ext_clean_text_menu_pkgs_summary,
             defaultString = "",
             targetPackages = listOf("system"),
+            dependsOn = SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU,
         ),
         OptionSpec(
             key = SystemServerExtraKeys.ALLOW_UNTRUSTED_TOUCH,

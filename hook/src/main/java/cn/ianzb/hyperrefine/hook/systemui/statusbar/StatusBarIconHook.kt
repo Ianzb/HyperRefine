@@ -327,16 +327,19 @@ class StatusBarIconHook : BaseHook() {
                 StatusBarMembers.after(method) { param ->
                     guard.run {
                         val view = param.thisObject as? View ?: return@run
+                        val original = param.result as? CharSequence
                         val text = StatusBarIconRuntime.clockText(view.context, view.id)
-                        if (text != null) {
+                        val replaced = if (text != null) {
                             if (view is android.widget.TextView) {
-                                StatusBarIconRuntime.rememberClockText(view, param.result as? CharSequence)
+                                StatusBarIconRuntime.rememberClockText(view, original)
                             }
-                            param.setResultValue(text)
+                            text
                         } else {
-                            param.setResultValue(
-                                StatusBarIconRuntime.withClockAmPm(param.result as? CharSequence),
-                            )
+                            StatusBarIconRuntime.withClockAmPm(original)
+                        }
+                        param.setResultValue(replaced)
+                        if (!android.text.TextUtils.equals(original, replaced)) {
+                            StatusBarIconRuntime.notifyGeometryChanged()
                         }
                         if (view is android.widget.TextView) {
                             StatusBarIconRuntime.registerClock(view)
@@ -354,11 +357,19 @@ class StatusBarIconHook : BaseHook() {
                         val view = param.thisObject as? android.widget.TextView ?: return@run
                         StatusBarIconRuntime.registerClock(view)
                         StatusBarIconRuntime.applyClockWeight(view)
+                        var textChanged = false
                         StatusBarIconRuntime.clockText(view.context, view.id)?.let { text ->
                             StatusBarIconRuntime.rememberClockText(view)
-                            if (!android.text.TextUtils.equals(view.text, text)) view.text = text
+                            if (!android.text.TextUtils.equals(view.text, text)) {
+                                view.text = text
+                                textChanged = true
+                            }
                         }
+                        val beforeAmPm = view.text
                         StatusBarIconRuntime.applyClockAmPm(view)
+                        if (textChanged || !android.text.TextUtils.equals(beforeAmPm, view.text)) {
+                            StatusBarIconRuntime.notifyGeometryChanged()
+                        }
                         StatusBarIconRuntime.applyClockLockWidth(view)
                     }
                 }
@@ -410,6 +421,8 @@ class StatusBarIconHook : BaseHook() {
             runCatching { StatusBarIconArtwork.install(iconView) }
                 .onFailure { HookHelper.log("$tag: custom icon artwork unavailable", it) }
         }
+        runCatching { MobileTypeRuntime.install(loader, statusIconViewClass) }
+            .onFailure { HookHelper.log("$tag: standalone mobile type unavailable", it) }
         // 这些 hook 只优化间距动画与通知上限的即时性；部分 ROM 不支持 hook
         // onLayout/构造器时不能让它们把整套状态栏图标功能一起回滚。
         onIconContainerLayout.forEach { method ->
@@ -583,6 +596,9 @@ class StatusBarIconHook : BaseHook() {
                 }
             }
         }
-        HookPrefs.registerListener { StatusBarIconRuntime.onPreferencesChanged() }
+        HookPrefs.registerForPrefixes(StatusBarIconKeys.LIVE_PREFIXES) {
+            StatusBarIconRuntime.onPreferencesChanged()
+            MobileTypeRuntime.onPreferencesChanged()
+        }
     }
 }

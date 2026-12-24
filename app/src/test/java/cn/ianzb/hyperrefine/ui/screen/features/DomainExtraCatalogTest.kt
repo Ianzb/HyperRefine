@@ -249,9 +249,11 @@ class DomainExtraCatalogTest {
         fun ownerId(key: String): String? = FeatureCatalog.ownerOf(key)?.id
 
         assertEquals("feature_system_menu", ownerId(SystemServerExtraKeys.CLEAN_SHARE_MENU))
+        assertEquals("feature_system_menu", ownerId(SystemServerExtraKeys.CLEAN_SHARE_MENU_PACKAGES))
         assertEquals("feature_system_menu", ownerId(SystemServerExtraKeys.CLEAN_OPEN_MENU))
+        assertEquals("feature_system_menu", ownerId(SystemServerExtraKeys.CLEAN_OPEN_MENU_PACKAGES))
         assertEquals("feature_system_menu", ownerId(SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU))
-        assertEquals("feature_system_menu", ownerId(SystemServerExtraKeys.CLEAN_MENU_PACKAGES))
+        assertEquals("feature_system_menu", ownerId(SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU_PACKAGES))
 
         assertEquals(KEY_BROWSER, ownerId(SystemServerExtraKeys.APP_LINK_VERIFY_BYPASS))
         assertEquals(KEY_BROWSER, ownerId(SystemServerExtraKeys.FORCE_MI_STORE_BYPASS))
@@ -319,6 +321,29 @@ class DomainExtraCatalogTest {
         assertEquals("mute", mute.slot)
         assertEquals("stealth", stealth.slot)
         assertTrue(mute.reorderable && stealth.reorderable)
+    }
+
+    @Test
+    fun menuCleanupPackageListsAreIndependentAndDependOnTheirOwnSwitch() {
+        val expectations = mapOf(
+            SystemServerExtraKeys.CLEAN_SHARE_MENU_PACKAGES to SystemServerExtraKeys.CLEAN_SHARE_MENU,
+            SystemServerExtraKeys.CLEAN_OPEN_MENU_PACKAGES to SystemServerExtraKeys.CLEAN_OPEN_MENU,
+            SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU_PACKAGES to SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU,
+        )
+        assertEquals(expectations.size, expectations.keys.toSet().size)
+        for ((listKey, switchKey) in expectations) {
+            val listSpec = allByKey[listKey]
+            assertNotNull("missing menu package list spec $listKey", listSpec)
+            assertEquals("$listKey must be PACKAGE_LIST", OptionType.PACKAGE_LIST, listSpec!!.type)
+            assertEquals("$listKey must depend on its own switch", switchKey, listSpec.dependsOn)
+            assertTrue("$listKey missing title", listSpec.titleRes != 0)
+            assertTrue("$listKey missing summary", listSpec.summaryRes != 0)
+            assertEquals("$listKey target scope", listOf("system"), listSpec.targetPackages)
+            val switchSpec = allByKey[switchKey]
+            assertNotNull("missing menu switch spec $switchKey", switchSpec)
+            assertEquals("$switchKey must be SWITCH", OptionType.SWITCH, switchSpec!!.type)
+            assertTrue("$switchKey missing summary", switchSpec.summaryRes != 0)
+        }
     }
 
     @Test

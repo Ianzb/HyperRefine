@@ -1,11 +1,117 @@
 package cn.ianzb.hyperrefine.hook.packageinstaller
 
+import java.lang.reflect.Modifier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PackageInstallerAdditionalPolicyTest {
+
+    private open class FixtureHintBase
+    private class FixtureHintView : FixtureHintBase()
+
+    @Suppress("unused")
+    private abstract class FixtureBuilders {
+        abstract fun abstractBuilder(): FixtureHintView
+        fun concreteBuilder(): FixtureHintView = FixtureHintView()
+        fun baseBuilder(): FixtureHintBase = FixtureHintView()
+        fun stringBuilder(): String = "other"
+        fun voidBuilder() {}
+    }
+
+    private fun method(name: String) =
+        FixtureBuilders::class.java.declaredMethods.first { it.name == name }
+
+    @Test
+    fun acceptsConstructorsCallerFactoriesReturningHintOrBase() {
+        val viewClass = FixtureHintView::class.java
+        assertTrue(
+            PackageInstallerAdditionalPolicy.isEligibleHintBuilder(
+                method("concreteBuilder").name,
+                method("concreteBuilder").returnType,
+                method("concreteBuilder").modifiers,
+                viewClass,
+            ),
+        )
+        assertTrue(
+            PackageInstallerAdditionalPolicy.isEligibleHintBuilder(
+                method("baseBuilder").name,
+                method("baseBuilder").returnType,
+                method("baseBuilder").modifiers,
+                viewClass,
+            ),
+        )
+        assertTrue(
+            PackageInstallerAdditionalPolicy.isEligibleHintBuilder(
+                "privateFactory",
+                FixtureHintView::class.java,
+                Modifier.PRIVATE,
+                viewClass,
+            ),
+        )
+    }
+
+    @Test
+    fun rejectsConstructorsAbstractWrongReturnAndVoidBuilders() {
+        val viewClass = FixtureHintView::class.java
+        assertFalse(
+            PackageInstallerAdditionalPolicy.isEligibleHintBuilder(
+                "<init>",
+                FixtureHintView::class.java,
+                Modifier.PUBLIC,
+                viewClass,
+            ),
+        )
+        assertFalse(
+            PackageInstallerAdditionalPolicy.isEligibleHintBuilder(
+                "<clinit>",
+                FixtureHintView::class.java,
+                Modifier.STATIC,
+                viewClass,
+            ),
+        )
+        assertFalse(
+            PackageInstallerAdditionalPolicy.isEligibleHintBuilder(
+                method("abstractBuilder").name,
+                method("abstractBuilder").returnType,
+                method("abstractBuilder").modifiers,
+                viewClass,
+            ),
+        )
+        assertFalse(
+            PackageInstallerAdditionalPolicy.isEligibleHintBuilder(
+                method("stringBuilder").name,
+                method("stringBuilder").returnType,
+                method("stringBuilder").modifiers,
+                viewClass,
+            ),
+        )
+        assertFalse(
+            PackageInstallerAdditionalPolicy.isEligibleHintBuilder(
+                method("voidBuilder").name,
+                method("voidBuilder").returnType,
+                method("voidBuilder").modifiers,
+                viewClass,
+            ),
+        )
+    }
+
+    @Test
+    fun reviewHintMatchesOnlyReviewTextNotOtherHints() {
+        assertTrue(
+            PackageInstallerAdditionalPolicy.matchesReviewHint(
+                listOf("其他提示", "此应用未经小米安全审核，请谨慎安装"),
+                "  未经小米安全审核  ",
+            ),
+        )
+        assertFalse(
+            PackageInstallerAdditionalPolicy.matchesReviewHint(
+                listOf("网络连接失败，请检查网络设置", "重试"),
+                "未经小米安全审核",
+            ),
+        )
+    }
 
     @Test
     fun reviewHintMatchesTrimmedTargetText() {

@@ -92,7 +92,6 @@ object CapsuleBarRuntime {
             }
             unbindState()
             CapsuleTileBridge.clearRecords()
-            CapsuleBarCoordinator.syncAll()
             refreshActiveMask()
             return
         }
@@ -107,7 +106,6 @@ object CapsuleBarRuntime {
         for (session in CapsuleHostManager.sessionsSnapshot()) {
             applySessionLocked(session)
         }
-        CapsuleBarCoordinator.syncAll()
         refreshActiveMask()
     }
 
@@ -134,14 +132,12 @@ object CapsuleBarRuntime {
                 ensureStateBound()
                 applySessionLocked(session)
             }
-            CapsuleBarCoordinator.syncAll()
             refreshActiveMask()
         }
     }
 
     fun onSessionDetached(session: CapsuleHostSession) {
         runOnMain {
-            CapsuleBarCoordinator.syncAll()
             refreshActiveMask()
         }
     }

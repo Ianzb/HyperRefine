@@ -21,8 +21,13 @@ object StatusBarIconArtwork {
     private val filePattern = Regex("sbicon-[0-9a-f]{32}")
 
     fun supports(component: StatusBarIconComponent): Boolean =
-        component.slot != null && component.reorderable && !component.special && !component.textual &&
-            component.id != StatusBarIconRegistry.WIFI && component.id != StatusBarIconRegistry.MOBILE
+        component.slot != null &&
+            component.reorderable &&
+            !component.special &&
+            !component.textual &&
+            !component.synthetic &&
+            component.id != StatusBarIconRegistry.WIFI &&
+            component.id != StatusBarIconRegistry.MOBILE
 
     // ConfigBackup excludes device-local file references under runtime_.
     fun key(id: String) = "runtime_sb_icon_artwork_$id"

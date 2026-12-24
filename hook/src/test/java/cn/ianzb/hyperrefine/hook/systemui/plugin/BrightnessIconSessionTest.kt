@@ -321,16 +321,18 @@ class BrightnessIconSessionTest {
             val handle = HookPrefs.registerListenerHandle { callbacks++ }
             assertNotNull(handle)
             assertEquals(beforeSize + 1, synchronized(listeners) { listeners.size })
-            assertTrue(registered.contains(handle))
+            assertEquals(1, registered.size)
+            assertFalse(registered.contains(handle))
 
+            val dispatcher = registered.single()
             val onChanged = SharedPreferences.OnSharedPreferenceChangeListener::class.java
                 .getMethod("onSharedPreferenceChanged", SharedPreferences::class.java, String::class.java)
-            onChanged.invoke(handle, proxy, "prefs_key_demo")
+            onChanged.invoke(dispatcher, proxy, "prefs_key_demo")
             assertEquals(1, callbacks)
 
             HookPrefs.unregisterListener(handle)
             assertEquals(beforeSize, synchronized(listeners) { listeners.size })
-            assertFalse("listener must be removed from SharedPreferences", registered.contains(handle))
+            assertTrue("dispatcher must be removed from SharedPreferences", registered.isEmpty())
             HookPrefs.unregisterListener(handle)
             HookPrefs.unregisterListener(null)
             assertEquals(beforeSize, synchronized(listeners) { listeners.size })

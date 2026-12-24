@@ -20,6 +20,14 @@ internal class StatusBarIconConditionEvaluator(
     private val notificationCount: () -> Int,
     private val speedText: () -> String,
 ) {
+    private var dataEvaluated = false
+    private var dataValue: Boolean? = null
+    private var chargingEvaluated = false
+    private var chargingValue: Boolean? = null
+    private var notificationCountEvaluated = false
+    private var notificationCountValue = 0
+    private var speedTextEvaluated = false
+    private var speedTextValue = ""
 
     fun matches(
         component: StatusBarIconComponent,
@@ -44,9 +52,18 @@ internal class StatusBarIconConditionEvaluator(
             StatusBarIconCondition.NO_NOTIFICATIONS -> notificationCount() == 0
         }
 
+    private fun notificationCount(): Int {
+        if (!notificationCountEvaluated) {
+            notificationCountValue = notificationCount.invoke()
+            notificationCountEvaluated = true
+        }
+        return notificationCountValue
+    }
+
     private fun connected(id: String): Boolean? = when (id) {
         StatusBarIconRegistry.WIFI -> networkTransport(NetworkCapabilities.TRANSPORT_WIFI)
-        StatusBarIconRegistry.MOBILE -> networkTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        StatusBarIconRegistry.MOBILE,
+        StatusBarIconRegistry.MOBILE_TYPE -> networkTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
         StatusBarIconRegistry.BLUETOOTH -> bluetoothConnected()
         else -> null
     }
@@ -64,20 +81,27 @@ internal class StatusBarIconConditionEvaluator(
         StatusBarIconRegistry.WIFI -> runCatching {
             context.getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled
         }.getOrNull()
-        StatusBarIconRegistry.MOBILE -> dataEnabled()
+        StatusBarIconRegistry.MOBILE,
+        StatusBarIconRegistry.MOBILE_TYPE -> dataEnabled()
         StatusBarIconRegistry.BLUETOOTH -> runCatching {
             context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled
         }.getOrNull()
         else -> null
     }
 
-    private fun dataEnabled(): Boolean? = runCatching {
-        android.provider.Settings.Global.getInt(
-            context.contentResolver,
-            "mobile_data",
-            1,
-        ) == 1
-    }.getOrNull()
+    private fun dataEnabled(): Boolean? {
+        if (!dataEvaluated) {
+            dataValue = runCatching {
+                android.provider.Settings.Global.getInt(
+                    context.contentResolver,
+                    "mobile_data",
+                    1,
+                ) == 1
+            }.getOrNull()
+            dataEvaluated = true
+        }
+        return dataValue
+    }
 
     private fun bluetoothConnected(): Boolean? = runCatching {
         val manager = context.getSystemService(BluetoothManager::class.java) ?: return null
@@ -99,17 +123,27 @@ internal class StatusBarIconConditionEvaluator(
         manager.nextAlarmClock == null
     }.getOrNull()
 
-    private fun charging(): Boolean? = runCatching {
-        val status = context.registerReceiver(
-            null,
-            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-        )?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: return null
-        status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
-    }.getOrNull()
+    private fun charging(): Boolean? {
+        if (!chargingEvaluated) {
+            chargingValue = runCatching {
+                val status = context.registerReceiver(
+                    null,
+                    BATTERY_FILTER,
+                )?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: return null
+                status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+            }.getOrNull()
+            chargingEvaluated = true
+        }
+        return chargingValue
+    }
 
     private fun hasTraffic(): Boolean? {
-        val text = speedText().trim()
+        if (!speedTextEvaluated) {
+            speedTextValue = speedText.invoke()
+            speedTextEvaluated = true
+        }
+        val text = speedTextValue.trim()
         if (text.isEmpty()) return null
         val number = NUMBER.find(text)?.value?.toFloatOrNull() ?: return null
         return number > 0.001f
@@ -117,5 +151,6 @@ internal class StatusBarIconConditionEvaluator(
 
     private companion object {
         val NUMBER = Regex("""\d+(?:\.\d+)?""")
+        val BATTERY_FILTER = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
     }
 }

@@ -123,13 +123,64 @@ class MenuAndClipboardPolicyTest {
     }
 
     @Test
-    fun cleanMenuSharedPackageListParsesUiDelimiters() {
+    fun cleanMenuPackageListParsesUiDelimiters() {
         val packages = parsePackageSet("com.a, com.b，com.c;com.d\ncom.e\tcom.a")
         assertEquals(5, packages.size)
         assertTrue(MenuPolicy.shouldRemoveEntry("com.c", "com.c.Main", packages))
         assertFalse(MenuPolicy.shouldRemoveEntry("com.f", "com.f.Main", packages))
         val empty = parsePackageSet(" , ; \n ")
         assertFalse(MenuPolicy.shouldRemoveEntry("com.a", "com.a.Main", empty))
+    }
+
+    @Test
+    fun cleanMenuKindsUseIndependentPackageLists() {
+        val listKeys = AppMenuKind.entries.associateWith { MenuPolicy.packageListKey(it) }
+        assertEquals("clean_share_menu_packages", listKeys[AppMenuKind.SHARE])
+        assertEquals("clean_open_menu_packages", listKeys[AppMenuKind.OPEN])
+        assertEquals("clean_process_text_menu_packages", listKeys[AppMenuKind.PROCESS_TEXT])
+        assertEquals(listKeys.size, listKeys.values.toSet().size)
+        assertTrue(
+            listKeys.values.none {
+                it in setOf(
+                    SystemServerExtraKeys.CLEAN_SHARE_MENU,
+                    SystemServerExtraKeys.CLEAN_OPEN_MENU,
+                    SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU,
+                )
+            },
+        )
+
+        val stored = mapOf(
+            SystemServerExtraKeys.CLEAN_SHARE_MENU_PACKAGES to "com.miui.packageinstaller",
+            SystemServerExtraKeys.CLEAN_OPEN_MENU_PACKAGES to "",
+            SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU_PACKAGES to "com.example.text",
+        )
+        fun packagesFor(kind: AppMenuKind): Set<String> =
+            parsePackageSet(stored[MenuPolicy.packageListKey(kind)])
+
+        assertTrue(
+            MenuPolicy.shouldRemoveEntry(
+                "com.miui.packageinstaller",
+                "com.miui.packageinstaller.InstallActivity",
+                packagesFor(AppMenuKind.SHARE),
+            ),
+        )
+        assertFalse(
+            MenuPolicy.shouldRemoveEntry(
+                "com.miui.packageinstaller",
+                "com.miui.packageinstaller.InstallActivity",
+                packagesFor(AppMenuKind.OPEN),
+            ),
+        )
+        assertFalse(
+            MenuPolicy.shouldRemoveEntry("com.example.text", "com.example.text.Main", packagesFor(AppMenuKind.SHARE)),
+        )
+        assertTrue(
+            MenuPolicy.shouldRemoveEntry(
+                "com.example.text",
+                "com.example.text.Main",
+                packagesFor(AppMenuKind.PROCESS_TEXT),
+            ),
+        )
     }
 
     @Test

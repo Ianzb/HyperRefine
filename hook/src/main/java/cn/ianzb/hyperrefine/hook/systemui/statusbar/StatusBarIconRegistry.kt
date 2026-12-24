@@ -81,6 +81,8 @@ data class StatusBarIconComponent(
     val textual: Boolean = false,
     /** 控制器 hide list 使用的 slot；电池在原生 config 中是 handle_battery。 */
     val hideSlot: String? = null,
+    /** 由模块注入的虚拟 slot，不对应 config_statusBarIcons 中的原生条目。 */
+    val synthetic: Boolean = false,
 )
 
 enum class StatusBarIconSide { LEFT, RIGHT }
@@ -95,6 +97,7 @@ object StatusBarIconRegistry {
     const val NETWORK_SPEED = "network_speed"
     const val WIFI = "wifi"
     const val MOBILE = "mobile"
+    const val MOBILE_TYPE = "mobile_type"
     const val BLUETOOTH = "bluetooth"
     const val ALARM = "alarm"
     const val BATTERY = "battery"
@@ -219,6 +222,19 @@ object StatusBarIconRegistry {
             supportsLogic = true,
             reorderable = true,
         ),
+        StatusBarIconComponent(
+            MOBILE_TYPE, "mobile_type", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY,
+            conditions = listOf(
+                StatusBarIconCondition.CONNECTED,
+                StatusBarIconCondition.DISCONNECTED,
+                StatusBarIconCondition.DATA_ON,
+                StatusBarIconCondition.DATA_OFF,
+            ),
+            supportsLogic = true,
+            reorderable = true,
+            textual = true,
+            synthetic = true,
+        ),
         StatusBarIconComponent(NO_SIM, "no_sim", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
         StatusBarIconComponent(
             WIFI, "wifi", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY,
@@ -246,6 +262,16 @@ object StatusBarIconRegistry {
     val left: List<StatusBarIconComponent> = components.filter { it.side == StatusBarIconSide.LEFT }
     val right: List<StatusBarIconComponent> = components.filter { it.side == StatusBarIconSide.RIGHT }
 
+    /** slot 到组件的索引；热路径避免对右侧列表反复线性查找。 */
+    val bySlot: Map<String, StatusBarIconComponent> =
+        right.mapNotNull { component -> component.slot?.let { it to component } }.toMap()
+
+    /** hide list 使用的 slot（电池为 handle_battery）到组件的索引。 */
+    val byHideSlot: Map<String, StatusBarIconComponent> =
+        right.mapNotNull { component ->
+            (component.hideSlot ?: component.slot)?.let { it to component }
+        }.toMap()
+
     fun byId(id: String): StatusBarIconComponent? = components.firstOrNull { it.id == id }
 
     /**
@@ -272,7 +298,14 @@ object StatusBarIconRegistry {
         PAD_CLOCK -> 12
         NETWORK_SPEED -> 7
         OPERATOR -> 12
+        MOBILE_TYPE -> 14
         else -> 12
+    }
+
+    /** 支持半字号默认值的组件（移动网络类型默认 13.5sp）使用该入口。 */
+    fun recommendedFontSizeFloat(id: String): Float = when (id) {
+        MOBILE_TYPE -> MobileTypePolicy.DEFAULT_FONT_SIZE
+        else -> recommendedFontSize(id).toFloat()
     }
 
     fun slot(id: String): String? = byId(id)?.slot

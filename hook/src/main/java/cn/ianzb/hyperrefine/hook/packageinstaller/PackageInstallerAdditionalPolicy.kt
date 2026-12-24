@@ -1,5 +1,6 @@
 package cn.ianzb.hyperrefine.hook.packageinstaller
 
+import java.lang.reflect.Modifier
 import java.util.Locale
 
 data class InstallerApkInfoSnapshot(
@@ -25,6 +26,17 @@ object PackageInstallerAdditionalPolicy {
         if (needle.isEmpty()) return false
         return texts.any { text -> text != null && text.toString().contains(needle) }
     }
+
+    fun isEligibleHintBuilder(
+        name: String,
+        returnType: Class<*>,
+        modifiers: Int,
+        viewClass: Class<*>,
+    ): Boolean =
+        name != "<init>" && name != "<clinit>" &&
+            !Modifier.isAbstract(modifiers) && !Modifier.isNative(modifiers) &&
+            !returnType.isPrimitive && returnType != Void.TYPE && returnType != java.lang.Void::class.java &&
+            returnType.isAssignableFrom(viewClass)
 
     fun formatMoreApkInfo(info: InstallerApkInfoSnapshot): String {
         val lines = ArrayList<String>()

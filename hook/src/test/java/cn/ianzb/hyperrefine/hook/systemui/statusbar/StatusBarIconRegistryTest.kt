@@ -8,7 +8,7 @@ class StatusBarIconRegistryTest {
 
     @Test
     fun componentsHaveUniqueIdsAndSlots() {
-        assertEquals(47, StatusBarIconRegistry.components.size)
+        assertEquals(48, StatusBarIconRegistry.components.size)
         val ids = StatusBarIconRegistry.components.map { it.id }
         assertEquals(StatusBarIconRegistry.components.size, ids.size)
         assertEquals(ids.size, ids.toSet().size)
@@ -34,7 +34,7 @@ class StatusBarIconRegistryTest {
             ),
             StatusBarIconGroup.NETWORK_CONNECTIVITY to listOf(
                 "nfc", "cast", "vpn", "ethernet", "bluetooth", "hotspot",
-                "hd", "airplane", "mobile", "no_sim", "wifi",
+                "hd", "airplane", "mobile", "mobile_type", "no_sim", "wifi",
             ),
             StatusBarIconGroup.BATTERY_CHARGING to listOf(
                 "bluetooth_handsfree_battery", "battery",
@@ -71,12 +71,18 @@ class StatusBarIconRegistryTest {
             configs = emptyMap(),
         )
         val order = snapshot.reorderableOrder()
-        assertEquals("mobile", order.first())
-        assertEquals("wifi", order[1])
+        assertEquals(listOf("mobile", "mobile_type", "wifi"), order.take(3))
         assertTrue("clock" !in order)
         assertTrue("battery" !in order)
         assertTrue("location" in order)
         assertEquals(order.size, order.toSet().size)
+
+        val custom = StatusBarIconSnapshot(
+            enabled = true,
+            order = listOf("wifi", "mobile_type", "mobile"),
+            configs = emptyMap(),
+        ).reorderableOrder()
+        assertEquals(listOf("wifi", "mobile_type", "mobile"), custom.take(3))
     }
 
     @Test
@@ -86,6 +92,7 @@ class StatusBarIconRegistryTest {
             StatusBarIconRegistry.left.map { it.id },
         )
         val right = StatusBarIconRegistry.right.map { it.id }
+        assertEquals(44, right.size)
         assertEquals("network_speed", right.first())
         assertEquals(
             listOf(
@@ -128,7 +135,21 @@ class StatusBarIconRegistryTest {
             "volume", "dist_compute", "camera", "glasses", "car", "tv", "pc", "pad",
             "phone", "hd", "airplane", "mobile", "no_sim", "wifi",
         )
-        assertEquals(nativeSlots, StatusBarIconRegistry.right.mapNotNull { it.slot })
+        assertEquals(
+            nativeSlots,
+            StatusBarIconRegistry.right.filterNot { it.synthetic }.mapNotNull { it.slot },
+        )
+        val synthetic = StatusBarIconRegistry.right.single { it.synthetic }
+        assertEquals(StatusBarIconRegistry.MOBILE_TYPE, synthetic.id)
+        assertEquals("mobile_type", synthetic.slot)
+        assertEquals(
+            listOf("mobile", "mobile_type", "no_sim"),
+            StatusBarIconRegistry.right
+                .filter { it.id in listOf("mobile", "mobile_type", "no_sim") }
+                .map { it.id },
+        )
+        assertTrue(synthetic.reorderable)
+        assertTrue(synthetic.textual)
     }
 
     @Test
@@ -164,5 +185,11 @@ class StatusBarIconRegistryTest {
         assertEquals(StatusBarIconMode.SYSTEM, StatusBarIconMode.from("broken"))
         assertEquals(StatusBarIconLogic.DEFAULT, StatusBarIconLogic.from(null))
         assertEquals(StatusBarIconCondition.NONE, StatusBarIconCondition.from("broken"))
+    }
+
+    @Test
+    fun mobileTypeUsesHalfStepRecommendedFontSize() {
+        assertEquals(13.5f, StatusBarIconRegistry.recommendedFontSizeFloat(StatusBarIconRegistry.MOBILE_TYPE))
+        assertEquals(14f, StatusBarIconRegistry.recommendedFontSizeFloat(StatusBarIconRegistry.CLOCK))
     }
 }

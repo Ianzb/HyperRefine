@@ -10,8 +10,8 @@ import cn.ianzb.hyperrefine.prefs.ConfigState
 const val KEY_STATUS_BAR = "feature_statusbar"
 
 internal fun statusBarFeatureSpecs(): List<OptionSpec> {
-    fun toggle(key: String, title: Int) = OptionSpec(
-        key = key, type = OptionType.SWITCH, titleRes = title,
+    fun toggle(key: String, title: Int, summary: Int = 0) = OptionSpec(
+        key = key, type = OptionType.SWITCH, titleRes = title, summaryRes = summary,
         defaultBoolean = false, targetPackages = listOf(Keys.TARGET), showStatus = true,
     )
     // 规范（docs/API.md §5.7）：滑条必须设置 sliderValueLabelRes，标题才会与数值同行显示。
@@ -37,7 +37,7 @@ internal fun statusBarFeatureSpecs(): List<OptionSpec> {
             showStatus = true,
         ),
         toggle(Keys.WIFI_ACTIVITY, R.string.sb_wifi_hide_activity),
-        toggle(Keys.HIDE_TYPE, R.string.sb_mobile_hide_type),
+        toggle(Keys.HIDE_TYPE, R.string.sb_mobile_hide_type, R.string.sb_mobile_hide_type_summary),
         OptionSpec(key = Keys.DUAL_MODE, type = OptionType.DROPDOWN, titleRes = R.string.sb_dual_rows,
             summaryRes = R.string.sb_dual_rows_summary,
             defaultString = if (ConfigState.bool(Keys.DUAL_ROWS, false)) Keys.DUAL_AUTO else Keys.DUAL_HIDDEN,

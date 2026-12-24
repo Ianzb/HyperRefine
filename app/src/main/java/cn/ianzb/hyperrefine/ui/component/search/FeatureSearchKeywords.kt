@@ -223,13 +223,16 @@ internal object FeatureSearchKeywords {
         R.string.pwr_ext_gms_doze_pk_summary to R.string.search_kw_213,
         R.string.pwr_ext_gms_doze_server_summary to R.string.search_kw_214,
         R.string.sc_ext_sc_safepay_scan_summary to R.string.search_kw_215,
-        R.string.sys_ext_clean_menu_pkgs_summary to R.string.search_kw_216,
+        R.string.sys_ext_clean_share_pkgs_summary to R.string.search_kw_216,
+        R.string.sys_ext_clean_open_pkgs_summary to R.string.search_kw_223,
+        R.string.sys_ext_clean_text_menu_pkgs_summary to R.string.search_kw_224,
         R.string.sys_ext_prot_freeze_allow_summary to R.string.search_kw_217,
         R.string.sys_ext_unknown_sources_summary to R.string.search_kw_218,
         R.string.win_ext_ff_max_stack_summary to R.string.search_kw_219,
         R.string.win_ext_ff_jump_summary to R.string.search_kw_220,
         R.string.cc_ext_cc_show_weather_summary to R.string.search_kw_221,
         R.string.cc_ext_cc_show_weather_city_summary to R.string.search_kw_222,
+        R.string.sb_icon_custom_summary to R.string.search_kw_225,
     )
 
     fun resourceIdFor(summaryRes: Int): Int = resBySummary[summaryRes] ?: 0

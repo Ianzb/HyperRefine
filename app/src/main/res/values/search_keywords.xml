@@ -215,11 +215,14 @@
     <string name="search_kw_213">电量与性能白名单放行 Battery and performance whitelist exemption</string>
     <string name="search_kw_214">系统框架侧联网放行 System framework networking exemption</string>
     <string name="search_kw_215">禁用支付保护自动扫描状态 Disable automatic payment scan checks</string>
-    <string name="search_kw_216">菜单清理目标包名列表 Packages hidden from menus</string>
+    <string name="search_kw_216">分享菜单隐藏应用包名列表 分享菜单清理包名 Packages to hide from share menu Share sheet</string>
     <string name="search_kw_217">跳过受保护应用状态变更限制 Skip state-change restriction check</string>
     <string name="search_kw_218">默认放开未知来源安装限制 Relax unknown-source install checks</string>
     <string name="search_kw_219">放宽多小窗栈数量上限 Relax mini window stack limit</string>
     <string name="search_kw_220">跳转应用使用小窗打开 默认使用小窗打开 Open in mini windows by default</string>
     <string name="search_kw_221">控制中心顶部显示天气 天气信息 天气应用 Weather at the top of Control Center Show weather</string>
     <string name="search_kw_222">天气显示地区 天气显示城市 地区名称 城市名称 Show city weather</string>
+    <string name="search_kw_223">打开方式隐藏应用包名列表 打开方式清理包名 Packages to hide from Open with dialog</string>
+    <string name="search_kw_224">文本处理菜单隐藏应用包名列表 文本处理菜单清理包名 Packages to hide from text menu</string>
+    <string name="search_kw_225">状态栏图标 隐藏图标 图标排序 静音 振动 铃声模式 静音振动 通话静音 麦克风 外接麦克风 麦克风使用中 定位 位置信息 GPS 第二空间 分身空间 手机分身 音箱组合 全屋播放 音箱屏幕 有屏音箱 相机 米家摄像头 摄像头互联 耳机 蓝牙耳机 无线耳机 隐身 勿扰 DND 工作资料 无 SIM 飞行模式 HD 高清通话 VoLTE 米键 隐私模式 访客模式 投屏 未接来电 未接电话 分布式计算 算力共享</string>
 </resources>

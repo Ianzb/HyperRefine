@@ -78,6 +78,12 @@ internal object MenuPolicy {
         }
     }
 
+    fun packageListKey(kind: AppMenuKind): String = when (kind) {
+        AppMenuKind.SHARE -> SystemServerExtraKeys.CLEAN_SHARE_MENU_PACKAGES
+        AppMenuKind.OPEN -> SystemServerExtraKeys.CLEAN_OPEN_MENU_PACKAGES
+        AppMenuKind.PROCESS_TEXT -> SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU_PACKAGES
+    }
+
     /** 是否应从菜单候选中剔除该项。空列表、未命中列表或系统选择器自身均返回 false。 */
     fun shouldRemoveEntry(pkgName: String?, className: String?, packages: Set<String>): Boolean {
         if (packages.isEmpty()) return false
@@ -137,7 +143,7 @@ internal class CleanMenuHook(
             )
             if (!matched) return@safeAfter
 
-            val packages = parsePackageSet(HookPrefs.getString(SystemServerExtraKeys.CLEAN_MENU_PACKAGES, ""))
+            val packages = parsePackageSet(HookPrefs.getString(MenuPolicy.packageListKey(kind), ""))
             if (packages.isEmpty()) return@safeAfter
 
             val filtered = ArrayList<Any?>(original.size)

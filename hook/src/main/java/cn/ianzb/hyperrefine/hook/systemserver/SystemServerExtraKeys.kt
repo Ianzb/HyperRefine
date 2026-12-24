@@ -9,7 +9,9 @@ object SystemServerExtraKeys {
     const val CLEAN_SHARE_MENU = "clean_share_menu_enable"
     const val CLEAN_OPEN_MENU = "clean_open_menu_enable"
     const val CLEAN_PROCESS_TEXT_MENU = "clean_process_text_menu_enable"
-    const val CLEAN_MENU_PACKAGES = "clean_menu_target_packages"
+    const val CLEAN_SHARE_MENU_PACKAGES = "clean_share_menu_packages"
+    const val CLEAN_OPEN_MENU_PACKAGES = "clean_open_menu_packages"
+    const val CLEAN_PROCESS_TEXT_MENU_PACKAGES = "clean_process_text_menu_packages"
 
     const val OVERLAY_NOTIFICATION_BLOCK = "overlay_display_notification_block"
     const val SCREENSHOT_CHORD_NO_DELAY = "screenshot_chord_no_delay"

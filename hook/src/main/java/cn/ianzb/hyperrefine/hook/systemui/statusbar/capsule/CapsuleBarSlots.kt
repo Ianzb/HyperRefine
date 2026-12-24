@@ -2,7 +2,7 @@
  * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 126828eb62ae2d790998d7edfafb99d06b9943c6.
  * Copyright (c) 2026 MOUAJMD, MIT License (see LICENSES/MIT-CapsuleBar.txt).
  * Modified for HyperRefine: strict per-host classification for the four verified HyperOS 4 hosts,
- * shared slot predicates and fail-closed unknown-host handling.
+ * shared view predicates and fail-closed unknown-host handling.
  */
 package cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule
 
@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 enum class CapsuleLocation { HOME, KEYGUARD, QS, QS_FAKE }
 
-/** 状态栏胶囊要接管的槽位与宿主位置判定。 */
+/** 状态栏胶囊的宿主位置与视图识别。 */
 object CapsuleBarSlots {
 
     /** 已验证的四类原生宿主；未命中的宿主一律安全跳过。 */
@@ -23,36 +23,9 @@ object CapsuleBarSlots {
 
     val HOST_CLASSES: List<String> = listOf(HOST_HOME, HOST_KEYGUARD, HOST_QS, HOST_QS_FAKE)
 
-    /** 由胶囊替代显示的原生图标槽位：Wi-Fi / 移动信号 / VPN。 */
-    val FIXED_BLOCK_SLOTS: List<String> = listOf("wifi", "mobile", "vpn")
-
-    private val HIDDEN_EQUALS = setOf(
-        "wifi", "slave_wifi", "wifi_slave", "dual_wifi",
-        "vpn",
-        "nosim", "no_sim",
-        "mobile", "mobile2", "mobile_2",
-        "stacked",
-        // HyperOS 移动网络组合视图之外可能独立存在的网络制式组件。
-        "5g", "fiveg", "network_type", "mobile_type", "mobile_network_type",
-    )
-
     private const val CAPSULE_TAG_PREFIX = "hyperrefine_capsule_"
 
     private val idNames = ConcurrentHashMap<Int, String>()
-
-    /** 与 CapsuleBar `ViewMountHelper.isTargetHiddenSlot` 一致的槽位匹配规则。 */
-    fun isTargetHiddenSlot(slot: String?): Boolean {
-        if (slot.isNullOrEmpty()) return false
-        if (slot.contains('.') || slot.contains('/')) return false
-        val lower = slot.lowercase(Locale.US).trim()
-        if (lower.isEmpty()) return false
-        return lower in HIDDEN_EQUALS ||
-            lower.endsWith("_wifi") || lower.startsWith("wifi_") ||
-            lower.startsWith("mobile_") || lower.endsWith("_mobile") ||
-            lower.startsWith("stacked_") ||
-            lower.startsWith("network_type") || lower.startsWith("mobile_type") ||
-            lower.endsWith("_5g") || lower.startsWith("5g_")
-    }
 
     /** 控制中心过渡用的 fake 状态栏图标宿主；class 名判定用于诊断与测试。 */
     fun isFakeControlCenterClassName(className: String?): Boolean =

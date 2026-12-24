@@ -1,0 +1,107 @@
+package cn.ianzb.hyperrefine.hook.home
+
+import cn.ianzb.hyperrefine.hook.base.PackageTarget
+import cn.ianzb.hyperrefine.hook.nativehook.NativeHomeBridge
+import cn.ianzb.hyperrefine.hook.nativehook.NativeHookHelper
+import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
+import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import java.io.File
+
+internal data class HomeFeatureDiagnostic(
+    val name: String,
+    val key: String,
+    val pref: Boolean,
+    val status: Int,
+    val statusName: String,
+)
+
+internal object HomeDiagnosticFormatter {
+    const val MAX_LENGTH = 480
+
+    fun format(
+        version: String,
+        pid: Int,
+        nativeLoaded: Boolean,
+        module: String,
+        features: List<HomeFeatureDiagnostic>,
+    ): String {
+        val head = "version=${sanitize(version)} pid=$pid native_loaded=${if (nativeLoaded) 1 else 0} module=${sanitize(module)}"
+        val body = features.joinToString(" ") { feature ->
+            "feature=${sanitize(feature.name)} key=${sanitize(feature.key)} pref=${if (feature.pref) 1 else 0} status=${feature.status}(${sanitize(feature.statusName)})"
+        }
+        return bound(if (body.isEmpty()) head else "$head $body")
+    }
+
+    private fun sanitize(value: String): String = value
+        .map { ch -> if (ch == '\n' || ch == '\r' || ch == '\t' || ch == '\u0000') ' ' else ch }
+        .joinToString("")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(160)
+
+    private fun bound(text: String): String =
+        if (text.length <= MAX_LENGTH) text else text.take(MAX_LENGTH - 3) + "..."
+}
+
+/**
+ * 桌面进程启动与开关切换时的诊断快照。
+ *
+ * 记录目标版本、进程号、模块文件指纹、三个开关偏好与原生真实状态，配合原生库写入的
+ * 固定路径诊断文件，可在桌面异常退出后核对当时是否启用了原生补丁及补丁布局。
+ */
+internal object HomeDiagnostics {
+
+    @Volatile
+    private var version: String = "unknown"
+
+    fun logPackageReady(target: PackageTarget) {
+        version = "${target.appVersionName} (${target.appVersionCode})"
+        logSnapshot("package-ready")
+    }
+
+    fun logSnapshot(trigger: String) {
+        val features = listOf(
+            feature(
+                "world_circulate",
+                HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE,
+                NativeHomeBridge::getHideWorldCirculateStatus,
+            ),
+            feature(
+                "drawer_titles",
+                HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD,
+                NativeHomeBridge::getShowDrawerTitlesInNoWordStatus,
+            ),
+            feature(
+                "hide_report",
+                HomeKeys.HIDE_REPORT_TEXT,
+                NativeHomeBridge::getHideReportTextStatus,
+            ),
+        )
+        val line = HomeDiagnosticFormatter.format(
+            version = version,
+            pid = android.os.Process.myPid(),
+            nativeLoaded = NativeHookHelper.isLoaded("nativehook"),
+            module = moduleFingerprint(),
+            features = features,
+        )
+        HookHelper.log("HomeDiagnostics: trigger=${cleanTrigger(trigger)} $line")
+    }
+
+    private fun feature(name: String, key: String, statusGetter: () -> Int): HomeFeatureDiagnostic {
+        val pref = runCatching { HookPrefs.getBoolean(key, false) }.getOrDefault(false)
+        val status = runCatching(statusGetter).getOrDefault(NativeHomeBridge.STATUS_BRIDGE_UNAVAILABLE)
+        return HomeFeatureDiagnostic(name, key, pref, status, NativeHomeBridge.statusName(status))
+    }
+
+    private fun cleanTrigger(trigger: String): String = trigger
+        .filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+        .take(32)
+        .ifEmpty { "unknown" }
+
+    private fun moduleFingerprint(): String = runCatching {
+        val location = HomeLoad::class.java.protectionDomain?.codeSource?.location
+            ?: return@runCatching "unknown"
+        val file = if (location.protocol == "file") File(location.toURI()) else File(location.path)
+        "${file.name}:${file.length()}:${file.lastModified()}"
+    }.getOrDefault("unknown")
+}

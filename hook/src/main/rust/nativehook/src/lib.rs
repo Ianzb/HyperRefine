@@ -72,6 +72,27 @@ const HOME_CONFIG_PATHS: &[&str] = &[
     "/sdcard/Android/media/cn.ianzb.hyperrefine/hyperrefine-native.conf",
     "/data/media/0/Android/media/cn.ianzb.hyperrefine/hyperrefine-native.conf",
 ];
+#[cfg(not(test))]
+const HOME_DIAG_DIR: &str = "/data/user_de/0/com.miui.home/files";
+#[cfg(not(test))]
+const HOME_DIAG_PATH: &str =
+    "/data/user_de/0/com.miui.home/files/hyperrefine-native-diag.txt";
+#[cfg(not(test))]
+const HOME_DIAG_TMP_PATH: &str =
+    "/data/user_de/0/com.miui.home/files/hyperrefine-native-diag.txt.tmp";
+#[cfg(not(test))]
+const HOME_DIAG_PREV_PATH: &str =
+    "/data/user_de/0/com.miui.home/files/hyperrefine-native-diag.previous.txt";
+#[cfg(not(test))]
+const HOME_DIAG_BACKUP_PATH: &str =
+    "/data/user_de/0/com.miui.home/files/hyperrefine-native-diag.previous.txt.bak";
+const HOME_DIAG_MAX_BYTES: usize = 8 * 1024;
+#[cfg(not(test))]
+static HOME_DIAG_WRITE_FAILED_LOGGED: AtomicBool = AtomicBool::new(false);
+#[cfg(not(test))]
+static HOME_DIAG_LAST_PID: AtomicU32 = AtomicU32::new(0);
+#[cfg(not(test))]
+static HOME_DIAG_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 static IS_HOME_PROCESS: AtomicBool = AtomicBool::new(false);
 static HOME_FAILED_CLOSED: AtomicBool = AtomicBool::new(false);
@@ -2831,6 +2852,18 @@ fn rewrite_concrete_patches<B: PatchBackend>(
             planned.len(),
             pages.len()
         ));
+        if forward {
+            for (index, pp) in planned.iter().enumerate() {
+                backend.log(&format!(
+                    "AOT: {feature_label} [apply] verified patch {}/{} addr=0x{:x} original=0x{:08x} replacement=0x{:08x}",
+                    index + 1,
+                    planned.len(),
+                    pp.addr,
+                    pp.expected,
+                    pp.replacement
+                ));
+            }
+        }
         return true;
     }
 
@@ -3197,6 +3230,7 @@ fn reconcile_home_config_from_watch() {
                 .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         }
     }
+    persist_home_diagnostics("config-watch");
     notify_home_watchdog();
 }
 
@@ -4113,6 +4147,7 @@ fn mark_home_failed_closed(reason: &str, detail: Option<&str>) {
             .status
             .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
     }
+    persist_home_diagnostics("failed-closed");
     notify_home_watchdog();
 }
 
@@ -4647,6 +4682,304 @@ fn restore_home_feature_locked(feature: usize) -> i32 {
     }
 }
 
+struct HomeFeatureDiag<'a> {
+    name: &'a str,
+    enabled: bool,
+    status: i32,
+    from_jni: bool,
+    applied: bool,
+    base: usize,
+    exec: usize,
+    exec_len: usize,
+    sites: usize,
+    patches: &'a [ConcretePatch],
+}
+
+fn home_diag_token(value: &str) -> String {
+    let mut out = String::new();
+    for ch in value.chars() {
+        if out.len() >= 32 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() {
+        "unknown".to_string()
+    } else {
+        out
+    }
+}
+
+/// 生成有界、逐行结构化的桌面补丁状态快照；所有字段均为内部状态或固定名称。
+fn format_home_diagnostics(
+    trigger: &str,
+    now_ms: u128,
+    pid: u32,
+    failed_closed: bool,
+    features: &[HomeFeatureDiag<'_>],
+) -> String {
+    let mut out = String::with_capacity(1024);
+    out.push_str("# hyperrefine home native diagnostics v1\n");
+    out.push_str(&format!(
+        "trigger={} timestamp_ms={} pid={} failed_closed={}\n",
+        home_diag_token(trigger),
+        now_ms,
+        pid,
+        u8::from(failed_closed)
+    ));
+    for feature in features {
+        let name = home_diag_token(feature.name);
+        out.push_str(&format!(
+            "feature={} enabled={} status={}({}) from_jni={} applied={} base=0x{:x} exec=0x{:x} exec_len=0x{:x} sites={} patches={}\n",
+            name,
+            u8::from(feature.enabled),
+            feature.status,
+            home_status_name(feature.status),
+            u8::from(feature.from_jni),
+            u8::from(feature.applied),
+            feature.base,
+            feature.exec,
+            feature.exec_len,
+            feature.sites,
+            feature.patches.len()
+        ));
+        for (index, patch) in feature.patches.iter().enumerate() {
+            out.push_str(&format!(
+                "patch feature={} index={} addr=0x{:x} original=0x{:08x} replacement=0x{:08x}\n",
+                name, index, patch.addr, patch.original, patch.replacement
+            ));
+        }
+    }
+    if out.len() > HOME_DIAG_MAX_BYTES {
+        const TRUNCATED: &str = "truncated=1\n";
+        let budget = HOME_DIAG_MAX_BYTES.saturating_sub(TRUNCATED.len());
+        let mut cut = budget.min(out.len());
+        while cut > 0 && !out.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        out.truncate(cut);
+        out.push_str(TRUNCATED);
+    }
+    out
+}
+
+#[cfg(not(test))]
+fn home_diagnostics_snapshot(trigger: &str) -> String {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let patches: Vec<Vec<ConcretePatch>> = (0..HOME_FEATURE_COUNT)
+        .map(|feature| snapshot_feature_patches(&HOME_FEATURE_STATES[feature]))
+        .collect();
+    let features: Vec<HomeFeatureDiag<'_>> = (0..HOME_FEATURE_COUNT)
+        .map(|feature| {
+            let spec = &HOME_FEATURE_SPECS[feature];
+            let state = &HOME_FEATURE_STATES[feature];
+            HomeFeatureDiag {
+                name: spec.name,
+                enabled: state.enabled.load(Ordering::Acquire),
+                status: state.status.load(Ordering::Acquire) as i32,
+                from_jni: state.from_jni.load(Ordering::Acquire),
+                applied: is_feature_applied(state),
+                base: state.applied_base.load(Ordering::Acquire),
+                exec: state.applied_exec.load(Ordering::Acquire),
+                exec_len: state.applied_exec_len.load(Ordering::Acquire),
+                sites: feature_applied_site_count(state),
+                patches: &patches[feature],
+            }
+        })
+        .collect();
+    format_home_diagnostics(
+        trigger,
+        now_ms,
+        std::process::id(),
+        HOME_FAILED_CLOSED.load(Ordering::Acquire),
+        &features,
+    )
+}
+
+/// 固定路径、有界内容、先写临时文件再原子替换；失败返回原因且不影响补丁主流程。
+fn atomic_write_home_diagnostics(
+    path: &str,
+    temp: &str,
+    text: &str,
+) -> Result<(), &'static str> {
+    stage_home_diagnostics(temp, text)?;
+    match std::fs::rename(temp, path) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            let _ = std::fs::remove_file(temp);
+            Err("rename_failed")
+        }
+    }
+}
+
+fn stage_home_diagnostics(temp: &str, text: &str) -> Result<(), &'static str> {
+    if text.len() > HOME_DIAG_MAX_BYTES {
+        return Err("oversize");
+    }
+    if std::fs::write(temp, text.as_bytes()).is_err() {
+        let _ = std::fs::remove_file(temp);
+        return Err("write_failed");
+    }
+    Ok(())
+}
+
+/// 新进程首次写入前先把上一进程快照轮换到独立文件，同一进程后续更新只覆盖当前快照。
+/// 轮换前备份原上一份快照，替换当前快照失败时恢复当前与上一份快照并清理临时文件；
+/// 任一步失败都保留已有两份快照且不影响补丁主流程。
+fn write_home_diagnostics_for_process(
+    pid: u32,
+    last_pid: &AtomicU32,
+    current_path: &str,
+    temp_path: &str,
+    previous_path: &str,
+    backup_path: &str,
+    text: &str,
+) -> Result<(), &'static str> {
+    write_home_diagnostics_with_rename(
+        pid,
+        last_pid,
+        current_path,
+        temp_path,
+        previous_path,
+        backup_path,
+        text,
+        |from, to| std::fs::rename(from, to),
+    )
+}
+
+fn write_home_diagnostics_with_rename<R>(
+    pid: u32,
+    last_pid: &AtomicU32,
+    current_path: &str,
+    temp_path: &str,
+    previous_path: &str,
+    backup_path: &str,
+    text: &str,
+    mut rename: R,
+) -> Result<(), &'static str>
+where
+    R: FnMut(&str, &str) -> std::io::Result<()>,
+{
+    if pid == 0 {
+        return Err("invalid_pid");
+    }
+    if last_pid.load(Ordering::Acquire) == pid {
+        return atomic_write_home_diagnostics(current_path, temp_path, text);
+    }
+    stage_home_diagnostics(temp_path, text)?;
+    let has_previous = match std::fs::metadata(previous_path) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => {
+            let _ = std::fs::remove_file(temp_path);
+            return Err("rotate_failed");
+        }
+    };
+    if has_previous {
+        if std::fs::copy(previous_path, backup_path).is_err() {
+            let _ = std::fs::remove_file(backup_path);
+            let _ = std::fs::remove_file(temp_path);
+            return Err("rotate_failed");
+        }
+    } else {
+        let _ = std::fs::remove_file(backup_path);
+    }
+    let rotated_current = match rename(current_path, previous_path) {
+        Ok(()) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => {
+            let _ = std::fs::remove_file(backup_path);
+            let _ = std::fs::remove_file(temp_path);
+            return Err("rotate_failed");
+        }
+    };
+    if rename(temp_path, current_path).is_err() {
+        let restored_current = if rotated_current {
+            rename(previous_path, current_path).is_ok()
+        } else {
+            true
+        };
+        if restored_current {
+            if has_previous && rotated_current {
+                if rename(backup_path, previous_path).is_err()
+                    && std::fs::copy(backup_path, previous_path).is_ok()
+                {
+                    let _ = std::fs::remove_file(backup_path);
+                }
+            } else {
+                let _ = std::fs::remove_file(backup_path);
+            }
+        }
+        let _ = std::fs::remove_file(temp_path);
+        return Err("rename_failed");
+    }
+    let _ = std::fs::remove_file(backup_path);
+    last_pid.store(pid, Ordering::Release);
+    Ok(())
+}
+
+fn persist_home_diagnostics_with<F>(
+    lock: &Mutex<()>,
+    pid: u32,
+    last_pid: &AtomicU32,
+    current_path: &str,
+    temp_path: &str,
+    previous_path: &str,
+    backup_path: &str,
+    trigger: &str,
+    snapshot: F,
+) -> Result<(), &'static str>
+where
+    F: FnOnce(&str) -> String,
+{
+    let _guard = match lock.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let text = snapshot(trigger);
+    write_home_diagnostics_for_process(
+        pid,
+        last_pid,
+        current_path,
+        temp_path,
+        previous_path,
+        backup_path,
+        &text,
+    )
+}
+
+#[cfg(not(test))]
+fn persist_home_diagnostics(trigger: &str) {
+    let _ = std::fs::create_dir_all(HOME_DIAG_DIR);
+    if let Err(reason) = persist_home_diagnostics_with(
+        &HOME_DIAG_WRITE_LOCK,
+        std::process::id(),
+        &HOME_DIAG_LAST_PID,
+        HOME_DIAG_PATH,
+        HOME_DIAG_TMP_PATH,
+        HOME_DIAG_PREV_PATH,
+        HOME_DIAG_BACKUP_PATH,
+        trigger,
+        home_diagnostics_snapshot,
+    ) {
+        if !HOME_DIAG_WRITE_FAILED_LOGGED.swap(true, Ordering::AcqRel) {
+            log(&format!(
+                "home: diagnostics file write failed reason={reason} path={HOME_DIAG_PATH} previous={HOME_DIAG_PREV_PATH}"
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+fn persist_home_diagnostics(_trigger: &str) {}
+
 #[cfg(test)]
 fn start_home_watchdog() {}
 
@@ -4769,6 +5102,7 @@ fn run_home_watchdog() {
                     } else if status == HOME_STATUS_APPLIED {
                         repair_pending[feature] = false;
                         budget_logged[feature] = false;
+                        persist_home_diagnostics("watchdog-apply");
                     }
                 } else {
                     service_home_active_locked(
@@ -4802,6 +5136,7 @@ fn run_home_watchdog() {
                 } else {
                     repair_pending[feature] = false;
                     budget_logged[feature] = false;
+                    persist_home_diagnostics("watchdog-restore");
                 }
             } else {
                 repair_pending[feature] = false;
@@ -4842,6 +5177,7 @@ fn service_home_active_locked(
         state
             .status
             .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+        persist_home_diagnostics("watchdog-invalid-state");
         return;
     }
     let stored_base = state.applied_base.load(Ordering::Acquire);
@@ -4861,6 +5197,7 @@ fn service_home_active_locked(
         state
             .status
             .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+        persist_home_diagnostics("watchdog-unmapped");
         return;
     }
     if base != stored_base || exec != stored_exec || exec_len != stored_len {
@@ -4872,6 +5209,7 @@ fn service_home_active_locked(
         clear_feature_unsupported(state);
         refresh_home_protection_locked();
         *repair_pending = false;
+        persist_home_diagnostics("watchdog-remap-scan");
         if !budget.allows_write() {
             if !*budget_logged {
                 *budget_logged = true;
@@ -4894,6 +5232,7 @@ fn service_home_active_locked(
             ));
         } else if status == HOME_STATUS_APPLIED {
             *budget_logged = false;
+            persist_home_diagnostics("watchdog-remap-applied");
         }
         return;
     }
@@ -4945,6 +5284,7 @@ fn service_home_active_locked(
                     "home: feature={} patch re-applied & verified across {site_count} site(s)",
                     spec.name
                 ));
+                persist_home_diagnostics("watchdog-repair");
             } else {
                 let after_state = probe_concrete_outcome(&patches, exec, exec_len, &RealBackend)
                     .ok()
@@ -4963,6 +5303,7 @@ fn service_home_active_locked(
                         spec.name,
                         budget.wait_ticks()
                     ));
+                    persist_home_diagnostics("watchdog-repair-failed");
                 } else {
                     let detail = format!(
                         "feature={} sites={site_count} target state after failed re-apply is not confirmed original",
@@ -5003,6 +5344,7 @@ fn service_home_active_locked(
                 state
                     .status
                     .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+                persist_home_diagnostics("watchdog-remapped");
                 return;
             }
             let detail = format!(
@@ -5069,6 +5411,7 @@ unsafe extern "C" fn on_module_loaded(name: *const c_char, handle: *mut c_void) 
                     .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
             }
         }
+        persist_home_diagnostics("on_module_loaded");
         notify_home_watchdog();
     }
 }
@@ -5112,6 +5455,7 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         spec.name,
         home_status_name(status)
     ));
+    persist_home_diagnostics("jni");
     notify_home_watchdog();
     status
 }
@@ -5165,6 +5509,7 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         spec.name,
         home_status_name(status)
     ));
+    persist_home_diagnostics("jni");
     notify_home_watchdog();
     status
 }
@@ -5218,6 +5563,7 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         spec.name,
         home_status_name(status)
     ));
+    persist_home_diagnostics("jni");
     notify_home_watchdog();
     status
 }
@@ -5330,6 +5676,7 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
         if !any_enabled_or_applied {
             log("home: native_init config disabled; no patch attempted");
         }
+        persist_home_diagnostics("native_init");
     }
     start_home_config_watcher();
     start_home_watchdog();
@@ -9298,4 +9645,497 @@ mod tests {
         let _ = std::fs::remove_file(&external);
     }
 
+    #[test]
+    fn home_diagnostics_format_is_structured_and_bounded() {
+        let patch = ConcretePatch {
+            addr: 0x1800,
+            original: 0x1234_5678,
+            replacement: 0x8765_4321,
+        };
+        let features = [HomeFeatureDiag {
+            name: "drawer_titles",
+            enabled: true,
+            status: HOME_STATUS_APPLIED,
+            from_jni: true,
+            applied: true,
+            base: 0x1000,
+            exec: 0x1100,
+            exec_len: 0x200,
+            sites: 4,
+            patches: core::slice::from_ref(&patch),
+        }];
+        let text = format_home_diagnostics("native_init", 123_456, 789, false, &features);
+        assert!(text.contains("trigger=native_init timestamp_ms=123456 pid=789 failed_closed=0"));
+        assert!(text.contains(
+            "feature=drawer_titles enabled=1 status=1(APPLIED) from_jni=1 applied=1 base=0x1000 exec=0x1100 exec_len=0x200 sites=4 patches=1"
+        ));
+        assert!(text.contains(
+            "patch feature=drawer_titles index=0 addr=0x1800 original=0x12345678 replacement=0x87654321"
+        ));
+        assert!(!text.contains("truncated=1"));
+
+        // 外部触发名不能伪造额外诊断行。
+        let injected = format_home_diagnostics("evil\nfeature=fake", 0, 1, true, &[]);
+        assert!(!injected.contains("\nfeature=fake"));
+        assert!(injected.contains("trigger=evil_feature_fake timestamp_ms=0 pid=1 failed_closed=1"));
+
+        let many: Vec<ConcretePatch> = (0..HOME_FEATURE_MAX_PATCHES)
+            .map(|index| ConcretePatch {
+                addr: 0x1_0000_0000 + index * 4,
+                original: 0xffff_ffff,
+                replacement: 0xeeee_eeee,
+            })
+            .collect();
+        let huge_features: Vec<HomeFeatureDiag<'_>> = (0..HOME_FEATURE_COUNT)
+            .map(|_| HomeFeatureDiag {
+                name: "drawer_titles",
+                enabled: true,
+                status: HOME_STATUS_APPLIED,
+                from_jni: false,
+                applied: true,
+                base: usize::MAX,
+                exec: usize::MAX,
+                exec_len: usize::MAX,
+                sites: HOME_FEATURE_MAX_SITES,
+                patches: &many,
+            })
+            .collect();
+        let huge = format_home_diagnostics("x", u128::MAX, u32::MAX, true, &huge_features);
+        assert!(huge.len() <= HOME_DIAG_MAX_BYTES);
+        assert!(huge.ends_with("truncated=1\n"));
+    }
+
+    #[test]
+    fn home_diagnostics_atomic_write_replaces_and_rejects_bad_input() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("test-tmp")
+            .join(format!("diag-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("diag.txt");
+        let temp = dir.join("diag.txt.tmp");
+        let path_text = path.to_string_lossy().into_owned();
+        let temp_text = temp.to_string_lossy().into_owned();
+
+        assert_eq!(
+            atomic_write_home_diagnostics(&path_text, &temp_text, "first\n"),
+            Ok(())
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "first\n");
+        assert_eq!(
+            atomic_write_home_diagnostics(&path_text, &temp_text, "second\n"),
+            Ok(())
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second\n");
+
+        let oversize = "x".repeat(HOME_DIAG_MAX_BYTES + 1);
+        assert_eq!(
+            atomic_write_home_diagnostics(&path_text, &temp_text, &oversize),
+            Err("oversize")
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second\n");
+
+        let missing = dir.join("missing").join("diag.txt");
+        assert!(atomic_write_home_diagnostics(
+            &missing.to_string_lossy(),
+            &temp_text,
+            "x\n"
+        )
+        .is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn home_diagnostics_preserves_current_and_previous_process_snapshots() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("test-tmp")
+            .join(format!("diag-rotate-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let current = dir.join("diag.txt");
+        let temp = dir.join("diag.txt.tmp");
+        let previous = dir.join("diag.previous.txt");
+        let backup = dir.join("diag.previous.txt.bak");
+        let current_text = current.to_string_lossy().into_owned();
+        let temp_text = temp.to_string_lossy().into_owned();
+        let previous_text = previous.to_string_lossy().into_owned();
+        let backup_text = backup.to_string_lossy().into_owned();
+        let write = |pid: u32, last: &AtomicU32, text: &str| {
+            write_home_diagnostics_for_process(
+                pid,
+                last,
+                &current_text,
+                &temp_text,
+                &previous_text,
+                &backup_text,
+                text,
+            )
+        };
+
+        let process_a = AtomicU32::new(0);
+        assert_eq!(write(101, &process_a, "pid=101 trigger=native_init\n"), Ok(()));
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=101 trigger=native_init\n"
+        );
+        assert!(!previous.exists());
+        assert_eq!(write(101, &process_a, "pid=101 trigger=watchdog\n"), Ok(()));
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=101 trigger=watchdog\n"
+        );
+        assert!(!previous.exists());
+
+        let process_b = AtomicU32::new(0);
+        assert_eq!(write(202, &process_b, "pid=202 trigger=native_init\n"), Ok(()));
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=202 trigger=native_init\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&previous).unwrap(),
+            "pid=101 trigger=watchdog\n"
+        );
+        assert_eq!(write(202, &process_b, "pid=202 trigger=jni\n"), Ok(()));
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=202 trigger=jni\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&previous).unwrap(),
+            "pid=101 trigger=watchdog\n"
+        );
+
+        let process_c = AtomicU32::new(0);
+        assert_eq!(write(303, &process_c, "pid=303 trigger=native_init\n"), Ok(()));
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=303 trigger=native_init\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&previous).unwrap(),
+            "pid=202 trigger=jni\n"
+        );
+
+        let oversize = "x".repeat(HOME_DIAG_MAX_BYTES + 1);
+        assert_eq!(
+            write(404, &AtomicU32::new(0), &oversize),
+            Err("oversize")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=303 trigger=native_init\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&previous).unwrap(),
+            "pid=202 trigger=jni\n"
+        );
+        let _ = std::fs::remove_file(&previous);
+        std::fs::create_dir_all(&previous).unwrap();
+        assert_eq!(
+            write(404, &AtomicU32::new(0), "pid=404 trigger=native_init\n"),
+            Err("rotate_failed")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=303 trigger=native_init\n"
+        );
+        assert!(!backup.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn home_diagnostics_rotation_failure_preserves_both_snapshots() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("test-tmp")
+            .join(format!("diag-rotate-fail-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let current = dir.join("diag.txt");
+        let temp = dir.join("diag.txt.tmp");
+        let previous = dir.join("diag.previous.txt");
+        let backup = dir.join("diag.previous.txt.bak");
+        std::fs::write(&current, "pid=303 trigger=current\n").unwrap();
+        std::fs::write(&previous, "pid=202 trigger=previous\n").unwrap();
+        let current_text = current.to_string_lossy().into_owned();
+        let temp_text = temp.to_string_lossy().into_owned();
+        let previous_text = previous.to_string_lossy().into_owned();
+        let backup_text = backup.to_string_lossy().into_owned();
+        let last_pid = AtomicU32::new(0);
+
+        let result = write_home_diagnostics_with_rename(
+            404,
+            &last_pid,
+            &current_text,
+            &temp_text,
+            &previous_text,
+            &backup_text,
+            "pid=404 trigger=new\n",
+            |from, to| {
+                if from == current_text.as_str() && to == previous_text.as_str() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::Other,
+                        "injected rotation failure",
+                    ));
+                }
+                std::fs::rename(from, to)
+            },
+        );
+
+        assert_eq!(result, Err("rotate_failed"));
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=303 trigger=current\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&previous).unwrap(),
+            "pid=202 trigger=previous\n"
+        );
+        assert!(!temp.exists());
+        assert!(!backup.exists());
+        assert_eq!(last_pid.load(Ordering::Acquire), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn home_diagnostics_restores_both_snapshots_when_current_replace_fails() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("test-tmp")
+            .join(format!("diag-replace-fail-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let current = dir.join("diag.txt");
+        let temp = dir.join("diag.txt.tmp");
+        let previous = dir.join("diag.previous.txt");
+        let backup = dir.join("diag.previous.txt.bak");
+        std::fs::write(&current, "pid=303 trigger=current\n").unwrap();
+        std::fs::write(&previous, "pid=202 trigger=previous\n").unwrap();
+        let current_text = current.to_string_lossy().into_owned();
+        let temp_text = temp.to_string_lossy().into_owned();
+        let previous_text = previous.to_string_lossy().into_owned();
+        let backup_text = backup.to_string_lossy().into_owned();
+        let last_pid = AtomicU32::new(0);
+        let mut inject_replace_failure = true;
+
+        let result = write_home_diagnostics_with_rename(
+            404,
+            &last_pid,
+            &current_text,
+            &temp_text,
+            &previous_text,
+            &backup_text,
+            "pid=404 trigger=new\n",
+            |from, to| {
+                if inject_replace_failure
+                    && from == temp_text.as_str()
+                    && to == current_text.as_str()
+                {
+                    inject_replace_failure = false;
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::Other,
+                        "injected current replace failure",
+                    ));
+                }
+                std::fs::rename(from, to)
+            },
+        );
+
+        assert_eq!(result, Err("rename_failed"));
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=303 trigger=current\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&previous).unwrap(),
+            "pid=202 trigger=previous\n"
+        );
+        assert!(!temp.exists());
+        assert!(!backup.exists());
+        assert_eq!(last_pid.load(Ordering::Acquire), 0);
+
+        assert_eq!(
+            write_home_diagnostics_for_process(
+                404,
+                &last_pid,
+                &current_text,
+                &temp_text,
+                &previous_text,
+                &backup_text,
+                "pid=404 trigger=retry\n",
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=404 trigger=retry\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&previous).unwrap(),
+            "pid=303 trigger=current\n"
+        );
+        assert!(!backup.exists());
+        assert_eq!(last_pid.load(Ordering::Acquire), 404);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn home_diagnostics_snapshot_is_captured_under_write_lock() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("test-tmp")
+            .join(format!("diag-concurrent-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let current = dir.join("diag.txt");
+        let temp = dir.join("diag.txt.tmp");
+        let previous = dir.join("diag.previous.txt");
+        let backup = dir.join("diag.previous.txt.bak");
+        let current_text = current.to_string_lossy().into_owned();
+        let temp_text = temp.to_string_lossy().into_owned();
+        let previous_text = previous.to_string_lossy().into_owned();
+        let backup_text = backup.to_string_lossy().into_owned();
+        let lock = Mutex::new(());
+        let last_pid = AtomicU32::new(0);
+
+        let (a_snapshot_started_tx, a_snapshot_started_rx) = mpsc::channel();
+        let (release_a_tx, release_a_rx) = mpsc::channel();
+        let (b_ready_tx, b_ready_rx) = mpsc::channel();
+        let (b_snapshot_tx, b_snapshot_rx) = mpsc::channel();
+        let lock_ref = &lock;
+        let last_pid_ref = &last_pid;
+        let current_ref = current_text.as_str();
+        let temp_ref = temp_text.as_str();
+        let previous_ref = previous_text.as_str();
+        let backup_ref = backup_text.as_str();
+
+        std::thread::scope(|scope| {
+            let first = scope.spawn(move || {
+                persist_home_diagnostics_with(
+                    lock_ref,
+                    101,
+                    last_pid_ref,
+                    current_ref,
+                    temp_ref,
+                    previous_ref,
+                    backup_ref,
+                    "first",
+                    |_| {
+                        a_snapshot_started_tx.send(()).unwrap();
+                        release_a_rx
+                            .recv_timeout(Duration::from_secs(5))
+                            .unwrap();
+                        "pid=101 trigger=first\n".to_string()
+                    },
+                )
+            });
+            a_snapshot_started_rx
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            assert!(!current.exists());
+
+            let second = scope.spawn(move || {
+                b_ready_tx.send(()).unwrap();
+                persist_home_diagnostics_with(
+                    lock_ref,
+                    202,
+                    last_pid_ref,
+                    current_ref,
+                    temp_ref,
+                    previous_ref,
+                    backup_ref,
+                    "second",
+                    |_| {
+                        b_snapshot_tx.send(()).unwrap();
+                        "pid=202 trigger=second\n".to_string()
+                    },
+                )
+            });
+            b_ready_rx
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            assert!(
+                b_snapshot_rx.recv_timeout(Duration::from_millis(200)).is_err(),
+                "second writer must wait for the write lock before taking a snapshot"
+            );
+
+            release_a_tx.send(()).unwrap();
+            assert_eq!(first.join().unwrap(), Ok::<(), &'static str>(()));
+            assert_eq!(second.join().unwrap(), Ok::<(), &'static str>(()));
+        });
+
+        assert!(b_snapshot_rx.recv_timeout(Duration::from_secs(1)).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "pid=202 trigger=second\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&previous).unwrap(),
+            "pid=101 trigger=first\n"
+        );
+        assert!(!backup.exists());
+        assert_eq!(last_pid.load(Ordering::Acquire), 202);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_logs_verified_patch_layout_for_crash_correlation() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let patches = concrete_world_primary(base);
+        write_word(base, patches[0].original);
+        write_word(base + 4, patches[1].original);
+        let backend = FakeBackend::new(PAGE, base, 24, vec![]);
+        assert!(rewrite_concrete_patches(
+            "world_circulate",
+            &patches,
+            1,
+            base,
+            24,
+            &backend,
+            true
+        ));
+        backend.with_state(|st| {
+            assert!(st.logs.iter().any(|line| {
+                line.contains(&format!(
+                    "verified patch 1/2 addr=0x{base:x} original=0x{:08x} replacement=0x{:08x}",
+                    patches[0].original, patches[0].replacement
+                ))
+            }));
+            assert!(st.logs.iter().any(|line| {
+                line.contains(&format!(
+                    "verified patch 2/2 addr=0x{:x} original=0x{:08x} replacement=0x{:08x}",
+                    base + 4,
+                    patches[1].original,
+                    patches[1].replacement
+                ))
+            }));
+        });
+    }
 }

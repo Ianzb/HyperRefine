@@ -359,7 +359,6 @@ class CapsuleHostSession(
             HookHelper.log(
                 "CapsuleBar session takeover=${if (active) "active" else "released"} @ $location"
             )
-            CapsuleBarCoordinator.onSessionChanged(this@CapsuleHostSession)
         }
 
         override fun logMeasureFailure(error: Throwable) {

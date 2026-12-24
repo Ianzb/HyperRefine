@@ -17,6 +17,12 @@ object StatusBarIconKeys {
 
     private const val PREFIX = "statusbar_icon_"
 
+    /** 图标配置解析器只读取此前缀下的键。 */
+    val CONFIG_PREFIXES: Set<String> = setOf(PREFIX)
+
+    /** 状态栏运行时关心的偏好前缀；其他系统界面功能改配置时不触发状态栏刷新。 */
+    val LIVE_PREFIXES: Set<String> = setOf(PREFIX, "statusbar_mobile_")
+
     /** 统一显示条件：system / always / hidden / cc_only_* / condition:<id>。 */
     fun display(id: String) = "${PREFIX}${id}_display"
 
@@ -34,6 +40,12 @@ object StatusBarIconKeys {
     fun fontWeight(id: String) = "${PREFIX}${id}_font_weight"
     fun fontSizeEnabled(id: String) = "${PREFIX}${id}_font_size_enabled"
     fun fontSize(id: String) = "${PREFIX}${id}_font_size"
+
+    /** 移动网络类型脱离移动网络图标独立显示；关闭时保持原生类型显示。 */
+    fun standalone(id: String) = "${PREFIX}${id}_standalone"
+    fun subscriptSize(id: String) = "${PREFIX}${id}_subscript_size"
+    fun subscriptDrop(id: String) = "${PREFIX}${id}_subscript_drop"
+    fun gaRightMargin(id: String) = "${PREFIX}${id}_ga_right_margin"
 
     /** 时钟各系统场景的自定义 SimpleDateFormat 格式；仅在对应自定义开关开启时生效。 */
     const val CLOCK_PATTERN_STATUS = "${PREFIX}clock_pattern_status"

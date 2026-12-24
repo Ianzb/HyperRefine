@@ -21,6 +21,7 @@ class HomeLoad : BaseLoad() {
         HomeWorldCirculateRuntime.onPackageLoaded(target)
         HomeDrawerTitlesRuntime.onPackageLoaded(target)
         HomeHideReportTextRuntime.onPackageLoaded(target)
+        HomeDiagnostics.logPackageReady(target)
     }
 
     companion object {
@@ -117,6 +118,7 @@ private class HomeNativeFeatureRuntime(
         if (enabled == desired) return
         desired = enabled
         if (enabled) applyEnabled("pref-change") else applyDisabled()
+        HomeDiagnostics.logSnapshot("pref-change")
     }
 
     @Synchronized

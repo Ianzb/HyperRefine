@@ -104,6 +104,18 @@ class StatusBarExtraPolicyTest {
     @Test
     fun batteryPolicy_mapsFourKeysToIndependentChildViews() {
         assertEquals(
+            listOf(
+                StatusBarExtraKeys.BATTERY_HIDE_ICON,
+                StatusBarExtraKeys.BATTERY_HIDE_DIGITAL,
+                StatusBarExtraKeys.BATTERY_HIDE_PERCENT_MARK,
+                StatusBarExtraKeys.BATTERY_HIDE_CHARGE,
+            ),
+            BatteryDetailPolicy.keys,
+        )
+        BatteryDetailPolicy.keys.forEach { key ->
+            assertTrue(key, BatteryDetailPolicy.fieldNamesForKey(key).isNotEmpty())
+        }
+        assertEquals(
             listOf("mBatteryIconView", "mHollowBatteryIconView"),
             BatteryDetailPolicy.fieldNamesForKey(StatusBarExtraKeys.BATTERY_HIDE_ICON),
         )

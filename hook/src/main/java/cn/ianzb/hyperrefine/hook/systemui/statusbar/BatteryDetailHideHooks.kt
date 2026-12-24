@@ -28,6 +28,13 @@ internal object BatteryDetailPolicy {
     const val STYLE_HOLLOW_ICON = 1
     const val STYLE_CLASSIC_ICON = 2
 
+    val keys: List<String> = listOf(
+        StatusBarExtraKeys.BATTERY_HIDE_ICON,
+        StatusBarExtraKeys.BATTERY_HIDE_DIGITAL,
+        StatusBarExtraKeys.BATTERY_HIDE_PERCENT_MARK,
+        StatusBarExtraKeys.BATTERY_HIDE_CHARGE,
+    )
+
     fun fieldNamesForKey(key: String): List<String> = when (key) {
         StatusBarExtraKeys.BATTERY_HIDE_ICON -> listOf("mBatteryIconView", "mHollowBatteryIconView")
         StatusBarExtraKeys.BATTERY_HIDE_DIGITAL -> listOf("mBatteryPercentView")
@@ -68,14 +75,22 @@ internal object BatteryDetailPolicy {
     }
 }
 
-/** 电池区域子部件独立隐藏 Hook：仅读写 View.setVisibility，不改写任何 View 字段。 */
+/**
+ * 电池区域子部件独立隐藏 Hook：多个开关共用同一组电池更新回调与字段反射，
+ * 仅读写 View.setVisibility，不改写任何 View 字段。
+ */
 class BatteryDetailHideHook(
-    override val key: String,
+    private val enabledKeys: List<String>,
 ) : BaseHook() {
 
+    override val key: String get() = enabledKeys.first()
+    override val keys: List<String> get() = enabledKeys
+
+    private data class TargetField(val name: String, val field: Field)
+
     override fun init() {
-        val fieldNames = BatteryDetailPolicy.fieldNamesForKey(key)
-        require(fieldNames.isNotEmpty()) { "Unsupported battery detail key: $key" }
+        val activeKeys = enabledKeys.filter { BatteryDetailPolicy.fieldNamesForKey(it).isNotEmpty() }
+        require(activeKeys.isNotEmpty()) { "Unsupported battery detail keys: $enabledKeys" }
 
         val meterClass = findClassOrNull(
             "com.android.systemui.statusbar.views.MiuiBatteryMeterView",
@@ -83,13 +98,15 @@ class BatteryDetailHideHook(
         ) ?: throw IllegalStateException("MiuiBatteryMeterView not found")
         require(View::class.java.isAssignableFrom(meterClass)) { "MiuiBatteryMeterView is not a View" }
 
-        val targetFields: List<Field> = fieldNames.map { name ->
-            val f = meterClass.fieldOrNull(name)
-                ?: throw IllegalStateException("Battery field not found: $name")
-            require(View::class.java.isAssignableFrom(f.type) && !Modifier.isStatic(f.modifiers)) {
-                "Battery field is not instance View: $name"
+        val fieldsByKey: Map<String, List<TargetField>> = activeKeys.associateWith { key ->
+            BatteryDetailPolicy.fieldNamesForKey(key).map { name ->
+                val f = meterClass.fieldOrNull(name)
+                    ?: throw IllegalStateException("Battery field not found: $name")
+                require(View::class.java.isAssignableFrom(f.type) && !Modifier.isStatic(f.modifiers)) {
+                    "Battery field is not instance View: $name"
+                }
+                TargetField(name, f)
             }
-            f
         }
         val styleField = meterClass.requiredIntField("mBatteryStyle")
         val chargingField = meterClass.requiredBooleanField("mCharging")
@@ -107,44 +124,65 @@ class BatteryDetailHideHook(
                 updateAllMethod.returnType == Void.TYPE
         ) { "Battery update method return type mismatch" }
 
-        val touchedMeters: MutableSet<View> =
+        val touchedByKey: Map<String, MutableSet<View>> = activeKeys.associateWith {
             Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<View, Boolean>()))
+        }
+        val revisionScope = HookPrefs.revisionScope(keys = activeKeys.toSet())
+        var cachedRevision = Long.MIN_VALUE
+        var cachedFlags: Map<String, Boolean> = emptyMap()
+        fun enabledFlags(): Map<String, Boolean> {
+            val revision = revisionScope.get()
+            if (cachedRevision != revision) {
+                cachedFlags = activeKeys.associateWith { HookPrefs.getBoolean(it, false) }
+                cachedRevision = revision
+            }
+            return cachedFlags
+        }
 
         val applyToMeter: (Any?) -> Unit = { self ->
             val meter = self as? View
             if (meter != null && meterClass.isInstance(meter)) {
-                val enabled = HookPrefs.getBoolean(key, false)
-                val wasTouched = if (enabled) touchedMeters.add(meter) else touchedMeters.remove(meter)
-                if (enabled || wasTouched) {
-                    val style = styleField.getInt(meter)
-                    val charging = chargingField.getBoolean(meter)
-                    val island = addIslandField.getBoolean(meter)
-                    for (index in targetFields.indices) {
-                        val view = targetFields[index].get(meter) as? View
-                        if (view != null) {
-                            val targetVis = BatteryDetailPolicy.visibilityFor(
-                                key = key,
-                                enabled = enabled,
-                                fieldName = fieldNames[index],
-                                batteryStyle = style,
-                                charging = charging,
-                                addBatteryIsland = island,
-                            )
-                            if (view.visibility != targetVis) view.visibility = targetVis
-                            if (!enabled && targetVis == BatteryDetailPolicy.VIS_VISIBLE) view.alpha = 1f
-                        }
+                val flags = enabledFlags()
+                var loaded = false
+                var style = 0
+                var charging = false
+                var island = false
+                for (key in activeKeys) {
+                    val fields = fieldsByKey.getValue(key)
+                    val enabled = flags[key] == true
+                    val touched = touchedByKey.getValue(key)
+                    val wasTouched = if (enabled) touched.add(meter) else touched.remove(meter)
+                    if (!enabled && !wasTouched) continue
+                    if (!loaded) {
+                        style = styleField.getInt(meter)
+                        charging = chargingField.getBoolean(meter)
+                        island = addIslandField.getBoolean(meter)
+                        loaded = true
+                    }
+                    for (target in fields) {
+                        val view = target.field.get(meter) as? View ?: continue
+                        val targetVis = BatteryDetailPolicy.visibilityFor(
+                            key = key,
+                            enabled = enabled,
+                            fieldName = target.name,
+                            batteryStyle = style,
+                            charging = charging,
+                            addBatteryIsland = island,
+                        )
+                        if (view.visibility != targetVis) view.visibility = targetVis
+                        if (!enabled && targetVis == BatteryDetailPolicy.VIS_VISIBLE) view.alpha = 1f
                     }
                 }
             }
         }
 
-        safeAfter(updateChargeMethod, label = "batteryCharge_${key}") { param ->
+        safeAfter(updateChargeMethod, label = "batteryCharge") { param ->
             applyToMeter(param.thisObject)
         }
-        safeAfter(styleChangedMethod, label = "batteryStyle_${key}") { param ->
+        safeAfter(styleChangedMethod, label = "batteryStyle") { param ->
             applyToMeter(param.thisObject)
         }
-        safeAfter(updateAllMethod, label = "batteryAll_${key}") { param ->
+        safeAfter(updateAllMethod, label = "batteryAll") { param ->
             applyToMeter(param.thisObject)
         }
     }

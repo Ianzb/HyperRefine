@@ -29,26 +29,43 @@ class AutoCopyVerificationCodeHook : BaseHook() {
     private var lastAtMillis: Long = 0L
 
     override fun init() {
-        val resolved = FACTORIES.map { spec ->
-            val method = Reflect.findMethod(PendingIntent::class.java, spec.name, *parameterTypes(spec.withBundle))
+        val resolved = VerificationCodeFactoryPolicy.resolveFactories { spec ->
+            val method = Reflect.findMethodIfExists(
+                PendingIntent::class.java,
+                spec.name,
+                *parameterTypes(spec.withBundle),
+            ) ?: return@resolveFactories null
             check(
                 Modifier.isStatic(method.modifiers) &&
                     method.returnType == PendingIntent::class.java
             ) { "$tag: unexpected PendingIntent.${spec.name} signature" }
-            method to spec.strict
+            method
+        }
+        VerificationCodeFactoryPolicy.skippedOptionalSpecs(resolved).forEach { spec ->
+            HookHelper.log(
+                "$tag: optional PendingIntent.${spec.name}" +
+                    (if (spec.withBundle) "(bundle)" else "") +
+                    " unavailable, skipped"
+            )
         }
 
-        // 所有工厂方法校验通过后再统一安装回调。
-        resolved.forEach { (method, strict) ->
-            HookHelper.hookAfter(method) { param ->
-                try {
-                    if (!HookPrefs.getBoolean(key, false)) return@hookAfter
-                    handlePendingIntent(param.args, strict)
-                } catch (t: Throwable) {
-                    HookHelper.log("$tag: PendingIntent.${method.name} failed", t)
+        // 所有可用工厂方法校验通过后再统一安装回调；任一挂载失败则回滚已安装项。
+        VerificationCodeFactoryPolicy.installAtomically(
+            resolved = resolved,
+            install = { resolvedFactory ->
+                val spec = resolvedFactory.spec
+                val method = resolvedFactory.method
+                HookHelper.hookAfter(method) { param ->
+                    try {
+                        if (!HookPrefs.getBoolean(key, false)) return@hookAfter
+                        handlePendingIntent(param.args, spec.strict)
+                    } catch (t: Throwable) {
+                        HookHelper.log("$tag: PendingIntent.${method.name} failed", t)
+                    }
                 }
-            }
-        }
+            },
+            rollback = { handle -> handle.unhook() },
+        )
     }
 
     private fun handlePendingIntent(args: List<Any?>, strict: Boolean) {
@@ -89,22 +106,5 @@ class AutoCopyVerificationCodeHook : BaseHook() {
             Int::class.javaPrimitiveType!!,
         )
         return if (withBundle) base + Bundle::class.java else base
-    }
-
-    private data class FactorySpec(
-        val name: String,
-        val strict: Boolean,
-        val withBundle: Boolean,
-    )
-
-    private companion object {
-        val FACTORIES = listOf(
-            FactorySpec("getBroadcast", strict = true, withBundle = false),
-            FactorySpec("getBroadcast", strict = true, withBundle = true),
-            FactorySpec("getService", strict = true, withBundle = false),
-            FactorySpec("getService", strict = true, withBundle = true),
-            FactorySpec("getActivity", strict = false, withBundle = false),
-            FactorySpec("getActivity", strict = false, withBundle = true),
-        )
     }
 }

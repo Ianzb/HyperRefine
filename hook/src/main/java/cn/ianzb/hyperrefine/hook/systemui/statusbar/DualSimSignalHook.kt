@@ -114,9 +114,60 @@ private class DualSignalRuntime(private val flows: DualSimFlowObserver) {
     private var dataSubId = -1
     private val handler = Handler(Looper.getMainLooper())
     private val guard = StatusBarGuard("DualSimSignalHook")
+    private var sampleBitmap: Bitmap? = null
+    private var sampleCanvas: Canvas? = null
+    private val settingsRevisionScope = HookPrefs.revisionScope(
+        keys = setOf(
+            StatusBarKeys.DUAL_MODE,
+            StatusBarKeys.DUAL_ROWS,
+            StatusBarKeys.DUAL_SCALE,
+            StatusBarKeys.DUAL_OFFSET,
+            StatusBarKeys.DUAL_LEFT_GAP,
+            StatusBarKeys.DUAL_RIGHT_GAP,
+        ),
+    )
+    private var settingsRevision = Long.MIN_VALUE
+    private var settingsCache: DualSettings? = null
     private val refreshGate = DualSimRefreshGate({ callback -> handler.post { callback() } }, {
         guard.run { refresh() }
     })
+
+    private data class DualSettings(
+        val mode: String,
+        val scale: Float,
+        val offsetDp: Float,
+        val leftGapDp: Float,
+        val rightGapDp: Float,
+    )
+
+    private fun settings(): DualSettings {
+        val revision = settingsRevisionScope.get()
+        settingsCache?.takeIf { settingsRevision == revision }?.let { return it }
+        val mode = HookPrefs.getString(StatusBarKeys.DUAL_MODE)
+            ?: if (HookPrefs.getBoolean(StatusBarKeys.DUAL_ROWS, false)) {
+                StatusBarKeys.DUAL_AUTO
+            } else {
+                StatusBarKeys.DUAL_HIDDEN
+            }
+        return DualSettings(
+            mode = mode,
+            scale = StatusBarPolicy.bounded(
+                HookPrefs.getFloat(StatusBarKeys.DUAL_SCALE, 1f), 1f, 0.5f, 2f,
+            ),
+            offsetDp = StatusBarPolicy.bounded(
+                HookPrefs.getFloat(StatusBarKeys.DUAL_OFFSET, 0f), 0f, -4f, 4f,
+            ),
+            leftGapDp = StatusBarPolicy.bounded(
+                HookPrefs.getFloat(StatusBarKeys.DUAL_LEFT_GAP, 0f), 0f, 0f, 8f,
+            ),
+            rightGapDp = StatusBarPolicy.bounded(
+                HookPrefs.getFloat(StatusBarKeys.DUAL_RIGHT_GAP, 0f), 0f, 0f, 8f,
+            ),
+        ).also {
+            settingsRevision = revision
+            settingsCache = it
+        }
+    }
 
     fun adapter(adapter: Any) {
         val hdController = Reflect.getObjectField(adapter, "hdController") ?: error("No mobile HD controller")
@@ -237,21 +288,28 @@ private class DualSignalRuntime(private val flows: DualSimFlowObserver) {
 
     /** Read a tiny in-memory rendering, including the native tint, when a signal emission changes. */
     private fun sampleColor(drawable: Drawable): Int {
-        val bitmap = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        val bitmap = sampleBitmap ?: Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888).also {
+            sampleBitmap = it
+            sampleCanvas = Canvas(it)
+        }
+        val canvas = sampleCanvas ?: Canvas(bitmap)
+        bitmap.eraseColor(0)
         val original = Rect(drawable.bounds)
         try {
             drawable.setBounds(0, 0, 24, 24)
-            drawable.draw(Canvas(bitmap))
+            drawable.draw(canvas)
             var best = -1f
             var color = Color.WHITE
             for (y in 0..23) for (x in 0..23) {
                 val pixel = bitmap.getPixel(x, y)
-                val brightness = (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel)) / 3f
-                val score = Color.alpha(pixel) * kotlin.math.abs(brightness - 127.5f)
-                if (Color.alpha(pixel) > 0 && score > best) { best = score; color = pixel or (0xff shl 24) }
+                val alpha = pixel ushr 24
+                if (alpha == 0) continue
+                val brightness = (((pixel shr 16) and 0xff) + ((pixel shr 8) and 0xff) + (pixel and 0xff)) / 3f
+                val score = alpha * kotlin.math.abs(brightness - 127.5f)
+                if (score > best) { best = score; color = pixel or (0xff shl 24) }
             }
             return color
-        } finally { drawable.bounds = original; bitmap.recycle() }
+        } finally { drawable.bounds = original }
     }
 
     private fun schedule() {
@@ -263,8 +321,16 @@ private class DualSignalRuntime(private val flows: DualSimFlowObserver) {
     }
 
     private fun refresh() {
-        val mode = StatusBarKeys.dualMode()
+        val settings = settings()
+        val mode = settings.mode
         val snapshot = synchronized(signals) { Triple(signals.values.toList(), dataSubId, slotIndexes.toMap()) }
+        if (mode == StatusBarKeys.DUAL_HIDDEN) {
+            rows.values.forEach { row ->
+                val state = snapshot.first.firstOrNull { it.subId == row.subId }
+                restore(row, state?.rootVisible)
+            }
+            return
+        }
         // Separate hosts (home / lock screen / another display) never share a composed view.
         rows.values.toList().filter { it.root.get()?.isAttachedToWindow == true }
             .groupBy { it.root.get()?.parent }.values.forEach { group ->
@@ -302,7 +368,7 @@ private class DualSignalRuntime(private val flows: DualSimFlowObserver) {
                         if (root.visibility != View.GONE) root.visibility = View.GONE
                     } else if (row === first) {
                         restoreVisibility(row, true)
-                        render(row, levels)
+                        render(row, levels, settings)
                     } else restore(row, snapshot.first.firstOrNull { it.subId == row.subId }?.rootVisible)
                 }
             }
@@ -333,15 +399,14 @@ private class DualSignalRuntime(private val flows: DualSimFlowObserver) {
         }
     }
 
-    private fun render(first: Row, levels: DualSimArtworkPolicy.Levels) {
+    private fun render(first: Row, levels: DualSimArtworkPolicy.Levels, settings: DualSettings) {
         val image = first.image.get() ?: return
         val root = first.root.get() ?: return
         first.styled = true
-        fun setting(key: String, default: Float, min: Float, max: Float) = StatusBarPolicy.bounded(HookPrefs.getFloat(key, default), default, min, max)
-        val scale = setting(StatusBarKeys.DUAL_SCALE, 1f, 0.5f, 2f)
+        val scale = settings.scale
         val color = image.imageTintList?.getColorForState(image.drawableState, first.nativeColor) ?: first.nativeColor
         val density = image.resources.displayMetrics.density
-        val offset = setting(StatusBarKeys.DUAL_OFFSET, 0f, -4f, 4f) * density
+        val offset = settings.offsetDp * density
         val drawable = first.stacked ?: StackedSignalDrawable(density, levels.top, levels.bottom, color)
             .also { first.stacked = it }
         drawable.update(levels.top, levels.bottom, color, scale, offset)
@@ -351,8 +416,8 @@ private class DualSignalRuntime(private val flows: DualSimFlowObserver) {
             parent.clipToPadding = if (scale > 1f || offset != 0f) false else first.originalClipPadding
         }
         val group = StatusBarViews.find(root, "mobile_group") as? ViewGroup ?: return
-        val left = first.originalLeft + (setting(StatusBarKeys.DUAL_LEFT_GAP, 0f, 0f, 8f) * density).roundToInt()
-        val right = first.originalRight + (setting(StatusBarKeys.DUAL_RIGHT_GAP, 0f, 0f, 8f) * density).roundToInt()
+        val left = first.originalLeft + (settings.leftGapDp * density).roundToInt()
+        val right = first.originalRight + (settings.rightGapDp * density).roundToInt()
         if (group.paddingLeft != left || group.paddingRight != right) group.setPadding(left, group.paddingTop, right, group.paddingBottom)
     }
 }

@@ -37,7 +37,7 @@ import java.util.Date
 import java.util.IdentityHashMap
 import java.util.Locale
 import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
@@ -61,18 +61,102 @@ internal object StatusBarIconRuntime {
     private val clockViews = WeakHashMap<TextView, Boolean>()
     private val clockHandler = Handler(Looper.getMainLooper())
     private var clockTickerRunning = false
+    private val clockSettingsRevision =
+        HookPrefs.revisionScope(prefixes = setOf("statusbar_icon_"))
+    private var clockSettingsCache: ClockRuntimeSettings? = null
+    private var clockSettingsCachedRevision = Long.MIN_VALUE
+    private val clockFormatters = HashMap<String, SimpleDateFormat>()
+    private val geometryRevision = AtomicLong(0L)
+
+    private data class ClockRuntimeSettings(
+        val enabled: Boolean,
+        val amPm: Boolean,
+        val refresh: Boolean,
+        val lockWidth: Boolean,
+        val widthDp: Int,
+        val weightEnabled: Boolean,
+        val weight: Int,
+        val patterns: Map<String, ClockPatternOption>,
+    )
+
+    private data class ClockPatternOption(val custom: Boolean, val pattern: String)
+
+    private fun clockSettings(): ClockRuntimeSettings {
+        val revision = clockSettingsRevision.get()
+        clockSettingsCache?.takeIf { clockSettingsCachedRevision == revision }?.let { return it }
+        val patterns = HashMap<String, ClockPatternOption>(7)
+        listOf(
+            StatusBarIconKeys.CLOCK_PATTERN_STATUS,
+            StatusBarIconKeys.CLOCK_PATTERN_NOTIFICATION_BIG,
+            StatusBarIconKeys.CLOCK_PATTERN_NOTIFICATION_SMALL,
+            StatusBarIconKeys.CLOCK_PATTERN_CONTROL_CENTER,
+            StatusBarIconKeys.CLOCK_PATTERN_HORIZONTAL,
+            StatusBarIconKeys.CLOCK_PATTERN_PAD,
+        ).forEach { key ->
+            patterns[key] = ClockPatternOption(
+                custom = HookPrefs.getBoolean(StatusBarIconKeys.clockCustom(key), false),
+                pattern = HookPrefs.getString(key, "").orEmpty(),
+            )
+        }
+        val weightEnabled = HookPrefs.getBoolean(
+            StatusBarIconKeys.fontWeightEnabled(StatusBarIconRegistry.CLOCK),
+            false,
+        )
+        val weight = if (weightEnabled) {
+            HookPrefs.getIntFlexible(
+                StatusBarIconKeys.fontWeight(StatusBarIconRegistry.CLOCK),
+                StatusBarIconRegistry.recommendedFontWeight(StatusBarIconRegistry.CLOCK),
+            ).coerceIn(100, 900)
+        } else {
+            0
+        }
+        return ClockRuntimeSettings(
+            enabled = HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false),
+            amPm = HookPrefs.getBoolean(StatusBarIconKeys.CLOCK_AM_PM, false),
+            refresh = HookPrefs.getBoolean(StatusBarIconKeys.CLOCK_REFRESH, false),
+            lockWidth = HookPrefs.getBoolean(StatusBarIconKeys.CLOCK_LOCK_WIDTH, false),
+            widthDp = HookPrefs.getIntFlexible(StatusBarIconKeys.CLOCK_WIDTH, 60).coerceIn(20, 240),
+            weightEnabled = weightEnabled,
+            weight = weight,
+            patterns = patterns,
+        ).also {
+            clockSettingsCachedRevision = revision
+            clockSettingsCache = it
+        }
+    }
+
+    private fun formatClockNow(pattern: String): String? {
+        val locale = Locale.getDefault()
+        val timeZone = java.util.TimeZone.getDefault()
+        val key = "$pattern|${locale.toLanguageTag()}|${timeZone.id}"
+        return runCatching {
+            val formatter = synchronized(clockFormatters) {
+                if (clockFormatters.size > 12) clockFormatters.clear()
+                clockFormatters.getOrPut(key) {
+                    SimpleDateFormat(pattern, locale).apply { this.timeZone = timeZone }
+                }
+            }
+            synchronized(formatter) { formatter.format(Date()) }
+        }.getOrNull()
+    }
+
+    /** 通知文字/尺寸变化后让宿主在下一次绘制前重算对齐，避免逐帧 measureText。 */
+    fun notifyGeometryChanged() {
+        geometryRevision.incrementAndGet()
+    }
     private val clockTicker = object : Runnable {
         override fun run() {
             if (!clockTickerRunning) return
-            if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) {
+            val settings = clockSettings()
+            if (!settings.enabled) {
                 clockTickerRunning = false
                 return
             }
-            val force = HookPrefs.getBoolean(StatusBarIconKeys.CLOCK_REFRESH, false)
+            val force = settings.refresh
             clockViews.keys.toList().forEach { view ->
                 if (!view.isAttachedToWindow) return@forEach
                 val pattern = clockPattern(view.context, view.id)
-                val needsSeconds = pattern?.any { it == 's' || it == 'S' } == true
+                val needsSeconds = StatusBarIconFormatPolicy.clockPatternHasSeconds(pattern)
                 if (force || needsSeconds) {
                     val updated = runCatching {
                         Reflect.callMethod(view, "updateTime")
@@ -109,7 +193,7 @@ internal object StatusBarIconRuntime {
     @Volatile private var dotFlagsReady = false
     private val notificationMaxBases = WeakHashMap<View, Int>()
     private val clockWidths = WeakHashMap<TextView, Int>()
-    private val idCache = HashMap<String, Int>()
+    private val idCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private var restoringClock = false
     private var notificationMaxCache = -1
     private var slotRankCacheKey = ""
@@ -117,7 +201,7 @@ internal object StatusBarIconRuntime {
 
     init {
         refreshNotificationDotFlags()
-        HookPrefs.registerListener { refreshNotificationDotFlags() }
+        HookPrefs.registerForPrefixes(StatusBarIconKeys.LIVE_PREFIXES) { refreshNotificationDotFlags() }
     }
 
     private fun refreshNotificationDotFlags() {
@@ -173,8 +257,9 @@ internal object StatusBarIconRuntime {
      */
     fun refreshPrivacyNow(view: View?) {
         view ?: return
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return
-        val display = StatusBarIconConfigReader.display(StatusBarIconRegistry.PRIVACY)
+        val snapshot = StatusBarIconConfigReader.load()
+        if (!snapshot.enabled) return
+        val display = snapshot.display(StatusBarIconRegistry.PRIVACY)
         val cc = isControlCenterPrivacy(view)
         val hide = when (display) {
             StatusBarIconMode.HIDDEN.value -> true
@@ -277,19 +362,16 @@ internal object StatusBarIconRuntime {
      */
     fun filterIconBlockList(manager: Any, slots: List<*>): List<String> {
         val names = slots.mapNotNull { it as? String }
-            .filterNot { CapsuleBarCoordinator.isCapsuleBlockSlot(manager, it) }
-        if (names.isEmpty()) return CapsuleBarCoordinator.mergeBlockList(manager, names)
+        if (names.isEmpty()) return names
         iconBlockListBases.putIfAbsent(manager, names)
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) {
-            return CapsuleBarCoordinator.mergeBlockList(manager, names)
-        }
         val snapshot = StatusBarIconConfigReader.load()
-        val filtered = names.filterNot { slot ->
-            val component = StatusBarIconRegistry.right.firstOrNull { it.slot == slot }
+        if (!snapshot.enabled) return names
+        return names.filterNot { slot ->
+            val component = StatusBarIconRegistry.bySlot[slot]
                 ?: return@filterNot false
-            snapshot.config(component.id).display == StatusBarIconMode.ALWAYS.value
+            StatusBarIconDisplayPolicy.effectiveDisplay(snapshot.config(component.id)) ==
+                StatusBarIconMode.ALWAYS.value
         }
-        return CapsuleBarCoordinator.mergeBlockList(manager, filtered)
     }
 
     /** 配置变化后重新应用 block list；关闭 ALWAYS 时恢复原生列表。 */
@@ -373,17 +455,32 @@ internal object StatusBarIconRuntime {
     }
 
 
-    /** 新图标挂上后延迟补一次 tint，避免 setBlockList 时 child 尚不存在。 */
+    /** 新图标挂上后延迟补一次 tint，避免 setBlockList 时 child 尚不存在；同一批事件合并为一次主线程回调。 */
+    private val pendingTintManagers = WeakHashMap<Any, Boolean>()
+    private val tintRunnable = Runnable {
+        val managers = synchronized(pendingTintManagers) {
+            pendingTintManagers.keys.toList().also { pendingTintManagers.clear() }
+        }
+        managers.forEach { manager ->
+            val group = runCatching {
+                Reflect.getObjectField(manager, "mGroup") as? ViewGroup
+            }.getOrNull()
+            if (group?.isAttachedToWindow == true) refreshIconTint(manager)
+        }
+    }
+
     fun refreshIconTintLater(manager: Any) {
         val group = runCatching {
             Reflect.getObjectField(manager, "mGroup") as? ViewGroup
         }.getOrNull() ?: return
-        group.postDelayed({
-            if (group.isAttachedToWindow) refreshIconTint(manager)
-        }, 80L)
+        if (!group.isAttachedToWindow) return
+        synchronized(pendingTintManagers) { pendingTintManagers[manager] = true }
+        orderHandler.removeCallbacks(tintRunnable)
+        orderHandler.postDelayed(tintRunnable, 80L)
     }
 
     fun onPreferencesChanged() {
+        refreshNotificationDotFlags()
         notificationMaxCache = -1
         slotRankCacheKey = ""
         // 滑块/输入框会连续写偏好；合并成一次刷新，避免拖动时反复全量遍历宿主。
@@ -434,15 +531,19 @@ internal object StatusBarIconRuntime {
         }
     }
 
+    /** 供移动网络类型独立显示运行时获取当前控制器并注入合成 slot。 */
+    fun controller(): Any? = controllerRef?.get()
+
     /** 在 Controller 首次 addIconGroup 前排序 slot，保证 IconManager 的索引与视图顺序一致。 */
     fun sortSlots(controller: Any) {
         controllerRef = WeakReference(controller)
         captureNativeOrder(controller)
         if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return
         val snapshot = StatusBarIconConfigReader.load()
-        if (!snapshot.enabled || snapshot.order.isEmpty()) return
-        val componentOrder = snapshot.reorderableOrder()
-        val ordered = componentOrder.map(::slotNameForId)
+        if (!snapshot.enabled) return
+        runCatching { MobileTypeRuntime.ensureSyntheticSlot(controller) }
+            .onFailure { android.util.Log.w("HyperRefineStatusBar", "synthetic slot failed", it) }
+        val ordered = desiredSlotOrder(snapshot) ?: return
         if (ordered.isEmpty()) return
         runCatching {
             val list = Reflect.getObjectField(controller, "mStatusBarIconList") ?: return
@@ -463,7 +564,7 @@ internal object StatusBarIconRuntime {
                 return
             }
             if (changed) {
-                lastLiveOrder = componentOrder.joinToString(",")
+                lastLiveOrder = ordered.joinToString(",")
                 // 仅当 slot 顺序确实变化且已有图标组时重建；首次排序发生在建组前，
                 // 无条件重建会造成启动阶段图标闪空。
                 rebuildGroups(controller)
@@ -479,7 +580,36 @@ internal object StatusBarIconRuntime {
             val list = Reflect.getObjectField(controller, "mStatusBarIconList") ?: return
             val raw = Reflect.getObjectField(list, "mViewOnlySlots") as? List<*> ?: return
             nativeSlotOrder = raw.mapNotNull { slot -> slot?.let(::slotName) }
+                .filterNot { it == MobileTypePolicy.SLOT }
         }
+    }
+
+    /**
+     * 目标完整 slot 顺序。未配置自定义顺序时保持原生顺序，只把合成网络类型 slot
+     * 放到移动网络之后；这样首次启用独立类型或恢复默认顺序都不会打乱其他图标。
+     */
+    private fun desiredSlotOrder(snapshot: StatusBarIconSnapshot): List<String>? {
+        if (snapshot.order.isNotEmpty()) {
+            return snapshot.reorderableOrder().map(::slotNameForId)
+        }
+        val native = nativeSlotOrder.orEmpty()
+        if (native.isEmpty()) return null
+        return nativeOrderWithSynthetic(native)
+    }
+
+    private fun nativeOrderWithSynthetic(base: List<String>): List<String> {
+        if (base.isEmpty() || MobileTypePolicy.SLOT in base) return base
+        val result = base.filterNot { it == MobileTypePolicy.SLOT }.toMutableList()
+        val mobileIndex = result.indexOf("mobile")
+        when {
+            mobileIndex >= 0 -> result.add(mobileIndex + 1, MobileTypePolicy.SLOT)
+            else -> {
+                val noSimIndex = result.indexOf("no_sim")
+                if (noSimIndex >= 0) result.add(noSimIndex, MobileTypePolicy.SLOT)
+                else result.add(MobileTypePolicy.SLOT)
+            }
+        }
+        return result
     }
 
     private fun slotName(slot: Any): String? =
@@ -529,7 +659,7 @@ internal object StatusBarIconRuntime {
     private fun slotRanks(desiredSlots: List<String>): Map<String, Int> {
         val key = desiredSlots.joinToString(",")
         if (key == slotRankCacheKey) return slotRankCache
-        val base = nativeSlotOrder
+        val base = nativeSlotOrder?.let(::nativeOrderWithSynthetic)
         val result = if (base.isNullOrEmpty()) {
             desiredSlots.withIndex().associate { it.value to it.index }
         } else {
@@ -604,11 +734,7 @@ internal object StatusBarIconRuntime {
             return
         }
         val snapshot = StatusBarIconConfigReader.load()
-        val desired = if (snapshot.order.isEmpty()) {
-            nativeSlotOrder.orEmpty()
-        } else {
-            snapshot.reorderableOrder()
-        }
+        val desired = desiredSlotOrder(snapshot).orEmpty()
         if (desired.isEmpty()) return
         val key = desired.joinToString(",")
         if (key == lastLiveOrder) return
@@ -671,14 +797,16 @@ internal object StatusBarIconRuntime {
      */
     fun applyNotificationLimit(container: View?) {
         container ?: return
-        val state = readNotificationLimitState(container) ?: return
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) {
+        if (!dotFlagsReady) refreshNotificationDotFlags()
+        if (!dotMasterEnabled) {
             val base = notificationMaxBases.remove(container) ?: return
+            val state = readNotificationLimitState(container) ?: return
             if (!NotificationLimitPolicy.needsApply(state, base)) return
             setNotificationMax(container, base)
             refreshNotificationDots(container)
             return
         }
+        val state = readNotificationLimitState(container) ?: return
         val max = notificationMaxCache.takeIf { it > 0 } ?: NotificationLimitPolicy
             .resolveTarget(
                 StatusBarIconConfigReader
@@ -714,14 +842,8 @@ internal object StatusBarIconRuntime {
 
     fun refreshNotificationDots(container: View?) {
         val group = container as? ViewGroup ?: return
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return
-        if (!HookPrefs.getBoolean(
-                StatusBarIconKeys.notificationMultiDot(StatusBarIconRegistry.NOTIFICATIONS),
-                false,
-            )
-        ) {
-            return
-        }
+        if (!dotFlagsReady) refreshNotificationDotFlags()
+        if (!dotMasterEnabled || !dotMultiEnabled) return
         group.post {
             runCatching { Reflect.callMethod(group, "calculateIconXTranslations") }
             runCatching { Reflect.callMethod(group, "applyIconStates") }
@@ -738,12 +860,13 @@ internal object StatusBarIconRuntime {
 
     /** 刷新间隔只改控制器下一次采样 delay；显示层不再二次节流。 */
     fun applyNetworkSpeed(view: View) {
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return
-        applyNetworkSpeed(view, StatusBarIconConfigReader.loadComponent(StatusBarIconRegistry.NETWORK_SPEED))
+        val snapshot = StatusBarIconConfigReader.load()
+        if (!snapshot.enabled) return
+        applyNetworkSpeed(view, snapshot.config(StatusBarIconRegistry.NETWORK_SPEED))
     }
 
     fun applyNetworkSpeed(view: View, config: StatusBarIconComponentConfig) {
-        applySpeedContent(view, config)
+        val contentChanged = applySpeedContent(view, config)
         val style = speedStyles[view] ?: captureSpeedStyle(view)?.also { speedStyles[view] = it }
         if (style != null) {
             val oldNumberSize = style.numberText.textSize
@@ -758,28 +881,49 @@ internal object StatusBarIconRuntime {
             // 跨过阈值时让宿主重新走一遍显隐和 ignored 状态。
             if (view.isAttachedToWindow) refreshSoon()
         }
+        if (contentChanged && view.isAttachedToWindow) geometryRevision.incrementAndGet()
     }
 
-    private fun applySpeedContent(view: View, config: StatusBarIconComponentConfig) {
-        runCatching {
+    private fun applySpeedContent(view: View, config: StatusBarIconComponentConfig): Boolean {
+        return runCatching {
             val numberText = Reflect.getObjectField(view, "mNetworkSpeedNumberText") as? TextView
-                ?: return
+                ?: return false
             val unitText = Reflect.getObjectField(view, "mNetworkSpeedUnitText") as? TextView
-                ?: return
+                ?: return false
             val number = Reflect.getObjectField(view, "mNetworkSpeedNumber")?.toString().orEmpty().trim()
             val unit = Reflect.getObjectField(view, "mNetworkSpeedUnit")?.toString().orEmpty().trim()
             val showUnit = config.speedUnitStyle != "none"
             val (numberLabel, unitLabel) = when (config.speedStyle) {
                 "single_line" -> {
                     val (down, _) = sampleTraffic(view)
-                    formatSpeed(down, showUnit, config.speedUnitStyle, unitSeparator = "") to ""
+                    StatusBarIconFormatPolicy.formatSpeed(
+                        down,
+                        if (showUnit) config.speedUnitStyle else "none",
+                        separator = "",
+                    ) to ""
                 }
                 "dual_line" -> {
                     val (down, up) = sampleTraffic(view)
-                    val downText = formatSpeed(down, showUnit, config.speedUnitStyle)
-                    val upText = formatSpeed(up, showUnit, config.speedUnitStyle)
-                    val downLine = decorateSpeed(downText, config, upload = false)
-                    val upLine = decorateSpeed(upText, config, upload = true)
+                    val downText = StatusBarIconFormatPolicy.formatSpeed(
+                        down,
+                        if (showUnit) config.speedUnitStyle else "none",
+                    )
+                    val upText = StatusBarIconFormatPolicy.formatSpeed(
+                        up,
+                        if (showUnit) config.speedUnitStyle else "none",
+                    )
+                    val downLine = StatusBarIconFormatPolicy.decorateSpeed(
+                        downText,
+                        config.speedDualArrowStyle,
+                        config.speedDualArrowPosition,
+                        upload = false,
+                    )
+                    val upLine = StatusBarIconFormatPolicy.decorateSpeed(
+                        upText,
+                        config.speedDualArrowStyle,
+                        config.speedDualArrowPosition,
+                        upload = true,
+                    )
                     if (config.speedDualUploadFirst) upLine to downLine else downLine to upLine
                 }
                 "number_only" -> number to ""
@@ -788,18 +932,24 @@ internal object StatusBarIconRuntime {
                     // 跟随系统样式仍由原生提供数值和当前量级；单位写法按同一份
                     // K/M/G 映射改写，保证不改变原生字号、行距和采样结果。
                     val unitLabel = if (showUnit && number.isNotEmpty() && unit.isNotEmpty()) {
-                        "${speedUnitLabel(config.speedUnitStyle, speedUnitScale(unit))} "
+                        "${StatusBarIconFormatPolicy.speedUnitLabel(
+                            config.speedUnitStyle,
+                            StatusBarIconFormatPolicy.speedUnitScale(unit),
+                        )} "
                     } else {
                         ""
                     }
                     numberLabel to unitLabel
                 }
             }
-            if (!TextUtils.equals(numberText.text, numberLabel)) numberText.text = numberLabel
-            if (!TextUtils.equals(unitText.text, unitLabel)) unitText.text = unitLabel
+            val numberChanged = !TextUtils.equals(numberText.text, numberLabel)
+            val unitChanged = !TextUtils.equals(unitText.text, unitLabel)
+            if (numberChanged) numberText.text = numberLabel
+            if (unitChanged) unitText.text = unitLabel
+            numberChanged || unitChanged
         }.onFailure {
             android.util.Log.w("HyperRefineStatusBar", "speed content failed", it)
-        }
+        }.getOrDefault(false)
     }
 
     private fun applySpeedFontSize(view: View, config: StatusBarIconComponentConfig, state: SpeedStyleState) {
@@ -814,12 +964,9 @@ internal object StatusBarIconRuntime {
             return
         }
         if (!config.fontSizeEnabled || size <= 0f) {
-            numberText.setTextSize(TypedValue.COMPLEX_UNIT_PX, state.numberTextSize)
+            setSpeedTextSizePx(numberText, state.numberTextSize)
             // 双排两行必须同字号；系统原生单位字号更小，这里统一成数值字号。
-            unitText.setTextSize(
-                TypedValue.COMPLEX_UNIT_PX,
-                if (dual) state.numberTextSize else state.unitTextSize,
-            )
+            setSpeedTextSizePx(unitText, if (dual) state.numberTextSize else state.unitTextSize)
             return
         }
         val ratio = if (state.numberTextSize > 0f) {
@@ -827,11 +974,8 @@ internal object StatusBarIconRuntime {
         } else {
             0.91f
         }
-        numberText.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-        unitText.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            if (dual) size else (size * ratio).coerceAtLeast(4f),
-        )
+        setSpeedTextSizeSp(numberText, size)
+        setSpeedTextSizeSp(unitText, if (dual) size else (size * ratio).coerceAtLeast(4f))
     }
 
     /** 单行网速只放大到普通数值字号的 2 倍，避免占满整行高度后过大。 */
@@ -842,7 +986,22 @@ internal object StatusBarIconRuntime {
                 14f,
                 view.resources.displayMetrics,
             )
-        state.numberText.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 2f)
+        setSpeedTextSizePx(state.numberText, base * 2f)
+    }
+
+    private fun setSpeedTextSizePx(view: TextView, pixels: Float) {
+        if (pixels > 0f && view.textSize != pixels) {
+            view.setTextSize(TypedValue.COMPLEX_UNIT_PX, pixels)
+        }
+    }
+
+    private fun setSpeedTextSizeSp(view: TextView, sp: Float) {
+        val pixels = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            sp,
+            view.resources.displayMetrics,
+        )
+        if (view.textSize != pixels) view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
     }
 
     private fun applySpeedLayout(
@@ -863,8 +1022,8 @@ internal object StatusBarIconRuntime {
 
         val unitVisibility = if (numberOnly) View.GONE else View.VISIBLE
         val visibilityChanged = numberText.visibility != View.VISIBLE || unitText.visibility != unitVisibility
-        numberText.visibility = View.VISIBLE
-        unitText.visibility = unitVisibility
+        if (numberText.visibility != View.VISIBLE) numberText.visibility = View.VISIBLE
+        if (unitText.visibility != unitVisibility) unitText.visibility = unitVisibility
 
         var numberGravity = state.numberGravity
         var unitGravity = state.unitGravity
@@ -887,10 +1046,10 @@ internal object StatusBarIconRuntime {
 
         val numberGravityChanged = setFrameGravity(numberText, numberGravity)
         val unitGravityChanged = setFrameGravity(unitText, unitGravity)
-        numberText.translationX = state.numberTranslationX
-        unitText.translationX = state.unitTranslationX
-        numberText.translationY = numberTranslation
-        unitText.translationY = unitTranslation
+        if (numberText.translationX != state.numberTranslationX) numberText.translationX = state.numberTranslationX
+        if (unitText.translationX != state.unitTranslationX) unitText.translationX = state.unitTranslationX
+        if (numberText.translationY != numberTranslation) numberText.translationY = numberTranslation
+        if (unitText.translationY != unitTranslation) unitText.translationY = unitTranslation
 
         // 样式/字号变化后清掉宿主缓存的空宽度，避免网速仍按旧尺寸占位。
         val styleChanged = state.appliedStyle != config.speedStyle
@@ -923,92 +1082,6 @@ internal object StatusBarIconRuntime {
         val (total, loopback) = read()
         if (total <= 0L) 0L else (total - loopback.coerceAtLeast(0L)).coerceAtLeast(0L)
     }.getOrDefault(0L)
-
-    private fun formatSpeed(
-        bytesPerSecond: Long,
-        showUnit: Boolean,
-        unitStyle: String,
-        unitSeparator: String = " ",
-    ): String {
-        var value = bytesPerSecond / 1024f
-        var scale = 1
-        while (value > 999f && scale < 3) {
-            value /= 1024f
-            scale++
-        }
-        val number = when {
-            value < 10f -> String.format(Locale.getDefault(), "%.2f", value)
-            value < 100f -> String.format(Locale.getDefault(), "%.1f", value)
-            else -> String.format(Locale.getDefault(), "%.0f", value)
-        }
-        val label = if (showUnit) speedUnitLabel(unitStyle, scale) else ""
-        return if (label.isEmpty()) number else "$number$unitSeparator$label"
-    }
-
-    /** 单位标签随数值自动换 K/M/G；只改标签写法，不改变 1024 进制换算。 */
-    private fun speedUnitLabel(style: String, scale: Int): String = when (style) {
-        "none" -> ""
-        "k" -> when (scale) {
-            0 -> "B"
-            1 -> "K"
-            2 -> "M"
-            else -> "G"
-        }
-        "kb" -> when (scale) {
-            0 -> "B"
-            1 -> "KB"
-            2 -> "MB"
-            else -> "GB"
-        }
-        "kbit" -> when (scale) {
-            0 -> "b"
-            1 -> "Kb"
-            2 -> "Mb"
-            else -> "Gb"
-        }
-        "kbit_s" -> when (scale) {
-            0 -> "b/s"
-            1 -> "Kb/s"
-            2 -> "Mb/s"
-            else -> "Gb/s"
-        }
-        else -> when (scale) {
-            0 -> "B/s"
-            1 -> "KB/s"
-            2 -> "MB/s"
-            else -> "GB/s"
-        }
-    }
-
-    /** 从原生单位标签读取当前量级，只用于跟随系统样式的单位改写。 */
-    private fun speedUnitScale(unit: String): Int = when {
-        unit.startsWith("G") -> 3
-        unit.startsWith("M") -> 2
-        unit.startsWith("K") -> 1
-        else -> 0
-    }
-
-    /** 箭头与数字只留一个 thin space，避免默认的整格空格把双排撑得过宽。 */
-    private fun decorateSpeed(
-        text: String,
-        config: StatusBarIconComponentConfig,
-        upload: Boolean,
-    ): String {
-        val marker = speedArrowMark(config.speedDualArrowStyle, upload)
-        if (marker.isEmpty()) return text
-        val gap = "\u2009"
-        return if (config.speedDualArrowPosition == "right") {
-            "$text$gap$marker"
-        } else {
-            "$marker$gap$text"
-        }
-    }
-
-    private fun speedArrowMark(style: String, upload: Boolean): String = when (style) {
-        "none" -> ""
-        "triangle" -> if (upload) "▲" else "▼"
-        else -> if (upload) "↑" else "↓"
-    }
 
     private fun setFrameGravity(view: TextView, gravity: Int): Boolean {
         val params = view.layoutParams as? FrameLayout.LayoutParams ?: return false
@@ -1145,14 +1218,8 @@ internal object StatusBarIconRuntime {
      */
     fun invalidateNotificationDots(container: View?) {
         val group = container as? ViewGroup ?: return
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return
-        if (!HookPrefs.getBoolean(
-                StatusBarIconKeys.notificationMultiDot(StatusBarIconRegistry.NOTIFICATIONS),
-                false,
-            )
-        ) {
-            return
-        }
+        if (!dotFlagsReady) refreshNotificationDotFlags()
+        if (!dotMasterEnabled || !dotMultiEnabled) return
         group.post {
             for (i in 0 until group.childCount) group.getChildAt(i)?.invalidate()
             group.invalidate()
@@ -1211,12 +1278,11 @@ internal object StatusBarIconRuntime {
      * 的时钟误改成状态栏样式。对应场景未开启自定义开关时也返回 null，保持宿主原生格式。
      */
     fun clockText(context: Context, viewId: Int): CharSequence? {
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return null
-        val pattern = clockPattern(context, viewId) ?: return null
+        val settings = clockSettings()
+        if (!settings.enabled) return null
+        val pattern = clockPattern(context, viewId, settings) ?: return null
         return withClockAmPm(
-            runCatching {
-                SimpleDateFormat(normalizeClockPattern(pattern), Locale.getDefault()).format(Date())
-            }.getOrNull(),
+            formatClockNow(StatusBarIconFormatPolicy.normalizeClockPattern(pattern)),
         )
     }
 
@@ -1225,7 +1291,7 @@ internal object StatusBarIconRuntime {
      * 自定义格式和原生格式最终都经过这里，保证两种路径行为一致。
      */
     fun withClockAmPm(text: CharSequence?): CharSequence? {
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.CLOCK_AM_PM, false)) return text
+        if (!clockSettings().amPm) return text
         return ClockAmPm.replace(text)
     }
 
@@ -1234,11 +1300,16 @@ internal object StatusBarIconRuntime {
         if (!TextUtils.equals(view.text, replaced)) view.text = replaced
     }
 
-    private fun clockPattern(context: Context, viewId: Int): String? {
+    private fun clockPattern(
+        context: Context,
+        viewId: Int,
+        settings: ClockRuntimeSettings = clockSettings(),
+    ): String? {
         val scene = clockScene(context, viewId) ?: return null
         val patternKey = clockPatternKey(scene)
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.clockCustom(patternKey), false)) return null
-        val stored = HookPrefs.getString(patternKey, "").orEmpty().trim()
+        val option = settings.patterns[patternKey]
+        if (option?.custom != true) return null
+        val stored = option.pattern.trim()
         if (stored.isNotEmpty() && stored != StatusBarIconKeys.LEGACY_HORIZONTAL_CLOCK_PATTERN) {
             return stored
         }
@@ -1278,18 +1349,8 @@ internal object StatusBarIconRuntime {
         return pattern.substring(0, index) + " " + pattern.substring(index)
     }
 
-    /**
-     * 用户常按 HyperHelper 示例填写 HH:MM:SS；在纯时间格式里把大写 M/S 视为分/秒。
-     * 含日期（yyyy/dd/MMM）时保持 SimpleDateFormat 原语义，避免把月份改成分钟。
-     */
-    private fun normalizeClockPattern(pattern: String): String {
-        if (pattern.any { it == 'm' || it == 's' }) return pattern
-        if (pattern.contains("yy") || pattern.contains("dd") || pattern.contains("MMM")) return pattern
-        return pattern.replace("MM", "mm").replace("SS", "ss")
-    }
-
     fun registerClock(view: TextView) {
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return
+        if (!clockSettings().enabled) return
         if (clockViews.containsKey(view)) return
         if (clockScene(view.context, view.id) == null) return
         clockViews[view] = true
@@ -1303,27 +1364,17 @@ internal object StatusBarIconRuntime {
     /** 只对状态栏时钟应用字重；通知中心/控制中心时钟不被组件字重影响。 */
     fun applyClockWeight(view: TextView) {
         if (restoringClock) return
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) return
+        val settings = clockSettings()
+        if (!settings.enabled) return
         if (clockScene(view.context, view.id) != "status") return
-        val enabled = HookPrefs.getBoolean(
-            StatusBarIconKeys.fontWeightEnabled(StatusBarIconRegistry.CLOCK),
-            false,
-        )
-        val weight = if (enabled) {
-            HookPrefs.getIntFlexible(
-                StatusBarIconKeys.fontWeight(StatusBarIconRegistry.CLOCK),
-                StatusBarIconRegistry.recommendedFontWeight(StatusBarIconRegistry.CLOCK),
-            ).coerceIn(100, 900)
-        } else {
-            0
-        }
-        applyTextWeight(view, weight)
+        applyTextWeight(view, if (settings.weightEnabled) settings.weight else 0)
     }
 
     /** 状态栏时钟固定宽度；开关关闭时恢复宿主原布局宽度。 */
     fun applyClockLockWidth(view: TextView) {
         if (restoringClock) return
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) {
+        val settings = clockSettings()
+        if (!settings.enabled) {
             if (clockScene(view.context, view.id) == "status") restoreClock(view)
             return
         }
@@ -1333,17 +1384,16 @@ internal object StatusBarIconRuntime {
             clockWidths[view] = params.width
         }
         val base = clockWidths[view] ?: params.width
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.CLOCK_LOCK_WIDTH, false)) {
+        if (!settings.lockWidth) {
             restoreClockWidth(view, base)
             return
         }
-        val widthDp = HookPrefs.getIntFlexible(StatusBarIconKeys.CLOCK_WIDTH, 60)
-            .coerceIn(20, 240)
-        val target = (widthDp * view.resources.displayMetrics.density).roundToInt()
+        val target = (settings.widthDp * view.resources.displayMetrics.density).roundToInt()
         if (params.width != target) {
             params.width = target
             view.layoutParams = params
             view.requestLayout()
+            geometryRevision.incrementAndGet()
         }
     }
 
@@ -1357,6 +1407,7 @@ internal object StatusBarIconRuntime {
     }
 
     fun restoreClock(view: TextView) {
+        if (!hasClockState(view)) return
         clockWidths.remove(view)?.let { restoreClockWidth(view, it) }
         if (originalClockTexts.containsKey(view)) {
             val original = originalClockTexts.remove(view)
@@ -1374,12 +1425,18 @@ internal object StatusBarIconRuntime {
         }
     }
 
+    private fun hasClockState(view: TextView): Boolean =
+        clockWidths.containsKey(view) ||
+            originalClockTexts.containsKey(view) ||
+            fontWeights.containsKey(view) ||
+            clockViews.containsKey(view)
+
     fun restoreClocks() {
         clockViews.keys.toList().forEach(::restoreClock)
         clockViews.clear()
     }
 
-    fun applyTextWeight(root: View, weight: Int) = forEachTextView(root) { view ->
+    private fun applyTextWeight(root: View, weight: Int) = forEachTextView(root) { view ->
         if (weight <= 0) {
             restoreFontWeight(view)
             return@forEachTextView
@@ -1395,12 +1452,17 @@ internal object StatusBarIconRuntime {
         val base = if (stillApplied) previous?.base else current
         val baseVariation = if (stillVaried) previous?.baseVariation else variation
         val desired = Typeface.create(base ?: Typeface.DEFAULT, targetWeight, base?.isItalic == true)
-        if (current != desired) view.typeface = desired
+        var changed = false
+        if (current != desired) {
+            view.typeface = desired
+            changed = true
+        }
         // Variable fonts support intermediate weights that static faces may round off.
-        applyFontVariation(view, "'wght' $targetWeight")
+        if (applyFontVariation(view, "'wght' $targetWeight")) changed = true
         fontWeights[view] = FontWeightState(
             base, baseVariation, targetWeight, view.typeface, view.paint.fontVariationSettings,
         )
+        if (changed) geometryRevision.incrementAndGet()
     }
 
     fun applyTextSize(root: View, sizeSp: Float) = forEachTextView(root) { view ->
@@ -1421,15 +1483,25 @@ internal object StatusBarIconRuntime {
         val state = fontWeights.remove(view) ?: return
         val sameTypeface = view.typeface == state.appliedTypeface
         val sameVariation = view.paint.fontVariationSettings == state.appliedVariation
-        if (sameTypeface && view.typeface != state.base) view.typeface = state.base
-        if (sameVariation) applyFontVariation(view, state.baseVariation)
+        if (sameTypeface && view.typeface != state.base) {
+            view.typeface = state.base
+            geometryRevision.incrementAndGet()
+        }
+        if (sameVariation && applyFontVariation(view, state.baseVariation)) {
+            geometryRevision.incrementAndGet()
+        }
     }
 
-    private fun applyFontVariation(view: TextView, setting: String?) {
-        if (view.paint.fontVariationSettings == setting) return
-        runCatching {
-            if (view.paint.setFontVariationSettings(setting)) view.invalidate()
-        }
+    private fun applyFontVariation(view: TextView, setting: String?): Boolean {
+        if (view.paint.fontVariationSettings == setting) return false
+        return runCatching {
+            if (view.paint.setFontVariationSettings(setting)) {
+                view.invalidate()
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
     }
 
     private fun restoreTextSize(view: TextView) {
@@ -1438,11 +1510,15 @@ internal object StatusBarIconRuntime {
 
     private fun setTextSizeIfChanged(view: TextView, unit: Int, size: Float) {
         val pixels = TypedValue.applyDimension(unit, size, view.resources.displayMetrics)
-        if (view.textSize != pixels) view.setTextSize(unit, size)
+        if (view.textSize != pixels) {
+            view.setTextSize(unit, size)
+            geometryRevision.incrementAndGet()
+        }
     }
 
     private fun ensureClockTicker() {
-        if (!HookPrefs.getBoolean(StatusBarIconKeys.ENABLED, false)) {
+        val settings = clockSettings()
+        if (!settings.enabled) {
             if (clockTickerRunning) {
                 clockTickerRunning = false
                 clockHandler.removeCallbacks(clockTicker)
@@ -1451,19 +1527,10 @@ internal object StatusBarIconRuntime {
         }
         // 格式含秒时自动按 1s 刷新，避免用户忘记打开开关时秒数停在 00；
         // 开关本身仍可用于强制刷新不含秒的格式。
-        val patternHasSeconds = listOf(
-            StatusBarIconKeys.CLOCK_PATTERN_STATUS,
-            StatusBarIconKeys.CLOCK_PATTERN_NOTIFICATION_BIG,
-            StatusBarIconKeys.CLOCK_PATTERN_NOTIFICATION_SMALL,
-            StatusBarIconKeys.CLOCK_PATTERN_CONTROL_CENTER,
-            StatusBarIconKeys.CLOCK_PATTERN_HORIZONTAL,
-            StatusBarIconKeys.CLOCK_PATTERN_PAD,
-        ).any { key ->
-            HookPrefs.getBoolean(StatusBarIconKeys.clockCustom(key), false) &&
-                HookPrefs.getString(key, "").orEmpty().any { it == 's' || it == 'S' }
+        val patternHasSeconds = settings.patterns.values.any { option ->
+            option.custom && StatusBarIconFormatPolicy.clockPatternHasSeconds(option.pattern)
         }
-        val shouldRun = patternHasSeconds ||
-            HookPrefs.getBoolean(StatusBarIconKeys.CLOCK_REFRESH, false)
+        val shouldRun = patternHasSeconds || settings.refresh
         if (shouldRun == clockTickerRunning) return
         clockTickerRunning = shouldRun
         if (shouldRun) clockHandler.post(clockTicker) else clockHandler.removeCallbacks(clockTicker)
@@ -1497,10 +1564,11 @@ internal object StatusBarIconRuntime {
     private fun isTablet(context: Context): Boolean =
         context.resources.configuration.smallestScreenWidthDp >= 600
 
-    private fun id(context: Context, name: String): Int = synchronized(idCache) {
-        idCache.getOrPut(name) {
-            context.resources.getIdentifier(name, "id", StatusBarIconKeys.TARGET)
-        }
+    private fun id(context: Context, name: String): Int {
+        idCache[name]?.let { return it }
+        val value = context.resources.getIdentifier(name, "id", StatusBarIconKeys.TARGET)
+        idCache.putIfAbsent(name, value)
+        return value
     }
 
     private fun forEachTextView(view: View, action: (TextView) -> Unit) {
@@ -1524,12 +1592,12 @@ internal object StatusBarIconRuntime {
         private val rootRef = WeakReference(root)
         private val context: Context = root.context
         private val density = context.resources.displayMetrics.density
-        private val base = IdentityHashMap<View, BaseView>()
-        private val trackedIds = IdentityHashMap<View, String>()
-        private val lastHidden = IdentityHashMap<View, Boolean>()
-        private val forcedVisible = IdentityHashMap<View, Boolean>()
+        private val base = WeakHashMap<View, BaseView>()
+        private val trackedIds = WeakHashMap<View, String>()
+        private val lastHidden = WeakHashMap<View, Boolean>()
+        private val forcedVisible = WeakHashMap<View, Boolean>()
         /** 强制取消原生 blocked 前的状态；离开强制可见后必须恢复，避免留下空槽位。 */
-        private val originalBlocked = IdentityHashMap<View, Boolean>()
+        private val originalBlocked = WeakHashMap<View, Boolean>()
         /** 首次接管前 MiuiStatusIconContainer 的真实 ignoredSlots；RIGHT_BLOCK_LIST 并不完整。 */
         private var capturedNativeIgnored: List<String>? = null
         /** 每个 slot 在模块首次接管前的 ignored 归属；用于从自定义模式回到 SYSTEM 时还原。 */
@@ -1542,16 +1610,25 @@ internal object StatusBarIconRuntime {
         private val moduleHidden = HashSet<String>()
         /** 原生状态栏/控制中心各自使用的 slot 黑名单；这是系统自己控制显隐的入口。 */
         /** 每个容器首次接管前的 ignoredSlots，保留 mini 模式等原生额外项。 */
-        private val transformed = IdentityHashMap<View, TransformBaseline>()
-        private val spaced = IdentityHashMap<View, Boolean>()
-        private val aligned = IdentityHashMap<View, String>()
-        private val attached = AtomicBoolean(false)
+        private val transformed = WeakHashMap<View, TransformBaseline>()
+        private val spaced = WeakHashMap<View, Boolean>()
+        private val aligned = WeakHashMap<View, String>()
+        private val listenedViews = WeakHashMap<View, Boolean>()
+        private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            geometryDirty = true
+        }
+        private val lifecycle = StatusBarHostLifecycle()
         private var lastIgnored: List<String>? = null
         private var lastCc = false
         private var lastMaxNotifications = -1
         private var lastNotificationCount = -1
         private var lastAlarmRefresh = 0L
         private var watchesAlarm = false
+        private var tracksNotificationCount = false
+        private var tracksControlCenter = false
+        private var alignmentActive = false
+        private var geometryDirty = true
+        private var lastGeometryRevision = -1L
         private var currentSnapshot: StatusBarIconSnapshot? = null
         private var preDraw: ViewTreeObserver.OnPreDrawListener? = null
         private var refreshPosted = false
@@ -1575,18 +1652,51 @@ internal object StatusBarIconRuntime {
         }
 
         init {
-            register()
             root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) = register()
-                override fun onViewDetachedFromWindow(v: View) = unregister()
+                override fun onViewAttachedToWindow(v: View) = refresh()
+                override fun onViewDetachedFromWindow(v: View) {
+                    if (lifecycle.onDetached()) stopListening()
+                }
             })
+            refresh()
+        }
+
+        private fun addLayoutListener(view: View) {
+            if (listenedViews.put(view, true) == null) view.addOnLayoutChangeListener(layoutListener)
+        }
+
+        private fun ensurePreDraw() {
+            if (preDraw != null) return
+            val root = rootRef.get() ?: return
+            val observer = root.viewTreeObserver
+            if (!observer.isAlive) return
             preDraw = ViewTreeObserver.OnPreDrawListener {
-                val cc = controlCenterExpanded()
-                if (cc != lastCc) refresh()
+                val currentRoot = rootRef.get() ?: return@OnPreDrawListener true
+                if (!currentRoot.isAttachedToWindow) return@OnPreDrawListener true
+                if (!lifecycle.listening) return@OnPreDrawListener true
+                if (currentSnapshot?.enabled != true) return@OnPreDrawListener true
+                if (tracksControlCenter) {
+                    val cc = controlCenterExpanded()
+                    if (cc != lastCc) refresh()
+                }
                 if (!privacyOnly) reconcileSpecialVisibility()
                 true
-            }.also { root.viewTreeObserver.addOnPreDrawListener(it) }
-            refresh()
+            }.also { observer.addOnPreDrawListener(it) }
+        }
+
+        private fun updatePreDraw() {
+            val root = rootRef.get()
+            if (root == null || !root.isAttachedToWindow || currentSnapshot?.enabled != true) {
+                recyclePreDraw()
+                return
+            }
+            val needed = alignmentActive ||
+                tracksControlCenter ||
+                tracksNotificationCount ||
+                watchesAlarm ||
+                lastHidden.isNotEmpty() ||
+                forcedVisible.isNotEmpty()
+            if (needed) ensurePreDraw() else recyclePreDraw()
         }
 
         fun postRefresh() {
@@ -1603,19 +1713,58 @@ internal object StatusBarIconRuntime {
             val root = rootRef.get() ?: return
             val snapshot = StatusBarIconConfigReader.load()
             ensureClockTicker()
+            val transition = lifecycle.onRefresh(snapshot.enabled, root.isAttachedToWindow)
             if (!snapshot.enabled) {
-                restore(root)
+                currentSnapshot = null
+                watchesAlarm = false
+                tracksNotificationCount = false
+                tracksControlCenter = false
+                alignmentActive = false
+                lastNotificationCount = -1
+                if (transition.stopListening) stopListening()
+                recyclePreDraw()
+                if (transition.restore) restore(root)
                 return
             }
-            val cc = controlCenterExpanded()
-            lastCc = cc
+            if (transition.startListening) startListening()
+            addLayoutListener(root)
             currentSnapshot = snapshot
+            var notificationCondition = false
+            var alignment = false
+            var ccDependent = false
+            StatusBarIconRegistry.components.forEach { component ->
+                val config = snapshot.config(component.id)
+                val display = StatusBarIconDisplayPolicy.effectiveDisplay(component, config)
+                if (StatusBarIconDisplayPolicy.isControlCenterOnlyMode(display)) {
+                    ccDependent = true
+                }
+                if (display == "condition:${StatusBarIconCondition.HAS_NOTIFICATIONS.value}" ||
+                    display == "condition:${StatusBarIconCondition.NO_NOTIFICATIONS.value}"
+                ) {
+                    notificationCondition = true
+                }
+                if (config.align != "system" &&
+                    (component.id == StatusBarIconRegistry.CLOCK ||
+                        component.id == StatusBarIconRegistry.PAD_CLOCK ||
+                        component.id == StatusBarIconRegistry.NETWORK_SPEED)
+                ) {
+                    alignment = true
+                }
+            }
+            tracksNotificationCount = notificationCondition
+            tracksControlCenter = ccDependent
+            alignmentActive = alignment
+            geometryDirty = true
+            lastGeometryRevision = -1L
             watchesAlarm = StatusBarIconRegistry.right.any { component ->
                 component.conditions.contains(StatusBarIconCondition.ALARM_WITHIN) &&
                     snapshot.display(component.id) == "condition:${StatusBarIconCondition.ALARM_WITHIN.value}"
             }
+            val cc = if (ccDependent) controlCenterExpanded() else false
+            lastCc = cc
             if (privacyOnly) {
                 applyPrivacyOnly(root, snapshot, cc)
+                updatePreDraw()
                 return
             }
             val statusIcons = find(root, "statusIcons") as? ViewGroup
@@ -1657,6 +1806,7 @@ internal object StatusBarIconRuntime {
                 }
             }
             ensureClockTicker()
+            updatePreDraw()
         }
 
         /**
@@ -1679,25 +1829,22 @@ internal object StatusBarIconRuntime {
             StatusBarIconRegistry.right.forEach { component ->
                 val slot = component.slot ?: component.hideSlot ?: return@forEach
                 val config = snapshot.config(component.id)
-                val customDisplay = config.display.isNotBlank() &&
-                    config.display != StatusBarIconMode.SYSTEM.value ||
-                    config.mode != StatusBarIconMode.SYSTEM ||
-                    config.logic != StatusBarIconLogic.DEFAULT
+                val customDisplay = component.synthetic || hasCustomDisplay(component, config)
                 val nativeHidden = nativeHideBySlot.getOrPut(slot) {
                     hideListContains(hideList, slot)
                 }
                 val current = hideListContains(hideList, slot)
                 if (customDisplay) {
-                    val display = displayOf(config)
+                    val display = displayOf(component, config)
                     val surfaceMode = display == StatusBarIconMode.ALWAYS.value ||
                         display == StatusBarIconMode.CC_ONLY_SHOW.value ||
                         display == StatusBarIconMode.CC_ONLY_HIDE.value
                     // 这三个模式按状态栏/CC 宿主分别显隐；绝不能写控制器级
                     // hide list，否则会把另一个宿主也一起隐藏。
-                    val desired = if (surfaceMode) {
-                        false
-                    } else {
-                        display == StatusBarIconMode.HIDDEN.value ||
+                    val desired = when {
+                        surfaceMode -> false
+                        component.synthetic -> hidden(component, config, cc, evaluator)
+                        else -> display == StatusBarIconMode.HIDDEN.value ||
                             (display.startsWith("condition:") &&
                                 hidden(component, config, cc, evaluator))
                     }
@@ -1761,43 +1908,38 @@ internal object StatusBarIconRuntime {
                     val slot = runCatching {
                         Reflect.callMethod(child, "getSlot") as? String
                     }.getOrNull() ?: continue
-                    if (CapsuleBarCoordinator.shouldHideSlotInGroup(group, slot)) continue
-                    val component = StatusBarIconRegistry.right.firstOrNull { it.slot == slot }
+                    val component = StatusBarIconRegistry.bySlot[slot]
                         ?: continue
                     val config = snapshot.config(component.id)
-                    val display = displayOf(config)
-                    // 仅控制中心显示/隐藏时，单靠 View.GONE 仍会在容器里留下
+                    val display = displayOf(component, config)
+                    // 隐藏或仅控制中心显示/隐藏时，单靠 View.GONE 仍会在容器里留下
                     // 一个 iconSize 宽的占位；必须把 slot 加进该容器的
-                    // ignoredSlots，onLayout 才会真正跳过它。
-                    val surfaceHide = when (display) {
-                        StatusBarIconMode.CC_ONLY_SHOW.value -> !center
-                        StatusBarIconMode.CC_ONLY_HIDE.value -> center
-                        else -> null
-                    }
-                    if (surfaceHide != null) {
-                        if (surfaceHide) {
-                            localIgnored += slot
-                            if (slot !in currentIgnored) {
-                                currentIgnored += slot
-                                ignoredChanged = true
-                            }
-                        } else if (localIgnored.remove(slot)) {
-                            currentIgnored.remove(slot)
-                            ignoredChanged = true
-                        }
-                    } else if (localIgnored.remove(slot)) {
-                        currentIgnored.remove(slot)
+                    // ignoredSlots，onMeasure/onLayout 才会真正跳过它。
+                    val hide = hidden(component, config, surfaceCc, evaluator)
+                    val surfaceHide = StatusBarIconVisibilityPolicy.surfaceHide(display, center)
+                    val ignoredHide = StatusBarIconVisibilityPolicy.ignoredHide(
+                        synthetic = component.synthetic,
+                        surfaceHide = surfaceHide,
+                        hide = hide,
+                    )
+                    if (StatusBarIconVisibilityPolicy.applyIgnoredSlot(
+                            currentIgnored = currentIgnored,
+                            moduleIgnored = localIgnored,
+                            slot = slot,
+                            ignore = ignoredHide,
+                        )
+                    ) {
                         ignoredChanged = true
                     }
                     // 控制中心 fake 组与状态栏组共用同一份几何/字重配置。
-                    applyGeometry(child, config)
+                    applyGeometry(child, config, component.id)
                     if (component.textual) {
                         applyTextWeight(child, if (config.fontWeightEnabled) config.fontWeight else 0)
                         if (component.id != StatusBarIconRegistry.NETWORK_SPEED) {
                             applyTextSize(child, if (config.fontSizeEnabled) config.fontSize else 0f)
                         }
                     }
-                    if (!hasCustomDisplay(config)) {
+                    if (!hasCustomDisplay(component, config) && !component.synthetic) {
                         if (groupHidden.remove(child) == true) {
                             child.visibility = if (nativeIconVisible(child)) {
                                 View.VISIBLE
@@ -1807,17 +1949,17 @@ internal object StatusBarIconRuntime {
                         }
                         continue
                     }
-                    val hide = hidden(component, config, surfaceCc, evaluator)
                     if (hide) {
                         groupHidden[child] = true
                         if (child.visibility != View.GONE) child.visibility = View.GONE
                     } else {
-                        val forceVisible = config.mode == StatusBarIconMode.ALWAYS ||
-                            (config.mode == StatusBarIconMode.CC_ONLY_SHOW && surfaceCc) ||
-                            (config.mode == StatusBarIconMode.CC_ONLY_HIDE && !surfaceCc) ||
-                            config.display.startsWith("condition:")
+                        val forceVisible = component.synthetic ||
+                            display == StatusBarIconMode.ALWAYS.value ||
+                            (display == StatusBarIconMode.CC_ONLY_SHOW.value && surfaceCc) ||
+                            (display == StatusBarIconMode.CC_ONLY_HIDE.value && !surfaceCc) ||
+                            display.startsWith("condition:")
                         if ((groupHidden.remove(child) == true || forceVisible) &&
-                            nativeIconVisible(child)
+                            (component.synthetic || nativeIconVisible(child))
                         ) {
                             if (child.visibility != View.VISIBLE) child.visibility = View.VISIBLE
                         }
@@ -1827,9 +1969,15 @@ internal object StatusBarIconRuntime {
                 // 重新出现时占位仍在。
                 localIgnored.toList().forEach { slot ->
                     if (findChildBySlot(group, slot) == null) {
-                        localIgnored.remove(slot)
-                        currentIgnored.remove(slot)
-                        ignoredChanged = true
+                        if (StatusBarIconVisibilityPolicy.applyIgnoredSlot(
+                                currentIgnored = currentIgnored,
+                                moduleIgnored = localIgnored,
+                                slot = slot,
+                                ignore = false,
+                            )
+                        ) {
+                            ignoredChanged = true
+                        }
                     }
                 }
                 if (ignoredChanged) {
@@ -1842,18 +1990,15 @@ internal object StatusBarIconRuntime {
             }
         }
 
-        private fun hasCustomDisplay(config: StatusBarIconComponentConfig): Boolean =
-            (config.display.isNotBlank() && config.display != StatusBarIconMode.SYSTEM.value) ||
-                config.mode != StatusBarIconMode.SYSTEM ||
-                config.logic != StatusBarIconLogic.DEFAULT
+        private fun hasCustomDisplay(
+            component: StatusBarIconComponent,
+            config: StatusBarIconComponentConfig,
+        ): Boolean = StatusBarIconDisplayPolicy.hasCustomDisplay(component, config)
 
-        private fun displayOf(config: StatusBarIconComponentConfig): String = when {
-            config.display.isNotBlank() -> config.display
-            config.logic == StatusBarIconLogic.CUSTOM &&
-                config.condition != StatusBarIconCondition.NONE ->
-                "condition:${config.condition.value}"
-            else -> config.mode.value
-        }
+        private fun displayOf(
+            component: StatusBarIconComponent,
+            config: StatusBarIconComponentConfig,
+        ): String = StatusBarIconDisplayPolicy.effectiveDisplay(component, config)
 
         private fun isInsideControlCenter(view: View): Boolean {
             var parent = view.parent
@@ -1965,22 +2110,29 @@ internal object StatusBarIconRuntime {
             val ignored = currentIgnored.toMutableList()
             StatusBarIconRegistry.right.forEach { component ->
                 val slot = component.slot ?: return@forEach
-                if (CapsuleBarCoordinator.shouldHideSlotInGroup(group, slot)) return@forEach
                 // 只对已经存在的原生 View 记录归属；vpn 等 View 可能在连接后才出现。
                 val child = findChildBySlot(group, slot) ?: return@forEach
                 val config = snapshot.config(component.id)
                 val nativeWasIgnored = nativeIgnoredBySlot.getOrPut(slot) {
                     slot in currentIgnored
                 }
-                val display = displayOf(config)
-                val customDisplay = hasCustomDisplay(config)
+                val display = displayOf(component, config)
+                val customDisplay = hasCustomDisplay(component, config) || component.synthetic
                 val isCondition = display.startsWith("condition:")
-                // ignoredSlots 是控制器级、状态栏与 CC fake 组共用的。CC_ONLY_* 和
-                // ALWAYS 不能把 slot 加进去，否则 CC 里的图标也会一起被忽略。
-                val globalHide = display == StatusBarIconMode.HIDDEN.value ||
-                    (isCondition && hidden(component, config, cc, evaluator))
                 val surfaceOnly = display == StatusBarIconMode.CC_ONLY_SHOW.value ||
                     display == StatusBarIconMode.CC_ONLY_HIDE.value
+                // ignoredSlots 是控制器级、状态栏与 CC fake 组共用的。CC_ONLY_* 和
+                // ALWAYS 不能把 slot 加进去，否则 CC 里的图标也会一起被忽略。
+                val globalHide = if (component.synthetic) {
+                    if (surfaceOnly || display == StatusBarIconMode.ALWAYS.value) {
+                        false
+                    } else {
+                        hidden(component, config, cc, evaluator)
+                    }
+                } else {
+                    display == StatusBarIconMode.HIDDEN.value ||
+                        (isCondition && hidden(component, config, cc, evaluator))
+                }
                 if (surfaceOnly) {
                     // ignoredSlots 由 applyGroupVisibility 按状态栏/CC 宿主分别维护；
                     // 这里再改会把另一个宿主的占位状态覆盖掉。
@@ -2021,37 +2173,46 @@ internal object StatusBarIconRuntime {
                 val child = group.getChildAt(i) ?: continue
                 val slot = runCatching { Reflect.callMethod(child, "getSlot") as? String }.getOrNull()
                     ?: continue
-                if (CapsuleBarCoordinator.shouldHideSlotInGroup(group, slot)) continue
-                val component = StatusBarIconRegistry.right.firstOrNull { it.slot == slot } ?: continue
+                val component = StatusBarIconRegistry.bySlot[slot] ?: continue
                 val config = snapshot.config(component.id)
                 trackedIds[child] = component.id
+                addLayoutListener(child)
                 val wasHidden = lastHidden[child] == true
-                val display = displayOf(config)
+                val display = displayOf(component, config)
                 val isCondition = display.startsWith("condition:")
+                val surfaceOnly = display == StatusBarIconMode.CC_ONLY_SHOW.value ||
+                    display == StatusBarIconMode.CC_ONLY_HIDE.value
                 val conditionHidden = isCondition && hidden(component, config, cc, evaluator)
                 // applySystemIcons 只处理真实状态栏组；CC 组由 applyGroupVisibility
                 // 按宿主分别处理。条件图标不能在 CC 展开时收掉真实状态栏这一份：
                 // CC 过渡使用临时容器，那一份不一定已经就绪，收掉就会整段消失。
-                val hide = when {
-                    display == StatusBarIconMode.HIDDEN.value || conditionHidden -> true
-                    display == StatusBarIconMode.CC_ONLY_SHOW.value -> true
-                    display == StatusBarIconMode.CC_ONLY_HIDE.value -> false
-                    // 始终显示：状态栏和 CC 头部都要保留。CC 过渡使用临时容器，
-                    // 这里不能按 cc 把真实状态栏的图标收掉，否则下拉瞬间会淡出。
-                    display == StatusBarIconMode.ALWAYS.value -> false
-                    isCondition -> false
-                    else -> false
-                } || (component.id == StatusBarIconRegistry.NETWORK_SPEED && isSlowSpeed(child, config))
-                lastHidden[child] = hide
+                val baseHide = if (component.synthetic) {
+                    hidden(component, config, if (surfaceOnly) false else cc, evaluator)
+                } else {
+                    when {
+                        display == StatusBarIconMode.HIDDEN.value || conditionHidden -> true
+                        display == StatusBarIconMode.CC_ONLY_SHOW.value -> true
+                        display == StatusBarIconMode.CC_ONLY_HIDE.value -> false
+                        // 始终显示：状态栏和 CC 头部都要保留。CC 过渡使用临时容器，
+                        // 这里不能按 cc 把真实状态栏的图标收掉，否则下拉瞬间会淡出。
+                        display == StatusBarIconMode.ALWAYS.value -> false
+                        isCondition -> false
+                        else -> false
+                    }
+                }
+                val hide = baseHide ||
+                    (component.id == StatusBarIconRegistry.NETWORK_SPEED && isSlowSpeed(child, config))
+                if (hide && !component.synthetic) lastHidden[child] = true else lastHidden.remove(child)
                 val iconVisible = isIconVisible(child)
-                val forceVisible = !hide && iconVisible && when {
+                val forceVisible = !hide && (iconVisible || component.synthetic) && when {
+                    component.synthetic -> true
                     display == StatusBarIconMode.CC_ONLY_HIDE.value -> true
                     display == StatusBarIconMode.ALWAYS.value -> true
                     isCondition -> true
                     else -> false
                 }
                 val wasForced = forcedVisible[child] == true
-                forcedVisible[child] = forceVisible
+                if (forceVisible) forcedVisible[child] = true else forcedVisible.remove(child)
                 if (forceVisible) {
                     if (!originalBlocked.containsKey(child)) {
                         originalBlocked[child] = runCatching {
@@ -2091,7 +2252,7 @@ internal object StatusBarIconRuntime {
                         }
                     }
                 }
-                applyGeometry(child, config)
+                applyGeometry(child, config, component.id)
                 if (component.textual) {
                     applyTextWeight(
                         child,
@@ -2108,7 +2269,8 @@ internal object StatusBarIconRuntime {
                 if (trackedIds[speed] == null) {
                     val config = snapshot.config(StatusBarIconRegistry.NETWORK_SPEED)
                     trackedIds[speed] = StatusBarIconRegistry.NETWORK_SPEED
-                    applyGeometry(speed, config)
+                    addLayoutListener(speed)
+                    applyGeometry(speed, config, StatusBarIconRegistry.NETWORK_SPEED)
                     applyTextWeight(speed, if (config.fontWeightEnabled) config.fontWeight else 0)
                 }
             }
@@ -2238,18 +2400,20 @@ internal object StatusBarIconRuntime {
             evaluator: StatusBarIconConditionEvaluator,
         ) {
             view ?: return
+            val component = StatusBarIconRegistry.byId(id) ?: return
             if (id == StatusBarIconRegistry.BATTERY && CapsuleBarCoordinator.isBatteryControlled(view)) return
             val config = snapshot.config(id)
             trackedIds[view] = id
+            addLayoutListener(view)
             val baseView = capture(view)
-            val display = displayOf(config)
+            val display = displayOf(component, config)
             val isCondition = display.startsWith("condition:")
             // 电池 / 权限指示在状态栏和 CC 各有一套宿主；特殊宿主显隐必须按所在宿主判断。
             val centerHost =
                 (id == StatusBarIconRegistry.BATTERY || id == StatusBarIconRegistry.PRIVACY) &&
                     isInsideControlCenter(view)
             val conditionHidden = isCondition && hidden(
-                StatusBarIconRegistry.byId(id)!!,
+                component,
                 config,
                 if (centerHost) false else cc,
                 evaluator,
@@ -2266,7 +2430,7 @@ internal object StatusBarIconRuntime {
                 else -> false
             }
             val wasHidden = lastHidden[view] == true
-            lastHidden[view] = hide
+            if (hide) lastHidden[view] = true else lastHidden.remove(view)
             // 控制中心内的权限指示由原生 HeaderController 用 alpha / visibility 编排：
             // 展开时显示真容器，过渡动画时显示 fake 容器，两者不会同时出现。
             // 模块若在这里强行 VISIBLE，会把原生已淡出的真容器重新点亮，导致过渡期间
@@ -2280,7 +2444,7 @@ internal object StatusBarIconRuntime {
                 else -> false
             }
             val wasForced = forcedVisible[view] == true
-            forcedVisible[view] = forceVisible
+            if (forceVisible) forcedVisible[view] = true else forcedVisible.remove(view)
             when {
                 hide -> {
                     if (view.visibility != View.GONE) view.visibility = View.GONE
@@ -2292,23 +2456,31 @@ internal object StatusBarIconRuntime {
                 }
                 wasForced -> view.visibility = baseView.visibility
                 wasHidden -> view.visibility = baseView.visibility
-                config.mode == StatusBarIconMode.SYSTEM &&
-                    config.logic == StatusBarIconLogic.DEFAULT -> Unit
+                display == StatusBarIconMode.SYSTEM.value -> Unit
                 else -> view.visibility = baseView.visibility
             }
-            applyGeometry(view, config)
-            val component = StatusBarIconRegistry.byId(id)
-            if (component?.textual == true) {
+            applyGeometry(view, config, id)
+            if (component.textual) {
                 applyTextWeight(view, if (config.fontWeightEnabled) config.fontWeight else 0)
                 applyTextSize(view, if (config.fontSizeEnabled) config.fontSize else 0f)
             }
         }
 
-        private fun applyGeometry(view: View, config: StatusBarIconComponentConfig) {
+        private fun applyGeometry(
+            view: View,
+            config: StatusBarIconComponentConfig,
+            id: String? = null,
+        ) {
             applyTransforms(view, config)
             val baseView = capture(view)
+            val gaOffset = if (id == StatusBarIconRegistry.MOBILE_TYPE && MobileTypeRuntime.isGaText()) {
+                MobileTypePolicy.effectiveGaRightMargin(config)
+            } else {
+                0f
+            }
             val gapStart = (config.gapStart.coerceIn(-16f, 32f) * density).toInt()
-            val gapEnd = (config.gapEnd.coerceIn(-16f, 32f) * density).toInt()
+            val gapEnd = ((config.gapEnd.coerceIn(-16f, 32f) + gaOffset)
+                .coerceIn(-16f, 32f) * density).toInt()
             val gapCustom = gapStart != 0 || gapEnd != 0
             val wasSpaced = spaced[view] == true
             if (!gapCustom) {
@@ -2477,6 +2649,9 @@ internal object StatusBarIconRuntime {
                     restoreTextWeight(view)
                 }
             }
+            // 清理没有落在 base 里的残留样式（例如单独注册的时钟或特殊文字宿主）。
+            fontWeights.keys.toList().forEach(::restoreFontWeight)
+            originalTextSizes.keys.toList().forEach(::restoreTextSize)
             restoreClocks()
             // 恢复被强制解除的原生 blocked，避免模块关闭后留下永久空槽位。
             originalBlocked.forEach { (view, blocked) ->
@@ -2513,6 +2688,11 @@ internal object StatusBarIconRuntime {
             gapDeferred.clear()
             forcedVisible.clear()
             lastHidden.clear()
+            listenedViews.keys.toList().forEach { it.removeOnLayoutChangeListener(layoutListener) }
+            listenedViews.clear()
+            base.clear()
+            geometryDirty = true
+            lastGeometryRevision = -1L
             val native = nativeIgnoredSlots()
             (find(root, "statusIcons") as? ViewGroup)?.let { group ->
                 runCatching {
@@ -2521,37 +2701,39 @@ internal object StatusBarIconRuntime {
                 }
             }
             lastIgnored = native
-            val group = find(root, "statusIcons") as? ViewGroup
-            group?.let {
-                val native = nativeIgnoredSlots()
-                if (native != lastIgnored) {
-                    runCatching { Reflect.callMethod(it, "setIgnoredSlots", native) }
-                    lastIgnored = native
-                }
-            }
-            CapsuleBarCoordinator.onRuntimeRestored()
         }
 
         private fun reconcileSpecialVisibility() {
             val root = rootRef.get() ?: return
             if (!dotMasterEnabled) return
-            if (!attached.get()) return
-            // 只在控制中心状态 / 通知数量变化时做完整刷新；不逐帧重写，避免与原生动画冲突。
-            val container = resolveNotificationContainer(root)
-            val count = container?.let { inner ->
-                (0 until inner.childCount).count { inner.getChildAt(it).visibility == View.VISIBLE }
-            } ?: 0
-            if (count != lastNotificationCount) {
-                lastNotificationCount = count
-                refresh()
+            if (!lifecycle.listening) return
+            // 显示条件只在配置了通知类条件时统计通知容器，默认不逐帧遍历子 View。
+            if (tracksNotificationCount) {
+                val container = resolveNotificationContainer(root)
+                val count = container?.let { inner ->
+                    var visible = 0
+                    for (index in 0 until inner.childCount) {
+                        if (inner.getChildAt(index).visibility == View.VISIBLE) visible++
+                    }
+                    visible
+                } ?: 0
+                if (count != lastNotificationCount) {
+                    lastNotificationCount = count
+                    refresh()
+                    return
+                }
             }
-            lastHidden.forEach { (view, hidden) ->
-                if (hidden && view.visibility != View.GONE) view.visibility = View.GONE
+            // 仅保留真实覆盖项（隐藏/强制可见），空映射时不进入循环。
+            if (lastHidden.isNotEmpty()) {
+                lastHidden.keys.forEach { view ->
+                    if (view.visibility != View.GONE) view.visibility = View.GONE
+                }
             }
-            forcedVisible.forEach { (view, force) ->
-                if (force && view.visibility != View.VISIBLE) view.visibility = View.VISIBLE
-            }
-            // 闹钟条件依赖“距离下次响铃还有多久”，系统广播偶发丢失时不能一直用
+            if (forcedVisible.isNotEmpty()) {
+                forcedVisible.keys.forEach { view ->
+                    if (view.visibility != View.VISIBLE) view.visibility = View.VISIBLE
+                }
+            }            // 闹钟条件依赖“距离下次响铃还有多久”，系统广播偶发丢失时不能一直用
             // 旧结果。仅在确实启用该条件时低频重算，避免无意义的全量刷新。
             if (!watchesAlarm) {
                 lastAlarmRefresh = 0L
@@ -2563,6 +2745,11 @@ internal object StatusBarIconRuntime {
                     return
                 }
             }
+            val revision = geometryRevision.get()
+            if (!geometryDirty && revision == lastGeometryRevision) return
+            geometryDirty = false
+            lastGeometryRevision = revision
+            if (!alignmentActive && transformed.isEmpty()) return
             val snapshot = currentSnapshot ?: return
             trackedIds.forEach { (view, id) ->
                 val config = snapshot.config(id)
@@ -2649,28 +2836,20 @@ internal object StatusBarIconRuntime {
             cc: Boolean,
             evaluator: StatusBarIconConditionEvaluator,
         ): Boolean {
-            val display = when {
-                config.display.isNotBlank() -> config.display
-                config.logic == StatusBarIconLogic.CUSTOM &&
-                    config.condition != StatusBarIconCondition.NONE ->
-                    "condition:${config.condition.value}"
-                else -> config.mode.value
+            val display = displayOf(component, config)
+            val result = StatusBarIconDisplayPolicy.hiddenFor(
+                display = display,
+                centerHost = cc,
+                conditionResult = { condition, alarmWithin ->
+                    evaluator.matches(component, condition, alarmWithin)
+                },
+                alarmWithinHours = config.alarmWithin,
+            )
+            if (component.id != StatusBarIconRegistry.MOBILE_TYPE) return result
+            if (!MobileTypeRuntime.isStandaloneActive() || !MobileTypeRuntime.isTypeAvailable()) {
+                return true
             }
-            return when {
-                display == StatusBarIconMode.HIDDEN.value -> true
-                display == StatusBarIconMode.ALWAYS.value -> false
-                display == StatusBarIconMode.CC_ONLY_SHOW.value -> !cc
-                display == StatusBarIconMode.CC_ONLY_HIDE.value -> cc
-                display.startsWith("condition:") -> {
-                    val condition = StatusBarIconCondition.from(display.removePrefix("condition:"))
-                    if (condition == StatusBarIconCondition.NONE) {
-                        false
-                    } else {
-                        evaluator.matches(component, condition, config.alarmWithin) == false
-                    }
-                }
-                else -> false
-            }
+            return result
         }
 
         private fun applyClockText() {
@@ -2680,12 +2859,18 @@ internal object StatusBarIconRuntime {
             val text = clockText(context, clock.id)
             if (text != null) {
                 rememberClockText(clock)
-                if (!TextUtils.equals(clock.text, text)) clock.text = text
+                if (!TextUtils.equals(clock.text, text)) {
+                    clock.text = text
+                    geometryRevision.incrementAndGet()
+                }
             } else {
                 // 从自定义格式切回系统格式时，先恢复进入自定义前的文本，再让宿主重算。
                 if (originalClockTexts.containsKey(clock)) {
                     val original = originalClockTexts.remove(clock)
-                    if (!TextUtils.equals(clock.text, original)) clock.text = original
+                    if (!TextUtils.equals(clock.text, original)) {
+                        clock.text = original
+                        geometryRevision.incrementAndGet()
+                    }
                 }
                 runCatching { Reflect.callMethod(clock, "updateTime") }
                 applyClockAmPm(clock)
@@ -2733,7 +2918,7 @@ internal object StatusBarIconRuntime {
 
         private fun resolveNotificationContainer(root: ViewGroup): ViewGroup? {
             val cached = notificationContainerRef?.get()
-            if (cached != null && isDescendantOf(cached, root)) return cached
+            if (cached != null && cached.isAttachedToWindow) return cached
             val area = notificationArea(root)
             val container = area?.let {
                 find(it, "notificationIcons") ?: firstChildOfType(it, "NotificationIconContainer")
@@ -2781,7 +2966,6 @@ internal object StatusBarIconRuntime {
                 @Suppress("UNCHECKED_CAST")
                 (Reflect.getObjectField(group, "ignoredSlots") as? List<String>).orEmpty()
             }.getOrDefault(emptyList())
-                .filterNot { CapsuleBarCoordinator.isCapsuleAddedSlot(group, it) }
 
         private fun findChildBySlot(group: ViewGroup, slot: String): View? {
             for (i in 0 until group.childCount) {
@@ -2859,8 +3043,7 @@ internal object StatusBarIconRuntime {
             return null
         }
 
-        private fun register() {
-            if (!attached.compareAndSet(false, true)) return
+        private fun startListening() {
             runCatching {
                 context.registerReceiver(receiver, filter)
             }.recoverCatching {
@@ -2870,8 +3053,8 @@ internal object StatusBarIconRuntime {
             }
         }
 
-        private fun unregister() {
-            if (!attached.compareAndSet(true, false)) return
+        private fun stopListening() {
+            recyclePreDraw()
             runCatching { context.unregisterReceiver(receiver) }
         }
 

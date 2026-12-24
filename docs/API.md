@@ -642,9 +642,10 @@ object HookPrefs {
 
 `registerListenerHandle` 供可重复加载的组件（如系统界面插件会话 `PluginSessionController`）持有可注销句柄：
 仅在 `prefs` 已初始化且宿主 `registerOnSharedPreferenceChangeListener` 成功后才把监听加入内部强引用列表并返回句柄；
-未初始化或注册抛异常时返回 `null` 且不保留强引用。`unregisterListener`（句柄可空，`null` 直接返回）同时移除强引用
-并对当前 `prefs` 注销系统监听。`init(remote)` 在 `synchronized(changeListeners)` 内处理绑定：传入同一实例幂等不重复注册；
-传入不同实例时把已持有监听逐一从旧实例注销并尝试注册到新实例，只把注册成功的监听重新加入强引用列表（迁移失败的丢弃强引用）。
+未初始化或注册抛异常时返回 `null` 且不保留该次新监听的强引用。`unregisterListener`（句柄可空，`null` 直接返回）同时移除强引用
+并对当前 `prefs` 注销系统监听。`init(remote)` 在 `synchronized(changeListeners)` 内处理绑定：传入同一实例幂等不重复注册，
+若已有监听但分发监听尚未挂载则重试挂载；传入不同实例时解除旧实例分发监听并尝试挂载到新实例，迁移失败时保留已有监听，
+后续再次绑定同一实例、切换到新实例或注册新监听时重试挂载并恢复既有监听回调。
 可重载会话在句柄为 `null` 时仍正常挂载视图与维持幂等，`release` 时按可空句柄注销，不依赖非空监听才能释放视图绑定。
 
 ---

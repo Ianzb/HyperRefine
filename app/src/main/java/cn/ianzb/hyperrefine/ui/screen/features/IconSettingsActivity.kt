@@ -2,6 +2,8 @@ package cn.ianzb.hyperrefine.ui.screen.features
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -23,6 +25,7 @@ import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconMode
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.MobileTypePolicy
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
 import cn.ianzb.hyperrefine.prefs.ConfigState
 import cn.ianzb.hyperrefine.prefs.OptionRegistry
@@ -39,12 +42,14 @@ import cn.ianzb.hyperrefine.ui.component.pref.HookSwitchCard
 import cn.ianzb.hyperrefine.ui.component.pref.HookTextCard
 import cn.ianzb.hyperrefine.ui.component.pref.rememberEffectiveDeviceType
 import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarIconDetailPreviewBar
+import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarPreviewControls
 import cn.ianzb.hyperrefine.ui.component.statusbar.categoryTitleRes
 import cn.ianzb.hyperrefine.ui.component.statusbar.componentTitleRes
 import cn.ianzb.hyperrefine.ui.component.statusbar.conditionTitleRes
 import cn.ianzb.hyperrefine.ui.component.statusbar.currentComponentConfig
 import cn.ianzb.hyperrefine.ui.component.statusbar.displayTitleRes
 import cn.ianzb.hyperrefine.ui.component.statusbar.effectiveDisplay
+import cn.ianzb.hyperrefine.ui.component.statusbar.rememberStatusBarPreviewUiState
 import cn.ianzb.hyperrefine.ui.component.search.AppSearchIndex
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
@@ -85,6 +90,7 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
     val wifiSpecs = remember(id) { iconWifiSectionSpecs(id) }
     val mobileSectionSpecs = remember(id) { iconMobileSectionSpecs(id) }
     val deviceType = rememberEffectiveDeviceType()
+    val previewState = rememberStatusBarPreviewUiState()
     val supportsPad = deviceType == DeviceType.PAD || deviceType == DeviceType.FOLD
     val supportsHorizontalClock = deviceType == DeviceType.PHONE
     val displayOption = remember(component) { displaySpec(component) }
@@ -120,7 +126,11 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
             emptyList()
         }
     }
-    val displaySectionSpecs = listOfNotNull(displayOption, alarmOption)
+    val displaySectionSpecs = buildList {
+        if (id == StatusBarIconRegistry.MOBILE_TYPE) add(standaloneSpec(id))
+        displayOption?.let(::add)
+        alarmOption?.let(::add)
+    }
     val textSectionSpecs = buildList {
         addAll(textStyleOptions)
         addAll(clockPatterns)
@@ -196,11 +206,18 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
                     title = stringResource(componentTitleRes(id)),
                     summary = detailSummary,
                     bottomAction = {
-                        StatusBarIconDetailPreviewBar(
-                            component = component,
-                            config = config,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatusBarIconDetailPreviewBar(
+                                component = component,
+                                config = config,
+                                modifier = Modifier.padding(top = 4.dp),
+                                darkBackground = previewState.darkBackground,
+                                conditions = previewState.conditions,
+                                deviceType = deviceType,
+                                networkSpeedEnabled = previewState.networkSpeedEnabled,
+                            )
+                            StatusBarPreviewControls(state = previewState)
+                        }
                     },
                 )
             }
@@ -337,9 +354,24 @@ private fun masterSpec() = OptionSpec(
     showStatus = true,
 )
 
+private fun standaloneSpec(id: String) = OptionSpec(
+    key = StatusBarIconKeys.standalone(id),
+    type = OptionType.SWITCH,
+    titleRes = R.string.sb_icon_mobile_type_standalone,
+    summaryRes = R.string.sb_icon_mobile_type_standalone_summary,
+    defaultBoolean = false,
+    targetPackages = listOf(StatusBarKeys.TARGET),
+    dependsOn = StatusBarIconKeys.ENABLED,
+)
+
 private fun textStyleSpecs(id: String): List<OptionSpec> {
     if (StatusBarIconRegistry.byId(id)?.textual != true) return emptyList()
     val target = listOf(StatusBarKeys.TARGET)
+    val dependency = if (id == StatusBarIconRegistry.MOBILE_TYPE) {
+        StatusBarIconKeys.standalone(id)
+    } else {
+        null
+    }
     val specs = mutableListOf(
         slider(
             key = StatusBarIconKeys.fontWeight(id),
@@ -354,6 +386,7 @@ private fun textStyleSpecs(id: String): List<OptionSpec> {
             masterKey = StatusBarIconKeys.fontWeightEnabled(id),
             masterTitle = R.string.sb_icon_font_weight_enable,
             masterSummary = R.string.sb_icon_font_weight_summary,
+            dependsOn = dependency,
         ),
     )
     if (id == StatusBarIconRegistry.NETWORK_SPEED) {
@@ -376,16 +409,63 @@ private fun textStyleSpecs(id: String): List<OptionSpec> {
         specs += slider(
             key = StatusBarIconKeys.fontSize(id),
             title = R.string.sb_icon_font_size,
-            default = StatusBarIconRegistry.recommendedFontSize(id).toFloat(),
-            min = 8f,
-            max = 32f,
-            step = 1f,
-            decimals = 0,
+            default = StatusBarIconRegistry.recommendedFontSizeFloat(id),
+            min = if (id == StatusBarIconRegistry.MOBILE_TYPE) {
+                MobileTypePolicy.MIN_FONT_SIZE
+            } else {
+                8f
+            },
+            max = if (id == StatusBarIconRegistry.MOBILE_TYPE) {
+                MobileTypePolicy.MAX_FONT_SIZE
+            } else {
+                32f
+            },
+            step = if (id == StatusBarIconRegistry.MOBILE_TYPE) 0.5f else 1f,
+            decimals = if (id == StatusBarIconRegistry.MOBILE_TYPE) 1 else 0,
             unit = R.string.sb_unit_sp,
             target = target,
             masterKey = StatusBarIconKeys.fontSizeEnabled(id),
             masterTitle = R.string.sb_icon_font_size_enable,
             masterSummary = R.string.sb_icon_font_size_summary,
+            dependsOn = dependency,
+        )
+    }
+    if (id == StatusBarIconRegistry.MOBILE_TYPE) {
+        specs += slider(
+            key = StatusBarIconKeys.subscriptSize(id),
+            title = R.string.sb_icon_mobile_type_subscript_size,
+            default = MobileTypePolicy.DEFAULT_SUBSCRIPT_SIZE,
+            min = MobileTypePolicy.MIN_SUBSCRIPT_SIZE,
+            max = MobileTypePolicy.MAX_SUBSCRIPT_SIZE,
+            step = 0.5f,
+            decimals = 1,
+            unit = R.string.sb_unit_sp,
+            target = target,
+            dependsOn = dependency,
+        )
+        specs += slider(
+            key = StatusBarIconKeys.subscriptDrop(id),
+            title = R.string.sb_icon_mobile_type_subscript_drop,
+            default = MobileTypePolicy.DEFAULT_SUBSCRIPT_DROP,
+            min = MobileTypePolicy.MIN_SUBSCRIPT_DROP,
+            max = MobileTypePolicy.MAX_SUBSCRIPT_DROP,
+            step = 0.5f,
+            decimals = 1,
+            unit = R.string.sb_unit_dp,
+            target = target,
+            dependsOn = dependency,
+        )
+        specs += slider(
+            key = StatusBarIconKeys.gaRightMargin(id),
+            title = R.string.sb_icon_mobile_type_ga_right_margin,
+            default = MobileTypePolicy.DEFAULT_GA_RIGHT_MARGIN,
+            min = MobileTypePolicy.MIN_GA_RIGHT_MARGIN,
+            max = MobileTypePolicy.MAX_GA_RIGHT_MARGIN,
+            step = 0.5f,
+            decimals = 1,
+            unit = R.string.sb_unit_dp,
+            target = target,
+            dependsOn = dependency,
         )
     }
     return specs
@@ -393,7 +473,7 @@ private fun textStyleSpecs(id: String): List<OptionSpec> {
 
 private fun sizeSpacingSpecs(id: String): List<OptionSpec> {
     val target = listOf(StatusBarKeys.TARGET)
-    return listOf(
+    val specs = listOf(
         slider(
             key = StatusBarIconKeys.scale(id),
             title = R.string.sb_icon_item_scale,
@@ -439,6 +519,12 @@ private fun sizeSpacingSpecs(id: String): List<OptionSpec> {
             target = target,
         ),
     )
+    return if (id == StatusBarIconRegistry.MOBILE_TYPE) {
+        val dependency = StatusBarIconKeys.standalone(id)
+        specs.map { it.copy(dependsOn = dependency) }
+    } else {
+        specs
+    }
 }
 
 private fun offsetSpecs(id: String): List<OptionSpec> {
@@ -459,7 +545,12 @@ private fun offsetSpecs(id: String): List<OptionSpec> {
     if (id == StatusBarIconRegistry.CLOCK || id == StatusBarIconRegistry.NETWORK_SPEED) {
         specs += alignSpec(id)
     }
-    return specs
+    return if (id == StatusBarIconRegistry.MOBILE_TYPE) {
+        val dependency = StatusBarIconKeys.standalone(id)
+        specs.map { it.copy(dependsOn = dependency) }
+    } else {
+        specs
+    }
 }
 
 private fun displaySpec(component: StatusBarIconComponent): OptionSpec {
@@ -493,6 +584,11 @@ private fun displaySpec(component: StatusBarIconComponent): OptionSpec {
             } else {
                 current
             }
+        },
+        dependsOn = if (component.id == StatusBarIconRegistry.MOBILE_TYPE) {
+            StatusBarIconKeys.standalone(component.id)
+        } else {
+            StatusBarIconKeys.ENABLED
         },
     )
 }

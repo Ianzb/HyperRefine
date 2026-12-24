@@ -2,7 +2,9 @@ package cn.ianzb.hyperrefine.hook.prefs
 
 import android.content.SharedPreferences
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Hook 进程侧的配置读取（只读）。
@@ -23,37 +25,155 @@ object HookPrefs {
     @Volatile
     private var prefs: SharedPreferences? = null
 
+    private val revision = AtomicLong(0L)
+
+    /**
+     * 按前缀或逻辑键独立计数的偏好代号。缓存各自持有自己的作用域，
+     * 其它功能监听器收到偏好变化时不会推进本作用域。
+     */
+    class PrefRevision internal constructor(
+        private val prefixes: Set<String>,
+        private val keys: Set<String>,
+    ) {
+        private val version = AtomicLong(0L)
+
+        fun get(): Long = version.get()
+
+        internal fun matches(changed: String?): Boolean {
+            if (changed.isNullOrEmpty()) return true
+            val logical = changed.removePrefix(KEY_PREFIX)
+            if (keys.isNotEmpty() && (changed in keys || logical in keys)) return true
+            return prefixes.any { logical.startsWith(it) }
+        }
+
+        internal fun advanceIfMatches(changed: String?) {
+            if (matches(changed)) version.incrementAndGet()
+        }
+    }
+
+    private val revisionScopes =
+        java.util.Collections.synchronizedList(mutableListOf<WeakReference<PrefRevision>>())
+
+    /** 创建一个独立的偏好失效作用域；匹配范围外或其它功能的配置变化不会推进它。 */
+    fun revisionScope(
+        prefixes: Set<String> = emptySet(),
+        keys: Set<String> = emptySet(),
+    ): PrefRevision {
+        require(prefixes.isNotEmpty() || keys.isNotEmpty()) { "empty revision scope" }
+        val scope = PrefRevision(prefixes, keys)
+        synchronized(revisionScopes) {
+            revisionScopes.removeAll { it.get() == null }
+            revisionScopes += WeakReference(scope)
+        }
+        return scope
+    }
+
+    private fun notifyRevisionScopes(changed: String?) {
+        val live = synchronized(revisionScopes) { revisionScopes.mapNotNull { it.get() } }
+        live.forEach { it.advanceIfMatches(changed) }
+    }
+
+    /** 全局偏好变更代号；供无独立作用域的历史调用方使用。 */
+    fun revision(): Long = revision.get()
+
     /** 已注册的偏好变化监听（持有强引用，避免被 GC 后不再回调）。 */
     private val changeListeners =
         java.util.Collections.synchronizedList(mutableListOf<SharedPreferences.OnSharedPreferenceChangeListener>())
 
+    private var nativeDispatcher: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private var dispatcherPrefs: SharedPreferences? = null
+
+    private class PreferenceRegistration(
+        val accepts: (String?) -> Boolean,
+        private val onChange: () -> Unit,
+    ) : SharedPreferences.OnSharedPreferenceChangeListener {
+        private val errorLogged = AtomicBoolean(false)
+
+        fun deliver() {
+            try {
+                onChange()
+            } catch (t: Throwable) {
+                if (errorLogged.compareAndSet(false, true)) {
+                    HookHelper.log("HookPrefs listener failed", t)
+                }
+            }
+        }
+
+        override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+            if (accepts(key)) deliver()
+        }
+    }
+
+    private fun createDispatcher(): SharedPreferences.OnSharedPreferenceChangeListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
+            dispatchPreferenceChanged(changed)
+        }
+
+    /**
+     * 单次偏好事件只通知一次作用域与前缀/按键编号，再分发给命中过滤器的监听，
+     * 避免同一事件在多个监听注册下重复推进缓存版本和重复遍历作用域。
+     */
+    private fun dispatchPreferenceChanged(changed: String?) {
+        val registrations = synchronized(changeListeners) {
+            changeListeners.mapNotNull { it as? PreferenceRegistration }
+        }
+        val matching = registrations.filter { it.accepts(changed) }
+        notifyRevisionScopes(changed)
+        if (matching.isEmpty()) return
+        revision.incrementAndGet()
+        matching.forEach { it.deliver() }
+    }
+
+    private fun detachDispatcherLocked() {
+        val dispatcher = nativeDispatcher
+        val target = dispatcherPrefs
+        nativeDispatcher = null
+        dispatcherPrefs = null
+        if (dispatcher != null && target != null) {
+            try {
+                target.unregisterOnSharedPreferenceChangeListener(dispatcher)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /**
+     * 确保当前偏好实例已挂载唯一原生分发监听。
+     * 注册失败时保留已有监听等待后续恢复，已挂载的旧实例监听会先解除。
+     */
+    private fun attachDispatcherLocked(): Boolean {
+        val target = prefs ?: return false
+        if (nativeDispatcher != null && dispatcherPrefs === target) return true
+        detachDispatcherLocked()
+        val dispatcher = createDispatcher()
+        return try {
+            target.registerOnSharedPreferenceChangeListener(dispatcher)
+            nativeDispatcher = dispatcher
+            dispatcherPrefs = target
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     /**
      * 绑定远程偏好实例；重复调用传入不同实例（如框架重载后重新下发）时，
-     * 已注册的监听会从旧实例注销并迁移到新实例，迁移失败的监听不再保留强引用。
+     * 原生只保留一个分发监听，并迁移到新实例；迁移失败时保留已有监听，
+     * 后续再次绑定或注册监听时重新尝试挂载恢复。
      */
     fun init(remote: SharedPreferences) {
         synchronized(changeListeners) {
             val previous = prefs
+            if (previous === remote) {
+                if (changeListeners.isNotEmpty()) attachDispatcherLocked()
+                return
+            }
             prefs = remote
-            if (previous === remote) return
-            val existing = changeListeners.toList()
-            changeListeners.clear()
-            if (previous != null) {
-                existing.forEach { listener ->
-                    try {
-                        previous.unregisterOnSharedPreferenceChangeListener(listener)
-                    } catch (_: Throwable) {
-                    }
-                }
-            }
-            existing.forEach { listener ->
-                try {
-                    remote.registerOnSharedPreferenceChangeListener(listener)
-                    changeListeners.add(listener)
-                } catch (_: Throwable) {
-                    // 新实例不支持注册时放弃该监听与强引用，避免泄漏闭包或插件类加载器。
-                }
-            }
+            revision.incrementAndGet()
+            // 偏好实例已更换，所有作用域都必须失效后重新读取新实例。
+            notifyRevisionScopes(null)
+            detachDispatcherLocked()
+            if (changeListeners.isNotEmpty()) attachDispatcherLocked()
         }
     }
 
@@ -81,28 +201,34 @@ object HookPrefs {
         onChange: () -> Unit,
     ): SharedPreferences.OnSharedPreferenceChangeListener? {
         val watched = keys.flatMapTo(HashSet()) { listOf(it, key(it)) }
-        val errorLogged = AtomicBoolean(false)
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
-            if (watched.isNotEmpty() && !changed.isNullOrEmpty() && changed !in watched) {
-                return@OnSharedPreferenceChangeListener
-            }
-            try {
-                onChange()
-            } catch (t: Throwable) {
-                if (errorLogged.compareAndSet(false, true)) {
-                    HookHelper.log("HookPrefs listener failed", t)
-                }
-            }
-        }
+        return registerFiltered({ changed ->
+            watched.isEmpty() || changed.isNullOrEmpty() || changed in watched
+        }, onChange)
+    }
+
+    /** 按逻辑键前缀过滤偏好监听，避免无关配置变更触发状态栏等热路径刷新。 */
+    internal fun registerForPrefixes(
+        prefixes: Set<String>,
+        onChange: () -> Unit,
+    ): SharedPreferences.OnSharedPreferenceChangeListener? {
+        if (prefixes.isEmpty()) return registerListenerHandle(onChange)
+        return registerFiltered({ changed ->
+            if (changed.isNullOrEmpty()) return@registerFiltered true
+            val logical = changed.removePrefix(KEY_PREFIX)
+            prefixes.any { logical.startsWith(it) }
+        }, onChange)
+    }
+
+    private fun registerFiltered(
+        accepts: (String?) -> Boolean,
+        onChange: () -> Unit,
+    ): SharedPreferences.OnSharedPreferenceChangeListener? {
+        val listener = PreferenceRegistration(accepts, onChange)
         synchronized(changeListeners) {
-            val target = prefs ?: return null
-            return try {
-                target.registerOnSharedPreferenceChangeListener(listener)
-                changeListeners.add(listener)
-                listener
-            } catch (_: Throwable) {
-                null
-            }
+            if (prefs == null) return null
+            if (!attachDispatcherLocked()) return null
+            changeListeners.add(listener)
+            return listener
         }
     }
 
@@ -111,9 +237,8 @@ object HookPrefs {
         if (listener == null) return
         synchronized(changeListeners) {
             changeListeners.remove(listener)
-            try {
-                prefs?.unregisterOnSharedPreferenceChangeListener(listener)
-            } catch (_: Throwable) {
+            if (changeListeners.isEmpty()) {
+                detachDispatcherLocked()
             }
         }
     }
@@ -150,6 +275,20 @@ object HookPrefs {
             is Long -> value.toInt()
             is Float -> value.toInt()
             is String -> value.toIntOrNull() ?: defaultValue
+            else -> defaultValue
+        }
+
+    fun getBoolean(values: Map<String, *>, key: String, defaultValue: Boolean): Boolean =
+        values[key(key)] as? Boolean ?: defaultValue
+
+    fun getString(values: Map<String, *>, key: String, defaultValue: String? = null): String? =
+        values[key(key)] as? String ?: defaultValue
+
+    fun getFloat(values: Map<String, *>, key: String, defaultValue: Float): Float =
+        when (val value = values[key(key)]) {
+            is Float -> value
+            is Number -> value.toFloat()
+            is String -> value.toFloatOrNull() ?: defaultValue
             else -> defaultValue
         }
 

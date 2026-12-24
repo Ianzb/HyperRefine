@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,16 +21,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconComponent
@@ -44,11 +54,16 @@ import cn.ianzb.hyperrefine.ui.component.pref.rememberEffectiveDeviceType
 import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarIconRow
 import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarPreviewBar
+import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarPreviewControls
+import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarPreviewEnvironment
 import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarPreviewItem
+import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarPreviewUiState
 import cn.ianzb.hyperrefine.ui.component.statusbar.currentComponentConfig
+import cn.ianzb.hyperrefine.ui.component.statusbar.encodeStatusBarOrder
 import cn.ianzb.hyperrefine.ui.component.statusbar.isStatusBarPreviewVisible
 import cn.ianzb.hyperrefine.ui.component.statusbar.loadStatusBarOrder
 import cn.ianzb.hyperrefine.ui.component.statusbar.moveStatusBarOrder
+import cn.ianzb.hyperrefine.ui.component.statusbar.rememberStatusBarPreviewUiState
 import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.OpenAppSubPage
@@ -75,6 +90,7 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
     var rowHeight by remember { mutableFloatStateOf(56f) }
     val enabled = ConfigState.bool(StatusBarIconKeys.ENABLED, false)
     val deviceType = rememberEffectiveDeviceType()
+    val previewState = rememberStatusBarPreviewUiState()
     val supportsPadClock = deviceType == DeviceType.PAD || deviceType == DeviceType.FOLD
     val leftComponents = remember(supportsPadClock) {
         StatusBarIconRegistry.left.filter {
@@ -111,8 +127,7 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
     }
 
     fun persistOrder() {
-        val value = if (order == defaultOrder) "" else order.joinToString(",")
-        ConfigState.set(StatusBarIconKeys.ORDER, value)
+        ConfigState.set(StatusBarIconKeys.ORDER, encodeStatusBarOrder(order, defaultOrder))
     }
 
     fun openComponent(component: StatusBarIconComponent) {
@@ -130,6 +145,7 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
     val rightSection = remember { HookSection(titleRes = R.string.sb_icon_right, specs = emptyList()) }
     val scroll = LocalSubPageScrollBehavior.current
     val listState = rememberLazyListState()
+    val listBounds = remember { arrayOfNulls<Rect>(1) }
 
     SearchLandingLazyColumn(
         state = listState,
@@ -137,6 +153,7 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
         userScrollEnabled = !dragging,
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned { listBounds[0] = it.boundsInRoot() }
             .then(
                 if (scroll != null) {
                     Modifier.pageScrollModifiers(
@@ -166,6 +183,8 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
                     pinnedBefore = pinnedBefore,
                     pinnedAfter = pinnedAfter,
                     draggingId = dragId,
+                    deviceType = deviceType,
+                    previewState = previewState,
                 )
             }
         }
@@ -201,52 +220,116 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
                         )
                     }
                     order.mapNotNull { movableById[it] }.forEach { component ->
+                        val handleCoordinates = remember(component.id) { arrayOfNulls<LayoutCoordinates>(1) }
                         val dragHandle = if (!enabled) {
                             null
                         } else {
-                            Modifier.pointerInput(component.id, enabled) {
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    down.consume()
-                                    dragId = component.id
-                                    dragOffset = 0f
-                                    dragging = true
-                                    var moved = false
-                                    try {
-                                        drag(down.id) { change ->
-                                            change.consume()
-                                            moved = true
-                                            dragOffset += change.position.y - change.previousPosition.y
-                                            val threshold = rowHeight * 0.55f
-                                            while (dragOffset > threshold) {
-                                                val next = moveStatusBarOrder(order, component.id, 1)
-                                                if (next == order) {
-                                                    dragOffset = threshold
-                                                    break
-                                                }
-                                                order = next
-                                                dragOffset -= rowHeight
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            Modifier
+                                .onGloballyPositioned { handleCoordinates[0] = it }
+                                .pointerInput(component.id, enabled) {
+                                    coroutineScope {
+                                    val dragActive = kotlinx.coroutines.flow.MutableStateFlow(false)
+                                    var pointerY = 0f
+                                    fun settle() {
+                                        val threshold = rowHeight * 0.55f
+                                        while (dragOffset > threshold) {
+                                            val next = moveStatusBarOrder(order, component.id, 1)
+                                            if (next == order) {
+                                                dragOffset = threshold
+                                                break
                                             }
-                                            while (dragOffset < -threshold) {
-                                                val next = moveStatusBarOrder(order, component.id, -1)
-                                                if (next == order) {
-                                                    dragOffset = -threshold
-                                                    break
+                                            order = next
+                                            dragOffset -= rowHeight
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        while (dragOffset < -threshold) {
+                                            val next = moveStatusBarOrder(order, component.id, -1)
+                                            if (next == order) {
+                                                dragOffset = -threshold
+                                                break
+                                            }
+                                            order = next
+                                            dragOffset += rowHeight
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                    fun rootY(position: androidx.compose.ui.geometry.Offset): Float =
+                                        handleCoordinates[0]?.localToRoot(position)?.y ?: position.y
+                                    val edgePx = 56.dp.toPx()
+                                    val maxSpeedPx = 320.dp.toPx()
+                                    val autoScroll = launch {
+                                        dragActive.collectLatest { active ->
+                                            if (!active) return@collectLatest
+                                            var lastFrame = 0L
+                                            while (isActive) {
+                                                val frame = withFrameNanos { it }
+                                                val bounds = listBounds[0] ?: run {
+                                                    lastFrame = 0L
+                                                    continue
                                                 }
-                                                order = next
-                                                dragOffset += rowHeight
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                val direction = when {
+                                                    pointerY < bounds.top + edgePx -> -1f
+                                                    pointerY > bounds.bottom - edgePx -> 1f
+                                                    else -> 0f
+                                                }
+                                                if (direction == 0f) {
+                                                    lastFrame = 0L
+                                                    continue
+                                                }
+                                                val depth = if (direction < 0f) {
+                                                    ((edgePx - (pointerY - bounds.top)) / edgePx).coerceIn(0f, 1f)
+                                                } else {
+                                                    ((edgePx - (bounds.bottom - pointerY)) / edgePx).coerceIn(0f, 1f)
+                                                }
+                                                val dt = if (lastFrame == 0L) 0f else {
+                                                    ((frame - lastFrame) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                                                }
+                                                lastFrame = frame
+                                                if (dt <= 0f) continue
+                                                val speed = maxSpeedPx * depth * depth
+                                                val consumed = listState.scrollBy(direction * speed * dt)
+                                                if (consumed != 0f) {
+                                                    dragOffset += consumed
+                                                    settle()
+                                                }
+                                            }
+                                        }
+                                    }
+                                    try {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            down.consume()
+                                            dragId = component.id
+                                            dragOffset = 0f
+                                            dragging = true
+                                            dragActive.value = true
+                                            var moved = false
+                                            pointerY = rootY(down.position)
+                                            var lastRootY = pointerY
+                                            try {
+                                                drag(down.id) { change ->
+                                                    change.consume()
+                                                    moved = true
+                                                    val currentRootY = rootY(change.position)
+                                                    pointerY = currentRootY
+                                                    dragOffset += currentRootY - lastRootY
+                                                    lastRootY = currentRootY
+                                                    settle()
+                                                }
+                                            } finally {
+                                                dragActive.value = false
+                                                dragId = null
+                                                dragOffset = 0f
+                                                dragging = false
+                                                if (moved) persistOrder()
                                             }
                                         }
                                     } finally {
-                                        dragId = null
-                                        dragOffset = 0f
-                                        dragging = false
-                                        if (moved) persistOrder()
+                                        dragActive.value = false
+                                        autoScroll.cancel()
+                                    }
                                     }
                                 }
-                            }
                         }
                         val isDragging = dragId == component.id
                         IconRow(
@@ -295,10 +378,14 @@ private fun StatusBarIconsPreview(
     pinnedBefore: List<StatusBarIconComponent>,
     pinnedAfter: List<StatusBarIconComponent>,
     draggingId: String?,
+    deviceType: DeviceType,
+    previewState: StatusBarPreviewUiState,
 ) {
+    val conditions = previewState.conditions
+    val environment = StatusBarPreviewEnvironment(deviceType, previewState.networkSpeedEnabled)
     val leftItems = leftComponents.mapNotNull { component ->
         val config = currentComponentConfig(component.id)
-        if (isStatusBarPreviewVisible(component, config)) {
+        if (isStatusBarPreviewVisible(component, config, conditions, environment)) {
             StatusBarPreviewItem(component, config)
         } else {
             null
@@ -307,7 +394,7 @@ private fun StatusBarIconsPreview(
     val rightItems = buildList {
         fun addComponent(component: StatusBarIconComponent) {
             val config = currentComponentConfig(component.id)
-            if (isStatusBarPreviewVisible(component, config)) {
+            if (isStatusBarPreviewVisible(component, config, conditions, environment)) {
                 add(StatusBarPreviewItem(component, config))
             }
         }
@@ -326,7 +413,11 @@ private fun StatusBarIconsPreview(
             rightItems = rightItems,
             dimmed = !enabled,
             focusId = draggingId,
+            darkBackground = previewState.darkBackground,
+            conditions = conditions,
+            deviceType = deviceType,
         )
+        StatusBarPreviewControls(state = previewState)
         MiuixText(
             text = stringResource(R.string.sb_icon_preview_hint),
             style = MiuixTheme.textStyles.footnote2,

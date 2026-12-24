@@ -22,10 +22,10 @@ class StatusBarExtraLoad : BaseLoad() {
         initHook(DoubleTapSleepHook(), HookPrefs.getBoolean(StatusBarExtraKeys.DOUBLE_TAP_SLEEP, false))
         initHook(HideBeforeScreenshotHook(), HookPrefs.getBoolean(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT, false))
 
-        initHook(BatteryDetailHideHook(StatusBarExtraKeys.BATTERY_HIDE_ICON), HookPrefs.getBoolean(StatusBarExtraKeys.BATTERY_HIDE_ICON, false))
-        initHook(BatteryDetailHideHook(StatusBarExtraKeys.BATTERY_HIDE_DIGITAL), HookPrefs.getBoolean(StatusBarExtraKeys.BATTERY_HIDE_DIGITAL, false))
-        initHook(BatteryDetailHideHook(StatusBarExtraKeys.BATTERY_HIDE_PERCENT_MARK), HookPrefs.getBoolean(StatusBarExtraKeys.BATTERY_HIDE_PERCENT_MARK, false))
-        initHook(BatteryDetailHideHook(StatusBarExtraKeys.BATTERY_HIDE_CHARGE), HookPrefs.getBoolean(StatusBarExtraKeys.BATTERY_HIDE_CHARGE, false))
+        val batteryDetailKeys = BatteryDetailPolicy.keys.filter { HookPrefs.getBoolean(it, false) }
+        if (batteryDetailKeys.isNotEmpty()) {
+            initHook(BatteryDetailHideHook(batteryDetailKeys), true)
+        }
 
         // 文本自定义项无条件挂载、回调实时读配置；关闭/清空文本时放行原生返回值，showStatus=false。
         initHook(MobileTypeTextCustomHook(), true)

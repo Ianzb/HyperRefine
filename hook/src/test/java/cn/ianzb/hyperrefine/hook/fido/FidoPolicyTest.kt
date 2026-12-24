@@ -13,7 +13,11 @@ class FidoPolicyTest {
     @Test
     fun `assetlink verify url requires path marker`() {
         assertTrue(FidoPolicy.isAssetlinkVerifyUrl("https://dsp.example.com/pass/verify/assetlink"))
+        assertTrue(FidoPolicy.isAssetlinkVerifyUrl("https://dsp.example.com/pass/verify/assetlink/"))
         assertFalse(FidoPolicy.isAssetlinkVerifyUrl("https://dsp.example.com/pass/verify/other"))
+        assertFalse(FidoPolicy.isAssetlinkVerifyUrl("http://dsp.example.com/pass/verify/assetlink"))
+        assertFalse(FidoPolicy.isAssetlinkVerifyUrl("https://dsp.example.com/x?p=/pass/verify/assetlink"))
+        assertFalse(FidoPolicy.isAssetlinkVerifyUrl("https://user@dsp.example.com/pass/verify/assetlink"))
         assertFalse(FidoPolicy.isAssetlinkVerifyUrl(null))
     }
 

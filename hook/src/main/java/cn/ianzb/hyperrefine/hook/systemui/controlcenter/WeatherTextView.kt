@@ -94,7 +94,7 @@ internal class WeatherTextView(context: Context) : TextView(context) {
 
     private fun registerPrefListener() {
         if (prefListener != null) return
-        prefListener = HookPrefs.registerListenerHandle {
+        prefListener = HookPrefs.registerForKeys(setOf(ControlCenterExtraKeys.SHOW_WEATHER, ControlCenterExtraKeys.SHOW_WEATHER_CITY)) {
             val enabled = currentShowWeatherEnabled()
             val showCity = currentShowCity()
             val enabledChanged = lastEnabled != enabled

@@ -24,6 +24,7 @@ object CapsuleTileContract {
     const val SYSUI_QS_TILES_SETTING = "sysui_qs_tiles"
 
     private const val MAX_TILE_SPEC_LENGTH = 256
+    private const val MAX_TILE_ENTRIES = 512
 
     private val OFFICIAL_TILE_SPECS: Map<String, String> = mapOf(
         CapsuleBarKeys.ACTION_MOBILE_DATA to "cell",
@@ -95,6 +96,7 @@ object CapsuleTileContract {
         classes: List<String>?,
     ): List<CapsuleTileBridge.TileEntry> {
         val out = ArrayList<CapsuleTileBridge.TileEntry>()
+        if (specs == null || specs.size > MAX_TILE_ENTRIES) return out
         val seen = HashSet<String>()
         specs?.forEachIndexed { index, rawSpec ->
             val spec = rawSpec.trim()
@@ -123,8 +125,9 @@ object CapsuleTileContract {
     }
 
     /**
-     * 校验跨进程广播来源：UID 可解析出包名时必须包含 [expectedPackage]；
-     * UID/包名不可用时才回退到显式声明的来源包 extra。
+     * 校验跨进程广播来源：必须由系统解析出的 UID 拥有 [expectedPackage]；
+     * UID / 包名不可用时直接拒绝，不采信广播自带的来源声明。
+     * 若发送方附带 [declaredSource]，其值也必须与 [expectedPackage] 一致。
      */
     fun isTrustedSender(
         senderUid: Int,
@@ -132,10 +135,15 @@ object CapsuleTileContract {
         expectedPackage: String,
         declaredSource: String?,
     ): Boolean {
-        if (senderUid >= 0) {
-            val packages = senderPackages?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-            if (packages.isNotEmpty()) return expectedPackage in packages
-        }
-        return declaredSource?.trim() == expectedPackage
+        if (senderUid < 0 || senderPackages == null) return false
+        val packages = senderPackages
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (packages.isEmpty() || expectedPackage !in packages) return false
+        val declared = declaredSource?.trim()
+        if (!declared.isNullOrEmpty() && declared != expectedPackage) return false
+        return true
     }
 }

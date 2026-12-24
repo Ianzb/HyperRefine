@@ -1301,18 +1301,43 @@ class MiSoundAppVolumeHook : BaseHook() {
     @Synchronized
     private fun ensureReceiver(context: Context) {
         if (receiver != null) return
+        val appContext = context.applicationContext ?: context
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
-                HookHelper.log("$tag: received ${intent?.action}")
-                when (intent?.action) {
+                val action = intent?.action ?: return
+                if (action != AppVolumeKeys.ACTION_EXPAND && action != AppVolumeKeys.ACTION_SET_VOLUME) {
+                    return
+                }
+                val senderUid = runCatching { sentFromUid }.getOrDefault(-1)
+                val senderPackages = if (senderUid >= 0) {
+                    runCatching {
+                        appContext.packageManager.getPackagesForUid(senderUid)?.toList()
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                if (!AppVolumeControlPolicy.isTrustedSender(senderUid, senderPackages)) {
+                    HookHelper.log("$tag: rejected $action from untrusted uid=$senderUid")
+                    return
+                }
+                when (action) {
                     AppVolumeKeys.ACTION_EXPAND -> expand()
                     AppVolumeKeys.ACTION_SET_VOLUME -> {
-                        val pkg = intent.getStringExtra(AppVolumeKeys.EXTRA_PACKAGE) ?: return
+                        val pkg = intent.getStringExtra(AppVolumeKeys.EXTRA_PACKAGE)
                         val uid = intent.getIntExtra(AppVolumeKeys.EXTRA_UID, -1)
                         val volume = intent.getFloatExtra(AppVolumeKeys.EXTRA_VOLUME, -1f)
-                        if (volume.isFinite() && volume >= 0f) {
-                            applyForwardedVolume(c?.applicationContext ?: context, pkg, uid, volume)
+                        if (!AppVolumeControlPolicy.isValidSetVolumeRequest(
+                                senderUid,
+                                senderPackages,
+                                pkg,
+                                uid,
+                                volume,
+                            )
+                        ) {
+                            HookHelper.log("$tag: rejected invalid volume request uid=$senderUid")
+                            return
                         }
+                        applyForwardedVolume(appContext, pkg!!, uid, volume)
                     }
                 }
             }
@@ -1322,7 +1347,7 @@ class MiSoundAppVolumeHook : BaseHook() {
                 addAction(AppVolumeKeys.ACTION_EXPAND)
                 addAction(AppVolumeKeys.ACTION_SET_VOLUME)
             }
-            context.registerReceiver(r, filter, Context.RECEIVER_EXPORTED)
+            appContext.registerReceiver(r, filter, Context.RECEIVER_EXPORTED)
             receiver = r
             HookHelper.log("$tag: receiver registered")
         }.onFailure { HookHelper.log("$tag: register receiver failed", it) }

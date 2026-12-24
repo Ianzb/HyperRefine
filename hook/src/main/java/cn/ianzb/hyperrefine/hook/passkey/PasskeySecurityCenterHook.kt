@@ -9,6 +9,22 @@ import org.luckypray.dexkit.result.ClassData
 import org.luckypray.dexkit.result.MethodData
 import java.lang.reflect.Method
 
+/** 拦截默认配置写入时，按被 Hook 方法的真实返回类型给出安全的「未写入」结果。 */
+internal object PasskeyReturnCompatPolicy {
+    fun blockedResult(returnType: Class<*>): Any? = when (returnType) {
+        Void.TYPE -> null
+        Boolean::class.javaPrimitiveType -> false
+        Byte::class.javaPrimitiveType -> 0.toByte()
+        Short::class.javaPrimitiveType -> 0.toShort()
+        Int::class.javaPrimitiveType -> 0
+        Long::class.javaPrimitiveType -> 0L
+        Float::class.javaPrimitiveType -> 0f
+        Double::class.javaPrimitiveType -> 0.0
+        Char::class.javaPrimitiveType -> '\u0000'
+        else -> null
+    }
+}
+
 /**
  * 安全中心侧通行密钥修复（目标 `com.miui.securitycenter`，DexKit 定位）。
  *
@@ -41,7 +57,8 @@ class PasskeySecurityCenterHook : BaseHook() {
 
     override fun init() {
         listOfNotNull(autofillConfigMethod, credentialConfigMethod).forEach { method ->
-            runCatching { HookHelper.hookBefore(method) { param -> param.setResultValue(null) } }
+            val result = PasskeyReturnCompatPolicy.blockedResult(method.returnType)
+            runCatching { HookHelper.hookBefore(method) { param -> param.setResultValue(result) } }
                 .onFailure { HookHelper.log("$tag: hook ${method.name} failed", it) }
         }
     }

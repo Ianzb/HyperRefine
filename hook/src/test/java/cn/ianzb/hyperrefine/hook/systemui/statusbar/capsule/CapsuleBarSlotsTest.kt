@@ -241,10 +241,23 @@ class CapsuleBarSlotsTest {
                 CapsuleTileContract.TARGET_PACKAGE,
             ),
         )
-        // UID/包名不可用时才回退显式来源 extra。
-        assertTrue(
+        // UID/包名不可用时必须拒绝，不采信显式声明的来源包 extra。
+        assertFalse(
             CapsuleTileContract.isTrustedSender(
                 -1, null, CapsuleTileContract.TARGET_PACKAGE, " com.android.systemui ",
+            ),
+        )
+        assertFalse(
+            CapsuleTileContract.isTrustedSender(
+                -1, listOf(CapsuleTileContract.TARGET_PACKAGE), CapsuleTileContract.TARGET_PACKAGE,
+                CapsuleTileContract.TARGET_PACKAGE,
+            ),
+        )
+        // 身份可用但声明来源不一致时同样拒绝。
+        assertFalse(
+            CapsuleTileContract.isTrustedSender(
+                1000, listOf(CapsuleTileContract.TARGET_PACKAGE), CapsuleTileContract.TARGET_PACKAGE,
+                "cn.ianzb.hyperrefine",
             ),
         )
         assertFalse(

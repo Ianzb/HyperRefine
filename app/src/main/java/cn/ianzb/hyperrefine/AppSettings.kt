@@ -115,26 +115,51 @@ data class AppSettings(
                 hideUninstalledFeatures = obj.optBoolean("hideUninstalledFeatures", false),
             )
 
+        private fun <T> safePrefsRead(defaultValue: T, read: () -> T): T =
+            try {
+                read()
+            } catch (_: ClassCastException) {
+                defaultValue
+            }
+
         fun load(context: Context): AppSettings {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             return AppSettings(
-                themeMode = prefs.getString(KEY_THEME_MODE, "System") ?: "System",
-                monetColor = if (prefs.contains(KEY_MONET_COLOR)) prefs.getInt(KEY_MONET_COLOR, 0) else null,
+                themeMode = safePrefsRead("System") {
+                    prefs.getString(KEY_THEME_MODE, "System") ?: "System"
+                },
+                monetColor = if (prefs.contains(KEY_MONET_COLOR)) {
+                    safePrefsRead<Int?>(null) { prefs.getInt(KEY_MONET_COLOR, 0) }
+                } else {
+                    null
+                },
                 bottomBarStyle = BottomBarStyle.fromValue(
-                    prefs.getInt(
-                        KEY_BOTTOM_BAR_STYLE,
-                        legacyBottomBarStyle(
-                            prefs.getBoolean("floating_navbar", false),
-                            prefs.getBoolean("liquid_glass", false),
-                        ).value,
-                    )
+                    safePrefsRead(BottomBarStyle.HyperOS.value) {
+                        prefs.getInt(
+                            KEY_BOTTOM_BAR_STYLE,
+                            legacyBottomBarStyle(
+                                safePrefsRead(false) { prefs.getBoolean("floating_navbar", false) },
+                                safePrefsRead(false) { prefs.getBoolean("liquid_glass", false) },
+                            ).value,
+                        )
+                    }
                 ),
-                railStyle = RailStyle.fromValue(prefs.getInt(KEY_RAIL_STYLE, RailStyle.Default.value)),
-                isBlurEnabled = prefs.getBoolean(KEY_BLUR_ENABLED, true),
-                checkUpdateOnLaunch = prefs.getBoolean(KEY_CHECK_UPDATE_ON_LAUNCH, true),
+                railStyle = RailStyle.fromValue(
+                    safePrefsRead(RailStyle.Default.value) {
+                        prefs.getInt(KEY_RAIL_STYLE, RailStyle.Default.value)
+                    }
+                ),
+                isBlurEnabled = safePrefsRead(true) { prefs.getBoolean(KEY_BLUR_ENABLED, true) },
+                checkUpdateOnLaunch = safePrefsRead(true) {
+                    prefs.getBoolean(KEY_CHECK_UPDATE_ON_LAUNCH, true)
+                },
                 language = LocaleHelper.getSavedLanguage(context).code,
-                hideLauncherIcon = prefs.getBoolean(KEY_HIDE_LAUNCHER_ICON, false),
-                hideUninstalledFeatures = prefs.getBoolean(KEY_HIDE_UNINSTALLED_FEATURES, false),
+                hideLauncherIcon = safePrefsRead(false) {
+                    prefs.getBoolean(KEY_HIDE_LAUNCHER_ICON, false)
+                },
+                hideUninstalledFeatures = safePrefsRead(false) {
+                    prefs.getBoolean(KEY_HIDE_UNINSTALLED_FEATURES, false)
+                },
             )
         }
 

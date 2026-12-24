@@ -16,6 +16,9 @@ import java.net.URLConnection
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.WeakHashMap
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * 解锁通行密钥（MiFido 220260918 适配）。
@@ -44,6 +47,15 @@ class FidoUnlockPasskeysHook : BaseHook() {
 
     private val gate = FidoAssetlinkGate()
     private val rpContext = ThreadLocal<String?>()
+    private val prefetchExecutor = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue(4),
+        { task -> Thread(task, "HyperRefine-FidoPrefetch").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
     private val hookedConnectionClasses: MutableSet<Class<*>> =
         Collections.synchronizedSet(HashSet())
     private val hookedConnectionMethods: MutableSet<Method> =
@@ -123,7 +135,12 @@ class FidoUnlockPasskeysHook : BaseHook() {
                     val pkg = param.args.getOrNull(1) as? String ?: return@hookBefore
                     val fingerprint = param.args.getOrNull(2) as? String
                     val isBrowser = param.args.getOrNull(3) == true
-                    val verdict = gate.check(rp, pkg, fingerprint, null, isBrowser)
+                    val verdict = if (isMainThread()) {
+                        prefetchCheck(rp, pkg, fingerprint, isBrowser)
+                        gate.check(rp, pkg, fingerprint, null, isBrowser, allowNetwork = false)
+                    } else {
+                        gate.check(rp, pkg, fingerprint, null, isBrowser)
+                    }
                     if (verdict == FidoAssetlinkGate.PASS) {
                         param.setResultValue(null)
                         HookHelper.log("$tag: vendor validation bypassed rp=$rp pkg=$pkg")
@@ -195,10 +212,16 @@ class FidoUnlockPasskeysHook : BaseHook() {
                     val connection = param.thisObject
                     if (!isForgedConnection(connection)) return@hookBefore
                     val requestBody = takeRequestBody(connection!!)
-                    val response = runCatching { gate.forgeResponse(requestBody) }
-                        .getOrElse { FidoAssetlinkGate.denyBody(FidoAssetlinkGate.DENY_UNLISTED, null) }
+                    val mainThread = isMainThread()
+                    if (mainThread) prefetchForm(requestBody)
+                    val response = runCatching {
+                        gate.forgeResponse(requestBody, allowNetwork = !mainThread)
+                    }.getOrElse { FidoAssetlinkGate.denyBody(FidoAssetlinkGate.DENY_UNLISTED, null) }
                     param.setResultValue(ByteArrayInputStream(response.toByteArray(Charsets.UTF_8)))
-                    HookHelper.log("$tag: forged assetlink response for ${safeUrl(connection)}")
+                    HookHelper.log(
+                        "$tag: forged assetlink response for ${safeUrl(connection)}" +
+                            if (mainThread) " (cache-only on main thread)" else ""
+                    )
                 } catch (t: Throwable) {
                     HookHelper.log("$tag: getInputStream hook failed", t)
                 }
@@ -242,6 +265,29 @@ class FidoUnlockPasskeysHook : BaseHook() {
     private fun isForgedConnection(connection: Any?): Boolean {
         if (!HookPrefs.getBoolean(key, false)) return false
         return FidoPolicy.isAssetlinkVerifyUrl(safeUrl(connection))
+    }
+
+    private fun isMainThread(): Boolean = runCatching {
+        android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+    }.getOrDefault(true)
+
+    private fun prefetchCheck(rp: String, pkg: String, fingerprint: String?, isBrowser: Boolean) {
+        runCatching {
+            prefetchExecutor.execute {
+                runCatching { gate.check(rp, pkg, fingerprint, null, isBrowser, allowNetwork = true) }
+                    .onFailure { HookHelper.log("$tag: assetlink prefetch failed", it) }
+            }
+        }.onFailure { HookHelper.log("$tag: assetlink prefetch rejected", it) }
+    }
+
+    private fun prefetchForm(formBody: String?) {
+        if (formBody == null) return
+        runCatching {
+            prefetchExecutor.execute {
+                runCatching { gate.warmFromForm(formBody) }
+                    .onFailure { HookHelper.log("$tag: assetlink prefetch failed", it) }
+            }
+        }.onFailure { HookHelper.log("$tag: assetlink prefetch rejected", it) }
     }
 
     private fun safeUrl(connection: Any?): String? = runCatching {

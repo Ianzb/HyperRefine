@@ -19,7 +19,9 @@ class PasskeyScannerHook : BaseHook() {
         val cls = Reflect.findClassIfExists(
             "com.xiaomi.scanner.module.code.utils.bean.MiFiDoBean", loader
         ) ?: return
-        val method = Reflect.findMethodIfExists(cls, "getAppPackageName") ?: return
+        val method = Reflect.findMethodIfExists(cls, "getAppPackageName")
+            ?.takeIf { it.returnType == String::class.java && it.parameterCount == 0 }
+            ?: return
         HookHelper.hookBefore(method) { param -> param.setResultValue("") }
     }
 }

@@ -17,7 +17,7 @@ object LocaleHelper {
 
     fun getSavedLanguage(context: Context): Language {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val code = prefs.getString(KEY_LANGUAGE, "") ?: ""
+        val code = runCatching { prefs.getString(KEY_LANGUAGE, "") }.getOrNull() ?: ""
         return Language.entries.find { it.code == code } ?: Language.SYSTEM
     }
 

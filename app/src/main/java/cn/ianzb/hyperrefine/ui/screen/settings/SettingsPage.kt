@@ -29,6 +29,7 @@ import cn.ianzb.hyperrefine.hook.dexkit.DexKitCacheManager
 import cn.ianzb.hyperrefine.hook.device.DeviceContext
 import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.prefs.ConfigBackup
+import cn.ianzb.hyperrefine.prefs.ConfigBackupValidator
 import cn.ianzb.hyperrefine.prefs.ConfigState
 import cn.ianzb.hyperrefine.prefs.OptionRegistry
 import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPage
@@ -96,14 +97,18 @@ fun SettingsPageView(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
         uri?.let {
-            try {
-                val json = ConfigBackup.exportJson(context)
-                context.contentResolver.openOutputStream(it)?.use { output ->
-                    output.write(json.toByteArray())
+            val appContext = context.applicationContext
+            scope.launch {
+                val success = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val json = ConfigBackup.exportJson(appContext)
+                        appContext.contentResolver.openOutputStream(it)?.use { output ->
+                            output.write(json.toByteArray(Charsets.UTF_8))
+                        } ?: error("cannot open output stream")
+                    }.isSuccess
                 }
-                Toast.makeText(context, resources.getString(R.string.export_success), Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) {
-                Toast.makeText(context, resources.getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
+                val text = if (success) R.string.export_success else R.string.export_failed
+                Toast.makeText(appContext, resources.getString(text), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -112,18 +117,24 @@ fun SettingsPageView(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         uri?.let {
-            try {
-                val json = context.contentResolver.openInputStream(it)?.bufferedReader()?.use { reader ->
-                    reader.readText()
+            val appContext = context.applicationContext
+            val specs = OptionRegistry.all().associateBy { spec -> spec.key }
+            scope.launch {
+                val validated = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val json = appContext.contentResolver.openInputStream(it)?.use { input ->
+                            readTextLimited(input, ConfigBackupValidator.MAX_JSON_CHARS)
+                        }
+                        if (json == null) null else ConfigBackup.parseJson(json, specs)
+                    }.getOrNull()
                 }
-                if (json != null && ConfigBackup.importJson(context, json)) {
-                    Toast.makeText(context, resources.getString(R.string.import_success), Toast.LENGTH_SHORT).show()
+                val success = validated != null && ConfigBackup.applyValidated(appContext, validated)
+                if (success) {
+                    Toast.makeText(appContext, resources.getString(R.string.import_success), Toast.LENGTH_SHORT).show()
                     activity?.recreate()
                 } else {
-                    Toast.makeText(context, resources.getString(R.string.import_failed), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(appContext, resources.getString(R.string.import_failed), Toast.LENGTH_SHORT).show()
                 }
-            } catch (_: Exception) {
-                Toast.makeText(context, resources.getString(R.string.import_failed), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -382,7 +393,7 @@ fun SettingsPageView(
                     title = stringResource(R.string.export_settings),
                     summary = stringResource(R.string.export_settings_summary),
                     onClick = {
-                        exportLauncher.launch("MiuixGuiTemplate_settings.json")
+                        exportLauncher.launch("HyperRefine_settings.json")
                     }
                 )
             },
@@ -414,4 +425,17 @@ private fun deviceTypeLabelRes(type: DeviceType): Int = when (type) {
     DeviceType.PHONE -> R.string.device_type_phone
     DeviceType.PAD -> R.string.device_type_pad
     DeviceType.FOLD -> R.string.device_type_fold
+}
+
+/** 有界读取配置文本；超过上限返回 `null`，避免把超大文件整体读入内存。 */
+private fun readTextLimited(input: java.io.InputStream, maxChars: Int): String? {
+    val reader = input.bufferedReader(Charsets.UTF_8)
+    val result = StringBuilder()
+    val buffer = CharArray(8192)
+    while (true) {
+        val count = reader.read(buffer)
+        if (count < 0) return result.toString()
+        if (result.length + count > maxChars) return null
+        result.append(buffer, 0, count)
+    }
 }

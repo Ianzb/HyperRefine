@@ -7,7 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -109,12 +108,8 @@ private fun sendCapsuleTileRequest(context: Context) {
         .putExtra(CapsuleTileContract.EXTRA_SOURCE_PACKAGE, CapsuleTileContract.MODULE_PACKAGE)
         .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
     runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            val options = BroadcastOptions.makeBasic().apply { setShareIdentityEnabled(true) }
-            context.sendBroadcast(request, null, options.toBundle())
-        } else {
-            context.sendBroadcast(request)
-        }
+        val options = BroadcastOptions.makeBasic().apply { setShareIdentityEnabled(true) }
+        context.sendBroadcast(request, null, options.toBundle())
     }
 }
 

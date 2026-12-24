@@ -72,9 +72,20 @@ object HookPrefs {
      * 仅在宿主成功注册后才返回句柄并保留强引用；未初始化或注册抛异常时返回 `null` 且不保留强引用。
      * [unregisterListener] 会同时移除系统注册与强引用。
      */
-    fun registerListenerHandle(onChange: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener? {
+    fun registerListenerHandle(onChange: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener? =
+        registerForKeys(emptySet(), onChange)
+
+    /** Accept prefixed or logical keys. A null key means all preferences were cleared. */
+    internal fun registerForKeys(
+        keys: Set<String>,
+        onChange: () -> Unit,
+    ): SharedPreferences.OnSharedPreferenceChangeListener? {
+        val watched = keys.flatMapTo(HashSet()) { listOf(it, key(it)) }
         val errorLogged = AtomicBoolean(false)
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
+            if (watched.isNotEmpty() && !changed.isNullOrEmpty() && changed !in watched) {
+                return@OnSharedPreferenceChangeListener
+            }
             try {
                 onChange()
             } catch (t: Throwable) {

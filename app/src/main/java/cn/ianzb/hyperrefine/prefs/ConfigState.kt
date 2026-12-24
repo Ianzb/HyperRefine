@@ -40,7 +40,11 @@ object ConfigState {
         values[key] as? String ?: defaultValue
 
     fun set(key: String, value: Any?) {
-        values[key] = value
+        val changed = values[key] != value
         PrefsStore.put(key, value)
+        values[key] = value
+        if (changed && OptionRegistry.find(key)?.showStatus == true) {
+            cn.ianzb.hyperrefine.xposed.HookStatusStore.invalidate(listOf(key))
+        }
     }
 }

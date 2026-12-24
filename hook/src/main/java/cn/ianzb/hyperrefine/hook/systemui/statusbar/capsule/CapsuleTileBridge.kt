@@ -15,7 +15,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -427,12 +426,8 @@ object CapsuleTileBridge {
             .putStringArrayListExtra(CapsuleTileContract.EXTRA_TILE_CLASSES, classes)
             .putExtra(CapsuleTileContract.EXTRA_SOURCE_PACKAGE, CapsuleTileContract.TARGET_PACKAGE)
             .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            val options = BroadcastOptions.makeBasic().apply { setShareIdentityEnabled(true) }
-            context.sendBroadcast(reply, null, options.toBundle())
-        } else {
-            context.sendBroadcast(reply)
-        }
+        val options = BroadcastOptions.makeBasic().apply { setShareIdentityEnabled(true) }
+        context.sendBroadcast(reply, null, options.toBundle())
     }
 
     /** 关闭胶囊时释放对宿主 / 磁贴对象的弱引用并注销选择器接收器。 */

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import io.github.libxposed.api.XposedInterface
 
 /**
@@ -14,6 +15,8 @@ import io.github.libxposed.api.XposedInterface
  * 仅处理 `ACTION_VIEW`(或 `ACTION_MAIN`) + `http/https/market/mi/intent`，其余原样放行。
  */
 object BrowserIntentInterceptor {
+
+    private const val TAG = "BrowserIntentInterceptor"
 
     private val reentrant = ThreadLocal.withInitial { false }
 
@@ -26,11 +29,19 @@ object BrowserIntentInterceptor {
     ): Any? {
         if (intent == null || context == null) return chain.proceed()
         if (reentrant.get() == true) return chain.proceed()
-        if (!shouldIntercept(intent, context.packageName)) return chain.proceed()
+        val shouldHandle = runCatching { shouldIntercept(intent, context.packageName) }
+            .onFailure { HookHelper.log("$TAG: intercept decision failed", it) }
+            .getOrDefault(false)
+        if (!shouldHandle) return chain.proceed()
 
         reentrant.set(true)
         try {
-            return if (redirect(intent, context, options)) null else chain.proceed()
+            val redirected = runCatching { redirect(intent, context, options) }
+                .getOrElse {
+                    HookHelper.log("$TAG: redirect failed", it)
+                    false
+                }
+            return if (redirected) null else chain.proceed()
         } finally {
             reentrant.set(false)
         }

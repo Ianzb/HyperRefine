@@ -18,7 +18,7 @@ object PrefsStore {
     /** 远程偏好分组名，需与 :hook 的 HookPrefs.GROUP 一致。 */
     const val REMOTE_GROUP = "hyperrefine_remote"
 
-    private const val KEY_PREFIX = "prefs_key_"
+    internal const val KEY_PREFIX = "prefs_key_"
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -57,23 +57,32 @@ object PrefsStore {
     fun key(key: String): String =
         if (key.startsWith(KEY_PREFIX)) key else KEY_PREFIX + key
 
+    private inline fun <T> safeRead(defaultValue: T, read: (SharedPreferences) -> T): T {
+        val store = prefs ?: return defaultValue
+        return try {
+            read(store)
+        } catch (_: ClassCastException) {
+            defaultValue
+        }
+    }
+
     fun getBoolean(key: String, defaultValue: Boolean): Boolean =
-        prefs?.getBoolean(key(key), defaultValue) ?: defaultValue
+        safeRead(defaultValue) { it.getBoolean(key(key), defaultValue) }
 
     fun getInt(key: String, defaultValue: Int): Int =
-        prefs?.getInt(key(key), defaultValue) ?: defaultValue
+        safeRead(defaultValue) { it.getInt(key(key), defaultValue) }
 
     fun getLong(key: String, defaultValue: Long): Long =
-        prefs?.getLong(key(key), defaultValue) ?: defaultValue
+        safeRead(defaultValue) { it.getLong(key(key), defaultValue) }
 
     fun getFloat(key: String, defaultValue: Float): Float =
-        prefs?.getFloat(key(key), defaultValue) ?: defaultValue
+        safeRead(defaultValue) { it.getFloat(key(key), defaultValue) }
 
     fun getString(key: String, defaultValue: String?): String? =
-        prefs?.getString(key(key), defaultValue) ?: defaultValue
+        safeRead(defaultValue) { it.getString(key(key), defaultValue) ?: defaultValue }
 
     fun getStringSet(key: String, defaultValue: Set<String>): Set<String> =
-        prefs?.getStringSet(key(key), defaultValue) ?: defaultValue
+        safeRead(defaultValue) { it.getStringSet(key(key), defaultValue) ?: defaultValue }
 
     fun put(key: String, value: Any?) {
         val storageKey = key(key)
@@ -113,6 +122,26 @@ object PrefsStore {
         HomeNativeConfigMirror.onPrefsChanged()
     }
 
+    /** Snapshot both stores separately before touching either one. */
+    internal fun prepareUndo(keys: Set<String>): () -> Unit {
+        val stores = listOfNotNull(prefs, remote).map { it to it.all }
+        val affected = keys.mapTo(HashSet()) { key(it) }
+        stores.forEach { (_, before) -> affected.addAll(before.keys.filter { it.startsWith(KEY_PREFIX) && isBackupKey(it) }) }
+        return {
+            try {
+                for ((store, before) in stores) {
+                    store.edit {
+                        for (storageKey in affected) {
+                            writeValue(storageKey, before[storageKey])
+                        }
+                    }
+                }
+            } finally {
+                HomeNativeConfigMirror.onPrefsChanged()
+            }
+        }
+    }
+
     fun clearAll() {
         prefs?.edit { clear() }
         remote?.edit { clear() }
@@ -124,7 +153,7 @@ object PrefsStore {
         target.edit { writeValue(storageKey, value) }
     }
 
-    private fun SharedPreferences.Editor.writeValue(storageKey: String, value: Any?) {
+    internal fun SharedPreferences.Editor.writeValue(storageKey: String, value: Any?) {
         when (value) {
             null -> remove(storageKey)
             is Boolean -> putBoolean(storageKey, value)

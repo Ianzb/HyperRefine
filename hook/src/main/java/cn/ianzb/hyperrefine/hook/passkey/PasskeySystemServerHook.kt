@@ -30,11 +30,12 @@ class PasskeySystemServerHook : BaseHook() {
         val builder = Reflect.findClassIfExists(
             "android.credentials.selection.IntentCreationResult\$Builder", loader
         ) ?: return
-        val method = Reflect.findMethodIfExists(
-            intentFactory, "getOemOverrideComponentName", Context::class.java, builder, Int::class.javaPrimitiveType!!
-        ) ?: Reflect.findMethodIfExists(
-            intentFactory, "getOemOverrideComponentName", Context::class.java, builder
-        ) ?: return
+        val method = (
+            Reflect.findMethodIfExists(
+                intentFactory, "getOemOverrideComponentName", Context::class.java, builder, Int::class.javaPrimitiveType!!
+            ) ?: Reflect.findMethodIfExists(intentFactory, "getOemOverrideComponentName", Context::class.java, builder)
+            )?.takeIf { it.returnType == ComponentName::class.java }
+            ?: return
         val success = enumConstant(
             "android.credentials.selection.IntentCreationResult\$OemUiUsageStatus", "SUCCESS", loader
         )
@@ -74,11 +75,12 @@ class PasskeySystemServerHook : BaseHook() {
             runCatching {
                 HookHelper.hookAfter(ctor) { param ->
                     val self = param.thisObject ?: return@hookAfter
-                    if (!runCatching { field.isAccessible = true; field.set(self, PasskeyKeys.GMS_REMOTE_SERVICE) }
-                            .isSuccess
-                    ) {
-                        UnsafeField.setObject(field, self, PasskeyKeys.GMS_REMOTE_SERVICE)
-                    }
+                    val written = runCatching {
+                        field.isAccessible = true
+                        field.set(self, PasskeyKeys.GMS_REMOTE_SERVICE)
+                        true
+                    }.getOrDefault(false) || UnsafeField.setObject(field, self, PasskeyKeys.GMS_REMOTE_SERVICE)
+                    if (!written) HookHelper.log("$tag: mHybridService write failed")
                 }
             }
         }

@@ -21,7 +21,9 @@ enum class HookStatus {
 
 /** [HookStatusStore] 的不可变快照，Compose 只订阅这一个 Flow。 */
 data class HookStatusSnapshot(
-    val applied: Set<String> = emptySet(),
+    val byProcess: Map<String, Set<String>> = emptyMap(),
     val pending: Set<String> = emptySet(),
     val reportedPackages: Set<String> = emptySet(),
-)
+) {
+    val applied: Set<String> = byProcess.values.flatten().toSet()
+}

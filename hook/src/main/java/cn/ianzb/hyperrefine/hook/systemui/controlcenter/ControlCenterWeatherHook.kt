@@ -85,7 +85,7 @@ class ControlCenterWeatherHook : BaseHook() {
         }
         lastMainEnabled = HookPrefs.getBoolean(key, false)
         lastCityEnabled = HookPrefs.getBoolean(ControlCenterExtraKeys.SHOW_WEATHER_CITY, false)
-        runCatching { HookPrefs.registerListener { onPreferencesChanged() } }
+        runCatching { HookPrefs.registerForKeys(setOf(ControlCenterExtraKeys.SHOW_WEATHER, ControlCenterExtraKeys.SHOW_WEATHER_CITY)) { onPreferencesChanged() } }
             .onFailure { HookHelper.log("$tag: register prefs listener failed", it) }
         HookHelper.log("$tag: weather hooked (notification=$notification, classic=$classic)")
     }

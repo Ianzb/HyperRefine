@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -16,7 +15,6 @@ import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.prefs.ConfigState
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.xposed.HookStatus
-import cn.ianzb.hyperrefine.xposed.HookStatusStore
 import androidx.compose.ui.state.ToggleableState
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -93,7 +91,6 @@ fun HookSwitchCard(
     spec: OptionSpec,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val enabled = rememberOptionEnabled(spec)
     val dependency = rememberCrossPageDependency(spec)
     val checked = ConfigState.bool(spec.key, spec.defaultBoolean)
@@ -103,8 +100,6 @@ fun HookSwitchCard(
 
     fun update(value: Boolean) {
         ConfigState.set(spec.key, value)
-        // 开关变化后需重启目标进程才会生效；先清除旧证据，待其重新回报。
-        HookStatusStore.removeKeys(context, listOf(spec.key))
         if (value) ensureScopeFor(spec)
     }
 
@@ -136,7 +131,6 @@ fun HookCheckboxCard(
     spec: OptionSpec,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val enabled = rememberOptionEnabled(spec)
     val dependency = rememberCrossPageDependency(spec)
     val checked = ConfigState.bool(spec.key, spec.defaultBoolean)
@@ -146,7 +140,6 @@ fun HookCheckboxCard(
 
     fun update(value: Boolean) {
         ConfigState.set(spec.key, value)
-        HookStatusStore.removeKeys(context, listOf(spec.key))
         if (value) ensureScopeFor(spec)
     }
 

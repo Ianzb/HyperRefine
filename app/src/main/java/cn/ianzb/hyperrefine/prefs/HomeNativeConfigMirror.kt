@@ -4,12 +4,12 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import cn.ianzb.hyperrefine.hook.home.HomeKeys
+import cn.ianzb.hyperrefine.xposed.RootCommandPolicy
 import io.github.libxposed.service.XposedService
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Base64
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /**
  * 串行配置同步的请求合并与异常收尾：异常不会卡住 `syncRunning`，异常期间排队的
@@ -137,51 +137,6 @@ internal fun runIsolatedSyncChannels(
             action()
         } catch (t: Throwable) {
             onError(name, t)
-        }
-    }
-}
-
-private const val ROOT_COMMAND_TIMEOUT_MS = 10_000L
-
-internal sealed class RootProcessResult {
-    data class Finished(val exitCode: Int, val output: String) : RootProcessResult()
-    object TimedOut : RootProcessResult()
-}
-
-internal object RootProcessRunner {
-    fun run(process: Process, timeoutMs: Long): RootProcessResult {
-        return try {
-            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (!finished) {
-                // 先终止卡死进程并关闭流，避免读取输出时无限阻塞超时处理。
-                process.destroyForcibly()
-                closeStreams(process)
-                RootProcessResult.TimedOut
-            } else {
-                val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
-                val result = RootProcessResult.Finished(process.exitValue(), output)
-                closeStreams(process)
-                result
-            }
-        } catch (t: Throwable) {
-            process.destroyForcibly()
-            closeStreams(process)
-            throw t
-        }
-    }
-
-    private fun closeStreams(process: Process) {
-        try {
-            process.outputStream.close()
-        } catch (_: Throwable) {
-        }
-        try {
-            process.inputStream.close()
-        } catch (_: Throwable) {
-        }
-        try {
-            process.errorStream.close()
-        } catch (_: Throwable) {
         }
     }
 }
@@ -740,7 +695,7 @@ object HomeNativeConfigMirror {
             return false
         }
         return try {
-            when (val result = RootProcessRunner.run(process, ROOT_COMMAND_TIMEOUT_MS)) {
+            when (val result = RootProcessRunner.run(process, RootCommandPolicy.COMMAND_TIMEOUT_MS)) {
                 is RootProcessResult.TimedOut -> {
                     if (warnOnFailure) Log.w(TAG, "root config sync timed out")
                     false

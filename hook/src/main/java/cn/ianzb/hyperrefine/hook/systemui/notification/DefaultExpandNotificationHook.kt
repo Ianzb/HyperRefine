@@ -150,7 +150,9 @@ class DefaultExpandNotificationHook : BaseHook() {
         val hunMembers = runCatching { resolveHunMembers(rowClass) }.getOrNull()
 
         val pkgCacheRef = PackageSetCache()
-        HookPrefs.registerListener { pkgCacheRef.invalidate() }
+        HookPrefs.registerForKeys(setOf(NotificationExtraKeys.DEFAULT_EXPAND_PACKAGES)) {
+            pkgCacheRef.invalidate()
+        }
 
         fun snapshot(row: View): RowSnapshot? = runCatching {
             RowSnapshot(

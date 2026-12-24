@@ -31,7 +31,9 @@ object HookStatusStore {
     private var preferences: SharedPreferences? = null
     private var bootCount: Int = INVALID_BOOT_COUNT
     private var versionCode: Long = 0L
+    private var updatedAt: Long = 0L
 
+    @Synchronized
     fun initialize(context: Context) {
         if (preferences != null) return
         val deviceContext = context.createDeviceProtectedStorageContext()
@@ -43,7 +45,9 @@ object HookStatusStore {
             )
         }.getOrDefault(INVALID_BOOT_COUNT)
         versionCode = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+            context.packageManager.getPackageInfo(context.packageName, 0).also {
+                updatedAt = it.lastUpdateTime
+            }.longVersionCode
         }.getOrDefault(0L)
         preferences = deviceContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         mutableSnapshot.value = readScopedSnapshot()
@@ -71,56 +75,49 @@ object HookStatusStore {
      * @param evaluated 本进程实际尝试安装的键（用于区分进程是否已经回报）
      * @param sourcePackage 回报来源包
      */
+    @Synchronized
     fun record(
         context: Context,
         applied: Collection<String>,
         failed: Collection<String>,
         evaluated: Collection<String>,
         sourcePackage: String,
+        sourceProcess: String,
     ) {
         initialize(context)
         if (evaluated.isEmpty()) return
-        val old = mutableSnapshot.value
-        // 同一轮里失败优先：避免“先报成功、后报失败”的 Hook 残留绿色。
-        val nextApplied = (old.applied + applied) - failed.toSet()
-        val nextPending = old.pending - evaluated
-        val nextReported = old.reportedPackages + HookStatusTargets.canonical(sourcePackage)
-        persist(
-            HookStatusSnapshot(
-                applied = nextApplied,
-                pending = nextPending,
-                reportedPackages = nextReported,
-            )
-        )
+        val owner = HookStatusTargets.canonical(sourcePackage)
+        persist(mutableSnapshot.value.report(owner, sourceProcess, applied, failed, evaluated))
     }
 
     /** 移除若干配置键（例如开关关闭后，待目标进程重启重新回报）。 */
     fun removeKeys(context: Context, keys: Collection<String>) {
         initialize(context)
         if (keys.isEmpty()) return
-        val old = mutableSnapshot.value
-        val removed = keys.toSet()
-        persist(
-            old.copy(
-                applied = old.applied - removed,
-                pending = old.pending + removed,
-            )
-        )
+        invalidate(keys)
+    }
+
+    @Synchronized
+    internal fun invalidate(keys: Collection<String>) {
+        if (keys.isNotEmpty()) persist(mutableSnapshot.value.invalidateKeys(keys.toSet()))
     }
 
     /** 清空全部证据（例如显式重启目标进程后）。 */
+    @Synchronized
     fun clear(context: Context) {
         initialize(context)
-        preferences?.edit(commit = true) { clear() }
+        preferences?.edit() { clear() }
         mutableSnapshot.value = HookStatusSnapshot()
     }
 
     private fun persist(snapshot: HookStatusSnapshot) {
+        if (snapshot == mutableSnapshot.value) return
         val prefs = preferences ?: return
-        prefs.edit(commit = true) {
+        prefs.edit() {
             putLong(KEY_VERSION_CODE, versionCode)
+            putLong(KEY_UPDATED_AT, updatedAt)
             putInt(KEY_BOOT_COUNT, bootCount)
-            putStringSet(KEY_INSTALLED_KEYS, snapshot.applied)
+            putStringSet(KEY_INSTALLED_KEYS, snapshot.encodeReports())
             putStringSet(KEY_PENDING_KEYS, snapshot.pending)
             putStringSet(KEY_REPORTED_PACKAGES, snapshot.reportedPackages)
         }
@@ -129,20 +126,23 @@ object HookStatusStore {
 
     private fun readScopedSnapshot(): HookStatusSnapshot {
         val prefs = preferences ?: return HookStatusSnapshot()
+        if (updatedAt == 0L || prefs.getLong(KEY_UPDATED_AT, 0L) != updatedAt) return HookStatusSnapshot()
         if (bootCount == INVALID_BOOT_COUNT) return HookStatusSnapshot()
         if (prefs.getLong(KEY_VERSION_CODE, 0L) != versionCode) return HookStatusSnapshot()
         if (prefs.getInt(KEY_BOOT_COUNT, INVALID_BOOT_COUNT) != bootCount) return HookStatusSnapshot()
+        if (!prefs.contains(KEY_INSTALLED_KEYS)) return HookStatusSnapshot()
         return HookStatusSnapshot(
-            applied = prefs.getStringSet(KEY_INSTALLED_KEYS, emptySet()).orEmpty(),
+            byProcess = decodeReports(prefs.getStringSet(KEY_INSTALLED_KEYS, emptySet()).orEmpty()),
             pending = prefs.getStringSet(KEY_PENDING_KEYS, emptySet()).orEmpty(),
             reportedPackages = prefs.getStringSet(KEY_REPORTED_PACKAGES, emptySet()).orEmpty(),
         )
     }
 
     private const val PREFS_NAME = "hook_runtime_status"
+    private const val KEY_UPDATED_AT = "module_updated_at"
     private const val KEY_VERSION_CODE = "version_code"
     private const val KEY_BOOT_COUNT = "boot_count"
-    private const val KEY_INSTALLED_KEYS = "installed_keys"
+    private const val KEY_INSTALLED_KEYS = "process_reports_v2"
     private const val KEY_PENDING_KEYS = "pending_keys"
     private const val KEY_REPORTED_PACKAGES = "reported_packages"
     private const val INVALID_BOOT_COUNT = -1

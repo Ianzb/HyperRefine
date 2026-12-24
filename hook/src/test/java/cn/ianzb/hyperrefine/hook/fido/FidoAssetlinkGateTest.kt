@@ -3,6 +3,8 @@ package cn.ianzb.hyperrefine.hook.fido
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -233,6 +235,83 @@ class FidoAssetlinkGateTest {
             ),
             fetched,
         )
+    }
+
+    @Test
+    fun `cache only check never fetches and warm preserves verification`() {
+        var fetchCalls = 0
+        val gate = FidoAssetlinkGate { _ ->
+            fetchCalls++
+            declaration("com.example.app").toString()
+        }
+        val body = form(
+            "rp" to "example.com",
+            "packageName" to "com.example.app",
+            "fingerprints" to fingerprint,
+        )
+        assertEquals(
+            FidoAssetlinkGate.DENY_UNLISTED,
+            gate.check("example.com", "com.example.app", fingerprint, null, false, allowNetwork = false),
+        )
+        val denied = gate.forgeResponse(body, allowNetwork = false)
+        assertTrue(denied.contains("\"code\":210003"))
+        assertEquals(0, fetchCalls)
+
+        gate.warmFromForm(body)
+        assertEquals(1, fetchCalls)
+        assertEquals(FidoPolicy.FORGED_ASSETLINK_BODY, gate.forgeResponse(body, allowNetwork = false))
+        assertEquals(
+            FidoAssetlinkGate.PASS,
+            gate.check("example.com", "com.example.app", fingerprint, null, false, allowNetwork = false),
+        )
+        assertEquals(1, fetchCalls)
+    }
+
+    @Test
+    fun `declaration cache is bounded and expires after ttl`() {
+        var now = 0L
+        val cache = FidoAssetlinkCache(maxEntries = 2, ttlMs = 1_000L, clock = { now })
+        val first = JSONArray().put("first")
+        val second = JSONArray().put("second")
+        val third = JSONArray().put("third")
+        cache.put("a", first)
+        cache.put("b", second)
+        assertSame(first, cache.get("a"))
+        cache.put("c", third)
+        assertSame(first, cache.get("a"))
+        assertNull(cache.get("b"))
+        assertEquals(2, cache.size())
+        now = 1_001L
+        assertNull(cache.get("a"))
+        assertNull(cache.get("c"))
+        assertEquals(0, cache.size())
+    }
+
+    @Test
+    fun `expired cache entry is refetched`() {
+        var now = 0L
+        var fetchCalls = 0
+        val cache = FidoAssetlinkCache(maxEntries = 4, ttlMs = 1_000L, clock = { now })
+        val gate = FidoAssetlinkGate(cache = cache) { _ ->
+            fetchCalls++
+            declaration("com.example.app").toString()
+        }
+        assertEquals(
+            FidoAssetlinkGate.PASS,
+            gate.check("example.com", "com.example.app", fingerprint, null, false),
+        )
+        now = 1_000L
+        assertEquals(
+            FidoAssetlinkGate.PASS,
+            gate.check("example.com", "com.example.app", fingerprint, null, false),
+        )
+        assertEquals(1, fetchCalls)
+        now = 1_001L
+        assertEquals(
+            FidoAssetlinkGate.PASS,
+            gate.check("example.com", "com.example.app", fingerprint, null, false),
+        )
+        assertEquals(2, fetchCalls)
     }
 
     @Test

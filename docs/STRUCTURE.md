@@ -81,13 +81,13 @@
 
 | 路径 | 职责 | 关键文件 |
 |---|---|---|
-| `prefs/` | 配置声明、持久化、迁移、导入导出 | `OptionSpec.kt`、`OptionType.kt`、`OptionRegistry.kt`、`ConfigState.kt`、`PrefsStore.kt`、`PrefsMigrations.kt`、`ConfigBackup.kt` |
+| `prefs/` | 配置声明、持久化、迁移、导入导出 | `OptionSpec.kt`、`OptionType.kt`、`OptionRegistry.kt`、`ConfigState.kt`、`PrefsStore.kt`、`PrefsMigrations.kt`、`ConfigBackup.kt`、`ConfigBackupValidator.kt` |
 | `ui/screen/features/` | 功能目录、配置声明与页面内容 | `FeatureCatalog.kt`（目录查询/搜索/可用性门面）、`catalog/`（`CatalogPage` 领域声明与 `HomeCatalog.kt` 首页分组/入口行声明）、`FeaturesPage.kt`、`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt`、`DomainExtraSpecs.kt` 与各领域 `<domain>/<Domain>ExtraSpecs.kt`、`CatalogPageActivity.kt`、自定义内容页 `CapsuleActivity.kt` / `ImeActivity.kt` / `AppFontActivity.kt` / `PercentStyleActivity.kt` / `NetworkIconsActivity.kt` / `IconSettingsActivity.kt` |
 | `ui/component/pref/` | 通用配置组件与 `HookOptionsPage` | `HookOptionsPage.kt`、`HookTextCard.kt` 等 |
 | `ui/screen/subpage/` | 二级页路由、返回栈策略与模板 | `AppSubPage.kt`、`AppNavigationPolicy.kt`、`BaseSubPageActivity.kt`、`SubPageScaffold` |
 | `ui/screen/{home,settings,about,scope,safemode}/` | 主页、设置、关于、作用域、安全模式 | 按页面定位 |
 | `ui/theme/`、`ui/icons/`、`ui/util/` | 主题、图标、模糊等 UI 工具 | 只在改视觉基础设施时读 |
-| `xposed/` | 模块服务、Hook 状态、Root、重启、安全模式读取 | `XposedServiceManager.kt`、`HookStatus*.kt`、`AppRestarter.kt`、`RootHelper.kt` |
+| `xposed/` | 模块服务、Hook 状态、Root、重启、安全模式读取 | `XposedServiceManager.kt`、`HookStatus*.kt`、`AppRestarter.kt`、`RootHelper.kt`、`RootCommandPolicy.kt` |
 | `util/` | 通用工具 | 按引用定位 |
 
 功能目录只从 `FeatureCatalog` 读取：首页分组、页面归属、标题、父子关系、分区顺序、搜索路径、首页入口行、页面可用性目标与页面重启目标由 `FeatureCatalog.kt`（数据派生与查询门面）及 `catalog/` 下的声明文件（`HomeCatalog.kt` 声明 6 个首页分组入口行与附加应用入口行，各领域 `*Catalog.kt` 声明 `CatalogPage`，`DomainCatalog.kt` 汇总各领域页列表，`CatalogSectionFactory.kt` 提供分区构造 helper）共同构成，不另建平行目录表。`FeatureSpecs.kt`、`AppSpecs.kt`、`AppExtrasSpecs.kt`、`DomainExtraSpecs.kt`（汇总各领域 `<domain>/<Domain>ExtraSpecs.kt`）声明 `OptionSpec`；`FeaturesPage.kt` 按 `FeatureCatalog.homeGroups` 渲染 6 个首页分组卡片并在顶栏提供「隐藏未安装应用」开关，二级页统一由 `AppSubPage` 映射到 `CatalogPageScreen`（独立启动时由 `CatalogPageActivity` 承载）。返回栈由 `AppNavigationPolicy.kt` 按实际访问历史维护，与 `parentId` 目录层级分离（接口契约见 [`API.md`](API.md) §6.4）。**新增普通开关或新页面优先改目录与 specs，不要为每页新建 Activity 或平行注册表。** 目录分组与层级、四类包语义及统一可用性规则见 §6.6。

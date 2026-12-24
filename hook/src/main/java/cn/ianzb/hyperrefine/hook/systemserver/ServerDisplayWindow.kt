@@ -26,6 +26,19 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
 
+/** 允许所有旋转开关的覆盖策略：仅开启时改写，关闭后保留系统原生结果。 */
+internal object RotationOverridePolicy {
+    const val ALLOW_ALL_ROTATION = 1
+
+    fun booleanResult(enabled: Boolean, nativeResult: Boolean): Boolean =
+        if (enabled) true else nativeResult
+
+    fun intResult(enabled: Boolean, nativeResult: Int): Int =
+        if (enabled) ALLOW_ALL_ROTATION else nativeResult
+
+    fun shouldOverride(enabled: Boolean): Boolean = enabled
+}
+
 /** 深色模式放开范围纯判定（无 Android 依赖，供 JVM 单测）。 */
 internal object DarkModePolicy {
     /** ApplicationInfo.FLAG_SYSTEM 的位值（1），纯函数内联避免单测加载 Android 类。 */
@@ -88,15 +101,18 @@ class ScreenRotationHook : BaseHook() {
 
         for (m in policyMethods) {
             safeAfter(m, label = "${tag}_areAllRotationsAllowed") { param ->
-                param.result = HookPrefs.getBoolean(key, false)
+                val enabled = HookPrefs.getBoolean(key, false)
+                val nativeResult = param.result as? Boolean ?: return@safeAfter
+                val next = RotationOverridePolicy.booleanResult(enabled, nativeResult)
+                if (next != nativeResult) param.result = next
             }
         }
         for (c in constructors) {
             safeAfter(c, label = "${tag}_ctor") { param ->
-                if (HookPrefs.getBoolean(key, false)) {
+                if (RotationOverridePolicy.shouldOverride(HookPrefs.getBoolean(key, false))) {
                     val self = param.thisObject ?: return@safeAfter
                     try {
-                        allowField.setInt(self, 1)
+                        allowField.setInt(self, RotationOverridePolicy.ALLOW_ALL_ROTATION)
                     } catch (_: Throwable) {
                     }
                 }
@@ -104,15 +120,17 @@ class ScreenRotationHook : BaseHook() {
         }
         for (m in getAllowMethods) {
             safeAfter(m, label = "${tag}_getAllowAllRotations") { param ->
-                if (HookPrefs.getBoolean(key, false)) {
+                val enabled = HookPrefs.getBoolean(key, false)
+                if (RotationOverridePolicy.shouldOverride(enabled)) {
                     val self = param.thisObject
                     if (self != null) {
                         try {
-                            allowField.setInt(self, 1)
+                            allowField.setInt(self, RotationOverridePolicy.ALLOW_ALL_ROTATION)
                         } catch (_: Throwable) {
                         }
                     }
-                    param.result = 1
+                    val nativeResult = param.result as? Int ?: 0
+                    param.result = RotationOverridePolicy.intResult(enabled, nativeResult)
                 }
             }
         }

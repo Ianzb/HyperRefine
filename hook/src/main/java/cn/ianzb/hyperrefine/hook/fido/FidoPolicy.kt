@@ -27,8 +27,16 @@ internal object FidoPolicy {
 
     const val APK_KEY_HASH_PREFIX = "android:apk-key-hash:"
 
-    fun isAssetlinkVerifyUrl(url: String?): Boolean =
-        url != null && url.contains(ASSETLINK_VERIFY_PATH)
+    fun isAssetlinkVerifyUrl(url: String?): Boolean {
+        if (url == null) return false
+        return runCatching {
+            val uri = java.net.URI(url)
+            if (!"https".equals(uri.scheme, ignoreCase = true)) return@runCatching false
+            if (uri.host.isNullOrBlank() || uri.userInfo != null) return@runCatching false
+            val path = uri.path ?: return@runCatching false
+            path == ASSETLINK_VERIFY_PATH || path == "$ASSETLINK_VERIFY_PATH/"
+        }.getOrDefault(false)
+    }
 
     fun isWebRp(rpId: String?): Boolean = rpId != null && rpId in WEB_RPS
 

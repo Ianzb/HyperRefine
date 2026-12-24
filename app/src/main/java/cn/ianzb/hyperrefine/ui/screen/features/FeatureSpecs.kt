@@ -1,26 +1,17 @@
 package cn.ianzb.hyperrefine.ui.screen.features
 
-
 import cn.ianzb.hyperrefine.R
-import cn.ianzb.hyperrefine.hook.aivision.AiVisionKeys
 import cn.ianzb.hyperrefine.hook.aod.AodKeys
-import cn.ianzb.hyperrefine.hook.analytics.AnalyticsKeys
 import cn.ianzb.hyperrefine.hook.assistant.AssistantWidgetKeys
 import cn.ianzb.hyperrefine.hook.assistant.AssistantKeys
-import cn.ianzb.hyperrefine.hook.barrage.BarrageKeys
 import cn.ianzb.hyperrefine.hook.browser.BrowserEnhancementKeys
 import cn.ianzb.hyperrefine.hook.browser.BrowserKeys
-import cn.ianzb.hyperrefine.hook.calendar.CalendarKeys
-import cn.ianzb.hyperrefine.hook.contacts.ContactsKeys
-import cn.ianzb.hyperrefine.hook.downloads.DownloadsKeys
-import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiKeys
 import cn.ianzb.hyperrefine.hook.home.HomeKeys
 import cn.ianzb.hyperrefine.hook.connect.BluetoothHighestSampleRateHook
 import cn.ianzb.hyperrefine.hook.connect.BluetoothAudioLoad
 import cn.ianzb.hyperrefine.hook.connect.ConnectKeys
 import cn.ianzb.hyperrefine.hook.connect.MirrorKeys
 import cn.ianzb.hyperrefine.hook.device.DeviceType
-import cn.ianzb.hyperrefine.hook.incallui.InCallKeys
 import cn.ianzb.hyperrefine.hook.miuix.MiuixAppLoad
 import cn.ianzb.hyperrefine.hook.miwallpaper.MiWallpaperKeys
 import cn.ianzb.hyperrefine.hook.miuix.TopBarKeys
@@ -28,18 +19,14 @@ import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
 import cn.ianzb.hyperrefine.hook.passkey.PasskeyKeys
 import cn.ianzb.hyperrefine.hook.phrase.PhraseLimitKeys
 import cn.ianzb.hyperrefine.hook.phrase.PhraseReorderKeys
-import cn.ianzb.hyperrefine.hook.quicksearch.QuickSearchKeys
 import cn.ianzb.hyperrefine.hook.systemserver.DarkModeScheduleKeys
 import cn.ianzb.hyperrefine.hook.systemui.AodBatteryStyleHook
 import cn.ianzb.hyperrefine.hook.systemui.AodBottomIconsHook
 import cn.ianzb.hyperrefine.hook.systemui.AodFullScreenKeepHook
 import cn.ianzb.hyperrefine.hook.systemui.CcTileTiltHook
 import cn.ianzb.hyperrefine.hook.systemui.FiveGSwitchHook
-import cn.ianzb.hyperrefine.hook.systemui.VolumeBarKeys
-import cn.ianzb.hyperrefine.hook.systemui.VolumeTimerHook
 import cn.ianzb.hyperrefine.hook.systemui.controlcenter.ControlCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
-import cn.ianzb.hyperrefine.hook.systemui.radius.CcRadiusKeys
 import cn.ianzb.hyperrefine.hook.systemui.SplitScreenKeys
 import cn.ianzb.hyperrefine.hook.systemui.wallpaper.WallpaperDimKeys
 import cn.ianzb.hyperrefine.hook.sogou.SogouImeKeys
@@ -47,12 +34,8 @@ import cn.ianzb.hyperrefine.hook.voiceassist.ScreenRecognitionRadiusHook
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistScreenTranslationKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistKeys
-import cn.ianzb.hyperrefine.hook.voicetrigger.VoiceTriggerKeys
-import cn.ianzb.hyperrefine.hook.wallet.WalletKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
-import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
-import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
 
 // 功能配置项统一声明：标题 / 默认值 / 目标包 / 状态声明由目录页面复用。
 const val KEY_STATUS_BAR_ROOT = "feature_status_bar_root"
@@ -220,7 +203,12 @@ fun featureSpec(key: String): OptionSpec =
     featureSpecs().first { it.key == key }
 
 /** 功能页的全部配置项（App 启动时注册，供全局搜索与作用域申请使用）。 */
-internal fun featureSpecs(): List<OptionSpec> {
+internal fun featureSpecs(): List<OptionSpec> = declarations
+
+// Only the static declarations are shared. Availability and option values remain live.
+private val declarations by lazy { java.util.Collections.unmodifiableList(buildFeatureSpecs()) }
+
+private fun buildFeatureSpecs(): List<OptionSpec> {
     val systemUi = listOf("com.android.systemui")
     val securityCenter = listOf("com.miui.securitycenter")
     // 设备互联三项目标包：任一功能开启都同时申请 MiLink 与小米互联，避免 mirror 未授权导致流转/竖屏失效。
@@ -1399,501 +1387,5 @@ private fun browserFeatureSpecs(targets: List<String>): List<OptionSpec> = listO
         titleRes = R.string.browser_disable_url_blacklist,
         summaryRes = R.string.browser_disable_url_blacklist_summary,
         defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
-    ),
-)
-
-/** 控制中心「圆角调整」配置项：总开关 + 组件/背景统一圆角 + 各子项自定义。 */
-private fun ccRadiusSpecs(systemUi: List<String>): List<OptionSpec> = buildList {
-    add(
-        OptionSpec(
-            key = KEY_CC_RADIUS,
-            type = OptionType.ARROW,
-            titleRes = R.string.cc_radius_title,
-        )
-    )
-    add(
-        OptionSpec(
-            key = CcRadiusKeys.MASTER,
-            type = OptionType.SWITCH,
-            titleRes = R.string.cc_radius_title,
-            summaryRes = R.string.cc_radius_master_summary,
-            defaultBoolean = false,
-            targetPackages = systemUi,
-            showStatus = true,
-        )
-    )
-    add(
-        ccRadiusUnifiedSpec(
-            key = CcRadiusKeys.COMPONENT,
-            titleRes = R.string.cc_radius_component,
-            summaryRes = R.string.cc_radius_component_summary,
-            defaultFloat = CcRadiusKeys.DEFAULT_COMPONENT,
-            systemUi = systemUi,
-        )
-    )
-    add(
-        ccRadiusUnifiedSpec(
-            key = CcRadiusKeys.BACKGROUND,
-            titleRes = R.string.cc_radius_background,
-            summaryRes = R.string.cc_radius_background_summary,
-            defaultFloat = CcRadiusKeys.DEFAULT_BACKGROUND,
-            systemUi = systemUi,
-        )
-    )
-    CcRadiusKeys.ITEMS.forEach { item ->
-        val isAppVolume = item == CcRadiusKeys.APP_VOLUME_PANEL || item == CcRadiusKeys.APP_VOLUME_BAR
-        add(
-            OptionSpec(
-                key = CcRadiusKeys.valueKey(item),
-                type = OptionType.SLIDER,
-                titleRes = ccRadiusItemTitle(item),
-                summaryRes = if (isAppVolume) {
-                    R.string.cc_radius_app_volume_summary
-                } else {
-                    R.string.cc_radius_item_summary
-                },
-                defaultFloat = CcRadiusKeys.itemValueDefault(item),
-                sliderMin = 0f,
-                sliderMax = 60f,
-                sliderStep = 1f,
-                sliderDecimals = 0,
-                sliderUnitRes = R.string.cc_radius_unit,
-                sliderValueLabelRes = ccRadiusItemTitle(item),
-                targetPackages = if (isAppVolume) listOf(AppVolumeKeys.TARGET_PACKAGE) else systemUi,
-                // 单项自定义不依赖总开关：总开关关闭时仍可单独启用并生效。
-                masterKey = CcRadiusKeys.customKey(item),
-                masterDefault = CcRadiusKeys.itemCustomDefault(item),
-            )
-        )
-    }
-}
-
-private fun ccRadiusUnifiedSpec(
-    key: String,
-    titleRes: Int,
-    summaryRes: Int,
-    defaultFloat: Float,
-    systemUi: List<String>,
-): OptionSpec = OptionSpec(
-    key = key,
-    type = OptionType.SLIDER,
-    titleRes = titleRes,
-    summaryRes = summaryRes,
-    defaultFloat = defaultFloat,
-    sliderMin = 0f,
-    sliderMax = 60f,
-    sliderStep = 1f,
-    sliderDecimals = 0,
-    sliderUnitRes = R.string.cc_radius_unit,
-    sliderValueLabelRes = titleRes,
-    targetPackages = systemUi,
-    dependsOn = CcRadiusKeys.MASTER,
-)
-
-private fun ccRadiusItemTitle(item: String): Int = when (item) {
-    CcRadiusKeys.HORIZONTAL_TILE -> R.string.cc_radius_horizontal_tile
-    CcRadiusKeys.SMALL_TILE -> R.string.cc_radius_small_tile
-    CcRadiusKeys.MEDIA -> R.string.cc_radius_media
-    CcRadiusKeys.SLIDER_L1 -> R.string.cc_radius_slider_l1
-    CcRadiusKeys.BRIGHTNESS_L2 -> R.string.cc_radius_brightness_l2
-    CcRadiusKeys.SIDE_VOLUME_L1 -> R.string.cc_radius_side_volume_l1
-    CcRadiusKeys.SIDE_VOLUME_L2 -> R.string.cc_radius_side_volume_l2
-    CcRadiusKeys.CC_VOLUME_L2 -> R.string.cc_radius_cc_volume_l2
-    CcRadiusKeys.RINGER -> R.string.cc_radius_ringer
-    CcRadiusKeys.TIMER -> R.string.cc_radius_timer
-    CcRadiusKeys.DEVICE_CENTER -> R.string.cc_radius_device_center
-    CcRadiusKeys.APP_VOLUME_BAR -> R.string.cc_radius_app_volume_bar
-    CcRadiusKeys.BRIGHTNESS_L2_BG -> R.string.cc_radius_brightness_l2_bg
-    CcRadiusKeys.MEDIA_L2_BG -> R.string.cc_radius_media_l2_bg
-    CcRadiusKeys.DETAIL_BG -> R.string.cc_radius_detail_bg
-    CcRadiusKeys.CC_VOLUME_L2_BG -> R.string.cc_radius_cc_volume_l2_bg
-    CcRadiusKeys.SIDE_VOLUME_L2_BG -> R.string.cc_radius_side_volume_l2_bg
-    CcRadiusKeys.APP_VOLUME_PANEL -> R.string.cc_radius_app_volume_panel
-    else -> R.string.cc_radius_horizontal_tile
-}
-
-/** 「多应用音量」配置项（侧边音量条）。 */
-private fun buildAppVolumeSpecs(systemUi: List<String>): List<OptionSpec> = listOf(
-    OptionSpec(
-        key = AppVolumeKeys.ENTRY,
-        type = OptionType.SWITCH,
-        titleRes = R.string.app_volume_entry,
-        summaryRes = R.string.app_volume_entry_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi + AppVolumeKeys.TARGET_PACKAGE,
-        showStatus = true,
-    ),
-    OptionSpec(
-        key = AppVolumeKeys.HIDE_RINGER,
-        type = OptionType.SWITCH,
-        titleRes = R.string.app_volume_hide_ringer,
-        summaryRes = R.string.app_volume_hide_ringer_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi,
-    ),
-    OptionSpec(
-        key = AppVolumeKeys.HIDE_DND,
-        type = OptionType.SWITCH,
-        titleRes = R.string.app_volume_hide_dnd,
-        summaryRes = R.string.app_volume_hide_dnd_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi,
-    ),
-    OptionSpec(
-        key = AppVolumeKeys.ENTRY_VISIBILITY,
-        type = OptionType.DROPDOWN,
-        titleRes = R.string.app_volume_entry_visibility,
-        summaryRes = R.string.app_volume_entry_visibility_summary,
-        defaultString = AppVolumeKeys.VISIBILITY_AUTO,
-        entryResIds = listOf(
-            R.string.app_volume_entry_visibility_auto,
-            R.string.app_volume_entry_visibility_always,
-            R.string.app_volume_entry_visibility_never,
-        ),
-        entryValues = listOf(
-            AppVolumeKeys.VISIBILITY_AUTO,
-            AppVolumeKeys.VISIBILITY_ALWAYS,
-            AppVolumeKeys.VISIBILITY_NEVER,
-        ),
-        targetPackages = systemUi,
-        dependsOn = AppVolumeKeys.ENTRY,
-    ),
-    OptionSpec(
-        key = AppVolumeKeys.HIDE_FLOAT,
-        type = OptionType.SWITCH,
-        titleRes = R.string.app_volume_hide_float,
-        summaryRes = R.string.app_volume_hide_float_summary,
-        defaultBoolean = true,
-        targetPackages = listOf(AppVolumeKeys.TARGET_PACKAGE),
-        dependsOn = AppVolumeKeys.ENTRY,
-        showStatus = true,
-    ),
-    OptionSpec(
-        key = AppVolumeKeys.AUTO_SHOW,
-        type = OptionType.SWITCH,
-        titleRes = R.string.app_volume_auto_show,
-        summaryRes = R.string.app_volume_auto_show_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi,
-        dependsOn = AppVolumeKeys.ENTRY,
-    ),
-    OptionSpec(
-        key = AppVolumeKeys.HEIGHT_AUTO,
-        type = OptionType.SWITCH,
-        titleRes = R.string.app_volume_height_auto,
-        summaryRes = R.string.app_volume_height_auto_summary,
-        defaultBoolean = true,
-        targetPackages = listOf(AppVolumeKeys.TARGET_PACKAGE),
-        dependsOn = AppVolumeKeys.ENTRY,
-    ),
-    OptionSpec(
-        key = AppVolumeKeys.HEIGHT_PERCENT,
-        type = OptionType.SLIDER,
-        titleRes = R.string.app_volume_height_percent,
-        summaryRes = R.string.app_volume_height_percent_summary,
-        defaultFloat = 50f,
-        sliderMin = 0f,
-        sliderMax = 100f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.percent_unit,
-        sliderValueLabelRes = R.string.app_volume_height_percent,
-        targetPackages = listOf(AppVolumeKeys.TARGET_PACKAGE),
-        dependsOn = AppVolumeKeys.HEIGHT_AUTO,
-        dependsOnValue = false,
-    ),
-    OptionSpec(
-        key = AppVolumeKeys.HIDE_PANEL_BG,
-        type = OptionType.SWITCH,
-        titleRes = R.string.app_volume_hide_panel_bg,
-        summaryRes = R.string.app_volume_hide_panel_bg_summary,
-        defaultBoolean = false,
-        targetPackages = listOf(AppVolumeKeys.TARGET_PACKAGE),
-        dependsOn = AppVolumeKeys.ENTRY,
-    ),
-)
-
-/** 侧边音量条竖直位置调节配置项（系统界面）。 */
-private fun buildSidePosSpecs(systemUi: List<String>): List<OptionSpec> = listOf(
-    OptionSpec(
-        key = VolumeBarKeys.SIDE_POS,
-        type = OptionType.SWITCH,
-        titleRes = R.string.side_volume_pos,
-        summaryRes = R.string.side_volume_pos_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi,
-        showStatus = true,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.SIDE_POS_PORTRAIT,
-        type = OptionType.SLIDER,
-        titleRes = R.string.side_volume_pos_portrait,
-        summaryRes = R.string.side_volume_pos_percent_summary,
-        defaultFloat = VolumeBarKeys.DEFAULT_SIDE_POS_PORTRAIT,
-        sliderMin = 0f,
-        sliderMax = 100f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.percent_unit,
-        sliderValueLabelRes = R.string.side_volume_pos_portrait,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.SIDE_POS,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.SIDE_POS_LANDSCAPE,
-        type = OptionType.SLIDER,
-        titleRes = R.string.side_volume_pos_landscape,
-        summaryRes = R.string.side_volume_pos_percent_summary,
-        defaultFloat = VolumeBarKeys.DEFAULT_SIDE_POS_LANDSCAPE,
-        sliderMin = 0f,
-        sliderMax = 100f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.percent_unit,
-        sliderValueLabelRes = R.string.side_volume_pos_landscape,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.SIDE_POS,
-    ),
-)
-
-/** 侧边音量条二级（展开）面板整体竖直位置调节配置项（系统界面）。 */
-private fun buildL2PosSpecs(systemUi: List<String>): List<OptionSpec> = listOf(
-    OptionSpec(
-        key = VolumeBarKeys.L2_POS,
-        type = OptionType.SWITCH,
-        titleRes = R.string.volume_bar_l2_pos,
-        summaryRes = R.string.volume_bar_l2_pos_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi,
-        showStatus = true,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.L2_POS_PORTRAIT,
-        type = OptionType.SLIDER,
-        titleRes = R.string.volume_bar_l2_pos_portrait,
-        summaryRes = R.string.volume_bar_l2_pos_percent_summary,
-        defaultFloat = VolumeBarKeys.DEFAULT_L2_POS_PORTRAIT,
-        sliderMin = 0f,
-        sliderMax = 100f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.percent_unit,
-        sliderValueLabelRes = R.string.volume_bar_l2_pos_portrait,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.L2_POS,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.L2_POS_LANDSCAPE,
-        type = OptionType.SLIDER,
-        titleRes = R.string.volume_bar_l2_pos_landscape,
-        summaryRes = R.string.volume_bar_l2_pos_percent_summary,
-        defaultFloat = VolumeBarKeys.DEFAULT_L2_POS_LANDSCAPE,
-        sliderMin = 0f,
-        sliderMax = 100f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.percent_unit,
-        sliderValueLabelRes = R.string.volume_bar_l2_pos_landscape,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.L2_POS,
-    ),
-)
-
-/** 显示多应用音量入口时是否自动平衡整体平均高度（系统界面，竖屏 / 横屏分别控制）。 */
-private fun buildAutoBalanceSpecs(systemUi: List<String>): List<OptionSpec> = listOf(
-    OptionSpec(
-        key = VolumeBarKeys.AUTO_BALANCE_PORTRAIT,
-        type = OptionType.SWITCH,
-        titleRes = R.string.volume_bar_auto_balance_portrait,
-        summaryRes = R.string.volume_bar_auto_balance_summary,
-        defaultBoolean = true,
-        targetPackages = systemUi,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.AUTO_BALANCE_LANDSCAPE,
-        type = OptionType.SWITCH,
-        titleRes = R.string.volume_bar_auto_balance_landscape,
-        summaryRes = R.string.volume_bar_auto_balance_summary,
-        defaultBoolean = true,
-        targetPackages = systemUi,
-    ),
-)
-
-/** 「音量条」配置项（系统界面：多应用面板 + 官方侧边音量条）。 */
-private fun buildVolumeBarSpecs(systemUi: List<String>): List<OptionSpec> = listOf(
-    OptionSpec(
-        key = VolumeTimerHook.KEY,
-        type = OptionType.SWITCH,
-        titleRes = R.string.volume_timer_custom,
-        summaryRes = R.string.volume_timer_custom_summary,
-        targetPackages = systemUi,
-    ),
-    OptionSpec(
-        key = VolumeTimerHook.MINUTES,
-        type = OptionType.TEXT,
-        titleRes = R.string.volume_timer_minutes,
-        summaryRes = R.string.volume_timer_minutes_summary,
-        defaultString = VolumeTimerHook.DEFAULT,
-        targetPackages = systemUi,
-        dependsOn = VolumeTimerHook.KEY,
-        textValidator = VolumeTimerHook.Companion::isValid,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.PANEL_BG,
-        type = OptionType.SWITCH,
-        titleRes = R.string.volume_bar_panel_bg,
-        summaryRes = R.string.volume_bar_panel_bg_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.PANEL_PAD_VERTICAL,
-        type = OptionType.SLIDER,
-        titleRes = R.string.volume_bar_panel_pad_vertical,
-        summaryRes = R.string.volume_bar_panel_pad_vertical_summary,
-        defaultFloat = VolumeBarKeys.DEFAULT_PAD,
-        sliderMin = 0f,
-        sliderMax = 48f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.cc_radius_unit,
-        sliderValueLabelRes = R.string.volume_bar_panel_pad_vertical,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.PANEL_BG,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.PANEL_PAD_HORIZONTAL,
-        type = OptionType.SLIDER,
-        titleRes = R.string.volume_bar_panel_pad_horizontal,
-        summaryRes = R.string.volume_bar_panel_pad_horizontal_summary,
-        defaultFloat = VolumeBarKeys.DEFAULT_PAD,
-        sliderMin = 0f,
-        sliderMax = 48f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.cc_radius_unit,
-        sliderValueLabelRes = R.string.volume_bar_panel_pad_horizontal,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.PANEL_BG,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.REMOVE_SHADOW,
-        type = OptionType.SWITCH,
-        titleRes = R.string.volume_bar_remove_shadow,
-        summaryRes = R.string.volume_bar_remove_shadow_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi,
-        showStatus = true,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.BAR_SIZE,
-        type = OptionType.SWITCH,
-        titleRes = R.string.volume_bar_size,
-        summaryRes = R.string.volume_bar_size_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi,
-        showStatus = true,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.BAR_HEIGHT,
-        type = OptionType.SLIDER,
-        titleRes = R.string.volume_bar_height,
-        summaryRes = R.string.volume_bar_height_summary,
-        defaultFloat = VolumeBarKeys.DEFAULT_HEIGHT,
-        sliderMin = 80f,
-        sliderMax = 320f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.cc_radius_unit,
-        sliderValueLabelRes = R.string.volume_bar_height,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.BAR_SIZE,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.BAR_WIDTH,
-        type = OptionType.SLIDER,
-        titleRes = R.string.volume_bar_width,
-        summaryRes = R.string.volume_bar_width_summary,
-        defaultFloat = VolumeBarKeys.DEFAULT_WIDTH,
-        sliderMin = 20f,
-        sliderMax = 140f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.cc_radius_unit,
-        sliderValueLabelRes = R.string.volume_bar_width,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.BAR_SIZE,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.BUTTON_STYLE,
-        type = OptionType.SWITCH,
-        titleRes = R.string.volume_bar_button_style,
-        summaryRes = R.string.volume_bar_button_style_summary,
-        targetPackages = systemUi,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.BUTTON_WIDTH,
-        type = OptionType.SLIDER,
-        titleRes = R.string.volume_bar_button_width,
-        defaultFloat = VolumeBarKeys.DEFAULT_BUTTON_WIDTH,
-        sliderMin = 24f,
-        sliderMax = 140f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.cc_radius_unit,
-        sliderValueLabelRes = R.string.volume_bar_button_width,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.BUTTON_STYLE,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.BUTTON_HEIGHT,
-        type = OptionType.SLIDER,
-        titleRes = R.string.volume_bar_button_height,
-        defaultFloat = VolumeBarKeys.DEFAULT_BUTTON_HEIGHT,
-        sliderMin = 24f,
-        sliderMax = 100f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.cc_radius_unit,
-        sliderValueLabelRes = R.string.volume_bar_button_height,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.BUTTON_STYLE,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.BUTTON_RADIUS,
-        type = OptionType.SLIDER,
-        titleRes = R.string.volume_bar_button_radius,
-        defaultFloat = VolumeBarKeys.DEFAULT_BUTTON_RADIUS,
-        sliderMin = 0f,
-        sliderMax = 50f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.cc_radius_unit,
-        sliderValueLabelRes = R.string.volume_bar_button_radius,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.BUTTON_STYLE,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.SPACING,
-        type = OptionType.SWITCH,
-        titleRes = R.string.volume_bar_spacing,
-        summaryRes = R.string.volume_bar_spacing_summary,
-        defaultBoolean = false,
-        targetPackages = systemUi,
-    ),
-    OptionSpec(
-        key = VolumeBarKeys.COLUMN_SPACING,
-        type = OptionType.SLIDER,
-        titleRes = R.string.volume_bar_column_spacing,
-        summaryRes = R.string.volume_bar_column_spacing_summary,
-        defaultFloat = VolumeBarKeys.DEFAULT_SPACING,
-        sliderMin = 0f,
-        sliderMax = 48f,
-        sliderStep = 1f,
-        sliderDecimals = 0,
-        sliderUnitRes = R.string.cc_radius_unit,
-        sliderValueLabelRes = R.string.volume_bar_column_spacing,
-        targetPackages = systemUi,
-        dependsOn = VolumeBarKeys.SPACING,
     ),
 )

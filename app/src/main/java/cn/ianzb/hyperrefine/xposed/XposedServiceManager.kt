@@ -1,5 +1,6 @@
 package cn.ianzb.hyperrefine.xposed
 
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -37,9 +38,15 @@ object XposedServiceManager {
         override fun onServiceBind(service: XposedService) {
             this@XposedServiceManager.service = service
             isActivated = true
-            PrefsStore.attachRemote(service.getRemotePreferences(PrefsStore.REMOTE_GROUP))
-            HomeNativeConfigMirror.onServiceBound(service)
-            SafeModeReader.attach(service)
+            val remote = runCatching { service.getRemotePreferences(PrefsStore.REMOTE_GROUP) }
+                .onFailure { Log.w(TAG, "attach remote preferences failed", it) }
+                .getOrNull()
+            runCatching { PrefsStore.attachRemote(remote) }
+                .onFailure { Log.w(TAG, "prefs attach failed", it) }
+            runCatching { HomeNativeConfigMirror.onServiceBound(service) }
+                .onFailure { Log.w(TAG, "home native mirror bind failed", it) }
+            runCatching { SafeModeReader.attach(service) }
+                .onFailure { Log.w(TAG, "safe mode attach failed", it) }
             refreshScope()
         }
 
@@ -47,9 +54,12 @@ object XposedServiceManager {
             this@XposedServiceManager.service = null
             isActivated = false
             scope = emptyList()
-            PrefsStore.attachRemote(null)
-            HomeNativeConfigMirror.onServiceDied()
-            SafeModeReader.attach(null)
+            runCatching { PrefsStore.attachRemote(null) }
+                .onFailure { Log.w(TAG, "prefs detach failed", it) }
+            runCatching { HomeNativeConfigMirror.onServiceDied() }
+                .onFailure { Log.w(TAG, "home native mirror unbind failed", it) }
+            runCatching { SafeModeReader.attach(null) }
+                .onFailure { Log.w(TAG, "safe mode detach failed", it) }
         }
     }
 
@@ -70,17 +80,28 @@ object XposedServiceManager {
     fun checkRoot() {
         if (rootChecking) return
         rootChecking = true
-        Thread {
-            val root = RootHelper.isRootAvailable()
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                isRootAvailable = root
-                rootChecked = true
+        val thread = Thread {
+            val root = runCatching { RootHelper.isRootAvailable() }.getOrDefault(false)
+            try {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    isRootAvailable = root
+                    rootChecked = true
+                    rootChecking = false
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "root check result post failed", t)
                 rootChecking = false
             }
         }.apply {
             isDaemon = true
             name = "MiuixRootCheck"
-        }.start()
+        }
+        try {
+            thread.start()
+        } catch (t: Throwable) {
+            Log.w(TAG, "root check thread start failed", t)
+            rootChecking = false
+        }
     }
 
     fun getService(): XposedService? = service
@@ -133,3 +154,5 @@ object XposedServiceManager {
         refreshScope()
     }
 }
+
+private const val TAG = "XposedService"

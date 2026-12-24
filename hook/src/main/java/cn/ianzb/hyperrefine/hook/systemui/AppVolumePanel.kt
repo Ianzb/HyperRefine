@@ -1,5 +1,6 @@
 package cn.ianzb.hyperrefine.hook.systemui
 
+import android.app.BroadcastOptions
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -895,6 +896,9 @@ object AppVolumePanel {
         if (!volume.isFinite()) return
         val v = volume.coerceIn(0f, 1f)
         runCatching {
+            val options = BroadcastOptions.makeBasic().apply {
+                setShareIdentityEnabled(true)
+            }
             context.sendBroadcast(
                 Intent(AppVolumeKeys.ACTION_SET_VOLUME)
                     .setPackage(AppVolumeKeys.TARGET_PACKAGE)
@@ -902,6 +906,8 @@ object AppVolumePanel {
                     .putExtra(AppVolumeKeys.EXTRA_UID, app.uid)
                     .putExtra(AppVolumeKeys.EXTRA_VOLUME, v)
                     .addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+                null,
+                options.toBundle(),
             )
         }.onFailure { HookHelper.log("$TAG: forward failed", it) }
 

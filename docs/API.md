@@ -8,7 +8,7 @@
 本文档描述模板对外暴露的全部接口，按模块划分：Hook 封装、DexKit 缓存、配置系统、服务与状态、UI 组件、二级页面模板，以及接入步骤。
 
 - 模块结构：`:app`（UI + 服务绑定 + 配置）与 `:hook`（libxposed 入口 + Hook 封装 + 原生 Hook 封装 + DexKit）
-- 底层：`io.github.libxposed:api:102.0.0`（compileOnly）、`io.github.libxposed:service:102.0.0`、`org.luckypray:dexkit:2.3.0`
+- 底层：`io.github.libxposed:api:102.0.0`（compileOnly）、`io.github.libxposed:service:102.0.0`、`org.luckypray:dexkit:2.3.1`
 - UI：`top.yukonga.miuix.kmp`
 
 ---
@@ -379,6 +379,14 @@ hook 代码内需要按设备分支时，直接读 `DeviceContext.current.type`�
   `OptionSpec.showStatus = true`，否则关闭状态也会显示「已生效」；若按启动开关决定是否安装，
   则必须在 UI 说明需要重启目标进程。
 
+### 1.15 Hook 侧安全与稳定性策略
+
+- `RotationOverridePolicy`（`systemserver/ServerDisplayWindow.kt`）：`ScreenRotationHook` 仅在开关开启时将 `areAllRotationsAllowed`、`getAllowAllRotations` 与 `mAllowAllRotations` 覆盖为允许全部旋转；关闭时保留原生返回值且不写字段。
+- `BrowserUrlRecovery`（`browser/BrowserUrlRecovery.kt`）：单次遍历共享 `UrlTraversalGuard`，限制深度 4、节点 256、容器元素 256 与 extras / 查询参数数量；使用 `IdentityHashMap` 做循环引用检测。`BrowserIntentInterceptor` 的判定与重定向异常记录日志后回退原调用。
+- `UnsafeField`（`passkey/UnsafeField.kt`）：`setBoolean` / `setInt` / `setObject` 仅在写入真正完成时返回 `true`；非静态字段 `target == null`、Unsafe 或偏移不可用、写入抛异常均返回 `false`。
+- `PasskeyReturnCompatPolicy`（`passkey/PasskeySecurityCenterHook.kt`）：拦截默认配置写入时按被 Hook 方法的真实返回类型返回安全的未写入值（void 与引用类型为 `null`，boolean 为 `false`，数值与 char 为零值）；`PasskeyScannerHook` 仅挂载无参且返回 `String` 的 `getAppPackageName`，`PasskeySystemServerHook` 仅挂载返回 `ComponentName` 的 `getOemOverrideComponentName`，字段写入失败记录日志。
+- `FidoPolicy` / `FidoAssetlinkGate` / `FidoAssetlinkCache`：`isAssetlinkVerifyUrl` 仅接受无 userInfo、host 非空的 HTTPS `/pass/verify/assetlink`（可带尾斜杠）；声明地址固定包含 `<rp>/.well-known/assetlinks.json`，额外地址只采信同域或子域 HTTPS 地址且最多 8 个。成功声明写入进程内 LRU 缓存（默认最多 32 条、TTL 10 分钟），失败不缓存。`FidoUnlockPasskeysHook` 在主线程只使用缓存判定并异步预热（单线程有界队列，溢出任务丢弃），缓存未命中时拒绝；后台线程保留联网校验。
+
 ---
 
 ## 2. DexKit 缓存（`:hook`）
@@ -457,7 +465,7 @@ class MyHook : BaseHook() {
 
 ### 2.5 清空缓存
 
-App 侧通过 `RootHelper.deleteDexKitCache(scope, DexKitCacheManager.CACHE_DIR)` 以 `su` 删除各作用域应用缓存目录。
+App 侧通过 `RootHelper.deleteDexKitCache(scope, DexKitCacheManager.CACHE_DIR)` 以 `su` 删除各作用域应用缓存目录。包名与目录名先经 `RootCommandPolicy` 白名单格式校验并转义；框架别名 `system` / `android` / `system_server` 跳过，空列表、非法输入返回 `false` 并记录日志；命令执行超时 10 秒、输出最多 64 KiB。
 
 > 是否具备 Root 权限由主页「模块状态」卡片标注，无需在文案中额外说明；无 Root 时该操作会失败。
 
@@ -550,6 +558,8 @@ object PrefsStore {
 }
 ```
 
+`getBoolean` / `getInt` / `getLong` / `getFloat` / `getString` / `getStringSet` 经类型安全读取：偏好值缺失或存储类型与期望不一致时返回默认值，不抛出类型转换异常。`KEY_PREFIX` 为模块内部常量，备份键过滤遵循 `isBackupKey`。
+
 ### 3.4 `ConfigState`
 
 响应式配置状态（Compose 可观察）。
@@ -572,11 +582,36 @@ object ConfigState {
 ```kotlin
 object ConfigBackup {
     fun exportJson(context: Context): String
+    fun parseJson(json: String, specs: Map<String, OptionSpec>): ConfigBackupValidator.ValidatedBackup?
+    fun applyValidated(context: Context, validated: ConfigBackupValidator.ValidatedBackup): Boolean
     fun importJson(context: Context, json: String): Boolean
+}
+
+object ConfigBackupValidator {
+    const val FORMAT_VERSION = 1
+    const val MAX_JSON_CHARS = 2 * 1024 * 1024
+    const val MAX_JSON_NESTING_DEPTH = 16
+    const val MAX_KEYS = 4096
+    const val MAX_STRING_LENGTH = 4096
+    const val MAX_APP_FONT_CONFIG_LENGTH = 64 * 1024
+    const val MAX_LIST_ITEMS = 512
+    const val MAX_SAFE_MODE_PACKAGES = 128
+
+    fun validate(raw: RawBackup, specs: Map<String, OptionSpec>): ValidatedBackup
+    fun exceedsNestingDepth(json: String, maxDepth: Int = MAX_JSON_NESTING_DEPTH): Boolean
+    fun isValidPackageName(value: String): Boolean
 }
 ```
 
 备份文件用 `backupVersion` 标识格式版本。`appSettings` 保存主题、Monet 种子色、语言、导航、背景模糊、启动检查更新和桌面图标设置。`featureSettings` 保存功能偏好与设备类型覆盖，`safeModePackages` 保存已启用安全模式的包名。恢复时包含这三组配置；仅含功能偏好的平铺 JSON 按既有合并方式恢复功能偏好。
+
+**导入校验与写入**：
+- `parseJson` 先检查字符数（≤ 2 MiB）与 JSON 嵌套深度（≤ 16），要求对象 / 数组只含扁平标量；随后由 `ConfigBackupValidator.validate` 一次性校验并归一化整份备份，任何非法值都拒绝整份备份，不产生部分写入。
+- 功能键须符合 `[A-Za-z0-9_.-]` 且长度 ≤ 160，拒绝 `runtime_` 与 `prefs_key_` 前缀；已注册键按 `OptionSpec` 校验类型、范围与取值（开关为布尔、滑块在 `sliderMin..sliderMax`、下拉 / 单选在 `entryValues`、文本与包列表经过长度 / 控制字符 / `textValidator`、`app_font_configs` 经 `AppFontConfig` 归一化）；兼容历史合法取值（如旧字重字符串、旧网速样式、`SIDE_LONGPRESS` 布尔值）。未知历史键只接受有界布尔、有限数值、字符串或字符串集合，嵌套对象 / 数组拒绝。
+- `appSettings` 校验主题、颜色、底栏 / 侧栏样式、语言与布尔字段并兼容旧 `isFloatingNavbar` / `isLiquidGlass`；`safeModePackages` 最多 128 项，`android` 归一为 `system`。
+- `applyValidated` 在调用线程一次写入 App 设置、功能偏好与安全模式包集合并调用 `ConfigState.reload()`；任一步异常返回 `false`。设置页的文件读取与 `parseJson` 在 `Dispatchers.IO` 执行，导入文件按 `MAX_JSON_CHARS` 有界读取，主线程只调用 `applyValidated` 并给出成功 / 失败反馈。
+- 应用列表最多 512 项，包列表文本上限 256 Ki 字符；已登记的文本与包名列表可通过 `OptionSpec.textValidator` 附加校验。
+- 启动读取配置同样经 `AppSettings` 与 `PrefsStore` 的类型安全读取，损坏或类型不符的已存值回退默认值，不导致启动崩溃。
 
 LSPosed 的授权范围由系统管理。崩溃计数、运行状态、缓存与已下载的 APK 由设备单独维护。
 
@@ -649,17 +684,41 @@ data class ScopeRequestResult(
 
 **作用域刷新与申请结果核对**：
 - **前台统一刷新**：`TemplateApp.onCreate` 注册 `Application.ActivityLifecycleCallbacks`，由纯类 `ForegroundActivityTracker`（`xposed/ForegroundActivityTracker.kt`）统计处于 STARTED 状态的 Activity 数；应用从后台回到前台（`startedCount` 0 → 1，含从 LSPosed 管理器或外部应用切回任一 Activity）时统一调用 `XposedServiceManager.refreshScope()`，因此用户在 LSPosed 修改作用域后返回模块任意页面授权状态都会刷新（不触发 `checkRoot`）。`refreshScope()` 在 `service == null` 时置空 `scope`，读取 `service.scope` 抛异常时保留上次值。
+- **服务绑定异常隔离**：`onServiceBind` / `onServiceDied` 中远程偏好、配置镜像与安全模式各步骤独立捕获异常并记录 `XposedService` 日志，单步失败不阻断其余步骤与页面；`checkRoot()` 的后台检测与主线程结果回传异常均捕获，失败时复位 `rootChecking` 并保持可再次检测。
 - **`ensureScope` 实际结果核对**：先调用 `refreshScope()` 读取最新已授权作用域再计算 `missingScopePackages`，仅对缺失项调用 `requestScope`（缺失为空直接回调 `ok = true`）；`onScopeRequestApproved(approved)` 后先 `refreshScope()`，再由纯函数 `evaluateScopeRequest(missing, scope, approved)`（`xposed/ScopeRequestPolicy.kt`）按 `scope ∪ approved` 的 canonical 集合重新核对请求缺失集：全部确认授权才 `ok = true`；部分授权返回 `ok = false, errorMessage = null, missingPackages = <仍未授权包>`（`system` 归一为 `android`），`onScopeRequestFailed` 返回 `errorMessage` 且同样先 `refreshScope()`。调用方 Toast 统一用 `scopeRequestToastText(context, result)` 格式化：`ok` → `module_scope_request_success`；`errorMessage != null` → `module_scope_request_failed`；部分授权 → `module_scope_request_partial`（`部分作用域未勾选：%s`，填入缺失作用域短名称）。`SettingsPage`「申请全部作用域」与详情页 `CatalogScopePrompt` 均走该入口。
 
 ### 4.2 `RootHelper`
 
 ```kotlin
+object RootCommandPolicy {
+    const val COMMAND_TIMEOUT_MS = 10_000L
+    const val MAX_OUTPUT_CHARS = 64 * 1024
+    const val MAX_PACKAGES = 256
+    const val MAX_CACHE_DIR_LENGTH = 64
+
+    fun isValidPackageName(value: String): Boolean
+    fun isValidProcessName(value: String): Boolean
+    fun isValidCacheDirName(value: String): Boolean
+    fun isValidRestartTarget(value: String): Boolean
+    fun isFrameworkAlias(value: String): Boolean
+    fun shellQuote(value: String): String
+    fun forceStopCommand(packageName: String): String?
+    fun killAllCommand(processName: String): String?
+    fun pkillFullCommand(processName: String): String?
+    fun pidOfCommand(processNames: List<String>): String?
+    fun deleteDexKitCacheCommand(packages: List<String>, cacheDirName: String): String?
+}
+
 object RootHelper {
     fun isRootAvailable(): Boolean
-    fun exec(command: String): Boolean
     fun deleteDexKitCache(packages: List<String>, cacheDirName: String): Boolean
+    // internal: exec(command, logFailure) / runCommand(command, timeoutMs, logFailure) -> ExecutionResult
 }
 ```
+
+- 所有进入 `su -c` 的命令由 `RootCommandPolicy` 按白名单格式校验参数并用单引号转义构造；非法包名、进程名、缓存目录名、超量包列表（> 256）或空目标返回 `null`，`RootHelper` / `AppRestarter` 拒绝执行并记录 `HyperRefineRoot` / `HyperRefineRestart` 日志。
+- `RootHelper.runCommand` 合并标准错误输出，经 `RootProcessRunner.run` 在 10 秒超时后强制结束进程；成功输出按 64 KiB 有界读取并标记 `outputTruncated`。`ExecutionResult` 区分 `Completed`、`TimedOut` 与 `StartFailed`；`isRootAvailable()` 要求 `id` 输出包含 `uid=0`，`exec()` 仅在退出码为 0 时返回 `true`。
+- `deleteDexKitCache` 去重并跳过框架别名（`system` / `android` / `system_server`），对每个包生成 `/data/user/0/<pkg>/cache/<dir>` 与 `/data/data/<pkg>/cache/<dir>` 的转义删除参数（`rm -rf --`）。
 
 ### 4.3 `AppRestarter`
 
@@ -675,7 +734,8 @@ object AppRestarter {
 - 普通应用：应用在运行时才执行 Root 下 `am force-stop <pkg>`，**只结束进程，不主动拉起应用**；未运行则不更改、不打开。
 - 系统界面（`com.android.systemui`）：`restart()` 内部改走 `restartSystemUi()`，结束进程由系统自动拉起（`pkill -f` → `killall` → `am force-stop` 兜底），**不触发系统重启**。
 - 系统目标（`system` / `android` / `system_server`）：执行 `reboot`。
-- 无 Root 时返回 `false`，调用方据此提示用户。
+- 所有目标先经 `RootCommandPolicy` 校验包名 / 进程名，非法输入返回 `false` 并记录日志；系统重启、应用重启与系统界面重启执行前对对应白名单包调用 `SafeModeReader.noteUserRestart`。
+- 无 Root、输入非法或命令失败返回 `false`，调用方据此提示用户。
 
 ### 4.4 `SafeModeReader`（Hook 兜底 / 安全模式）
 
@@ -685,19 +745,33 @@ App 侧接收目标进程的启动与状态上报，维护本地安全模式开�
 object SafeModeReader {
     const val GROUP = "hyperrefine_safe_mode"   // 与 :hook SafeModeManager.GROUP 一致
     var safeModePackages: Set<String>              // Compose 可观察：被自动禁用的包
+    fun initialize(context: Context)
     fun attach(service: XposedService?)            // 服务绑定/断开时调用
     fun refresh()
     fun isInSafeMode(packageName: String): Boolean
     fun crashCount(packageName: String): Int
     fun noteUserRestart(packageName: String)   // 应用内主动重启目标后调用，排除误判
+    fun recordProcessStart(
+        packageName: String,
+        processName: String = packageName,
+        startToken: String? = null,
+    )
+    fun setSafeMode(packageName: String, enabled: Boolean)
     fun reset(packageName: String)
     fun resetAll()
 }
 ```
 
+**计数策略（`hook/.../safemode/SafeModeStartPolicy.kt`）**：
+
+- 仅统计白名单包对应的主进程（框架主进程为 `system_server`），独立命名与冒号子进程忽略；同一 `startToken` 的重复上报（启动信号与随后生效状态共用）只计一次，`statusUpdate` 不记录新启动。
+- 包版本、包最后更新时间或模块版本变化时，若存在历史计数数据则重置计数、时间、启动标记与手动重启宽限；身份读取不可用时保留已有计数。
+- 手动重启宽限（`noteUserRestart`）有效期内首次启动记为一次正常启动并消耗宽限，随后快速启动仍按 15 秒存活窗口累计；阈值（默认 3 次）保持不变，达到阈值置安全模式。已有安全模式标记不会因更新或正常启动自动清除，只能手动关闭。
+- `recordProcessStart` / `noteUserRestart` 为同步方法；计数、时间戳、标记与已存安全模式读取均容错错误类型，缺失或类型不符时回退默认值。
+
 **兜底机制（`:hook` 的 `SafeModeManager`）**
 
-- 目标进程在 Hook 初始化前先发送仅含启动信号的广播（`startup_only`），随后生效状态上报复用同一 `start_token`；App 侧仅计一次进程启动，仅统计包名对应的主进程（框架为 `system_server`），忽略独立命名、冒号子进程及缺失进程名的上报。即使 Hook 初始化阶段崩溃，启动信号也已发出。
+- 目标进程在 Hook 初始化前先发送仅含启动信号的广播（`startup_only`），随后生效状态上报复用同一 `start_token`；App 侧仅计一次进程启动，仅统计包名对应的主进程（框架为 `system_server`），忽略独立命名、冒号子进程及缺失进程名的上报。进程若在服务可用前退出，广播无法记录这次启动。
 - 15s 存活窗口内的重复启动计为一次疑似崩溃并累加，达到阈值（3 次）后自动进入安全模式，跳过该包全部 hook；启动间隔超过 15s 会重置计数。
 - 在应用内主动重启目标应用（含「重启系统界面」）后，其 30s 内的下一次启动不计入计数。
 - 自动安全模式白名单：`system`（兼容 `android`，键名统一为 `safe_mode_system`）/ `com.android.systemui` / `com.miui.home` / `com.android.phone` / `com.miui.securitycenter`。
@@ -724,13 +798,30 @@ object HookStatusReporter {
     fun markEvaluated(key: String)                            // BaseLoad 开始尝试安装前调用
     fun markInstalled(key: String)                            // 安装成功后调用
     fun markFailed(key: String)                               // 安装失败 / 跳过时调用
+    fun markProcessStart(sourcePackage: String, sourceProcess: String)  // Hook 初始化前发送启动信号
     fun flush(sourcePackage: String, sourceProcess: String)   // XposedEntry 在全部 Load 完成后调用
+    fun publishUpdate(
+        sourcePackage: String,
+        sourceProcess: String,
+        key: String,
+        installed: Boolean,
+    )
+}
+
+object HookStatusReportPolicy {
+    const val SYSTEM_SERVER_INITIAL_DELAY_MS = 5_000L
+    val MAX_RETRIES: Int                 // 5 次，退避 1 / 2 / 4 / 8 / 15 秒
+    fun isSystemServer(sourcePackage: String, sourceProcess: String): Boolean
+    fun initialDelayMs(sourcePackage: String, sourceProcess: String, ready: Boolean = false): Long
+    fun retryDelayMs(attempt: Int): Long?
+    fun shouldAttemptSend(systemServer: Boolean, activityServiceReady: Boolean, packageServiceReady: Boolean): Boolean
 }
 ```
 
 - `BaseLoad` 对每条启用 hook 先 `markEvaluated(hook.key)`，成功再 `markInstalled`，异常 `markFailed`；`XposedEntry` 在本包全部 Load 完成后统一 `flush(...)` 一次（每个进程一次广播，多 Load 不会互相顶掉）；无尝试则自动跳过。
-- `flush` 通过 `ActivityThread.currentApplication()` 反射取目标进程 Application 作为发送上下文；若此时 Application 尚未就绪，则挂起 `Application.attach` 并在就绪后补发一次，把本进程的 `applied` / `failed` / `evaluated` **合并为一次定向广播** `ACTION_HOOKS_ACTIVE` 发往 App。广播失败时保留待发队列，下次 `flush` 重试。
-- Android 16+ 开启 `BroadcastOptions.setShareIdentityEnabled(true)`，使 App 侧可校验发送者 UID；协议常量见 `HookStatusContract`。
+- `flush` 通过 `ActivityThread.currentApplication()` 反射取目标进程 Application 作为发送上下文；若此时 Application 尚未就绪，则挂起 `Application.attach` 并在就绪后补发一次，把本进程的 `applied` / `failed` / `evaluated` **合并为一次定向广播** `ACTION_HOOKS_ACTIVE` 发往 App。广播失败时保留待发队列，按有限退避重试。
+- `system_server` 上下文与系统服务已就绪时立即上报，否则先等 5 秒，发送前通过 `ServiceManager.checkService("activity")` 与 `"package"` 确认系统服务就绪；服务未就绪或发送失败按 1 / 2 / 4 / 8 / 15 秒退避，最多 5 次重试，不进行常驻轮询。其他进程无初始延迟。
+- 所有广播统一携带 `BroadcastOptions.makeBasic().setShareIdentityEnabled(true)`，使 App 侧可校验发送者 UID；协议常量见 `HookStatusContract`。
 
 **App 侧（`:app`，包 `...xposed`）**
 
@@ -738,7 +829,7 @@ object HookStatusReporter {
 enum class HookStatus { WAITING, APPLIED, NOT_APPLIED, UNAVAILABLE }
 
 data class HookStatusSnapshot(
-    val applied: Set<String> = emptySet(),
+    val byProcess: Map<String, Set<String>> = emptyMap(),
     val pending: Set<String> = emptySet(),
     val reportedPackages: Set<String> = emptySet(),
 )
@@ -753,6 +844,7 @@ object HookStatusStore {
         failed: Collection<String>,
         evaluated: Collection<String>,
         sourcePackage: String,
+        sourceProcess: String,
     )
     fun removeKeys(context: Context, keys: Collection<String>)
     fun clear(context: Context)
@@ -762,17 +854,26 @@ object HookStatusStore {
 fun rememberHookStatus(spec: OptionSpec): HookStatus   // 见 5.3
 ```
 
-- `HookStatusReceiver` 校验：动作匹配 → 发送者身份可用（`sentFromUid`）→ `getPackagesForUid` 含来源包 → 模块 `versionCode` 一致（0 视为未知放行）→ `evaluated` 非空且上报键均为 App 已声明键。任一不满足即拒绝。
-- `HookStatusStore.statusFor()` 只负责「等待 / 已生效 / 未生效」；「不可用」由 `rememberHookStatus()` 在 UI 层先判断作用域与 `deviceScope`，再决定是否查询存储。`record()` 中的 `failed` 键会从成功集合移除，后续按「未生效」展示。
-- `HookStatusStore` 使用 **device-protected** 偏好，按 `versionCode` + `Settings.Global.BOOT_COUNT` 作用域：来自其他版本或上一次开机的证据自动丢弃。
+- `HookStatusReceiver` 校验：动作匹配 → `sentFromUid >= 0` 且 `getPackagesForUid(uid)` 含来源包（共享 UID 与多用户以系统解析的 UID 包列表为准；身份不可用或来源包不属于该 UID 时直接拒绝）→ 来源进程、启动标记格式及各键列表数量（≤ 4096）有界 → 模块 `versionCode` 一致（0 视为未知放行）→ 非 `statusUpdate` 时记录进程启动，`startupOnly` 记录后返回 → 上报键经 `HookStatusTrustPolicy.filterAllowedKeys` 只保留 App 已声明且 `targetPackages` 包含来源包的键（目标包为空的键仅接受已声明目标包来源），`evaluated` 为空即拒绝。发送方自报来源不参与兜底信任。
+- `HookStatusStore.statusFor()` 只负责「等待 / 已生效 / 未生效」；「不可用」由 `rememberHookStatus()` 在 UI 层先判断作用域与 `deviceScope`，再决定是否查询存储。每次完整上报只替换同包同进程的结果。applied 为各进程成功键的并集，同一进程内失败优先。
+- `HookStatusStore` 使用 **device-protected** 偏好，按 `versionCode` + `lastUpdateTime` + `Settings.Global.BOOT_COUNT` 作用域：来自其他版本或上一次开机的证据自动丢弃。
 - **优化点**：不依赖系统签名级 `INTERACT_ACROSS_USERS` 权限（普通模块即可用），改用发送者 UID → 包集合校验防伪造；上报为 `applied` / `failed` / `evaluated` 键集合而非定长位掩码，天然支持任意数量与多进程功能合并。
-- 开关变更时卡片会 `removeKeys` 清除既有证据并把该键放入 `pending`，因此立即回到「等待启动」，需**重启目标进程**才会再次回报（libxposed 无法热卸载已注册的 hook）；目标进程回报后 `pending` 自动清除。
+- ConfigState 更改带状态的配置或导入备份时，按变更键跨进程 清除既有证据并把该键放入 `pending`，因此立即回到「等待启动」，需**重启目标进程**才会再次回报（libxposed 无法热卸载已注册的 hook）；目标进程回报后 `pending` 自动清除。
+- 备份通过校验后，写入前记录旧值；同步异常时按逆序尝试恢复，并重新读取 UI 状态。异步落盘错误、进程中断与远程服务失联无法保证回滚。
 - 卡片显示规则：作用域未勾选或 `deviceScope` 不匹配时，无论开关状态都直接显示灰色「不可用」；前置条件满足时，开关打开才显示「等待 / 已生效 / 未生效」，开关关闭不展示状态证据。
 - **多目标限制**：一个选项声明多个 `targetPackages` 时，只要任一目标包回报，键又不在该包 `applied` / `failed` 中，就会显示「未生效」；四态协议目前按键而不是按「键 + 包」存储。
 - 徽标由 `HookSwitchCard` / `HookCheckboxCard` 渲染；滑块、下拉、跳转等值型选项没有独立的「安装成功」语义，不显示生效状态。
 - 全量核对 145 个 `OptionSpec`：没有非开关类型声明 `showStatus`；剩余未声明的开关中，只有具备独立 `BaseHook` / 上报键的功能才能安全接入，子选项若与父 Hook 共用安装点则不应单独声明，否则会永久「未生效」。
 
 **文案与颜色约定**：四种徽标文案固定为 `等待启动` / `已生效` / `未生效` / `不可用`，资源键为 `hook_status_waiting` / `hook_status_applied` / `hook_status_not_applied` / `hook_status_unavailable`；红 / 黄 / 绿 / 灰的亮色与暗色值集中定义在 `HookStatusBadge.kt`，组件使用 Miuix `Badge` 渲染，禁止在其它卡片内散落十六进制色值。
+
+### 4.6 广播通信校验策略
+
+| 策略 | 使用方 | 校验规则 |
+|---|---|---|
+| `HookStatusTrustPolicy` | `HookStatusReceiver` | `sentFromUid >= 0` 且系统包列表包含声明的来源包；来源包、进程名、启动标记与键列表有界；上报键必须存在且 `targetPackages` 与来源匹配。 |
+| `AppVolumeControlPolicy` | `MiSoundAppVolumeHook` / `AppVolumePanel` | 仅信任 `com.android.systemui` 与 `cn.ianzb.hyperrefine` 的 UID 包列表（`sentFromUid >= 0`、包列表非空且有交集）；`SET_VOLUME` 要求目标包名合法、`targetUid >= 0`、音量有限且位于 `0f..1f`；`AppVolumePanel` 发送广播携带 identity 选项。 |
+| `CapsuleTileContract.isTrustedSender` | `CapsuleTileBridge` / `CapsuleTilePicker` | `sentFromUid >= 0` 且系统包列表包含期望包（App 侧为 `com.android.systemui`，SystemUI 侧为 `cn.ianzb.hyperrefine`）；若附带声明来源则必须等于期望包，不回退信任声明值；`buildEntriesFromExtras` 最多接受 512 项；双方发送广播均携带 identity 选项。 |
 
 ---
 
@@ -1262,7 +1363,7 @@ fun SubPageScaffold(
 - 主页面列表和许可证页使用 `AppLazyPage`，详情页使用 `SubPageScaffold` 提供的边距。「关于」页的标志和列表共用同一水平边距。页面只添加自身的内容间距。
 - 顶栏和搜索内容共享水平安全区，顶部留白包括状态栏、窗口标题栏和挖孔。背景和玻璃采样层仍使用完整窗口。
 
-#### miuix 0.9.5 组件用法（rc05）
+#### miuix 0.9.5 组件用法（rc06）
 
 - 图标使用可变字重的 `miuix-icons-symbol`。模板以 `MiuixIcons.Symbol` 提供导航、顶栏与搜索图标，接受 `ImageVector` 的组件通过 `toImageVector()` 接入。主页、设置和复制使用 `AppOutlineIcons` 中的线框矢量，主页模块状态水印使用独立矢量。
 - 设置分组的标题和卡片行使用稳定的列表键与 `Modifier.animateItem()`。Monet 模式切换时，取色行淡入或淡出，后续项目平滑移动。
@@ -1273,7 +1374,7 @@ fun SubPageScaffold(
 - `GlassDialog` 和 `GlassDropdownPreference` 注册到根 `Scaffold`。对话框内使用 `GlassDialogButton` 和状态化的 `GlassTextField`。弹窗动画、下拉安全区与滚动指示、圆角和模糊渲染采用库默认实现。
 - 本机更新日志使用 `GlassBottomSheet`。标题区的渐进模糊由正文的实际滚动量驱动，弹层返回的标题留白放在滚动内容内部。背景模糊关闭时使用实色弹层。
 - 正文、页面弹层和导航栏沿用独立的采样层。需要不透明底色的采样层使用 `rememberLayerBackdrop(backgroundColor = ...)`，让 miuix 单次录制内容。
-- 系统动态取色由 `ThemeController` 提供。应用自己的明暗判断与 rc05 玻璃组件使用相同的背景亮度阈值。
+- 系统动态取色由 `ThemeController` 提供。应用自己的明暗判断与 rc06 玻璃组件使用相同的背景亮度阈值。
 - 现有导航由 `GlassNavigationBar`、`GlassNavigationRail` 和 `NavDisplay` 负责。浮动操作按钮、浮动工具栏、可滚动标签栏和锚点展开路由可用于新增的相应交互。
 
 宽屏二级页通过 `selectedIndex = -1` 清除主标签高亮。点击侧栏标签会即时退出二级路由，再由主界面 Pager 负责标签切换动画。

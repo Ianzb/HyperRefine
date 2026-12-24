@@ -12,19 +12,56 @@ import java.nio.charset.StandardCharsets
  * 通行密钥资产链接（DAL）闸门。
  *
  * 伪造成功响应之前，按标准 Digital Asset Links 语义核验
- * `(rp, packageName, 签名指纹)`：读取 RP 的 `assetlinks.json`（每 URL 进程内缓存一次），
+ * `(rp, packageName, 签名指纹)`：读取 RP 的 `assetlinks.json`（容量与 TTL 有限的进程内 LRU 缓存），
  * 要求存在 `delegate_permission/common.get_login_creds` 关系、目标为 `android_app`、
  * 包名一致且 SHA-256 指纹匹配。浏览器（namespace=web）流直接放行；
  * 拒绝时返回与真机一致的失败响应体，由宿主走原生失败路径。
  */
+internal class FidoAssetlinkCache(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    private val ttlMs: Long = DEFAULT_TTL_MS,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private data class Entry(val declarations: JSONArray, val fetchedAtMs: Long)
+
+    private val entries = object : LinkedHashMap<String, Entry>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>): Boolean =
+            size > maxEntries
+    }
+
+    @Synchronized
+    fun get(url: String): JSONArray? {
+        val entry = entries[url] ?: return null
+        val age = clock() - entry.fetchedAtMs
+        if (age !in 0..ttlMs) {
+            entries.remove(url)
+            return null
+        }
+        return entry.declarations
+    }
+
+    @Synchronized
+    fun put(url: String, declarations: JSONArray) {
+        if (maxEntries <= 0) return
+        entries[url] = Entry(declarations, clock())
+    }
+
+    @Synchronized
+    fun size(): Int = entries.size
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 32
+        const val DEFAULT_TTL_MS = 10 * 60 * 1000L
+    }
+}
+
 internal class FidoAssetlinkGate(
+    private val cache: FidoAssetlinkCache = FidoAssetlinkCache(),
     private val fetch: (String) -> String? = ::httpGet,
 ) {
 
-    private val declarationCache = HashMap<String, JSONArray>()
-
     /** 解析表单并返回伪造响应体（通过体或忠实失败体）。 */
-    fun forgeResponse(formBody: String?): String {
+    fun forgeResponse(formBody: String?, allowNetwork: Boolean = true): String {
         val fields = parseForm(formBody)
         val verdict = check(
             rp = fields["rp"],
@@ -32,6 +69,7 @@ internal class FidoAssetlinkGate(
             fingerprint = fields["fingerprints"],
             assetlinkUrlListJson = fields["assetlinkUrlList"],
             isBrowser = fields["namespace"] == "web",
+            allowNetwork = allowNetwork,
         )
         return if (verdict == PASS) FidoPolicy.FORGED_ASSETLINK_BODY else denyBody(verdict, fields["packageName"])
     }
@@ -42,11 +80,28 @@ internal class FidoAssetlinkGate(
         fingerprint: String?,
         assetlinkUrlListJson: String?,
         isBrowser: Boolean,
+        allowNetwork: Boolean = true,
     ): Int {
         if (rp.isNullOrEmpty()) return DENY_UNLISTED
         if (isBrowser) return PASS
         if (pkg.isNullOrEmpty()) return DENY_UNLISTED
-        return dalCheck(rp, pkg, fingerprint, assetlinkUrlListJson)
+        return dalCheck(rp, pkg, fingerprint, assetlinkUrlListJson, allowNetwork)
+    }
+
+    /** 后台预热表单对应的声明缓存；不产生副作用，仅合法声明写入缓存。 */
+    fun warmFromForm(formBody: String?) {
+        val fields = parseForm(formBody)
+        val rp = fields["rp"] ?: return
+        val pkg = fields["packageName"] ?: return
+        if (fields["namespace"] == "web") return
+        check(
+            rp = rp,
+            pkg = pkg,
+            fingerprint = fields["fingerprints"],
+            assetlinkUrlListJson = fields["assetlinkUrlList"],
+            isBrowser = false,
+            allowNetwork = true,
+        )
     }
 
     private fun dalCheck(
@@ -54,11 +109,12 @@ internal class FidoAssetlinkGate(
         pkg: String,
         fingerprint: String?,
         assetlinkUrlListJson: String?,
+        allowNetwork: Boolean,
     ): Int {
         var verdict = DENY_UNLISTED
         var packageSeen = false
         for (url in declarationUrls(rp, assetlinkUrlListJson)) {
-            val declarations = declarations(url)
+            val declarations = declarations(url, allowNetwork) ?: continue
             for (i in 0 until declarations.length()) {
                 val entry = declarations.optJSONObject(i) ?: continue
                 if (!arrayContains(entry.optJSONArray("relation"), REL_LOGIN_CREDS)) continue
@@ -82,15 +138,12 @@ internal class FidoAssetlinkGate(
         return if (verdict != PASS && packageSeen) DENY_FINGERPRINT else verdict
     }
 
-    private fun declarations(url: String): JSONArray {
-        synchronized(declarationCache) {
-            declarationCache[url]?.let { return it }
-        }
-        val document = fetch(url) ?: return JSONArray()
-        val parsed = runCatching { JSONArray(document) }.getOrNull() ?: return JSONArray()
-        synchronized(declarationCache) {
-            declarationCache[url] = parsed
-        }
+    private fun declarations(url: String, allowNetwork: Boolean): JSONArray? {
+        cache.get(url)?.let { return it }
+        if (!allowNetwork) return null
+        val document = fetch(url) ?: return null
+        val parsed = runCatching { JSONArray(document) }.getOrNull() ?: return null
+        cache.put(url, parsed)
         return parsed
     }
 
@@ -107,6 +160,7 @@ internal class FidoAssetlinkGate(
             try {
                 val entries = JSONArray(assetlinkUrlListJson)
                 for (i in 0 until entries.length()) {
+                    if (result.size >= MAX_DECLARATION_URLS) break
                     val url = entries.optString(i, null)
                     if (url != null && url.startsWith("https://") &&
                         inRpDomain(url, rp) && url !in result
@@ -167,6 +221,7 @@ internal class FidoAssetlinkGate(
         private const val REL_LOGIN_CREDS = "delegate_permission/common.get_login_creds"
         private const val FETCH_TIMEOUT_MS = 5000
         private const val MAX_BYTES = 65536
+        private const val MAX_DECLARATION_URLS = 8
         private val RP_PATTERN = Regex("[a-zA-Z0-9.-]+")
 
         fun denyBody(verdict: Int, pkg: String?): String = runCatching {

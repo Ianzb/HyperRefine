@@ -49,6 +49,7 @@ internal object UnsafeField {
     }
 
     fun setBoolean(field: Field, target: Any?, value: Boolean): Boolean {
+        if ((field.modifiers and Modifier.STATIC) == 0 && target == null) return false
         if (!isStaticFinal(field)) {
             if (runCatching { field.isAccessible = true; field.setBoolean(target, value); true }.getOrDefault(false)) {
                 return true
@@ -57,10 +58,13 @@ internal object UnsafeField {
         val u = unsafe ?: return false
         val offset = fieldOffset(field) ?: return false
         val receiver = if ((field.modifiers and Modifier.STATIC) != 0) field.declaringClass else target
-        return runCatching { putBoolean?.invoke(u, receiver, offset, value); true }.getOrDefault(false)
+        if (receiver == null) return false
+        val method = putBoolean ?: return false
+        return runCatching { method.invoke(u, receiver, offset, value); true }.getOrDefault(false)
     }
 
     fun setInt(field: Field, target: Any?, value: Int): Boolean {
+        if ((field.modifiers and Modifier.STATIC) == 0 && target == null) return false
         if (!isStaticFinal(field)) {
             if (runCatching { field.isAccessible = true; field.setInt(target, value); true }.getOrDefault(false)) {
                 return true
@@ -69,10 +73,13 @@ internal object UnsafeField {
         val u = unsafe ?: return false
         val offset = fieldOffset(field) ?: return false
         val receiver = if ((field.modifiers and Modifier.STATIC) != 0) field.declaringClass else target
-        return runCatching { putInt?.invoke(u, receiver, offset, value); true }.getOrDefault(false)
+        if (receiver == null) return false
+        val method = putInt ?: return false
+        return runCatching { method.invoke(u, receiver, offset, value); true }.getOrDefault(false)
     }
 
     fun setObject(field: Field, target: Any?, value: Any?): Boolean {
+        if ((field.modifiers and Modifier.STATIC) == 0 && target == null) return false
         if (!isStaticFinal(field)) {
             if (runCatching { field.isAccessible = true; field.set(target, value); true }.getOrDefault(false)) {
                 return true
@@ -81,7 +88,9 @@ internal object UnsafeField {
         val u = unsafe ?: return false
         val offset = fieldOffset(field) ?: return false
         val receiver = if ((field.modifiers and Modifier.STATIC) != 0) field.declaringClass else target
-        return runCatching { putObject?.invoke(u, receiver, offset, value); true }.getOrDefault(false)
+        if (receiver == null) return false
+        val method = putObject ?: return false
+        return runCatching { method.invoke(u, receiver, offset, value); true }.getOrDefault(false)
     }
 
     /** 读取字段偏移：优先读取 Field.offset，不可用时用 ART 探测兜底。 */

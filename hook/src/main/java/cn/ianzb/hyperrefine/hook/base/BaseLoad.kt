@@ -45,33 +45,52 @@ abstract class BaseLoad {
         runCatching { onPackageLoaded(target) }
             .onFailure { HookHelper.log("onPackageLoaded failed: ${target.packageName}", it) }
 
-        val needsDexKit = pendingHooks.any { it.second && it.first.useDexKit() }
+        val needsDexKit = pendingHooks.any { (hook, enabled) ->
+            enabled && runCatching { hook.useDexKit() }
+                .onFailure { HookHelper.log("${hookLabel(hook)}: useDexKit failed", it) }
+                .getOrDefault(false)
+        }
         if (needsDexKit && !target.isSystemServer && target.applicationInfo != null) {
             runCatching { DexKitCacheManager.init(target, target.packageName) }
                 .onFailure { HookHelper.log("DexKit init failed: ${target.packageName}", it) }
         }
 
-        pendingHooks.forEach { (hook, enabled) ->
-            if (enabled) install(hook)
-        }
+        try {
+            pendingHooks.forEach { (hook, enabled) ->
+                if (!enabled) return@forEach
+                runCatching { install(hook) }
+                    .onFailure { HookHelper.log("${hookLabel(hook)}: install aborted @ ${target.packageName}", it) }
+            }
 
-        pendingNativeHooks.forEach { (hook, enabled) ->
-            if (enabled) installNative(hook)
+            pendingNativeHooks.forEach { (hook, enabled) ->
+                if (!enabled) return@forEach
+                runCatching { installNative(hook) }
+                    .onFailure { HookHelper.log("native hook install aborted @ ${target.packageName}", it) }
+            }
+        } finally {
+            // 生效状态由 XposedEntry 在本包全部 Load 完成后统一上报：
+            // 每个进程只发一次广播（作为一次进程启动证据），多 Load 时不会互相顶掉。
+            if (needsDexKit) {
+                runCatching { DexKitCacheManager.releaseBridge() }
+                    .onFailure { HookHelper.log("DexKit release failed: ${target.packageName}", it) }
+            }
         }
-
-        // 生效状态由 XposedEntry 在本包全部 Load 完成后统一上报：
-        // 每个进程只发一次广播（作为一次进程启动证据），多 Load 时不会互相顶掉。
-        if (needsDexKit) runCatching { DexKitCacheManager.releaseBridge() }
     }
+
+    private fun hookLabel(hook: BaseHook): String =
+        runCatching { hook.tag }.getOrDefault(hook.javaClass.simpleName)
 
     private fun install(hook: BaseHook) {
         val target = currentTarget ?: return
+        val label = hookLabel(hook)
         // 安装前声明的键用于标记「本进程已尝试」；安装后再次读取实际生效键，
         // 以覆盖安装期间才确定动态键的 hook（如按开关决定覆盖范围或多开关共用挂载）。
-        val plannedKeys = hook.keys.distinct()
+        val plannedKeys = runCatching { hook.keys.distinct() }
+            .onFailure { HookHelper.log("$label: keys resolution failed @ ${target.packageName}", it) }
+            .getOrElse { listOfNotNull(runCatching { hook.key }.getOrNull()) }
         plannedKeys.forEach { HookStatusReporter.markEvaluated(it) }
         try {
-            if (hook.useDexKit()) {
+            if (runCatching { hook.useDexKit() }.getOrDefault(false)) {
                 hook.dexKitInitInProgress = true
                 val ok = try {
                     hook.initDexKit()
@@ -79,54 +98,64 @@ abstract class BaseLoad {
                     hook.dexKitInitInProgress = false
                 }
                 if (!ok) {
-                    HookHelper.log("${hook.tag} skipped: initDexKit returned false")
+                    HookHelper.log("$label skipped: initDexKit returned false")
                     plannedKeys.forEach { HookStatusReporter.markFailed(it) }
                     return
                 }
             }
             val variant = hook.apply(target)
-            val activeKeys = hook.keys.distinct()
+            val activeKeys = runCatching { hook.keys.distinct() }.getOrDefault(plannedKeys)
             val activeSet = activeKeys.toSet()
             plannedKeys.forEach { key ->
                 if (key !in activeSet) HookStatusReporter.markFailed(key)
             }
             activeKeys.forEach { HookStatusReporter.markInstalled(it) }
-            HookHelper.log("${hook.tag} hook success${variant?.let { " [$it]" } ?: ""} @ ${target.packageName}")
+            HookHelper.log("$label hook success${variant?.let { " [$it]" } ?: ""} @ ${target.packageName}")
         } catch (t: HookSkippedException) {
             // 版本 / 设备筛选未命中属于主动跳过。
-            HookHelper.log("${hook.tag} skipped @ ${target.packageName}: ${t.message}")
+            HookHelper.log("$label skipped @ ${target.packageName}: ${t.message}")
             plannedKeys.forEach { HookStatusReporter.markFailed(it) }
         } catch (t: Throwable) {
-            HookHelper.log("${hook.tag} hook failed @ ${target.packageName}", t)
+            HookHelper.log("$label hook failed @ ${target.packageName}", t)
             plannedKeys.forEach { HookStatusReporter.markFailed(it) }
         }
     }
 
     private fun installNative(hook: BaseNativeHook) {
         val target = currentTarget ?: return
-        HookStatusReporter.markEvaluated(hook.key)
-        if (hook.versionGate != null || !hook.deviceScope.isNullOrEmpty()) {
-            val context = VersionContext.of(target.packageName, target.appVersionName, target.appVersionCode)
-            if (!hook.appliesTo(context)) {
-                HookHelper.log("${hook.key} skipped @ ${target.packageName}: gate not matched | $context")
-                HookStatusReporter.markFailed(hook.key)
-                return
-            }
+        val key = runCatching { hook.key }.getOrNull()
+        if (key == null) {
+            HookHelper.log("native hook skipped: key resolution failed @ ${target.packageName}")
+            return
         }
-        val ok = try {
-            hook.install()
+        try {
+            HookStatusReporter.markEvaluated(key)
+            if (hook.versionGate != null || !hook.deviceScope.isNullOrEmpty()) {
+                val context = VersionContext.of(target.packageName, target.appVersionName, target.appVersionCode)
+                if (!hook.appliesTo(context)) {
+                    HookHelper.log("$key skipped @ ${target.packageName}: gate not matched | $context")
+                    HookStatusReporter.markFailed(key)
+                    return
+                }
+            }
+            val ok = try {
+                hook.install()
+            } catch (t: Throwable) {
+                HookHelper.log("native hook load failed: ${hook.libraryName} @ ${target.packageName}", t)
+                false
+            }
+            if (ok) {
+                HookHelper.log("native hook loaded: ${hook.libraryName} @ ${target.packageName}")
+                HookStatusReporter.markInstalled(key)
+            } else {
+                if (hook.required) {
+                    HookHelper.log("native hook required but not loaded: ${hook.libraryName}")
+                }
+                HookStatusReporter.markFailed(key)
+            }
         } catch (t: Throwable) {
-            HookHelper.log("native hook load failed: ${hook.libraryName} @ ${target.packageName}", t)
-            false
-        }
-        if (ok) {
-            HookHelper.log("native hook loaded: ${hook.libraryName} @ ${target.packageName}")
-            HookStatusReporter.markInstalled(hook.key)
-        } else {
-            if (hook.required) {
-                HookHelper.log("native hook required but not loaded: ${hook.libraryName}")
-            }
-            HookStatusReporter.markFailed(hook.key)
+            HookHelper.log("native hook init failed: $key @ ${target.packageName}", t)
+            HookStatusReporter.markFailed(key)
         }
     }
 }

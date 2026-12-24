@@ -4,6 +4,7 @@ import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
+import cn.ianzb.hyperrefine.prefs.evaluateDependencyIssue
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
@@ -134,17 +135,61 @@ class PackageServiceCatalogTest {
             page.sections[2].specs.map { it.key },
         )
 
+        val expectedDependencies = mapOf(
+            SystemServerExtraKeys.CORE_PATCH_DOWNGR to SystemServerExtraKeys.CORE_PATCH_ENABLE,
+            SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK to SystemServerExtraKeys.CORE_PATCH_ENABLE,
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_INTEGRITY to SystemServerExtraKeys.CORE_PATCH_ENABLE,
+            SystemServerExtraKeys.CORE_PATCH_SHARED_USER to SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK,
+            SystemServerExtraKeys.CORE_PATCH_DIGEST_CREAK to SystemServerExtraKeys.CORE_PATCH_ENABLE,
+            SystemServerExtraKeys.CORE_PATCH_EXACT_SIGNATURE_CHECK to SystemServerExtraKeys.CORE_PATCH_ENABLE,
+            SystemServerExtraKeys.CORE_PATCH_USE_PRE_SIGNATURE to SystemServerExtraKeys.CORE_PATCH_ENABLE,
+        )
         for (spec in page.sections.flatMap { it.specs }) {
             assertEquals(OptionType.SWITCH, spec.type)
             assertFalse("defaultBoolean must be false for ${spec.key}", spec.defaultBoolean)
             assertEquals(listOf("system"), spec.targetPackages)
             assertTrue(spec.summaryRes != 0)
-            val expectedDependency = if (spec.key == SystemServerExtraKeys.CORE_PATCH_SHARED_USER) {
-                SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK
-            } else {
-                null
-            }
-            assertEquals(expectedDependency, spec.dependsOn)
+            assertEquals("unexpected dependency for ${spec.key}", expectedDependencies[spec.key], spec.dependsOn)
+        }
+    }
+
+    @Test
+    fun masterSwitchDisablesAllRegularChildrenIncludingTransitiveDependency() {
+        val specs = featureSpecs().associateBy { it.key }
+        val children = listOf(
+            SystemServerExtraKeys.CORE_PATCH_DOWNGR,
+            SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK,
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_INTEGRITY,
+            SystemServerExtraKeys.CORE_PATCH_SHARED_USER,
+            SystemServerExtraKeys.CORE_PATCH_DIGEST_CREAK,
+            SystemServerExtraKeys.CORE_PATCH_EXACT_SIGNATURE_CHECK,
+            SystemServerExtraKeys.CORE_PATCH_USE_PRE_SIGNATURE,
+        )
+        for (key in children) {
+            val issue = evaluateDependencyIssue(
+                spec = specs.getValue(key),
+                findSpec = { specs[it] },
+                readBool = { depKey, defaultValue ->
+                    when (depKey) {
+                        SystemServerExtraKeys.CORE_PATCH_ENABLE -> false
+                        SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK -> true
+                        else -> defaultValue
+                    }
+                },
+                readString = { _, defaultValue -> defaultValue },
+            )
+            assertEquals("$key must stay disabled when master is off", SystemServerExtraKeys.CORE_PATCH_ENABLE, issue?.dependencyKey)
+        }
+        val independent = listOf(
+            SystemServerExtraKeys.PMS_BYPASS_LOW_API,
+            SystemServerExtraKeys.PMS_DISABLE_PERSISTENT,
+            SystemServerExtraKeys.CORE_PATCH_DISABLE_VERIFICATION_AGENT,
+            SystemServerExtraKeys.BYPASS_ISOLATION_VIOLATION,
+            SystemServerExtraKeys.PMS_ALLOW_SYSTEM_UPDATE,
+            SystemServerExtraKeys.CORE_PATCH_UNLOSS_FINGERPRINT,
+        )
+        for (key in independent) {
+            assertNull("$key must not depend on the master switch", specs.getValue(key).dependsOn)
         }
     }
 

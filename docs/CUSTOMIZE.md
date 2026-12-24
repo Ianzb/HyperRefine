@@ -231,17 +231,16 @@ private val loads: List<BaseLoad> = listOf(
 
 ### 6.6 兜底 / 安全模式（可选调整）
 
-`hook/.../safemode/SafeModeManager.kt`：
+`hook/.../safemode/SafeModePolicy.kt` 与 `SafeModeManager.kt`：
 
-| 常量 | 默认 | 说明 |
+| 常量 / 配置 | 默认 | 说明 |
 |---|---|---|
-| `CRASH_WINDOW_MS` | `60_000` | 该窗口内再次启动视为一次崩溃 |
-| `SURVIVE_MS` | `15_000` | 存活该时长后重置计数 |
-| `DEFAULT_THRESHOLD` | `3` | 普通应用崩溃阈值 |
-| `CRITICAL_THRESHOLD` | `2` | 关键应用崩溃阈值 |
-| `CRITICAL_PACKAGES` | system / systemui / settings / home / securitycenter | 崩溃可能导致无法开机的关键应用 |
+| `CRASH_THRESHOLD` | `3` | 连续快速启动达到该次数后自动进入安全模式 |
+| `SURVIVE_WINDOW_MS` | `15_000` | 存活该时长后重置计数 |
+| `USER_RESTART_GRACE_MS` | `30_000` | 应用内主动重启后的免计窗口 |
+| `WHITELIST` | `system` / `com.android.systemui` / `com.miui.home` / `com.android.phone` / `com.miui.securitycenter` | 自动安全模式覆盖的目标（`android` 归一化为 `system`） |
 
-> `SafeModeManager.GROUP` 必须与 App 侧 `xposed/SafeModeReader.kt` 的 `GROUP` 一致；作用域页会展示并允许重置安全模式。
+> `SafeModeManager.GROUP` 必须与 App 侧 `xposed/SafeModeReader.kt` 的 `GROUP` 一致；作用域页会展示并允许重置安全模式。白名单与键名归一化由 `SafeModePolicy` 在 Hook 侧与 App 侧共用。
 
 ---
 

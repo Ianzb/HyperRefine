@@ -6,13 +6,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import cn.ianzb.hyperrefine.hook.safemode.SafeModePolicy
 import io.github.libxposed.service.XposedService
 
 /**
  * App 侧维护 hook 兜底（安全模式）状态。
  *
  * libxposed 远程偏好在 hooked app 内**只读**，hook 侧无法写入，因此改为：
- * - 目标进程每次成功装载 hook 后会广播回报（见 [HookStatusReceiver]），App 借此记录一次「进程启动」；
+ * - 目标进程在 hook 初始化前先发送一次启动信号，并在装载 hook 后补发生效状态（见 [HookStatusReceiver]），App 借此记录一次「进程启动」；
  * - 启动发生在窗口内的重复启动视为一次疑似 hook 崩溃，累计到阈值后把 `safe_mode_<pkg>` 写入远程偏好；
  * - hook 侧下次启动读到该标记即跳过全部 hook。
  *
@@ -29,33 +30,7 @@ object SafeModeReader {
     private const val COUNT_PREFIX = "crash_count_"
     private const val LAST_PREFIX = "last_start_"
     private const val USER_RESTART_PREFIX = "user_restart_"
-
-    /** 存活窗口：启动后在该时长内再次启动，视为上一次未成功加载（疑似崩溃）。 */
-    private const val SURVIVE_MS = 15_000L
-
-    /** 用户在应用内主动重启后的免计窗口：这一段时间内的启动不计入疑似崩溃。 */
-    private const val USER_RESTART_GRACE_MS = 30_000L
-
-    private const val DEFAULT_THRESHOLD = 3
-
-    /**
-     * 关键进程同样要求连续 3 次快速重启：
-     * 「系统 ANR 重启 + 用户手动重启」这种两次组合很常见，阈值 2 会误判为崩溃循环。
-     */
-    private const val CRITICAL_THRESHOLD = 3
-
-    /**
-     * 安全模式白名单：仅对系统界面、桌面、系统进程启用自动安全模式。
-     *
-     * 其他进程（应用 / 第三方 / 部分系统服务）本身就会按自身或系统策略重启，
-     * 若按其「进程重启」计数触发安全模式会误判，故不计入。
-     */
-    private val SAFE_MODE_WHITELIST = setOf(
-        "android",
-        "system",
-        "com.android.systemui",
-        "com.miui.home",
-    )
+    private const val START_TOKEN_PREFIX = "last_start_token_"
 
     @Volatile
     private var service: XposedService? = null
@@ -87,31 +62,41 @@ object SafeModeReader {
 
     internal fun restoreEnabledPackages(packages: Set<String>) {
         val previous = readSafeSet()
-        val enabled = packages - previous
-        val disabled = previous - packages
+        val restored = packages.mapTo(HashSet()) { SafeModePolicy.canonical(it) }
+        val enabled = restored - previous
+        val disabled = previous - restored
         prefs?.edit {
-            disabled.forEach { remove("$SAFE_PREFIX$it") }
-            enabled.forEach { putBoolean("$SAFE_PREFIX$it", true) }
+            disabled.forEach { packageName ->
+                remove("$SAFE_PREFIX$packageName")
+                removeLegacySafeKey(packageName)
+            }
+            enabled.forEach { packageName ->
+                putBoolean("$SAFE_PREFIX$packageName", true)
+                removeLegacySafeKey(packageName)
+            }
             (enabled + disabled).forEach { packageName ->
                 remove("$COUNT_PREFIX$packageName")
                 remove("$LAST_PREFIX$packageName")
                 remove("$USER_RESTART_PREFIX$packageName")
+                remove("$START_TOKEN_PREFIX$packageName")
             }
         }
         refresh()
         syncToRemote()
     }
 
-    fun isInSafeMode(packageName: String): Boolean = packageName in safeModePackages
+    fun isInSafeMode(packageName: String): Boolean =
+        SafeModePolicy.canonical(packageName) in safeModePackages
 
     /** 最近一次记录的崩溃次数。 */
     fun crashCount(packageName: String): Int =
-        prefs?.getInt("$COUNT_PREFIX$packageName", 0) ?: 0
+        prefs?.getInt("$COUNT_PREFIX${SafeModePolicy.canonical(packageName)}", 0) ?: 0
 
     /** 用户在应用内主动重启目标应用（含「重启系统界面」）时调用；其后 30s 内的启动免计。 */
     fun noteUserRestart(packageName: String) {
-        if (packageName !in SAFE_MODE_WHITELIST) return
-        prefs?.edit { putLong("$USER_RESTART_PREFIX$packageName", System.currentTimeMillis()) }
+        if (!SafeModePolicy.isWhitelisted(packageName)) return
+        val pkg = SafeModePolicy.canonical(packageName)
+        prefs?.edit { putLong("$USER_RESTART_PREFIX$pkg", System.currentTimeMillis()) }
     }
 
     /**
@@ -119,36 +104,52 @@ object SafeModeReader {
      *
      * [processName] 含 `:` 的子进程（如 `com.android.systemui:plugin`）不参与计数，
      * 避免与主进程的上报混合造成误判。
+     * [startToken] 同一次进程启动的早期信号与生效状态上报共用，重复上报不重复计数。
      */
-    fun recordProcessStart(packageName: String, processName: String = packageName) {
-        // 只对白名单（系统界面 / 桌面 / 系统进程）做自动安全模式判定。
-        if (packageName !in SAFE_MODE_WHITELIST) return
-        if (':' in processName) return
+    fun recordProcessStart(
+        packageName: String,
+        processName: String = packageName,
+        startToken: String? = null,
+    ) {
+        if (!SafeModePolicy.shouldCountStart(packageName, processName)) return
+        val pkg = SafeModePolicy.canonical(packageName)
         val p = prefs ?: return
+        if (!startToken.isNullOrBlank() &&
+            p.getString("$START_TOKEN_PREFIX$pkg", null) == startToken
+        ) {
+            return
+        }
         val now = System.currentTimeMillis()
         // 用户主动重启后的首次启动：记为一次正常启动，不参与崩溃计数。
-        val userRestartAt = p.getLong("$USER_RESTART_PREFIX$packageName", 0L)
-        if (userRestartAt != 0L && now - userRestartAt in 0..USER_RESTART_GRACE_MS) {
+        val userRestartAt = p.getLong("$USER_RESTART_PREFIX$pkg", 0L)
+        if (userRestartAt != 0L && now - userRestartAt in 0..SafeModePolicy.USER_RESTART_GRACE_MS) {
             p.edit {
-                putLong("$LAST_PREFIX$packageName", now)
-                putInt("$COUNT_PREFIX$packageName", 1)
-                remove("$USER_RESTART_PREFIX$packageName")
+                putLong("$LAST_PREFIX$pkg", now)
+                putInt("$COUNT_PREFIX$pkg", 1)
+                remove("$USER_RESTART_PREFIX$pkg")
+                if (!startToken.isNullOrBlank()) {
+                    putString("$START_TOKEN_PREFIX$pkg", startToken)
+                }
             }
             refresh()
             syncToRemote()
             return
         }
-        val last = p.getLong("$LAST_PREFIX$packageName", 0L)
-        val count = if (last != 0L && now - last in 0..SURVIVE_MS) {
-            p.getInt("$COUNT_PREFIX$packageName", 0) + 1
+        val last = p.getLong("$LAST_PREFIX$pkg", 0L)
+        val count = if (last != 0L && now - last in 0..SafeModePolicy.SURVIVE_WINDOW_MS) {
+            p.getInt("$COUNT_PREFIX$pkg", 0) + 1
         } else {
             1
         }
         p.edit {
-            putLong("$LAST_PREFIX$packageName", now)
-            putInt("$COUNT_PREFIX$packageName", count)
-            if (count >= thresholdOf(packageName)) {
-                putBoolean("$SAFE_PREFIX$packageName", true)
+            putLong("$LAST_PREFIX$pkg", now)
+            putInt("$COUNT_PREFIX$pkg", count)
+            if (!startToken.isNullOrBlank()) {
+                putString("$START_TOKEN_PREFIX$pkg", startToken)
+            }
+            if (count >= SafeModePolicy.thresholdFor(pkg)) {
+                putBoolean("$SAFE_PREFIX$pkg", true)
+                removeLegacySafeKey(pkg)
             }
         }
         refresh()
@@ -164,15 +165,19 @@ object SafeModeReader {
      * 启用后 hook 进程会在下次启动时跳过该包全部 hook；关闭时同时清空崩溃计数。
      */
     fun setSafeMode(packageName: String, enabled: Boolean) {
+        val pkg = SafeModePolicy.canonical(packageName)
         val p = prefs ?: return
         p.edit {
             if (enabled) {
-                putBoolean("$SAFE_PREFIX$packageName", true)
+                putBoolean("$SAFE_PREFIX$pkg", true)
+                removeLegacySafeKey(pkg)
             } else {
-                remove("$SAFE_PREFIX$packageName")
-                remove("$COUNT_PREFIX$packageName")
-                remove("$LAST_PREFIX$packageName")
-                remove("$USER_RESTART_PREFIX$packageName")
+                remove("$SAFE_PREFIX$pkg")
+                removeLegacySafeKey(pkg)
+                remove("$COUNT_PREFIX$pkg")
+                remove("$LAST_PREFIX$pkg")
+                remove("$USER_RESTART_PREFIX$pkg")
+                remove("$START_TOKEN_PREFIX$pkg")
             }
         }
         refresh()
@@ -186,30 +191,34 @@ object SafeModeReader {
         syncToRemote()
     }
 
-    private fun thresholdOf(packageName: String): Int =
-        if (packageName in SAFE_MODE_WHITELIST) CRITICAL_THRESHOLD else DEFAULT_THRESHOLD
+    private fun SharedPreferences.Editor.removeLegacySafeKey(packageName: String) {
+        if (packageName == "system") remove("${SAFE_PREFIX}android")
+    }
 
     private fun readSafeSet(): Set<String> =
         prefs?.all
             ?.filter { it.key.startsWith(SAFE_PREFIX) && it.value == true }
             ?.keys
-            ?.map { it.removePrefix(SAFE_PREFIX) }
-            ?.toSet()
+            ?.mapTo(HashSet()) { SafeModePolicy.canonical(it.removePrefix(SAFE_PREFIX)) }
             ?: emptySet()
 
     /** 把本地安全模式开关同步到远程偏好，供 hook 侧读取。 */
     private fun syncToRemote() {
         val remote = runCatching { service?.getRemotePreferences(GROUP) }.getOrNull() ?: return
         val localSafe = readSafeSet()
-        runCatching {
+        try {
             remote.edit {
                 remote.all.keys
                     .filter { it.startsWith(SAFE_PREFIX) }
                     .forEach { key ->
-                        if (key.removePrefix(SAFE_PREFIX) !in localSafe) remove(key)
+                        val canonical = SafeModePolicy.canonical(key.removePrefix(SAFE_PREFIX))
+                        if (canonical !in localSafe || key != "$SAFE_PREFIX$canonical") {
+                            remove(key)
+                        }
                     }
                 localSafe.forEach { putBoolean("$SAFE_PREFIX$it", true) }
             }
+        } catch (_: Throwable) {
         }
     }
 }

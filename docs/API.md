@@ -193,8 +193,8 @@ class PackageTarget(
 | 回调 | 说明 |
 |---|---|
 | `onModuleLoaded` | 初始化 `HookHelper` / `HookPrefs` / `SafeModeManager` |
-| `onPackageReady` | 按包分发 `BaseLoad.onPackageReady`（开机 / 冷启动即应用） |
-| `onSystemServerStarting` | 预留 system_server 支持 |
+| `onPackageReady` | 安全模式检查、在 Hook 初始化前上报进程启动信号，再按包分发 `BaseLoad.onPackageReady` 并上报生效状态 |
+| `onSystemServerStarting` | `system_server` 安全模式检查、在 Hook 初始化前上报进程启动信号，再分发系统服务 Load 并上报生效状态 |
 
 ### 1.10 原生 Hook 封装
 
@@ -679,7 +679,7 @@ object AppRestarter {
 
 ### 4.4 `SafeModeReader`（Hook 兜底 / 安全模式）
 
-Hook 进程通过 `:hook` 的 `SafeModeManager` 把崩溃记录写入远程偏好分组 `hyperrefine_safe_mode`，App 侧读取并支持重置。
+App 侧接收目标进程的启动与状态上报，维护本地安全模式开关与计数，并单向同步到远程偏好分组 `hyperrefine_safe_mode`；hook 侧 `SafeModeManager` 只读该分组决定是否跳过该包全部 hook。自动安全模式白名单、阈值与键名归一化由 `hook/.../safemode/SafeModePolicy.kt` 统一提供。
 
 ```kotlin
 object SafeModeReader {
@@ -697,11 +697,11 @@ object SafeModeReader {
 
 **兜底机制（`:hook` 的 `SafeModeManager`）**
 
-- 进程每次成功装载 hook 后由入口统一上报一次「启动」；上报来自含 `:` 的子进程时不计入，避免与主进程混合误判。
+- 目标进程在 Hook 初始化前先发送仅含启动信号的广播（`startup_only`），随后生效状态上报复用同一 `start_token`；App 侧仅计一次进程启动，含 `:` 的子进程不计入。即使 Hook 初始化阶段崩溃，启动信号也已发出。
 - 15s 存活窗口内的重复启动计为一次疑似崩溃并累加，达到阈值（3 次）后自动进入安全模式，跳过该包全部 hook；启动间隔超过 15s 会重置计数。
 - 在应用内主动重启目标应用（含「重启系统界面」）后，其 30s 内的下一次启动不计入计数。
-- 关键进程：`android` / `system` / `com.android.systemui` / `com.miui.home`。
-- `XposedEntry.onPackageReady` 与 `onSystemServerStarting` 均已接入，避免系统应用反复崩溃导致无法开机。
+- 自动安全模式白名单：`system`（兼容 `android`，键名统一为 `safe_mode_system`）/ `com.android.systemui` / `com.miui.home` / `com.android.phone` / `com.miui.securitycenter`。
+- `XposedEntry.onPackageReady` 与 `onSystemServerStarting` 均已接入；初始化、Load 与 Hook 回调异常相互隔离，单个功能失败不会中断同组其它功能加载。
 - 作用域页会标注「安全模式」并提供一键恢复（`SafeModeReader.reset`）。
 
 ### 4.5 Hook 生效状态（四态徽标）

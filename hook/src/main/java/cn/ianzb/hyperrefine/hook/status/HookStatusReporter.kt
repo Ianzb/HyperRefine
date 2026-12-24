@@ -10,16 +10,18 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import java.util.UUID
 
 /**
  * Hook 生效状态上报器（hook 进程侧）。
  *
  * 目标进程在每条 hook 安装成功后调用 [markInstalled] 记录已安装的配置键；
- * [flush] 由 `XposedEntry` 在本包**全部 Load 完成后**调用一次，合并上报（每个进程一次广播，
- * 作为一次进程启动证据；多 Load 各自 flush 时先到者会把后到者的键顶掉，故不能各自 flush）。
+ * [markProcessStart] 在 hook 初始化前先发出进程启动信号（用于崩溃循环保护），
+ * [flush] 由 `XposedEntry` 在本包**全部 Load 完成后**调用一次，合并上报已安装配置键。
+ * 两次上报携带同一个启动标记，App 侧只计一次进程启动。
  *
  * 由于 libxposed 的 `onPackageReady` 早于 `Application` 创建（API 文档：「is ready to create
- * Application」），此时通常拿不到进程上下文。因此 [flush] 会挂载一次
+ * Application」），此时通常拿不到进程上下文。因此上报会挂载一次
  * `Application.attach(Context)` 生命周期钩子，在上下文就绪后补发；若已就绪则直接上报。
  */
 object HookStatusReporter {
@@ -33,6 +35,12 @@ object HookStatusReporter {
 
     @Volatile
     private var reported = false
+
+    @Volatile
+    private var startupReported = false
+
+    @Volatile
+    private var startToken: String? = null
 
     /** 是否存在晚于首次上报的运行期状态更新（允许再次广播）。 */
     @Volatile
@@ -71,12 +79,32 @@ object HookStatusReporter {
     }
 
     /**
+     * 在 hook 初始化前上报一次进程启动信号。
+     *
+     * 即使后续 hook 初始化导致进程崩溃，App 侧也已收到本次启动，可由自动安全模式累计重启次数。
+     */
+    @Synchronized
+    fun markProcessStart(sourcePackage: String, sourceProcess: String) {
+        if (sourcePackage.isBlank()) return
+        pendingSource = sourcePackage to sourceProcess
+        ensureStartTokenLocked()
+        val context = currentApplication() ?: systemContext()
+        if (context != null) {
+            reportIfPending(context)
+        } else {
+            ensureAttachHook()
+            scheduleDeferredRetry()
+        }
+    }
+
+    /**
      * 合并上报当前进程尝试安装的配置键；无任何尝试时静默跳过。
      */
     @Synchronized
     fun flush(sourcePackage: String, sourceProcess: String) {
         pendingSource = sourcePackage to sourceProcess
-        if (evaluatedKeys.isEmpty()) return
+        ensureStartTokenLocked()
+        if (evaluatedKeys.isEmpty() && !hasPendingReportLocked()) return
         val context = currentApplication() ?: systemContext()
         if (context != null) {
             reportIfPending(context)
@@ -101,6 +129,7 @@ object HookStatusReporter {
     ) {
         if (key.isBlank()) return
         pendingSource = sourcePackage to sourceProcess
+        ensureStartTokenLocked()
         evaluatedKeys.add(key)
         if (installed) {
             failedKeys.remove(key)
@@ -124,10 +153,26 @@ object HookStatusReporter {
         installedKeys.clear()
         evaluatedKeys.clear()
         failedKeys.clear()
+        pendingSource = null
         reported = false
+        startupReported = false
+        startToken = null
         pendingUpdate = false
         deferredRetryScheduled = false
         deferredRetryAttempts = 0
+    }
+
+    private fun ensureStartTokenLocked(): String {
+        startToken?.let { return it }
+        val token = UUID.randomUUID().toString()
+        startToken = token
+        return token
+    }
+
+    private fun hasPendingReportLocked(): Boolean {
+        if (pendingSource == null) return false
+        if (!startupReported) return true
+        return evaluatedKeys.isNotEmpty() && (!reported || pendingUpdate)
     }
 
     /** 挂载 `Application.attach(Context)`，在进程上下文就绪后补发一次状态。 */
@@ -141,8 +186,12 @@ object HookStatusReporter {
                 .apply { isAccessible = true }
             HookHelper.intercept(attach) { chain ->
                 val result = chain.proceed()
-                val context = (chain.getArg(0) as? Context)?.let { it.applicationContext ?: it }
-                if (context != null) reportIfPending(context)
+                try {
+                    val context = (chain.getArg(0) as? Context)?.let { it.applicationContext ?: it }
+                    if (context != null) reportIfPending(context)
+                } catch (t: Throwable) {
+                    HookHelper.log("hook status: attach report failed", t)
+                }
                 result
             }
         } catch (t: Throwable) {
@@ -154,6 +203,25 @@ object HookStatusReporter {
     @Synchronized
     private fun reportIfPending(context: Context) {
         val source = pendingSource ?: return
+        val token = ensureStartTokenLocked()
+        if (!startupReported) {
+            val sent = report(
+                context = context,
+                sourcePackage = source.first,
+                sourceProcess = source.second,
+                installed = ArrayList(),
+                evaluated = ArrayList(),
+                failed = ArrayList(),
+                statusUpdate = false,
+                startupOnly = true,
+                startToken = token,
+            )
+            if (!sent) {
+                scheduleDeferredRetry()
+                return
+            }
+            startupReported = true
+        }
         if (evaluatedKeys.isEmpty()) return
         val statusUpdate = pendingUpdate && reported
         if (reported && !statusUpdate) return
@@ -165,6 +233,8 @@ object HookStatusReporter {
             evaluated = ArrayList(evaluatedKeys),
             failed = ArrayList(failedKeys),
             statusUpdate = statusUpdate,
+            startupOnly = false,
+            startToken = token,
         )
         if (sent) {
             reported = true
@@ -183,6 +253,8 @@ object HookStatusReporter {
         evaluated: ArrayList<String>,
         failed: ArrayList<String>,
         statusUpdate: Boolean,
+        startupOnly: Boolean,
+        startToken: String,
     ): Boolean {
         try {
             val intent = Intent(HookStatusContract.ACTION_HOOKS_ACTIVE)
@@ -199,6 +271,8 @@ object HookStatusReporter {
                 .putStringArrayListExtra(HookStatusContract.EXTRA_EVALUATED_KEYS, evaluated)
                 .putStringArrayListExtra(HookStatusContract.EXTRA_FAILED_KEYS, failed)
                 .putExtra(HookStatusContract.EXTRA_STATUS_UPDATE, statusUpdate)
+                .putExtra(HookStatusContract.EXTRA_STARTUP_ONLY, startupOnly)
+                .putExtra(HookStatusContract.EXTRA_START_TOKEN, startToken)
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
@@ -209,9 +283,13 @@ object HookStatusReporter {
             } else {
                 context.sendBroadcast(intent)
             }
-            HookHelper.log(
-                "hook status reported: installed=$installed failed=$failed update=$statusUpdate @ $sourceProcess"
-            )
+            if (startupOnly) {
+                HookHelper.log("hook startup reported @ $sourceProcess token=$startToken")
+            } else {
+                HookHelper.log(
+                    "hook status reported: installed=$installed failed=$failed update=$statusUpdate @ $sourceProcess"
+                )
+            }
             return true
         } catch (t: Throwable) {
             HookHelper.log("hook status report failed @ $sourceProcess", t)
@@ -228,7 +306,7 @@ object HookStatusReporter {
 
     /**
      * system_server 等没有 Application 的进程：退回系统上下文上报。
-     * `flush` 调用时机可能早于系统上下文创建，拿不到时由 [scheduleDeferredRetry] 稍后补发。
+     * `markProcessStart` / `flush` 调用时机可能早于系统上下文创建，拿不到时由 [scheduleDeferredRetry] 稍后补发。
      */
     @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
     private fun systemContext(): Context? = runCatching {
@@ -266,10 +344,12 @@ object HookStatusReporter {
     @Synchronized
     private fun onDeferredRetry() {
         deferredRetryScheduled = false
-        if (reported && !pendingUpdate) return
+        if (!hasPendingReportLocked()) return
         val context = currentApplication() ?: systemContext()
         if (context != null) {
             reportIfPending(context)
+        } else if (deferredRetryAttempts >= MAX_DEFERRED_RETRIES) {
+            HookHelper.log("hook status: deferred retry exhausted @ ${pendingSource?.second}")
         } else {
             scheduleDeferredRetry()
         }

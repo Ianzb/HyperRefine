@@ -242,16 +242,19 @@ internal object SystemServerExtraSpecs {
             SystemServerExtraKeys.CORE_PATCH_DOWNGR,
             R.string.package_service_downgr,
             R.string.package_service_downgr_summary,
+            dependsOn = SystemServerExtraKeys.CORE_PATCH_ENABLE,
         ),
         switchSpec(
             SystemServerExtraKeys.CORE_PATCH_AUTH_CREAK,
             R.string.package_service_auth_creak,
             R.string.package_service_auth_creak_summary,
+            dependsOn = SystemServerExtraKeys.CORE_PATCH_ENABLE,
         ),
         switchSpec(
             SystemServerExtraKeys.CORE_PATCH_DISABLE_INTEGRITY,
             R.string.package_service_disable_integrity,
             R.string.package_service_disable_integrity_summary,
+            dependsOn = SystemServerExtraKeys.CORE_PATCH_ENABLE,
         ),
         OptionSpec(
             key = SystemServerExtraKeys.CORE_PATCH_SHARED_USER,
@@ -267,16 +270,19 @@ internal object SystemServerExtraSpecs {
             SystemServerExtraKeys.CORE_PATCH_DIGEST_CREAK,
             R.string.package_service_digest_creak,
             R.string.package_service_digest_creak_summary,
+            dependsOn = SystemServerExtraKeys.CORE_PATCH_ENABLE,
         ),
         switchSpec(
             SystemServerExtraKeys.CORE_PATCH_EXACT_SIGNATURE_CHECK,
             R.string.package_service_exact_signature_check,
             R.string.package_service_exact_signature_check_summary,
+            dependsOn = SystemServerExtraKeys.CORE_PATCH_ENABLE,
         ),
         switchSpec(
             SystemServerExtraKeys.CORE_PATCH_USE_PRE_SIGNATURE,
             R.string.package_service_use_pre_signature,
             R.string.package_service_use_pre_signature_summary,
+            dependsOn = SystemServerExtraKeys.CORE_PATCH_ENABLE,
         ),
         switchSpec(
             SystemServerExtraKeys.PMS_BYPASS_LOW_API,
@@ -310,7 +316,12 @@ internal object SystemServerExtraSpecs {
         ),
     )
 
-    private fun switchSpec(key: String, titleRes: Int, summaryRes: Int): OptionSpec = OptionSpec(
+    private fun switchSpec(
+        key: String,
+        titleRes: Int,
+        summaryRes: Int,
+        dependsOn: String? = null,
+    ): OptionSpec = OptionSpec(
         key = key,
         type = OptionType.SWITCH,
         titleRes = titleRes,
@@ -318,5 +329,6 @@ internal object SystemServerExtraSpecs {
         defaultBoolean = false,
         showStatus = false,
         targetPackages = listOf("system"),
+        dependsOn = dependsOn,
     )
 }

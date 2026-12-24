@@ -30,6 +30,7 @@ class HookParam(
 
     var result: Any? = null
     var hasResult: Boolean = false
+    var throwable: Throwable? = null
 
     /**
      * 替换第 [index] 个参数。
@@ -73,6 +74,9 @@ private class ChainHooker(
  */
 object HookHelper {
 
+    private const val LOG_TAG = "MiuixTemplate"
+    private val callbackErrorLogged = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     private lateinit var xposed: XposedInterface
 
     fun init(module: XposedInterface) {
@@ -89,11 +93,29 @@ object HookHelper {
         if (::xposed.isInitialized) runCatching { xposed.deoptimize(executable) }.getOrDefault(false) else false
 
     fun log(message: String) {
-        if (::xposed.isInitialized) xposed.log(4, "MiuixTemplate", message)
+        try {
+            if (::xposed.isInitialized) xposed.log(4, LOG_TAG, message)
+        } catch (_: Throwable) {
+        }
     }
 
     fun log(message: String, throwable: Throwable) {
-        if (::xposed.isInitialized) xposed.log(6, "MiuixTemplate", message, throwable)
+        try {
+            if (::xposed.isInitialized) xposed.log(6, LOG_TAG, message, throwable)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun logCallbackError(executable: Executable, phase: String, t: Throwable) {
+        val owner = executable.declaringClass.name
+        logCallbackError("$owner#${executable.name}", phase, t)
+    }
+
+    private fun logCallbackError(target: String, phase: String, t: Throwable) {
+        val key = "$target#$phase"
+        if (callbackErrorLogged.add(key)) {
+            log("hook callback error [$phase] $target", t)
+        }
     }
 
     // ---------------- 基础挂载 ----------------
@@ -118,11 +140,21 @@ object HookHelper {
         callback: BeforeHook,
     ): HookHandle = intercept(executable, priority) { chain ->
         val param = HookParam(executable, chain.thisObject, chain.args)
-        callback(param)
-        when {
-            param.hasResult -> param.result
-            param.argsModified -> chain.proceed(param.args.toTypedArray())
-            else -> chain.proceed()
+        val completed = try {
+            callback(param)
+            true
+        } catch (t: Throwable) {
+            logCallbackError(executable, "before", t)
+            false
+        }
+        if (!completed) {
+            chain.proceed()
+        } else {
+            when {
+                param.hasResult -> param.result
+                param.argsModified -> chain.proceed(param.args.toTypedArray())
+                else -> chain.proceed()
+            }
         }
     }
 
@@ -131,11 +163,17 @@ object HookHelper {
         priority: Int = XposedInterface.PRIORITY_DEFAULT,
         callback: AfterHook,
     ): HookHandle = intercept(executable, priority) { chain ->
+        val original = chain.proceed()
         val param = HookParam(executable, chain.thisObject, chain.args)
-        param.result = chain.proceed()
+        param.result = original
         param.hasResult = true
-        callback(param)
-        param.result
+        try {
+            callback(param)
+            param.result
+        } catch (t: Throwable) {
+            logCallbackError(executable, "after", t)
+            original
+        }
     }
 
     fun hookReplace(
@@ -144,7 +182,12 @@ object HookHelper {
         callback: ReplaceHook,
     ): HookHandle = intercept(executable, priority) { chain ->
         val param = HookParam(executable, chain.thisObject, chain.args)
-        callback(param)
+        try {
+            callback(param)
+        } catch (t: Throwable) {
+            logCallbackError(executable, "replace", t)
+            chain.proceed()
+        }
     }
 
     fun hookClassInitializer(
@@ -156,7 +199,11 @@ object HookHelper {
             .setPriority(priority)
             .intercept(ChainHooker { chain ->
                 val param = HookParam(clazz, null, emptyList())
-                callback(param)
+                try {
+                    callback(param)
+                } catch (t: Throwable) {
+                    logCallbackError("${clazz.name}#<clinit>", phase = "clinit", t = t)
+                }
                 chain.proceed()
             })
         HookRegistry.register(handle)
@@ -273,7 +320,12 @@ object HookRegistry {
     }
 
     fun unhookAll() {
-        handles.forEach { runCatching { it.unhook() } }
+        handles.forEach {
+            try {
+                it.unhook()
+            } catch (_: Throwable) {
+            }
+        }
         handles.clear()
     }
 

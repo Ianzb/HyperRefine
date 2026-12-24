@@ -1,6 +1,8 @@
 package cn.ianzb.hyperrefine.hook.prefs
 
 import android.content.SharedPreferences
+import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Hook 进程侧的配置读取（只读）。
@@ -71,7 +73,16 @@ object HookPrefs {
      * [unregisterListener] 会同时移除系统注册与强引用。
      */
     fun registerListenerHandle(onChange: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener? {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChange() }
+        val errorLogged = AtomicBoolean(false)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            try {
+                onChange()
+            } catch (t: Throwable) {
+                if (errorLogged.compareAndSet(false, true)) {
+                    HookHelper.log("HookPrefs listener failed", t)
+                }
+            }
+        }
         synchronized(changeListeners) {
             val target = prefs ?: return null
             return try {

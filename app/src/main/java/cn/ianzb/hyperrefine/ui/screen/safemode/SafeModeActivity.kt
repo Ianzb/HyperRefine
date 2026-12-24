@@ -71,7 +71,6 @@ internal fun SafeModeContent(contentPadding: PaddingValues) {
     val resources = LocalResources.current
     val density = LocalDensity.current
     val scope = XposedServiceManager.scope
-    val safeModePackages = SafeModeReader.safeModePackages
     val scrollBehavior = LocalSubPageScrollBehavior.current
     val listState = rememberLazyListState()
     val packageManager = context.packageManager
@@ -138,7 +137,7 @@ internal fun SafeModeContent(contentPadding: PaddingValues) {
                         }.getOrNull()
                     }
                 }
-                val inSafeMode = packageName in safeModePackages
+                val inSafeMode = SafeModeReader.isInSafeMode(packageName)
                 val crashes = SafeModeReader.crashCount(packageName)
 
                 val summary = buildString {

@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.Message
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys as SecurityCenterExtraKeys
+import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.methodOrNull
 import cn.ianzb.hyperrefine.hook.xposed.safeAfter
 import cn.ianzb.hyperrefine.hook.xposed.safeBefore
@@ -59,6 +60,27 @@ internal object BatteryHealthPolicy {
     fun isSohReportMethod(returnType: Class<*>, paramTypes: Array<Class<*>>): Boolean =
         returnType == Void.TYPE &&
             paramTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType!!))
+}
+
+/** SOH 后台兜底读取的重试预算：次数与间隔双重上限，失败后保持宿主原展示。 */
+internal object BatteryHealthFallbackPolicy {
+    const val MAX_ATTEMPTS = 3
+    const val RETRY_INTERVAL_MS = 10_000L
+
+    fun shouldAttempt(
+        attempts: Int,
+        nowMs: Long,
+        lastAttemptAtMs: Long,
+        inFlight: Boolean,
+        hasCachedSoh: Boolean,
+    ): Boolean {
+        if (hasCachedSoh || inFlight) return false
+        if (attempts >= MAX_ATTEMPTS) return false
+        if (attempts > 0 && lastAttemptAtMs > 0L && nowMs - lastAttemptAtMs in 0 until RETRY_INTERVAL_MS) {
+            return false
+        }
+        return true
+    }
 }
 
 internal data class BatteryRowSpec(
@@ -223,6 +245,9 @@ class BatteryHealthHook : BaseHook() {
     private var lastAppliedText: String? = null
 
     private val fallbackInFlight = AtomicBoolean(false)
+    private val errorLogged = AtomicBoolean(false)
+    private var fallbackAttempts = 0
+    private var lastFallbackAttemptAt = 0L
     private var sohReportMethod: Method? = null
     private var mainHandler: Handler? = null
     private var healthPrefRef: WeakReference<Any>? = null
@@ -337,7 +362,8 @@ class BatteryHealthHook : BaseHook() {
 
     private fun postApply() {
         val handler = mainHandler ?: return
-        handler.post { applyOnMain() }
+        runCatching { handler.post { applyOnMain() } }
+            .onFailure { logError("post apply failed", it) }
     }
 
     private fun applyOnMain() {
@@ -345,45 +371,78 @@ class BatteryHealthHook : BaseHook() {
             postApply()
             return
         }
-        var pref = healthPrefRef?.get()
-        if (pref == null) {
-            fragmentRef?.get()?.let { fragment ->
-                captureViews(fragment)
-                pref = healthPrefRef?.get()
+        runCatching {
+            var pref = healthPrefRef?.get()
+            if (pref == null) {
+                fragmentRef?.get()?.let { fragment ->
+                    captureViews(fragment)
+                    pref = healthPrefRef?.get()
+                }
             }
-        }
-        val sohText = BatteryHealthPolicy.formatSohText(cachedSoh)
-        if (sohText == null) {
-            startFallbackOnce()
-            return
-        }
-        val targetPref = pref ?: return
-        val category = categoryRef?.get()
-        if (getParentMethod.invoke(targetPref) == null && category != null) {
-            addPreferenceMethod.invoke(category, targetPref)
-            lastAppliedText = null
-        }
-        setVisibleMethod.invoke(targetPref, true)
-        if (textPrefClass.isInstance(targetPref) && sohText != lastAppliedText) {
-            setTextMethod.invoke(targetPref, sohText)
-            lastAppliedText = sohText
-        }
+            val sohText = BatteryHealthPolicy.formatSohText(cachedSoh)
+            if (sohText == null) {
+                startFallbackOnce()
+                return@runCatching
+            }
+            val targetPref = pref ?: return@runCatching
+            val category = categoryRef?.get()
+            if (getParentMethod.invoke(targetPref) == null && category != null) {
+                addPreferenceMethod.invoke(category, targetPref)
+                lastAppliedText = null
+            }
+            setVisibleMethod.invoke(targetPref, true)
+            if (textPrefClass.isInstance(targetPref) && sohText != lastAppliedText) {
+                setTextMethod.invoke(targetPref, sohText)
+                lastAppliedText = sohText
+            }
+        }.onFailure { logError("applyOnMain failed", it) }
     }
 
     private fun startFallbackOnce() {
+        val now = System.currentTimeMillis()
+        if (!BatteryHealthFallbackPolicy.shouldAttempt(
+                attempts = fallbackAttempts,
+                nowMs = now,
+                lastAttemptAtMs = lastFallbackAttemptAt,
+                inFlight = fallbackInFlight.get(),
+                hasCachedSoh = cachedSoh != null,
+            )
+        ) {
+            return
+        }
         if (!fallbackInFlight.compareAndSet(false, true)) return
-        val handler = mainHandler ?: return
-        Thread({
-            try {
-                val resolved = readFallbackSoh()
-                if (resolved != null) cachedSoh = resolved
-                handler.post { applyOnMain() }
-            } catch (_: Throwable) {
-                // 兜底失败时保留宿主原健康度展示。
-            } finally {
-                fallbackInFlight.set(false)
-            }
-        }, "battery-soh-fallback").apply { isDaemon = true }.start()
+        fallbackAttempts++
+        lastFallbackAttemptAt = now
+        val handler = mainHandler
+        if (handler == null) {
+            fallbackInFlight.set(false)
+            return
+        }
+        val started = runCatching {
+            Thread({
+                try {
+                    val resolved = runCatching { readFallbackSoh() }.getOrNull()
+                    if (resolved != null) {
+                        cachedSoh = resolved
+                        handler.post { applyOnMain() }
+                    }
+                } catch (t: Throwable) {
+                    logError("fallback failed", t)
+                } finally {
+                    fallbackInFlight.set(false)
+                }
+            }, "battery-soh-fallback").apply { isDaemon = true }.start()
+        }.isSuccess
+        if (!started) {
+            fallbackInFlight.set(false)
+            logError("fallback thread start failed", IllegalStateException("battery-soh-fallback"))
+        }
+    }
+
+    private fun logError(message: String, t: Throwable) {
+        if (errorLogged.compareAndSet(false, true)) {
+            HookHelper.log("$tag: $message", t)
+        }
     }
 
     private fun readFallbackSoh(): Int? {
@@ -446,6 +505,7 @@ class BatteryMoreInfoHook : BaseHook() {
     private var voltageMethod: Method? = null
 
     private val refreshInFlight = AtomicBoolean(false)
+    private val errorLogged = AtomicBoolean(false)
     @Volatile
     private var lastComputeAt: Long = 0L
 
@@ -642,39 +702,63 @@ class BatteryMoreInfoHook : BaseHook() {
     private fun scheduleRefresh(fragment: Any, force: Boolean) {
         fragmentRef = WeakReference(fragment)
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler?.post { scheduleRefresh(fragment, force) }
+            runCatching { mainHandler?.post { scheduleRefresh(fragment, force) } }
+                .onFailure { logError("post refresh failed", it) }
             return
         }
+        runCatching { scheduleRefreshOnMain(fragment, force) }
+            .onFailure { logError("scheduleRefresh failed", it) }
+    }
+
+    private fun scheduleRefreshOnMain(fragment: Any, force: Boolean) {
         val category = findCategory(fragment) ?: return
         categoryRef = WeakReference(category)
         val context = getContextMethod.invoke(category) as? Context ?: return
 
         ensureRows(category, context)
         val now = System.currentTimeMillis()
-        if (!force && now - lastComputeAt < MIN_REFRESH_INTERVAL_MS) {
+        if (!force && now - lastComputeAt in 0 until MIN_REFRESH_INTERVAL_MS) {
             applyValuesMap(lastValues)
             return
         }
         if (!refreshInFlight.compareAndSet(false, true)) return
 
-        Thread({
-            try {
-                val values = computeValues(context.applicationContext ?: context)
-                lastValues = values
-                lastComputeAt = System.currentTimeMillis()
-                val handler = mainHandler
-                if (handler != null) {
-                    handler.post {
-                        applyValuesMap(values)
+        val started = runCatching {
+            Thread({
+                try {
+                    val values = computeValues(context.applicationContext ?: context)
+                    lastValues = values
+                    lastComputeAt = System.currentTimeMillis()
+                    val handler = mainHandler
+                    if (handler != null) {
+                        val posted = handler.post {
+                            try {
+                                runCatching { applyValuesMap(values) }
+                                    .onFailure { logError("applyValuesMap failed", it) }
+                            } finally {
+                                refreshInFlight.set(false)
+                            }
+                        }
+                        if (!posted) refreshInFlight.set(false)
+                    } else {
                         refreshInFlight.set(false)
                     }
-                } else {
+                } catch (t: Throwable) {
+                    logError("compute values failed", t)
                     refreshInFlight.set(false)
                 }
-            } catch (_: Throwable) {
-                refreshInFlight.set(false)
-            }
-        }, "battery-more-info").apply { isDaemon = true }.start()
+            }, "battery-more-info").apply { isDaemon = true }.start()
+        }.isSuccess
+        if (!started) {
+            refreshInFlight.set(false)
+            logError("refresh thread start failed", IllegalStateException("battery-more-info"))
+        }
+    }
+
+    private fun logError(message: String, t: Throwable) {
+        if (errorLogged.compareAndSet(false, true)) {
+            HookHelper.log("$tag: $message", t)
+        }
     }
 
     private fun findCategory(fragment: Any): Any? {
@@ -686,21 +770,23 @@ class BatteryMoreInfoHook : BaseHook() {
 
     private fun ensureRows(category: Any, context: Context) {
         MoreBatteryInfoPolicy.customRowSpecs().forEachIndexed { index, spec ->
-            val existing = findInGroupMethod.invoke(category, spec.key)
-            val pref = if (existing != null) {
-                existing
-            } else {
-                val created = textPrefConstructor.newInstance(context)
-                setKeyMethod.invoke(created, spec.key)
-                setTitleMethod.invoke(created, spec.title)
-                setOrderMethod.invoke(created, CUSTOM_ORDER_BASE + index)
-                setVisibleMethod.invoke(created, false)
-                addPreferenceMethod.invoke(category, created)
-                created
-            }
-            if (existing != null) {
-                setTitleMethod.invoke(pref, spec.title)
-            }
+            runCatching {
+                val existing = findInGroupMethod.invoke(category, spec.key)
+                val pref = if (existing != null) {
+                    existing
+                } else {
+                    val created = textPrefConstructor.newInstance(context)
+                    setKeyMethod.invoke(created, spec.key)
+                    setTitleMethod.invoke(created, spec.title)
+                    setOrderMethod.invoke(created, CUSTOM_ORDER_BASE + index)
+                    setVisibleMethod.invoke(created, false)
+                    addPreferenceMethod.invoke(category, created)
+                    created
+                }
+                if (existing != null) {
+                    setTitleMethod.invoke(pref, spec.title)
+                }
+            }.onFailure { logError("ensureRows failed: ${spec.key}", it) }
         }
     }
 
@@ -713,14 +799,16 @@ class BatteryMoreInfoHook : BaseHook() {
             MoreBatteryInfoPolicy.OFFICIAL_FIRST_USE_KEY,
         )
         for (key in allKeys) {
-            val pref = findInGroupMethod.invoke(category, key) ?: continue
-            val text = values[key]
-            if (text != null) {
-                setVisibleMethod.invoke(pref, true)
-                writePrefText(pref, text)
-            } else {
-                setVisibleMethod.invoke(pref, false)
-            }
+            runCatching {
+                val pref = findInGroupMethod.invoke(category, key) ?: return@runCatching
+                val text = values[key]
+                if (text != null) {
+                    setVisibleMethod.invoke(pref, true)
+                    writePrefText(pref, text)
+                } else {
+                    setVisibleMethod.invoke(pref, false)
+                }
+            }.onFailure { logError("apply value failed: $key", it) }
         }
     }
 

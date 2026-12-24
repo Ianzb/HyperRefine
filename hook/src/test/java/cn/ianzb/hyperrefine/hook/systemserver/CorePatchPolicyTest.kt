@@ -9,22 +9,18 @@ import org.junit.Test
 class CorePatchPolicyTest {
 
     @Test
-    fun minSchemeOverrideFollowsMasterAndLoadTimeAuthOrIntegrity() {
-        assertTrue(CorePatchPolicy.shouldInstallMinSchemeOverride(true, authCreakAtLoad = true, disableIntegrityAtLoad = false))
-        assertTrue(CorePatchPolicy.shouldInstallMinSchemeOverride(true, authCreakAtLoad = false, disableIntegrityAtLoad = true))
-        assertTrue(CorePatchPolicy.shouldInstallMinSchemeOverride(true, authCreakAtLoad = true, disableIntegrityAtLoad = true))
-        assertFalse(CorePatchPolicy.shouldInstallMinSchemeOverride(true, authCreakAtLoad = false, disableIntegrityAtLoad = false))
-        assertFalse(CorePatchPolicy.shouldInstallMinSchemeOverride(false, authCreakAtLoad = true, disableIntegrityAtLoad = true))
+    fun minSchemeOverrideFollowsMasterAndLoadTimeDisableIntegrity() {
+        assertFalse(CorePatchPolicy.shouldInstallMinSchemeOverride(true, disableIntegrityAtLoad = false))
+        assertTrue(CorePatchPolicy.shouldInstallMinSchemeOverride(true, disableIntegrityAtLoad = true))
+        assertFalse(CorePatchPolicy.shouldInstallMinSchemeOverride(false, disableIntegrityAtLoad = true))
     }
 
     @Test
-    fun frameworkMinSchemeResolutionMatchesLayeredHooks() {
-        // Forced at load (BypassSignCheckForT mounted) -> always 1 even if auth_creak toggled off later.
-        assertEquals(1, CorePatchPolicy.resolveFrameworkMinScheme(forcedAtLoad = true, authCreakNow = false))
-        assertEquals(1, CorePatchPolicy.resolveFrameworkMinScheme(forcedAtLoad = true, authCreakNow = true))
-        // Not forced at load -> dynamic AuthCreakPatch behavior (0 when enabled, untouched otherwise).
-        assertEquals(0, CorePatchPolicy.resolveFrameworkMinScheme(forcedAtLoad = false, authCreakNow = true))
-        assertNull(CorePatchPolicy.resolveFrameworkMinScheme(forcedAtLoad = false, authCreakNow = false))
+    fun frameworkMinSchemeResolutionPrioritizesAuthCreakOverIntegrityFallback() {
+        assertEquals(1, CorePatchPolicy.resolveFrameworkMinScheme(disableIntegrityForced = true, authCreakNow = false))
+        assertEquals(0, CorePatchPolicy.resolveFrameworkMinScheme(disableIntegrityForced = true, authCreakNow = true))
+        assertEquals(0, CorePatchPolicy.resolveFrameworkMinScheme(disableIntegrityForced = false, authCreakNow = true))
+        assertNull(CorePatchPolicy.resolveFrameworkMinScheme(disableIntegrityForced = false, authCreakNow = false))
     }
 
     @Test
@@ -59,10 +55,19 @@ class CorePatchPolicyTest {
 
         assertTrue(CorePatchPolicy.isPreparePackageFrame("preparePackage"))
         assertTrue(CorePatchPolicy.isPreparePackageFrame("preparePackageLI"))
-        assertFalse(CorePatchPolicy.isPreparePackageFrame("installPackageLI"))
+        assertTrue(CorePatchPolicy.isPreparePackageFrame("reconcileInstallPackages"))
+        assertTrue(CorePatchPolicy.isPreparePackageFrame("installPackageLI"))
+        assertFalse(CorePatchPolicy.isPreparePackageFrame("preparePackageExtra"))
 
         assertTrue(CorePatchPolicy.isVerifySignaturesFrame("verifySignatures"))
         assertFalse(CorePatchPolicy.isVerifySignaturesFrame("verifySignaturesV2"))
+    }
+
+    @Test
+    fun upgradeKeySetBypassOnlyAppliesDuringInstallWhenDigestCreakEnabled() {
+        assertTrue(CorePatchPolicy.shouldBypassUpgradeKeySetCheck(digestCreakEnabled = true, inPreparePackage = true))
+        assertFalse(CorePatchPolicy.shouldBypassUpgradeKeySetCheck(digestCreakEnabled = false, inPreparePackage = true))
+        assertFalse(CorePatchPolicy.shouldBypassUpgradeKeySetCheck(digestCreakEnabled = true, inPreparePackage = false))
     }
 
     @Test

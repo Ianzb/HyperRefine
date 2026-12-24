@@ -62,6 +62,64 @@ class SecurityCenterBatterySecurityPolicyTest {
     }
 
     @Test
+    fun batteryHealthFallbackAttemptsAreBudgetedAndCooldownLimited() {
+        assertTrue(
+            BatteryHealthFallbackPolicy.shouldAttempt(
+                attempts = 0,
+                nowMs = 100_000L,
+                lastAttemptAtMs = 0L,
+                inFlight = false,
+                hasCachedSoh = false,
+            ),
+        )
+        assertFalse(
+            BatteryHealthFallbackPolicy.shouldAttempt(
+                attempts = 1,
+                nowMs = 105_000L,
+                lastAttemptAtMs = 100_000L,
+                inFlight = false,
+                hasCachedSoh = false,
+            ),
+        )
+        assertTrue(
+            BatteryHealthFallbackPolicy.shouldAttempt(
+                attempts = 1,
+                nowMs = 110_000L,
+                lastAttemptAtMs = 100_000L,
+                inFlight = false,
+                hasCachedSoh = false,
+            ),
+        )
+        assertFalse(
+            BatteryHealthFallbackPolicy.shouldAttempt(
+                attempts = BatteryHealthFallbackPolicy.MAX_ATTEMPTS,
+                nowMs = 1_000_000L,
+                lastAttemptAtMs = 0L,
+                inFlight = false,
+                hasCachedSoh = false,
+            ),
+        )
+        assertFalse(
+            BatteryHealthFallbackPolicy.shouldAttempt(
+                attempts = 0,
+                nowMs = 100_000L,
+                lastAttemptAtMs = 0L,
+                inFlight = true,
+                hasCachedSoh = false,
+            ),
+        )
+        assertFalse(
+            BatteryHealthFallbackPolicy.shouldAttempt(
+                attempts = 0,
+                nowMs = 100_000L,
+                lastAttemptAtMs = 0L,
+                inFlight = false,
+                hasCachedSoh = true,
+            ),
+        )
+    }
+
+    @Test
     fun moreBatteryInfoFormatsCapacitiesVoltageAndCurrentWithoutOverflow() {
         assertEquals("4500 mAh", MoreBatteryInfoPolicy.capacityMahText(4_500_000L))
         assertNull(MoreBatteryInfoPolicy.capacityMahText(0L))

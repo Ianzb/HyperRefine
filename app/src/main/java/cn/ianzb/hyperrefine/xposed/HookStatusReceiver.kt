@@ -43,16 +43,9 @@ class HookStatusReceiver : BroadcastReceiver() {
             return
         }
         val source = requireNotNull(sourcePackage)
-
-        // 目标进程成功装载 hook 即视为一次进程启动，用于安全模式的崩溃循环计数。
-        // 运行期状态更新（如桌面原生补丁从等待变为生效）不代表新进程启动，不得计入。
-        if (!intent.getBooleanExtra(HookStatusContract.EXTRA_STATUS_UPDATE, false)) {
-            SafeModeReader.initialize(context)
-            SafeModeReader.recordProcessStart(
-                source,
-                intent.getStringExtra(HookStatusContract.EXTRA_SOURCE_PROCESS) ?: source,
-            )
-        }
+        val startupOnly = intent.getBooleanExtra(HookStatusContract.EXTRA_STARTUP_ONLY, false)
+        val statusUpdate = intent.getBooleanExtra(HookStatusContract.EXTRA_STATUS_UPDATE, false)
+        val startToken = intent.getStringExtra(HookStatusContract.EXTRA_START_TOKEN)
 
         val reportedVersion = intent.getLongExtra(HookStatusContract.EXTRA_MODULE_VERSION, 0L)
         HookStatusStore.initialize(context)
@@ -61,6 +54,18 @@ class HookStatusReceiver : BroadcastReceiver() {
             Log.w(TAG, "rejected hook report: module version mismatch ($reportedVersion != $currentVersion)")
             return
         }
+
+        // 目标进程在 hook 初始化前先发送启动信号，用于自动安全模式的崩溃循环计数；
+        // 后续生效状态上报携带同一启动标记，不重复计数；运行期状态更新不代表新进程启动。
+        if (!statusUpdate) {
+            SafeModeReader.initialize(context)
+            SafeModeReader.recordProcessStart(
+                source,
+                intent.getStringExtra(HookStatusContract.EXTRA_SOURCE_PROCESS) ?: source,
+                startToken,
+            )
+        }
+        if (startupOnly) return
 
         val applied = intent
             .getStringArrayListExtra(HookStatusContract.EXTRA_INSTALLED_KEYS)

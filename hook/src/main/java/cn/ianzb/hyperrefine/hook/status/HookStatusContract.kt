@@ -46,4 +46,13 @@ object HookStatusContract {
 
     /** 运行期状态更新（非进程启动）；App 侧据此跳过进程启动计数，避免误触发安全模式。 */
     const val EXTRA_STATUS_UPDATE = "status_update"
+
+    /**
+     * 进程启动早期信号（此时 Hook 尚未初始化，不携带配置键）。
+     * App 侧仅记录一次进程启动，用于自动安全模式的崩溃循环计数。
+     */
+    const val EXTRA_STARTUP_ONLY = "startup_only"
+
+    /** 同一次进程启动的唯一标记：早期信号与后续生效状态上报共用，App 侧据此避免重复计数。 */
+    const val EXTRA_START_TOKEN = "start_token"
 }

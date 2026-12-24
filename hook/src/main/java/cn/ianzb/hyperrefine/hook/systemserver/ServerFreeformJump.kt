@@ -92,6 +92,10 @@ internal object FreeformJumpPolicy {
             else -> false
         }
     }
+
+    /** 原请求已带启动参数时必须成功复制后才替换；复制失败保持原请求不变。 */
+    fun canApplyOptions(hasOriginalOptions: Boolean, cloned: Boolean): Boolean =
+        !hasOriginalOptions || cloned
 }
 
 /**
@@ -267,11 +271,27 @@ class FreeformJumpHook : BaseHook() {
 
     private fun injectFreeformOptions(owner: Any?, request: Any, targetPkg: String, forceFreeform: Boolean) {
         val origSafe = activityOptionsField.get(request)
-        val origAo = origSafe?.let {
-            runCatching { originalOptionsField.get(it) as? ActivityOptions }.getOrNull()
+        val origAo = if (origSafe != null) {
+            val raw = try {
+                originalOptionsField.get(origSafe)
+            } catch (_: Throwable) {
+                return
+            }
+            if (raw == null) null else raw as? ActivityOptions ?: return
+        } else {
+            null
         }
         if (origAo != null && windowingModeField.getInt(origAo) == FreeformJumpPolicy.WINDOWING_MODE_FREEFORM) {
             return
+        }
+
+        val hasOriginalOptions = origAo != null
+        val clonedOptions = if (hasOriginalOptions) {
+            cloneOptions(origAo).also { cloned ->
+                if (!FreeformJumpPolicy.canApplyOptions(hasOriginalOptions, cloned != null)) return
+            }
+        } else {
+            null
         }
 
         val service = owner?.let { runCatching { mServiceField.get(it) }.getOrNull() } ?: return
@@ -283,7 +303,7 @@ class FreeformJumpHook : BaseHook() {
         }
         if (opt == null && !forceFreeform) return
 
-        val base = cloneOptions(origAo) ?: ActivityOptions.makeBasic()
+        val base = clonedOptions ?: ActivityOptions.makeBasic()
         windowingModeField.setInt(base, FreeformJumpPolicy.WINDOWING_MODE_FREEFORM)
         val bounds = opt?.let { runCatching { launchBoundsField.get(it) as? Rect }.getOrNull() }
             ?: getFreeformRectMethod?.let { m -> runCatching { m.invoke(null, context) as? Rect }.getOrNull() }

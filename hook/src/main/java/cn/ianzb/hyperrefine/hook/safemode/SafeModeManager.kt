@@ -18,17 +18,6 @@ object SafeModeManager {
 
     private const val SAFE_PREFIX = "safe_mode_"
 
-    /**
-     * 安全模式白名单（需与 App 侧 `SafeModeReader.SAFE_MODE_WHITELIST` 一致）：
-     * 仅系统界面、桌面、系统进程启用；其他进程本身会自行重启，不参与安全模式。
-     */
-    private val SAFE_MODE_WHITELIST = setOf(
-        "android",
-        "system",
-        "com.android.systemui",
-        "com.miui.home",
-    )
-
     @Volatile
     private var prefs: SharedPreferences? = null
 
@@ -42,11 +31,12 @@ object SafeModeManager {
      * @return true 表示该包已被 App 置为安全模式，应跳过全部 hook。
      */
     fun handleStart(packageName: String): Boolean {
-        if (packageName !in SAFE_MODE_WHITELIST) return false
-        val safe = runCatching { prefs?.getBoolean("$SAFE_PREFIX$packageName", false) }
+        if (!SafeModePolicy.isWhitelisted(packageName)) return false
+        val canonical = SafeModePolicy.canonical(packageName)
+        val safe = runCatching { prefs?.getBoolean("$SAFE_PREFIX$canonical", false) }
             .getOrNull() ?: false
         if (safe) {
-            HookHelper.log("SafeMode: $packageName is in safe mode, skip hooks")
+            HookHelper.log("SafeMode: $canonical is in safe mode, skip hooks")
         }
         return safe
     }

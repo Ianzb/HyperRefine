@@ -26,4 +26,11 @@ class ServerFreeformPolicyTest {
         val lowTarget = FreeformPolicy.relaxedStackLimit(-5, targetCap = 0)
         assertTrue(lowTarget in 1..FreeformPolicy.MAX_SAFE_STACK)
     }
+
+    @Test
+    fun originalLaunchOptionsMustBeClonedBeforeReplacement() {
+        assertTrue(FreeformJumpPolicy.canApplyOptions(hasOriginalOptions = false, cloned = false))
+        assertTrue(FreeformJumpPolicy.canApplyOptions(hasOriginalOptions = true, cloned = true))
+        assertTrue(!FreeformJumpPolicy.canApplyOptions(hasOriginalOptions = true, cloned = false))
+    }
 }

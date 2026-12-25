@@ -168,15 +168,35 @@ class SecurityCenterBatterySecurityPolicyTest {
 
     @Test
     fun moreBatteryInfoKeepSetAndStatusLabelsAreExact() {
-        assertTrue(MoreBatteryInfoPolicy.keepOfficialKey(MoreBatteryInfoPolicy.OFFICIAL_CYCLE_KEY))
-        assertTrue(MoreBatteryInfoPolicy.keepOfficialKey(MoreBatteryInfoPolicy.OFFICIAL_PRODUCTION_KEY))
-        assertTrue(MoreBatteryInfoPolicy.keepOfficialKey(MoreBatteryInfoPolicy.OFFICIAL_FIRST_USE_KEY))
+        val kept = MoreBatteryInfoPolicy.keptOfficialKeys()
+        assertEquals(16, kept.size)
+        val requiredOfficial = listOf(
+            "reference_battery_health",
+            "reference_current_temp",
+            "reference_toady_charge_time",
+            "reference_cycle_count",
+            "reference_production_date",
+            "reference_first_use_date",
+            "reference_battery_design_capacity",
+            "reference_battery_full_capacity",
+            "reference_battery_max_capacity",
+            "reference_battery_voltage",
+            "reference_battery_technology",
+            "reference_battery_status",
+            "reference_battery_current_now",
+            "reference_battery_capacity_level",
+            "reference_battery_time_to_full",
+            "reference_days_to_full_charge",
+        )
+        assertTrue(kept.containsAll(requiredOfficial))
+        requiredOfficial.forEach { assertTrue(MoreBatteryInfoPolicy.keepOfficialKey(it)) }
 
-        val customSpecs = MoreBatteryInfoPolicy.customRowSpecs()
-        assertEquals(7, customSpecs.size)
-        assertEquals(7, customSpecs.map { it.key }.toSet().size)
-        assertTrue(customSpecs.none { MoreBatteryInfoPolicy.keepOfficialKey(it.key) })
-        assertFalse(MoreBatteryInfoPolicy.keepOfficialKey("reference_battery_health"))
+        val dynamicSpecs = MoreBatteryInfoPolicy.dynamicRowSpecs()
+        assertEquals(13, dynamicSpecs.size)
+        assertEquals(13, dynamicSpecs.map { it.key }.toSet().size)
+        assertTrue(dynamicSpecs.all { MoreBatteryInfoPolicy.keepOfficialKey(it.key) })
+        assertEquals(dynamicSpecs.map { it.order }.sorted(), dynamicSpecs.map { it.order })
+        assertFalse(MoreBatteryInfoPolicy.keepOfficialKey("reference_unknown"))
         assertFalse(MoreBatteryInfoPolicy.keepOfficialKey(null))
 
         assertEquals("充电中", MoreBatteryInfoPolicy.batteryStatusText(2))
@@ -188,6 +208,48 @@ class SecurityCenterBatterySecurityPolicyTest {
         assertEquals("过热", MoreBatteryInfoPolicy.healthStatusText(3))
         assertNull(MoreBatteryInfoPolicy.healthStatusText(1))
         assertNull(MoreBatteryInfoPolicy.healthStatusText(null))
+    }
+
+    @Test
+    fun moreBatteryInfoFormatsCapacityLevelTimeToFullAndSchedule() {
+        assertEquals("High", MoreBatteryInfoPolicy.capacityLevelText(" High ", -1))
+        assertEquals("Normal", MoreBatteryInfoPolicy.capacityLevelText("  ", -1))
+        assertEquals("良好", MoreBatteryInfoPolicy.capacityLevelText(null, 2))
+        assertEquals("过热", MoreBatteryInfoPolicy.capacityLevelText(null, 3))
+        assertEquals("损坏", MoreBatteryInfoPolicy.capacityLevelText(null, 4))
+        assertEquals("电压过高", MoreBatteryInfoPolicy.capacityLevelText(null, 5))
+        assertEquals("过冷", MoreBatteryInfoPolicy.capacityLevelText(null, 7))
+        assertEquals("Normal", MoreBatteryInfoPolicy.capacityLevelText(null, 6))
+
+        assertEquals("0 min", MoreBatteryInfoPolicy.timeToFullText(null))
+        assertEquals("0 min", MoreBatteryInfoPolicy.timeToFullText(-1L))
+        assertEquals("0 min", MoreBatteryInfoPolicy.timeToFullText(59_999L))
+        assertEquals("1 min", MoreBatteryInfoPolicy.timeToFullText(60_000L))
+        assertEquals("42 min", MoreBatteryInfoPolicy.timeToFullText(42L * 60_000L + 500L))
+
+        assertTrue(MoreBatteryInfoPolicy.isAlwaysProtectMode(2))
+        assertFalse(MoreBatteryInfoPolicy.isAlwaysProtectMode(0))
+        assertFalse(MoreBatteryInfoPolicy.isAlwaysProtectMode(1))
+        assertFalse(MoreBatteryInfoPolicy.isAlwaysProtectMode(3))
+
+        val now = 1_700_000_000_000L
+        val cycle = MoreBatteryInfoPolicy.FULL_CHARGE_CYCLE_MS
+        val day = MoreBatteryInfoPolicy.ONE_DAY_MS
+        assertTrue(MoreBatteryInfoPolicy.isNextFullChargeScheduled(0L, now))
+        assertTrue(MoreBatteryInfoPolicy.isNextFullChargeScheduled(1L, now))
+        assertTrue(MoreBatteryInfoPolicy.isNextFullChargeScheduled(now - cycle, now))
+        assertFalse(MoreBatteryInfoPolicy.isNextFullChargeScheduled(now, now))
+        assertFalse(MoreBatteryInfoPolicy.isNextFullChargeScheduled(now - 5 * day, now))
+
+        assertEquals("已准备好", MoreBatteryInfoPolicy.daysToFullChargeText(0L, now))
+        assertEquals("已准备好", MoreBatteryInfoPolicy.daysToFullChargeText(now - cycle, now))
+        assertEquals("还剩 25 天", MoreBatteryInfoPolicy.daysToFullChargeText(now - 5 * day, now))
+        assertEquals(
+            "不足 1 天",
+            MoreBatteryInfoPolicy.daysToFullChargeText(now - cycle + 3_600_000L, now),
+        )
+        assertEquals(now, MoreBatteryInfoPolicy.toggledLastFullyChargeTimeMs(true, now))
+        assertEquals(1L, MoreBatteryInfoPolicy.toggledLastFullyChargeTimeMs(false, now))
     }
 
     @Test
@@ -274,6 +336,25 @@ class SecurityCenterBatterySecurityPolicyTest {
         assertFalse(
             ChargeUnlockPolicy.isBooleanArgVoidSetter(Boolean::class.javaObjectType, arrayOf(boolType)),
         )
+        assertEquals(
+            ChargeUnlockPolicy.WirelessTipMode.VOID_BOOLEAN_ARG,
+            ChargeUnlockPolicy.wirelessTipMode(Void.TYPE, arrayOf(boolType)),
+        )
+        assertNull(ChargeUnlockPolicy.wirelessTipMode(Void.TYPE, emptyArray()))
+        assertNull(ChargeUnlockPolicy.wirelessTipMode(Void.TYPE, arrayOf(intType)))
+        assertEquals(
+            ChargeUnlockPolicy.WirelessTipMode.RETURN_TRUE,
+            ChargeUnlockPolicy.wirelessTipMode(boolType, emptyArray()),
+        )
+        assertEquals(
+            ChargeUnlockPolicy.WirelessTipMode.RETURN_TRUE,
+            ChargeUnlockPolicy.wirelessTipMode(boolType, arrayOf(intType)),
+        )
+        assertEquals(
+            ChargeUnlockPolicy.WirelessTipMode.RETURN_TRUE,
+            ChargeUnlockPolicy.wirelessTipMode(Boolean::class.javaObjectType, emptyArray()),
+        )
+        assertNull(ChargeUnlockPolicy.wirelessTipMode(intType, emptyArray()))
 
         assertTrue(
             ChargeUnlockPolicy.isVoidMethodWithParams(

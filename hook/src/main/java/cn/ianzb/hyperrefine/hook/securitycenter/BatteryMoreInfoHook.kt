@@ -9,6 +9,8 @@
  */
 package cn.ianzb.hyperrefine.hook.securitycenter
 
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -17,9 +19,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.provider.Settings
+import android.widget.Toast
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import cn.ianzb.hyperrefine.hook.xposed.HookParam
 import cn.ianzb.hyperrefine.hook.xposed.methodOrNull
 import cn.ianzb.hyperrefine.hook.xposed.safeAfter
 import cn.ianzb.hyperrefine.hook.xposed.safeBefore
@@ -30,10 +35,12 @@ import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 更多电池信息：保留被设备分支移除的官方循环/日期行，并补充容量、电压、电流等参数行。
+ * 更多电池信息：保留被设备分支移除的官方电池参数行，并补齐容量、循环、电压、电流、
+ * 容量档位、充满剩余时间、定时满充倒计时等参数与点击调度弹窗。
  *
- * 与 [BatteryHealthHook] 解耦：不修改 `reference_battery_health` 文本，避免两个子开关同时开启时互相覆盖。
- * 所有 sysfs、Binder 属性与官方 getter 读取均放到后台线程，主线程只做 `findPreference` 与文本/可见性写入。
+ * 与 [BatteryHealthHook] 解耦：仅在官方健康度文本为空或占位时回填，不覆盖已显示的 SOH 数值。
+ * 所有 sysfs、Binder 属性、Secure 设置与官方 getter 读取均放到后台线程，主线程只做
+ * `findPreference` 与文本 / 可见性 / 弹窗写入。
  */
 class BatteryMoreInfoHook : BaseHook() {
 
@@ -62,6 +69,7 @@ class BatteryMoreInfoHook : BaseHook() {
     private lateinit var preferenceClass: Class<*>
     private lateinit var categoryClass: Class<*>
     private lateinit var textPrefClass: Class<*>
+    private lateinit var groupClass: Class<*>
     private lateinit var textPrefConstructor: Constructor<*>
     private lateinit var setKeyMethod: Method
     private lateinit var setTitleMethod: Method
@@ -74,6 +82,15 @@ class BatteryMoreInfoHook : BaseHook() {
     private lateinit var addPreferenceMethod: Method
     private lateinit var findInGroupMethod: Method
     private lateinit var findOnFragmentMethod: Method
+
+    private var setClickableMethod: Method? = null
+    private var setSelectableMethod: Method? = null
+    private var setShowRightArrowMethod: Method? = null
+    private var setTouchAnimationMethod: Method? = null
+    private var setClickListenerMethod: Method? = null
+    private var preferenceClickListenerClass: Class<*>? = null
+    private var getTextMethod: Method? = null
+    private var getSummaryMethod: Method? = null
 
     override fun initDexKit(): Boolean {
         manufacturingDateMethod = resolveStaticZeroArgStringGetter(
@@ -161,11 +178,20 @@ class BatteryMoreInfoHook : BaseHook() {
             onPreferenceClick.returnType == Boolean::class.javaPrimitiveType &&
                 !Modifier.isAbstract(onPreferenceClick.modifiers),
         )
+        val onPreferenceTreeClick = fragmentClass.methodOrNull("onPreferenceTreeClick", preferenceClass)
+            ?.takeIf {
+                it.returnType == Boolean::class.javaPrimitiveType && !Modifier.isAbstract(it.modifiers)
+            }
 
         val handleMessage = runCatching {
             handlerClass.getDeclaredMethod("handleMessage", Message::class.java)
         }.getOrNull()?.takeIf {
             it.returnType == Void.TYPE && !Modifier.isAbstract(it.modifiers)
+        }
+        val handlerRefreshMethods = listOf("a", "b").mapNotNull { name ->
+            handlerClass.methodOrNull(name)?.takeIf {
+                it.parameterTypes.isEmpty() && it.returnType == Void.TYPE
+            }
         }
 
         val removePreference = groupClass.methodOrNull("removePreference", preferenceClass)
@@ -211,6 +237,26 @@ class BatteryMoreInfoHook : BaseHook() {
             CharSequence::class.java,
         ) ?: throw IllegalStateException("$tag: fragment findPreference missing")
 
+        val boolType = Boolean::class.javaPrimitiveType!!
+        setClickableMethod = preferenceClass.methodOrNull("setClickable", boolType)
+        setSelectableMethod = preferenceClass.methodOrNull("setSelectable", boolType)
+        setShowRightArrowMethod = textPrefClass.methodOrNull("setShowRightArrow", boolType)
+            ?: preferenceClass.methodOrNull("setShowRightArrow", boolType)
+        setTouchAnimationMethod = textPrefClass.methodOrNull("setTouchAnimationEnable", boolType)
+            ?: preferenceClass.methodOrNull("setTouchAnimationEnable", boolType)
+        preferenceClickListenerClass = runCatching {
+            Class.forName("androidx.preference.Preference\$OnPreferenceClickListener", false, loader)
+        }.getOrNull()
+        setClickListenerMethod = preferenceClickListenerClass?.let {
+            preferenceClass.methodOrNull("setOnPreferenceClickListener", it)
+        }
+        getTextMethod = textPrefClass.methodOrNull("getText")?.takeIf {
+            it.parameterTypes.isEmpty() && it.returnType != Void.TYPE
+        }
+        getSummaryMethod = preferenceClass.methodOrNull("getSummary")?.takeIf {
+            it.parameterTypes.isEmpty() && it.returnType != Void.TYPE
+        }
+
         mainHandler = Handler(Looper.getMainLooper())
 
         safeBefore(removePreference, label = "battery_more_info_keep") { param ->
@@ -225,22 +271,44 @@ class BatteryMoreInfoHook : BaseHook() {
             param.thisObject?.let { scheduleRefresh(it, force = true) }
         }
 
+        safeBefore(onPreferenceClick, label = "battery_more_info_click") { param ->
+            handleDaysClick(param)
+        }
         safeAfter(onPreferenceClick, label = "battery_more_info_click") { param ->
             param.thisObject?.let { scheduleRefresh(it, force = false) }
         }
+        if (onPreferenceTreeClick != null) {
+            safeBefore(onPreferenceTreeClick, label = "battery_more_info_tree_click") { param ->
+                handleDaysClick(param)
+            }
+        }
 
         if (handleMessage != null) {
-            safeAfter(handleMessage, label = "battery_more_info_handler") { _ ->
+            safeAfter(handleMessage, label = "battery_more_info_handler") { param ->
+                val handler = param.thisObject
+                if (handler != null) {
+                    for (method in handlerRefreshMethods) {
+                        invokeOptional(method, handler)
+                    }
+                }
                 fragmentRef?.get()?.let { scheduleRefresh(it, force = false) }
             }
         }
     }
 
-    private lateinit var groupClass: Class<*>
-
     private fun requireVoid(cls: Class<*>, name: String, vararg params: Class<*>): Method =
         cls.methodOrNull(name, *params)?.takeIf { it.returnType == Void.TYPE }
             ?: throw IllegalStateException("$tag: void method $name missing")
+
+    private fun handleDaysClick(param: HookParam) {
+        val pref = param.args.getOrNull(0) ?: return
+        val key = runCatching { getKeyMethod.invoke(pref) as? String }.getOrNull()
+        if (key != MoreBatteryInfoPolicy.OFFICIAL_DAYS_TO_FULL_KEY) return
+        val fragment = fragmentRef?.get() ?: param.thisObject
+        if (fragment != null && showScheduleFullChargeDialog(fragment)) {
+            param.setResultValue(true)
+        }
+    }
 
     private fun scheduleRefresh(fragment: Any, force: Boolean) {
         fragmentRef = WeakReference(fragment)
@@ -258,7 +326,7 @@ class BatteryMoreInfoHook : BaseHook() {
         categoryRef = WeakReference(category)
         val context = getContextMethod.invoke(category) as? Context ?: return
 
-        ensureRows(category, context)
+        ensureRows(category, context, fragment)
         val now = System.currentTimeMillis()
         if (!force && now - lastComputeAt in 0 until MIN_REFRESH_INTERVAL_MS) {
             applyValuesMap(lastValues)
@@ -311,48 +379,117 @@ class BatteryMoreInfoHook : BaseHook() {
         return found?.takeIf { categoryClass.isInstance(it) }
     }
 
-    private fun ensureRows(category: Any, context: Context) {
-        MoreBatteryInfoPolicy.customRowSpecs().forEachIndexed { index, spec ->
+    private fun findPreference(category: Any, key: String): Any? {
+        val fragment = fragmentRef?.get()
+        if (fragment != null) {
+            val found = runCatching { findOnFragmentMethod.invoke(fragment, key) }.getOrNull()
+            if (found != null) return found
+        }
+        return runCatching { findInGroupMethod.invoke(category, key) }.getOrNull()
+    }
+
+    private fun ensureRows(category: Any, context: Context, fragment: Any?) {
+        for (spec in MoreBatteryInfoPolicy.dynamicRowSpecs()) {
             runCatching {
-                val existing = findInGroupMethod.invoke(category, spec.key)
+                val existing = findPreference(category, spec.key)
                 val pref = if (existing != null) {
                     existing
                 } else {
                     val created = textPrefConstructor.newInstance(context)
                     setKeyMethod.invoke(created, spec.key)
                     setTitleMethod.invoke(created, spec.title)
-                    setOrderMethod.invoke(created, CUSTOM_ORDER_BASE + index)
                     setVisibleMethod.invoke(created, false)
                     addPreferenceMethod.invoke(category, created)
                     created
                 }
-                if (existing != null) {
-                    setTitleMethod.invoke(pref, spec.title)
+                setOrderMethod.invoke(pref, spec.order)
+                if (spec.key == MoreBatteryInfoPolicy.OFFICIAL_DAYS_TO_FULL_KEY) {
+                    configureDaysRow(pref, fragment)
+                } else {
+                    configureInfoRow(pref)
                 }
             }.onFailure { logError("ensureRows failed: ${spec.key}", it) }
         }
+        reorderProtectedRow(category, MoreBatteryInfoPolicy.OFFICIAL_CURRENT_TEMP_KEY, 80)
+        reorderProtectedRow(category, MoreBatteryInfoPolicy.OFFICIAL_TODAY_CHARGE_KEY, 120)
+    }
+
+    private fun configureInfoRow(pref: Any) {
+        invokeOptional(setClickableMethod, pref, false)
+        invokeOptional(setTouchAnimationMethod, pref, false)
+    }
+
+    private fun configureDaysRow(pref: Any, fragment: Any?) {
+        invokeOptional(setClickableMethod, pref, true)
+        invokeOptional(setSelectableMethod, pref, true)
+        invokeOptional(setShowRightArrowMethod, pref, true)
+        invokeOptional(setTouchAnimationMethod, pref, true)
+        val listener = fragment ?: return
+        val listenerClass = preferenceClickListenerClass ?: return
+        if (!listenerClass.isInstance(listener)) return
+        invokeOptional(setClickListenerMethod, pref, listener)
+    }
+
+    private fun invokeOptional(method: Method?, target: Any, vararg args: Any?) {
+        if (method == null) return
+        try {
+            method.invoke(target, *args)
+        } catch (_: Throwable) {
+            // 可选偏好属性缺失或调用失败时保持宿主原行为。
+        }
+    }
+
+    private fun reorderProtectedRow(category: Any, key: String, order: Int) {
+        runCatching {
+            val pref = findPreference(category, key) ?: return@runCatching
+            setOrderMethod.invoke(pref, order)
+        }.onFailure { logError("reorder failed: $key", it) }
     }
 
     private fun applyValuesMap(values: Map<String, String?>) {
         if (values.isEmpty()) return
         val category = categoryRef?.get() ?: return
-        val allKeys = MoreBatteryInfoPolicy.customRowSpecs().map { it.key } + listOf(
-            MoreBatteryInfoPolicy.OFFICIAL_CYCLE_KEY,
-            MoreBatteryInfoPolicy.OFFICIAL_PRODUCTION_KEY,
-            MoreBatteryInfoPolicy.OFFICIAL_FIRST_USE_KEY,
-        )
-        for (key in allKeys) {
+        for (spec in MoreBatteryInfoPolicy.dynamicRowSpecs()) {
             runCatching {
-                val pref = findInGroupMethod.invoke(category, key) ?: return@runCatching
-                val text = values[key]
+                val pref = findPreference(category, spec.key) ?: return@runCatching
+                val text = values[spec.key]
                 if (text != null) {
                     setVisibleMethod.invoke(pref, true)
                     writePrefText(pref, text)
                 } else {
                     setVisibleMethod.invoke(pref, false)
                 }
-            }.onFailure { logError("apply value failed: $key", it) }
+            }.onFailure { logError("apply value failed: ${spec.key}", it) }
         }
+        applyHealthFallback(category, values[MoreBatteryInfoPolicy.OFFICIAL_HEALTH_KEY])
+    }
+
+    private fun applyHealthFallback(category: Any, healthText: String?) {
+        if (healthText.isNullOrBlank()) return
+        runCatching {
+            val pref = findPreference(
+                category,
+                MoreBatteryInfoPolicy.OFFICIAL_HEALTH_KEY,
+            ) ?: return@runCatching
+            val current = currentPrefText(pref)?.trim().orEmpty()
+            val placeholder = current.isEmpty() ||
+                current == "--" ||
+                current.contains("null", ignoreCase = true) ||
+                current.contains(" %")
+            if (placeholder) {
+                setVisibleMethod.invoke(pref, true)
+                writePrefText(pref, healthText)
+            }
+        }.onFailure { logError("apply health failed", it) }
+    }
+
+    private fun currentPrefText(pref: Any): String? {
+        val raw = (if (textPrefClass.isInstance(pref)) {
+            getTextMethod?.let { runCatching { it.invoke(pref) }.getOrNull() }
+        } else {
+            null
+        }) ?: getSummaryMethod?.let { runCatching { it.invoke(pref) }.getOrNull() }
+        return (raw as? CharSequence)?.toString()
     }
 
     private fun writePrefText(pref: Any, text: String) {
@@ -362,6 +499,74 @@ class BatteryMoreInfoHook : BaseHook() {
             setSummaryMethod.invoke(pref, text)
         }
     }
+
+    private fun showScheduleFullChargeDialog(fragment: Any): Boolean {
+        val context = invokeNoArg(fragment, "getContext") as? Context
+            ?: invokeNoArg(fragment, "requireContext") as? Context
+            ?: return false
+        val activity = invokeNoArg(fragment, "getActivity") as? Activity
+            ?: invokeNoArg(fragment, "requireActivity") as? Activity
+            ?: context as? Activity
+            ?: return false
+        val resolver = context.contentResolver
+        val last = runCatching {
+            Settings.Secure.getLong(
+                resolver,
+                MoreBatteryInfoPolicy.BATTERY_LAST_FULLY_CHARGE_TIME_KEY,
+                0L,
+            )
+        }.getOrDefault(0L)
+        val scheduled = MoreBatteryInfoPolicy.isNextFullChargeScheduled(
+            last,
+            System.currentTimeMillis(),
+        )
+        val title = if (scheduled) "取消定时满充" else "预约定时满充"
+        val message = if (scheduled) {
+            "当前已到达定时满充时间。取消后会从当前时间重新开始下一轮电池保护周期。"
+        } else {
+            "预约定时满充后，电池充满时会重新开始下一轮电池保护周期。"
+        }
+        val positive = if (scheduled) "取消定时满充" else "立即预约"
+        val negative = if (scheduled) "保留定时满充" else "暂不预约"
+        val toastText = if (scheduled) "已取消定时满充" else "已预约定时满充"
+        return try {
+            AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton(positive) { _, _ ->
+                    val value = MoreBatteryInfoPolicy.toggledLastFullyChargeTimeMs(
+                        scheduled,
+                        System.currentTimeMillis(),
+                    )
+                    val saved = runCatching {
+                        Settings.Secure.putLong(
+                            resolver,
+                            MoreBatteryInfoPolicy.BATTERY_LAST_FULLY_CHARGE_TIME_KEY,
+                            value,
+                        )
+                    }.getOrDefault(false)
+                    if (saved) {
+                        try {
+                            Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+                        } catch (_: Throwable) {
+                            // Toast 失败不影响设置写入与界面刷新。
+                        }
+                    }
+                    scheduleRefresh(fragment, force = true)
+                }
+                .setNegativeButton(negative, null)
+                .show()
+            true
+        } catch (t: Throwable) {
+            logError("show schedule dialog failed", t)
+            false
+        }
+    }
+
+    private fun invokeNoArg(target: Any, name: String): Any? =
+        target.javaClass.methodOrNull(name)
+            ?.takeIf { it.parameterTypes.isEmpty() }
+            ?.let { runCatching { it.invoke(target) }.getOrNull() }
 
     private fun computeValues(context: Context): Map<String, String?> {
         val result = HashMap<String, String?>()
@@ -405,6 +610,39 @@ class BatteryMoreInfoHook : BaseHook() {
         )
         result[MoreBatteryInfoPolicy.KEY_TECHNOLOGY] = tech
 
+        val health = batteryIntent?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1) ?: -1
+        result[MoreBatteryInfoPolicy.KEY_CAPACITY_LEVEL] = MoreBatteryInfoPolicy.capacityLevelText(
+            readFirstSysfsLine(listOf("$BATTERY_SYSFS/capacity_level", "$BMS_SYSFS/capacity_level")),
+            health,
+        )
+        val remainingMs = runCatching { batteryManager?.computeChargeTimeRemaining() }.getOrNull()
+        result[MoreBatteryInfoPolicy.KEY_TIME_TO_FULL] =
+            MoreBatteryInfoPolicy.timeToFullText(remainingMs)
+
+        val protectMode = runCatching {
+            Settings.Secure.getInt(
+                context.contentResolver,
+                MoreBatteryInfoPolicy.BATTERY_PROTECT_MODE_KEY,
+                0,
+            )
+        }.getOrDefault(0)
+        val lastFullCharge = runCatching {
+            Settings.Secure.getLong(
+                context.contentResolver,
+                MoreBatteryInfoPolicy.BATTERY_LAST_FULLY_CHARGE_TIME_KEY,
+                0L,
+            )
+        }.getOrDefault(0L)
+        result[MoreBatteryInfoPolicy.KEY_DAYS_TO_FULL] =
+            if (MoreBatteryInfoPolicy.isAlwaysProtectMode(protectMode)) {
+                MoreBatteryInfoPolicy.daysToFullChargeText(
+                    lastFullCharge,
+                    System.currentTimeMillis(),
+                )
+            } else {
+                null
+            }
+
         result[MoreBatteryInfoPolicy.OFFICIAL_CYCLE_KEY] = MoreBatteryInfoPolicy.cycleText(
             resolveCycleCount(batteryIntent, batteryManager),
         )
@@ -420,7 +658,30 @@ class BatteryMoreInfoHook : BaseHook() {
             listOf("$BATTERY_SYSFS/first_usage_date", "$BMS_SYSFS/first_usage_date"),
             context,
         )
+        result[MoreBatteryInfoPolicy.OFFICIAL_HEALTH_KEY] = MoreBatteryInfoPolicy.percentText(
+            resolveHealthPercent(design, full),
+        )
         return result
+    }
+
+    private fun resolveHealthPercent(design: Long?, full: Long?): Int? {
+        val miCharge = runCatching {
+            val cls = Class.forName("miui.util.IMiCharge")
+            val instance = cls.getMethod("getInstance").invoke(null)
+            val raw = instance.javaClass.getMethod("getBatterySoh").invoke(instance)
+            when (raw) {
+                is Int -> raw
+                is Number -> raw.toInt()
+                is String -> raw.trim().toIntOrNull()
+                else -> null
+            }
+        }.getOrNull()?.takeIf { it in 1..100 }
+        if (miCharge != null) return miCharge
+
+        val sysfs = readFirstSysfsPositiveLong(
+            listOf("$BATTERY_SYSFS/soh", "/sys/class/power_supply/mtk-gauge/soh", "$BMS_SYSFS/soh"),
+        )?.toInt()?.takeIf { it in 1..100 }
+        return sysfs ?: MoreBatteryInfoPolicy.maxCapacityPercent(design, full)
     }
 
     private fun readRawCapacity(method: Method?, sysfsPaths: List<String>): Long? {
@@ -496,7 +757,6 @@ class BatteryMoreInfoHook : BaseHook() {
         const val CHARGE_HANDLER_CLASS =
             "com.miui.powercenter.nightcharge.ChargeProtectFragment\$d"
         const val MIN_REFRESH_INTERVAL_MS = 3000L
-        const val CUSTOM_ORDER_BASE = 200
 
         const val BATTERY_SYSFS = "/sys/class/power_supply/battery"
         const val BMS_SYSFS = "/sys/class/power_supply/bms"

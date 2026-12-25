@@ -1,5 +1,6 @@
 package cn.ianzb.hyperrefine.hook.systemui.statusbar
 
+import cn.ianzb.hyperrefine.hook.screenshot.ScreenshotHideStatusBarPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -174,6 +175,31 @@ class StatusBarExtraPolicyTest {
         assertEquals(ScreenshotHidePolicy.ACTION_RESTORE, ScreenshotHidePolicy.decide(action, false, false))
         assertEquals(ScreenshotHidePolicy.ACTION_IGNORE, ScreenshotHidePolicy.decide("other.action", false, true))
         assertEquals(ScreenshotHidePolicy.ACTION_IGNORE, ScreenshotHidePolicy.decide(null, true, true))
+    }
+
+    @Test
+    fun screenshotSenderPolicy_onlyOverridesTouchAssistantWhenEnabled() {
+        assertTrue(
+            ScreenshotHideStatusBarPolicy.shouldOverrideTouchAssistant(
+                "touch_assistant_enabled",
+                true,
+            ),
+        )
+        assertFalse(
+            ScreenshotHideStatusBarPolicy.shouldOverrideTouchAssistant(
+                "touch_assistant_enabled",
+                false,
+            ),
+        )
+        assertFalse(ScreenshotHideStatusBarPolicy.shouldOverrideTouchAssistant("other_setting", true))
+        assertFalse(ScreenshotHideStatusBarPolicy.shouldOverrideTouchAssistant(null, true))
+
+        assertTrue(ScreenshotHideStatusBarPolicy.shouldHookCaptureDisplay(37))
+        assertFalse(ScreenshotHideStatusBarPolicy.shouldHookCaptureDisplay(36))
+        assertTrue(ScreenshotHideStatusBarPolicy.shouldSendStart(true, true))
+        assertFalse(ScreenshotHideStatusBarPolicy.shouldSendStart(false, true))
+        assertFalse(ScreenshotHideStatusBarPolicy.shouldSendStart(true, false))
+        assertEquals(80L, ScreenshotHideStatusBarPolicy.SETTLE_DELAY_MS)
     }
 
     @Test

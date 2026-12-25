@@ -12,6 +12,7 @@ package cn.ianzb.hyperrefine.hook.securitycenter
 import android.content.Context
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys as SecurityCenterExtraKeys
+import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.safeBefore
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -56,6 +57,20 @@ internal object ChargeUnlockPolicy {
     fun isBooleanArgVoidSetter(returnType: Class<*>, paramTypes: Array<Class<*>>): Boolean =
         returnType == Void.TYPE &&
             paramTypes.contentEquals(arrayOf(Boolean::class.javaPrimitiveType!!))
+
+    enum class WirelessTipMode { VOID_BOOLEAN_ARG, RETURN_TRUE }
+
+    /** 极速无线充提示锚点兼容布尔 setter 与直接返回 true 两种形式，其余签名忽略。 */
+    fun wirelessTipMode(returnType: Class<*>, paramTypes: Array<Class<*>>): WirelessTipMode? = when {
+        returnType == Void.TYPE &&
+            paramTypes.contentEquals(arrayOf(Boolean::class.javaPrimitiveType!!)) ->
+            WirelessTipMode.VOID_BOOLEAN_ARG
+
+        returnType == Boolean::class.javaPrimitiveType ||
+            returnType == Boolean::class.javaObjectType -> WirelessTipMode.RETURN_TRUE
+
+        else -> null
+    }
 
     /** 进入省电模式写入 60Hz 锁帧时跳过；离开时恢复原高刷新率（>60）不拦截。 */
     fun shouldSkipRefreshWrite(fps: Int?): Boolean = fps != null && fps <= 60
@@ -171,6 +186,7 @@ class BatterySuperWirelessHook : BaseHook() {
 
     private var propMethod: Method? = null
     private var tipMethod: Method? = null
+    private var tipMode: ChargeUnlockPolicy.WirelessTipMode? = null
 
     override fun initDexKit(): Boolean {
         val prop = optionalMemberList<Method>("super_wls_prop") { bridge ->
@@ -183,37 +199,60 @@ class BatterySuperWirelessHook : BaseHook() {
             }
         }.filter {
             ChargeUnlockPolicy.isZeroArgBoolean(it.returnType, it.parameterTypes)
-        }.singleOrNull() ?: return false
+        }.singleOrNull()
 
-        val tip = optionalMemberList<Method>("super_wls_tip") { bridge ->
+        val tipCandidates = optionalMemberList<Method>("super_wls_tip") { bridge ->
             bridge.findMethod {
                 matcher {
                     usingEqStrings("key_is_connected_super_wls_tx")
-                    returnType(Void.TYPE)
-                    paramCount(1)
                 }
             }
         }.filter {
-            ChargeUnlockPolicy.isBooleanArgVoidSetter(it.returnType, it.parameterTypes)
-        }.singleOrNull() ?: return false
+            ChargeUnlockPolicy.wirelessTipMode(it.returnType, it.parameterTypes) != null
+        }
+        val tip = tipCandidates.singleOrNull()
+            ?: prop?.let { property ->
+                tipCandidates.filter { it.declaringClass == property.declaringClass }.singleOrNull()
+            }
 
         propMethod = prop
         tipMethod = tip
-        return true
+        tipMode = tip?.let { ChargeUnlockPolicy.wirelessTipMode(it.returnType, it.parameterTypes) }
+        if (prop == null) HookHelper.log("$tag: super wireless property anchor unavailable")
+        if (tip == null) HookHelper.log("$tag: super wireless tip anchor unavailable")
+        return prop != null || tip != null
     }
 
     override fun init() {
-        val prop = propMethod ?: throw IllegalStateException("$tag: prop method unresolved")
-        val tip = tipMethod ?: throw IllegalStateException("$tag: tip method unresolved")
-        check(ChargeUnlockPolicy.isZeroArgBoolean(prop.returnType, prop.parameterTypes))
-        check(ChargeUnlockPolicy.isBooleanArgVoidSetter(tip.returnType, tip.parameterTypes))
-
-        safeBefore(prop, label = "super_wls_prop") { param ->
-            param.setResultValue(true)
+        val prop = propMethod
+        val tip = tipMethod
+        val mode = tipMode
+        if (prop == null && tip == null) {
+            throw IllegalStateException("$tag: wireless charge anchors unresolved")
         }
-        // 参考误把 void 当装箱 Void 导致返回 true；这里向 void(boolean) setter 明确写入参数 true。
-        safeBefore(tip, label = "super_wls_tip") { param ->
-            param.setArg(0, true)
+
+        if (prop != null) {
+            check(ChargeUnlockPolicy.isZeroArgBoolean(prop.returnType, prop.parameterTypes))
+            safeBefore(prop, label = "super_wls_prop") { param ->
+                param.setResultValue(true)
+            }
+        }
+        if (tip != null && mode != null) {
+            when (mode) {
+                ChargeUnlockPolicy.WirelessTipMode.VOID_BOOLEAN_ARG -> {
+                    check(ChargeUnlockPolicy.isBooleanArgVoidSetter(tip.returnType, tip.parameterTypes))
+                    // 参考误把 void 当装箱 Void 导致返回 true；这里向 void(boolean) setter 明确写入参数 true。
+                    safeBefore(tip, label = "super_wls_tip") { param ->
+                        param.setArg(0, true)
+                    }
+                }
+
+                ChargeUnlockPolicy.WirelessTipMode.RETURN_TRUE -> {
+                    safeBefore(tip, label = "super_wls_tip") { param ->
+                        param.setResultValue(true)
+                    }
+                }
+            }
         }
     }
 }

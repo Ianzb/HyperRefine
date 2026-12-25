@@ -11,6 +11,7 @@ package cn.ianzb.hyperrefine.hook.systemserver
 
 import android.content.Intent
 import cn.ianzb.hyperrefine.hook.base.BaseHook
+import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.xposed.HookParam
 import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
@@ -147,47 +148,55 @@ private fun applyStoreLinkDecision(
 }
 
 /**
- * 商店链接强制弹选择器（K.FORCE_MI_STORE_BYPASS）。
- * 挂接 ATMS.startActivity 中含 Intent 且返回 int 的重载，按参数类型下标定位 Intent。
+ * 商店链接改写（强制选择器与详情小窗共用一次挂载）。
+ *
+ * 两个开关在回调内实时读取并按固定顺序写回复制后的 Intent：先把 mimarket 改为 market，
+ * 可选把详情根路径改为 /detailmini，再决定是否清除包名与 RESET_TASK_IF_NEEDED 并包装选择器，
+ * 因此同时开启时选择器内层 Intent 仍保留 /detailmini。
  */
-class ForceMiStoreBypassHook : BaseHook() {
-    override val key: String = SystemServerExtraKeys.FORCE_MI_STORE_BYPASS
+class StoreLinkHook(
+    private val enabledKeys: List<String>,
+) : BaseHook() {
+    override val key: String get() = enabledKeys.first()
+
+    override val keys: List<String> get() = enabledKeys
 
     override fun init() {
+        require(enabledKeys.isNotEmpty() && enabledKeys.all { it in SUPPORTED_KEYS }) {
+            "Unsupported store link keys: $enabledKeys"
+        }
         val targets = resolveStartActivityTargets(
             target.classLoader,
             "com.android.server.wm.ActivityTaskManagerService",
             "startActivity",
         )
         for ((method, intentIndex) in targets) {
-            safeBefore(method, label = "${key}_startActivity") { param ->
+            safeBefore(method, label = "store_link_startActivity") { param ->
                 val intent = param.args.getOrNull(intentIndex) as? Intent ?: return@safeBefore
-                applyStoreLinkDecision(param, intent, intentIndex, enabledBypass = true, enabledMini = false)
+                val enabledBypass = HookPrefs.getBoolean(
+                    SystemServerExtraKeys.FORCE_MI_STORE_BYPASS,
+                    false,
+                )
+                val enabledMini = HookPrefs.getBoolean(
+                    SystemServerExtraKeys.MARKET_OPEN_FREEFORM,
+                    false,
+                )
+                applyStoreLinkDecision(
+                    param,
+                    intent,
+                    intentIndex,
+                    enabledBypass = enabledBypass,
+                    enabledMini = enabledMini,
+                )
             }
         }
     }
-}
 
-/**
- * 商店详情小窗（detailmini）打开（K.MARKET_OPEN_FREEFORM）。
- * 复用参考 BypassForceMiAppStore 内 detailmini 机制：把 market://details?id=... 改写为
- * market://details/detailmini?id=... 并解除包名指定，不依赖任何外部悬浮窗基础设施。
- */
-class MarketDetailMiniHook : BaseHook() {
-    override val key: String = SystemServerExtraKeys.MARKET_OPEN_FREEFORM
-
-    override fun init() {
-        val targets = resolveStartActivityTargets(
-            target.classLoader,
-            "com.android.server.wm.ActivityTaskManagerService",
-            "startActivity",
+    companion object {
+        val SUPPORTED_KEYS: List<String> = listOf(
+            SystemServerExtraKeys.FORCE_MI_STORE_BYPASS,
+            SystemServerExtraKeys.MARKET_OPEN_FREEFORM,
         )
-        for ((method, intentIndex) in targets) {
-            safeBefore(method, label = "${key}_startActivity") { param ->
-                val intent = param.args.getOrNull(intentIndex) as? Intent ?: return@safeBefore
-                applyStoreLinkDecision(param, intent, intentIndex, enabledBypass = false, enabledMini = true)
-            }
-        }
     }
 }
 

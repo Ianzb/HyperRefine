@@ -3,6 +3,7 @@ package cn.ianzb.hyperrefine.hook.screenshot
 import cn.ianzb.hyperrefine.hook.base.BaseLoad
 import cn.ianzb.hyperrefine.hook.base.PackageTarget
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
 
 class ScreenshotLoad : BaseLoad() {
 
@@ -33,5 +34,9 @@ class ScreenshotLoad : BaseLoad() {
             HookPrefs.getString(ScreenshotKeys.SHELL_DEVICE_CODE, ""),
         )
         initHook(ScreenshotShellDeviceCodeHook(), shellDeviceCode != null)
+        initHook(
+            ScreenshotHideStatusBarHook(),
+            HookPrefs.getBoolean(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT, false),
+        )
     }
 }

@@ -76,10 +76,13 @@ class SogouImeGlassHook : BaseHook() {
 
         val toolbar = installSkinFieldHook(
             TOOLBAR_CLASS, "dispatchDraw", Canvas::class.java, "mBackgroundDrawable",
+            label = "toolbar_background", allowSameWindow = true,
         )
         val toolbarFunction = installFunctionToolbarBackgroundHook()
+        val candidateBackground = installCandidateBackgroundHook()
         val keyboard = installSkinFieldHook(
             KEYBOARD_CLASS, "onDraw", Canvas::class.java, "mKeyboardBg",
+            label = "keyboard_background", allowSameWindow = true,
         )
         val kbl = installRootBackgroundHook()
         val pageTop = installPageTopBarHook()
@@ -88,7 +91,9 @@ class SogouImeGlassHook : BaseHook() {
         val window = installWindow()
         editHookAvailable = installEditBackgroundHook()
         platformHookAvailable = installPlatformBackgroundHook()
-        if (!toolbar || !toolbarFunction || !keyboard || !kbl || !pageTop || !stroke || !style || !window) {
+        if (!toolbar || !toolbarFunction || !candidateBackground || !keyboard ||
+            !kbl || !pageTop || !stroke || !style || !window
+        ) {
             throw HookSkippedException("Sogou keyboard window or drawing entry unavailable")
         }
 
@@ -145,16 +150,38 @@ class SogouImeGlassHook : BaseHook() {
         }
     }
 
+    private fun logSuppressionSkip(label: String, host: View?) {
+        if (!activeBlur) return
+        val reason = if (host == null) {
+            "host_unavailable"
+        } else {
+            "host_outside_active_root:${host.javaClass.name}"
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        val last = suppressionSkipTimes[label] ?: 0L
+        if (now - last < SUPPRESSION_SKIP_LOG_INTERVAL_MS) return
+        suppressionSkipTimes[label] = now
+        HookHelper.log("$tag: $label blur suppression skipped $reason")
+    }
+
     private fun installDrawableFieldSuppression(
         draw: Method,
         field: Field,
+        label: String,
+        allowSameWindow: Boolean,
         resolveHost: (Any) -> View?,
     ): Boolean {
         HookHelper.deoptimize(draw)
         HookHelper.intercept(draw) { chain ->
             val widget = chain.thisObject
             val host = resolveHost(widget)
-            if (host == null || !isBlurActiveForView(host)) {
+            val active = when {
+                host == null -> false
+                allowSameWindow -> isBlurActiveForViewOrWindow(host)
+                else -> isBlurActiveForView(host)
+            }
+            if (!active) {
+                logSuppressionSkip(label, host)
                 return@intercept chain.proceed()
             }
             val original = runCatching { field.get(widget) }.getOrNull()
@@ -175,13 +202,15 @@ class SogouImeGlassHook : BaseHook() {
         methodName: String,
         canvasType: Class<*>,
         fieldName: String,
+        label: String,
+        allowSameWindow: Boolean,
     ): Boolean {
         val clazz = findClass(className)?.takeIf { View::class.java.isAssignableFrom(it) } ?: return false
         val draw = Reflect.findMethodIfExists(clazz, methodName, canvasType)
             ?.takeIf { it.returnType == Void.TYPE } ?: return false
         val skin = fieldInHierarchy(clazz, fieldName)
             ?.takeIf { Drawable::class.java.isAssignableFrom(it.type) } ?: return false
-        return installDrawableFieldSuppression(draw, skin) { it as? View }
+        return installDrawableFieldSuppression(draw, skin, label, allowSameWindow) { it as? View }
     }
 
     private fun installFunctionToolbarBackgroundHook(): Boolean {
@@ -193,7 +222,21 @@ class SogouImeGlassHook : BaseHook() {
         val hostViewMethod = methodInHierarchy(clazz, "r1")
             ?.takeIf { it.parameterTypes.isEmpty() && it.returnType == View::class.java }
             ?: return false
-        return installDrawableFieldSuppression(draw, backgroundField) { widget ->
+        return installDrawableFieldSuppression(draw, backgroundField, "function_toolbar", true) { widget ->
+            runCatching { hostViewMethod.invoke(widget) as? View }.getOrNull()
+        }
+    }
+
+    private fun installCandidateBackgroundHook(): Boolean {
+        val clazz = findClass(CANDIDATE_BACKGROUND_CLASS) ?: return true
+        val draw = Reflect.findMethodIfExists(clazz, "T2", Canvas::class.java)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return false
+        val backgroundField = fieldInHierarchy(clazz, "H0")
+            ?.takeIf { Drawable::class.java.isAssignableFrom(it.type) } ?: return false
+        val hostViewMethod = methodInHierarchy(clazz, "r1")
+            ?.takeIf { it.parameterTypes.isEmpty() && it.returnType == View::class.java }
+            ?: return false
+        return installDrawableFieldSuppression(draw, backgroundField, "candidate_background", true) { widget ->
             runCatching { hostViewMethod.invoke(widget) as? View }.getOrNull()
         }
     }
@@ -524,8 +567,9 @@ class SogouImeGlassHook : BaseHook() {
         private val rootAt = IntArray(2)
         private val viewAt = IntArray(2)
         private val rootBackground = OwnedBackground()
-        private val footerBackground = OwnedBackground()
         private val pageBackgrounds = LinkedHashMap<View, OwnedBackground>()
+        private val bottomBackgrounds = LinkedHashMap<View, OwnedBackground>()
+        private val loggedDiagnostics = HashSet<String>()
         private val outlineProvider = PanelOutlineProvider()
 
         private inner class PanelOutlineProvider : ViewOutlineProvider() {
@@ -620,6 +664,7 @@ class SogouImeGlassHook : BaseHook() {
             main.removeCallbacks(probeRetryRunnable)
             probeRetries = 0
             deactivate("detach")
+            logState("inactive reason=detach")
             nativeBlurFailed = false
             backdrop = null
             appliedRadius = -1
@@ -633,6 +678,7 @@ class SogouImeGlassHook : BaseHook() {
             footer = null
             panelRect.setEmpty()
             rootBackground.release(root)
+            loggedDiagnostics.clear()
             lastStateLog = ""
         }
 
@@ -731,7 +777,6 @@ class SogouImeGlassHook : BaseHook() {
                     if (wrapper != null) {
                         activeBlur = true
                         rootBackground.apply(root, wrapper)
-                        target.footer?.let { footerBackground.apply(it, transparentDrawable) }
                     } else {
                         blurFailure = true
                     }
@@ -745,22 +790,20 @@ class SogouImeGlassHook : BaseHook() {
                 }
             } else {
                 reconcilePageBackgrounds(target)
+                reconcileBottomBackgrounds(target)
             }
             blurActive = activeBlur
             cornerActive = newCorner > 0f
             updateRuntime(target, activeBlur, newCorner)
             logState(
                 "active blur=$activeBlur corner=${newCorner > 0f} type=${signals.inputViewType} " +
-                    "rect=${target.rect} docked=${target.docked} reason=${decision.reason}" +
+                    "rect=${target.rect} docked=${target.docked} footer=${target.footer != null} " +
+                    "reason=${decision.reason}" +
                     if (blurFailure) " blur_failed" else "",
             )
         }
 
         private fun commitTarget(target: ResolvedTarget) {
-            val oldFooter = footer
-            if (oldFooter != null && oldFooter !== target.footer) {
-                footerBackground.release(oldFooter)
-            }
             panelRect.set(target.rect)
             imeRoot = target.imeRoot
             kbl = target.kbl
@@ -825,11 +868,28 @@ class SogouImeGlassHook : BaseHook() {
             }
             if (found.isEmpty() || left >= right || top >= bottomEdge) return null
 
+            val panelWidth = right - left
             val footerNow = findFooter()
             val footerForPanel = footerNow?.takeIf { candidate ->
                 candidate.isAttachedToWindow && candidate.isShown &&
                     candidate.width > 0 && candidate.height > 0 &&
-                    kotlin.math.abs(candidate.width - (right - left)) <= touchTolerance
+                    candidate.windowToken === root.windowToken &&
+                    kotlin.math.abs(candidate.width - panelWidth) <= touchTolerance
+            }
+            if (footerNow == null) {
+                if (bottom != null) {
+                    logDiagnostic(
+                        "footer_missing",
+                        "footer not found in bottom=${bottom.javaClass.name}",
+                    )
+                }
+            } else if (footerForPanel == null) {
+                logDiagnostic(
+                    "footer_rejected:${footerNow.javaClass.name}",
+                    "footer rejected class=${footerNow.javaClass.name} size=${footerNow.width}x${footerNow.height} " +
+                        "panelWidth=$panelWidth shown=${footerNow.isShown} " +
+                        "attached=${footerNow.isAttachedToWindow} sameWindow=${footerNow.windowToken === root.windowToken}",
+                )
             }
             if (footerForPanel != null) {
                 footerForPanel.getLocationInWindow(viewAt)
@@ -844,6 +904,11 @@ class SogouImeGlassHook : BaseHook() {
                     right = maxOf(right, r.coerceAtMost(root.width))
                     top = minOf(top, t.coerceAtLeast(0))
                     bottomEdge = maxOf(bottomEdge, b.coerceAtMost(root.height))
+                } else {
+                    logDiagnostic(
+                        "footer_bounds:${footerForPanel.javaClass.name}",
+                        "footer outside panel bounds footer=Rect($l, $t - $r, $b) root=${root.width}x${root.height}",
+                    )
                 }
             }
             if (left >= right || top >= bottomEdge) return null
@@ -1002,13 +1067,13 @@ class SogouImeGlassHook : BaseHook() {
                 }
             }
             rootBackground.release(root)
-            footer?.let { footerBackground.release(it) }
-            releaseAllPageBackgrounds()
+            releaseAllOwnedBackgrounds(pageBackgrounds)
+            releaseAllOwnedBackgrounds(bottomBackgrounds)
             blurActive = false
         }
 
-        private fun releaseAllPageBackgrounds() {
-            val iterator = pageBackgrounds.entries.iterator()
+        private fun releaseAllOwnedBackgrounds(records: LinkedHashMap<View, OwnedBackground>) {
+            val iterator = records.entries.iterator()
             while (iterator.hasNext()) {
                 val entry = iterator.next()
                 entry.value.release(entry.key)
@@ -1016,33 +1081,96 @@ class SogouImeGlassHook : BaseHook() {
             }
         }
 
-        private fun reconcilePageBackgrounds(target: ResolvedTarget) {
-            val desired = collectBackgroundCandidates(target)
-            val iterator = pageBackgrounds.entries.iterator()
+        private fun reconcileOwnedBackgrounds(
+            scope: String,
+            desired: Set<View>,
+            records: LinkedHashMap<View, OwnedBackground>,
+        ) {
+            val iterator = records.entries.iterator()
             while (iterator.hasNext()) {
                 val entry = iterator.next()
                 val view = entry.key
                 val record = entry.value
                 val owned = record.isOwnedBy(view)
+                if (!owned) {
+                    logDiagnostic(
+                        "reclaimed:$scope:${view.javaClass.name}",
+                        "$scope background reclaimed by ${view.javaClass.name}",
+                    )
+                }
                 if (!owned || !desired.contains(view)) {
                     if (owned) record.release(view)
                     iterator.remove()
                 }
             }
             for (view in desired) {
-                if (pageBackgrounds.containsKey(view)) continue
+                if (records.containsKey(view)) continue
                 val background = view.background ?: continue
                 if (!shouldNeutralize(background)) continue
                 val record = OwnedBackground()
                 record.apply(view, transparentDrawable)
-                pageBackgrounds[view] = record
+                records[view] = record
             }
+        }
+
+        private fun reconcilePageBackgrounds(target: ResolvedTarget) {
+            reconcileOwnedBackgrounds("page", collectBackgroundCandidates(target), pageBackgrounds)
+        }
+
+        private fun reconcileBottomBackgrounds(target: ResolvedTarget) {
+            reconcileOwnedBackgrounds("bottom", collectBottomBackgrounds(target), bottomBackgrounds)
+        }
+
+        private fun collectBottomBackgrounds(target: ResolvedTarget): Set<View> {
+            val wanted = LinkedHashSet<View>()
+            val visited = HashSet<View>()
+            val footer = target.footer ?: return wanted
+            val density = root.resources.displayMetrics.density
+            val minSize = (12f * density).roundToInt().coerceAtLeast(1)
+            val wideWidth = (target.rect.width() * 0.5f).toInt().coerceAtLeast(1)
+
+            fun consider(view: View) {
+                if (!visited.add(view)) return
+                if (view === root || view === input) return
+                if (view.visibility != View.VISIBLE || !view.isShown) return
+                if (view.width < minSize || view.height < minSize) return
+                if ((view is ImageView || view is TextView) && view.width < wideWidth) {
+                    val background = view.background
+                    if (background != null && shouldNeutralize(background)) {
+                        logDiagnostic(
+                            "bottom_text_image:${view.javaClass.name}",
+                            "bottom background kept on ${view.javaClass.name} ${view.width}x${view.height}",
+                        )
+                    }
+                    return
+                }
+                val owned = bottomBackgrounds[view]?.isOwnedBy(view) == true
+                val background = view.background
+                val neutralizable = background != null && shouldNeutralize(background)
+                if (GlassOwnershipPolicy.backgroundDesired(owned, neutralizable)) wanted.add(view)
+            }
+
+            fun walk(view: View) {
+                consider(view)
+                if (view is ViewGroup) {
+                    for (index in 0 until view.childCount) walk(view.getChildAt(index))
+                }
+            }
+
+            walk(footer)
+            var current: ViewParent? = footer.parent
+            while (current is View && current !== root && current !== input) {
+                consider(current)
+                if (current === bottom) break
+                current = current.parent
+            }
+            if (bottom != null) consider(bottom)
+            return wanted
         }
 
         private fun collectBackgroundCandidates(target: ResolvedTarget): Set<View> {
             val wanted = LinkedHashSet<View>()
             val visited = HashSet<View>()
-            val contentSet = target.contentRoots.toHashSet()
             val density = root.resources.displayMetrics.density
             val minHeight = (12f * density).roundToInt().coerceAtLeast(1)
             val minWidth = (target.rect.width() * 0.5f).toInt().coerceAtLeast(1)
@@ -1054,15 +1182,10 @@ class SogouImeGlassHook : BaseHook() {
                     view.javaClass.name != KBL_CLASS &&
                     view.width >= minWidth && view.height >= minHeight
                 ) {
-                    val isContentRoot = contentSet.contains(view)
-                    val eligible = (view is ViewGroup || isContentRoot) &&
-                        view !is ImageView && view !is TextView
-                    if (eligible) {
-                        val owned = pageBackgrounds[view]?.isOwnedBy(view) == true
-                        val background = view.background
-                        val neutralizable = background != null && shouldNeutralize(background)
-                        if (GlassOwnershipPolicy.backgroundDesired(owned, neutralizable)) wanted.add(view)
-                    }
+                    val owned = pageBackgrounds[view]?.isOwnedBy(view) == true
+                    val background = view.background
+                    val neutralizable = background != null && shouldNeutralize(background)
+                    if (GlassOwnershipPolicy.backgroundDesired(owned, neutralizable)) wanted.add(view)
                 }
                 if (view !is ViewGroup) return
                 if (view === root) {
@@ -1079,7 +1202,12 @@ class SogouImeGlassHook : BaseHook() {
             }
             consider(target.frameRoot)
             if (target.frameRoot !== target.imeRoot) consider(target.imeRoot)
+            findVisible(root) { it.javaClass.name == TOOLBAR_CLASS }?.let { consider(it) }
             return wanted
+        }
+
+        private fun logDiagnostic(key: String, message: String) {
+            if (loggedDiagnostics.add(key)) HookHelper.log("$tag: $message")
         }
 
         private fun shouldNeutralize(drawable: Drawable): Boolean {
@@ -1149,10 +1277,13 @@ class SogouImeGlassHook : BaseHook() {
         private fun findFooter(): View? {
             val cached = footer
             if (cached != null && cached.isAttachedToWindow && cached.parent != null) return cached
-            val container = bottom?.getChildAt(0) ?: return null
-            val id = container.resources.getIdentifier("input_bottom_view", "id", "com.miui.phrase")
+            val base = bottom ?: return null
+            val anchor = base.getChildAt(0) ?: base
+            val id = anchor.resources.getIdentifier("input_bottom_view", "id", "com.miui.phrase")
             if (id == 0) return null
-            return container.findViewById<View>(id)
+            base.findViewById<View>(id)?.takeIf { it !== base }?.let { return it }
+            root.findViewById<View>(id)?.takeIf { it !== root }?.let { return it }
+            return null
         }
     }
 
@@ -1160,6 +1291,7 @@ class SogouImeGlassHook : BaseHook() {
         const val SYSTEM_BLUR = "background_blur_enable"
         const val TOOLBAR_CLASS = "com.sohu.inputmethod.main.view.IMEInputCandidateViewContainer"
         const val FUNCTION_VIEW_CLASS = "com.sohu.inputmethod.sogou.NewIMEFunctionCandidateView"
+        const val CANDIDATE_BACKGROUND_CLASS = "com.sohu.inputmethod.sogou.o2"
         const val KEYBOARD_CLASS = "com.sohu.inputmethod.sogou.keyboard.KeyboardRootComponentView"
         const val KBL_CLASS = "com.sogou.core.ui.view.KeyboardBackgroundLayout"
         const val ROOT_CLASS = "com.sohu.inputmethod.ui.frame.NormalIMERootContainer"
@@ -1171,7 +1303,9 @@ class SogouImeGlassHook : BaseHook() {
         const val CORNER_CLASS = "com.sohu.inputmethod.ui.CornerRelativeLayout"
         const val PROBE_RETRY_LIMIT = 5
         const val PROBE_RETRY_DELAY_MS = 150L
+        const val SUPPRESSION_SKIP_LOG_INTERVAL_MS = 3000L
         val CONTENT_INDICES = intArrayOf(2, 3, 6, 7, 8, 15, 16)
+        private val suppressionSkipTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
         @Volatile private var activeBlur = false
         @Volatile private var activeCorner = 0f
@@ -1186,6 +1320,14 @@ class SogouImeGlassHook : BaseHook() {
             val ime = activeImeRootRef?.get() ?: return false
             if (view === ime || isDescendantOf(view, ime)) return true
             return view === activeKblRef?.get()
+        }
+
+        private fun isBlurActiveForViewOrWindow(view: View): Boolean {
+            if (isBlurActiveForView(view)) return true
+            if (!activeBlur) return false
+            val root = activeRootRef?.get() ?: return false
+            val token = view.windowToken ?: return false
+            return token === root.windowToken
         }
 
         private fun isKblSuppressed(view: View): Boolean {

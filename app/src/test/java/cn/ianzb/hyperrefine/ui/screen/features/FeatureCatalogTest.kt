@@ -186,7 +186,10 @@ class FeatureCatalogTest {
             )
         }
         assertTrue(FeatureCatalog.restartPackages(KEY_SYSTEM_FRAMEWORK).isEmpty())
-        assertEquals(listOf("com.android.systemui"), FeatureCatalog.restartPackages(KEY_STATUS_BAR_ROOT))
+        assertEquals(
+            listOf("com.android.systemui", "com.miui.screenshot"),
+            FeatureCatalog.restartPackages(KEY_STATUS_BAR_ROOT),
+        )
         assertTrue(FeatureCatalog.restartPackages(KEY_SYSTEM_UI).isEmpty())
         assertEquals(listOf("com.android.incallui"), FeatureCatalog.restartPackages("app.phone"))
         assertEquals(listOf("com.android.phone"), FeatureCatalog.restartPackages("app.phone_service"))
@@ -1484,6 +1487,10 @@ class FeatureCatalogTest {
         assertEquals(
             listOf("com.miui.voiceassist"),
             FeatureCatalog.pageAvailabilityPackages("app.voiceassist"),
+        )
+        assertEquals(
+            listOf("com.android.systemui", "com.miui.screenshot"),
+            FeatureCatalog.availabilityPackages(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT),
         )
 
         val nonAppLeaf = specs.first { spec ->

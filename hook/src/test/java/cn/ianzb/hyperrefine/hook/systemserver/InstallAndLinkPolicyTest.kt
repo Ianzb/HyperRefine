@@ -182,6 +182,33 @@ class InstallAndLinkPolicyTest {
     }
 
     @Test
+    fun storeLinkHookSupportsBothOptionsInFixedOrder() {
+        assertEquals(
+            listOf(
+                SystemServerExtraKeys.FORCE_MI_STORE_BYPASS,
+                SystemServerExtraKeys.MARKET_OPEN_FREEFORM,
+            ),
+            StoreLinkHook.SUPPORTED_KEYS,
+        )
+        assertEquals(
+            SystemServerExtraKeys.MARKET_OPEN_FREEFORM,
+            StoreLinkHook(listOf(SystemServerExtraKeys.MARKET_OPEN_FREEFORM)).key,
+        )
+        assertEquals(
+            listOf(
+                SystemServerExtraKeys.FORCE_MI_STORE_BYPASS,
+                SystemServerExtraKeys.MARKET_OPEN_FREEFORM,
+            ),
+            StoreLinkHook(
+                listOf(
+                    SystemServerExtraKeys.FORCE_MI_STORE_BYPASS,
+                    SystemServerExtraKeys.MARKET_OPEN_FREEFORM,
+                ),
+            ).keys,
+        )
+    }
+
+    @Test
     fun storeBypassAndMiniCombinedNeverDoubleWrapChooser() {
         val combined = StoreLinkPolicy.decideStoreLink(
             action = "android.intent.action.VIEW",

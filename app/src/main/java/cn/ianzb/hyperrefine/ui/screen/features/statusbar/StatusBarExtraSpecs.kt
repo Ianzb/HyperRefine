@@ -26,7 +26,7 @@ internal object StatusBarExtraSpecs {
             summaryRes = R.string.sb_ext_sb_hide_shot_summary,
             defaultBoolean = false,
             showStatus = true,
-            targetPackages = listOf("com.android.systemui"),
+            targetPackages = listOf("com.android.systemui", "com.miui.screenshot"),
         ),
         OptionSpec(
             key = StatusBarExtraKeys.BATTERY_HIDE_ICON,

@@ -66,41 +66,85 @@ internal object BatteryHealthFallbackPolicy {
 internal data class BatteryRowSpec(
     val key: String,
     val title: String,
+    val order: Int,
 )
 
-/** 更多电池信息纯格式化与保护名单判定。 */
+/** 更多电池信息纯格式化、官方行保护与定时满充判定。 */
 internal object MoreBatteryInfoPolicy {
-    private val officialKeepKeys = setOf(
-        "reference_cycle_count",
-        "reference_production_date",
-        "reference_first_use_date",
-    )
-
+    const val OFFICIAL_HEALTH_KEY = "reference_battery_health"
+    const val OFFICIAL_CURRENT_TEMP_KEY = "reference_current_temp"
+    const val OFFICIAL_TODAY_CHARGE_KEY = "reference_toady_charge_time"
     const val OFFICIAL_CYCLE_KEY = "reference_cycle_count"
     const val OFFICIAL_PRODUCTION_KEY = "reference_production_date"
     const val OFFICIAL_FIRST_USE_KEY = "reference_first_use_date"
+    const val OFFICIAL_DESIGN_KEY = "reference_battery_design_capacity"
+    const val OFFICIAL_FULL_KEY = "reference_battery_full_capacity"
+    const val OFFICIAL_MAX_KEY = "reference_battery_max_capacity"
+    const val OFFICIAL_VOLTAGE_KEY = "reference_battery_voltage"
+    const val OFFICIAL_TECHNOLOGY_KEY = "reference_battery_technology"
+    const val OFFICIAL_STATUS_KEY = "reference_battery_status"
+    const val OFFICIAL_CURRENT_KEY = "reference_battery_current_now"
+    const val OFFICIAL_CAPACITY_LEVEL_KEY = "reference_battery_capacity_level"
+    const val OFFICIAL_TIME_TO_FULL_KEY = "reference_battery_time_to_full"
+    const val OFFICIAL_DAYS_TO_FULL_KEY = "reference_days_to_full_charge"
 
-    const val KEY_DESIGN = "hr_batt_design_capacity"
-    const val KEY_FULL = "hr_batt_full_capacity"
-    const val KEY_MAX_PERCENT = "hr_batt_max_capacity"
-    const val KEY_VOLTAGE = "hr_batt_voltage"
-    const val KEY_CURRENT = "hr_batt_current_now"
-    const val KEY_STATUS = "hr_batt_status"
-    const val KEY_TECHNOLOGY = "hr_batt_technology"
+    const val KEY_DESIGN = OFFICIAL_DESIGN_KEY
+    const val KEY_FULL = OFFICIAL_FULL_KEY
+    const val KEY_MAX_PERCENT = OFFICIAL_MAX_KEY
+    const val KEY_VOLTAGE = OFFICIAL_VOLTAGE_KEY
+    const val KEY_CURRENT = OFFICIAL_CURRENT_KEY
+    const val KEY_STATUS = OFFICIAL_STATUS_KEY
+    const val KEY_TECHNOLOGY = OFFICIAL_TECHNOLOGY_KEY
+    const val KEY_CAPACITY_LEVEL = OFFICIAL_CAPACITY_LEVEL_KEY
+    const val KEY_TIME_TO_FULL = OFFICIAL_TIME_TO_FULL_KEY
+    const val KEY_DAYS_TO_FULL = OFFICIAL_DAYS_TO_FULL_KEY
 
-    private val customSpecs = listOf(
-        BatteryRowSpec(KEY_DESIGN, "设计容量"),
-        BatteryRowSpec(KEY_FULL, "当前满充容量"),
-        BatteryRowSpec(KEY_MAX_PERCENT, "最大容量比"),
-        BatteryRowSpec(KEY_VOLTAGE, "电池电压"),
-        BatteryRowSpec(KEY_CURRENT, "当前电流"),
-        BatteryRowSpec(KEY_STATUS, "充电状态"),
-        BatteryRowSpec(KEY_TECHNOLOGY, "电池技术"),
+    const val BATTERY_PROTECT_MODE_KEY = "security_pc_secure_protect_mode_key"
+    const val BATTERY_LAST_FULLY_CHARGE_TIME_KEY = "pc_security_center_last_fully_charge_time"
+    const val PROTECT_MODE_ALWAYS = 2
+    const val FULL_CHARGE_CYCLE_MS = 2_592_000_000L
+    const val ONE_DAY_MS = 86_400_000L
+
+    private val officialKeepKeys = setOf(
+        OFFICIAL_HEALTH_KEY,
+        OFFICIAL_CURRENT_TEMP_KEY,
+        OFFICIAL_TODAY_CHARGE_KEY,
+        OFFICIAL_CYCLE_KEY,
+        OFFICIAL_PRODUCTION_KEY,
+        OFFICIAL_FIRST_USE_KEY,
+        OFFICIAL_DESIGN_KEY,
+        OFFICIAL_FULL_KEY,
+        OFFICIAL_MAX_KEY,
+        OFFICIAL_VOLTAGE_KEY,
+        OFFICIAL_TECHNOLOGY_KEY,
+        OFFICIAL_STATUS_KEY,
+        OFFICIAL_CURRENT_KEY,
+        OFFICIAL_CAPACITY_LEVEL_KEY,
+        OFFICIAL_TIME_TO_FULL_KEY,
+        OFFICIAL_DAYS_TO_FULL_KEY,
     )
 
-    fun customRowSpecs(): List<BatteryRowSpec> = customSpecs
+    private val dynamicSpecs = listOf(
+        BatteryRowSpec(OFFICIAL_DESIGN_KEY, "设计容量", 10),
+        BatteryRowSpec(OFFICIAL_FULL_KEY, "当前满充容量", 20),
+        BatteryRowSpec(OFFICIAL_MAX_KEY, "最大容量比", 30),
+        BatteryRowSpec(OFFICIAL_CYCLE_KEY, "循环次数", 40),
+        BatteryRowSpec(OFFICIAL_STATUS_KEY, "充电状态", 50),
+        BatteryRowSpec(OFFICIAL_CURRENT_KEY, "当前电流", 60),
+        BatteryRowSpec(OFFICIAL_VOLTAGE_KEY, "电池电压", 70),
+        BatteryRowSpec(OFFICIAL_TIME_TO_FULL_KEY, "充满剩余时间", 90),
+        BatteryRowSpec(OFFICIAL_CAPACITY_LEVEL_KEY, "容量档位", 100),
+        BatteryRowSpec(OFFICIAL_TECHNOLOGY_KEY, "电池技术", 110),
+        BatteryRowSpec(OFFICIAL_FIRST_USE_KEY, "首次使用日期", 130),
+        BatteryRowSpec(OFFICIAL_PRODUCTION_KEY, "生产日期", 140),
+        BatteryRowSpec(OFFICIAL_DAYS_TO_FULL_KEY, "定时满充倒计时", 150),
+    )
+
+    fun dynamicRowSpecs(): List<BatteryRowSpec> = dynamicSpecs
 
     fun keepOfficialKey(key: String?): Boolean = key != null && key in officialKeepKeys
+
+    fun keptOfficialKeys(): Set<String> = officialKeepKeys
 
     fun capacityMahText(raw: Long?): String? =
         if (raw != null && raw > 0L) "${raw / 1000L} mAh" else null
@@ -140,6 +184,39 @@ internal object MoreBatteryInfoPolicy {
         7 -> "过冷"
         else -> null
     }
+
+    fun capacityLevelText(sysfsLevel: String?, health: Int?): String =
+        nonBlankOrNull(sysfsLevel) ?: when (health) {
+            2 -> "良好"
+            3 -> "过热"
+            4 -> "损坏"
+            5 -> "电压过高"
+            7 -> "过冷"
+            else -> "Normal"
+        }
+
+    fun timeToFullText(remainingMs: Long?): String {
+        val value = remainingMs ?: -1L
+        return if (value > 0L) "${value / 60_000L} min" else "0 min"
+    }
+
+    fun isAlwaysProtectMode(mode: Int): Boolean = mode == PROTECT_MODE_ALWAYS
+
+    fun isNextFullChargeScheduled(lastFullyChargeTimeMs: Long, nowMs: Long): Boolean {
+        if (lastFullyChargeTimeMs <= 0L) return true
+        return lastFullyChargeTimeMs + FULL_CHARGE_CYCLE_MS - nowMs <= 0L
+    }
+
+    fun daysToFullChargeText(lastFullyChargeTimeMs: Long, nowMs: Long): String {
+        if (lastFullyChargeTimeMs <= 0L) return "已准备好"
+        val remainingMs = lastFullyChargeTimeMs + FULL_CHARGE_CYCLE_MS - nowMs
+        if (remainingMs <= 0L) return "已准备好"
+        val days = remainingMs / ONE_DAY_MS
+        return if (days > 0L) "还剩 ${days} 天" else "不足 1 天"
+    }
+
+    fun toggledLastFullyChargeTimeMs(scheduled: Boolean, nowMs: Long): Long =
+        if (scheduled) nowMs else 1L
 
     fun isValidBatteryDate(candidate: String?): Boolean {
         val value = candidate?.trim() ?: return false

@@ -84,8 +84,10 @@ class PackageMgmtExtraLoad : BaseLoad() {
             CorePatchHyperOsAdbInstallHook(),
             HookPrefs.getBoolean(SystemServerExtraKeys.CORE_PATCH_DISABLE_HYPEROS_ADB_INSTALL, false),
         )
-        initHook(ForceMiStoreBypassHook(), HookPrefs.getBoolean(SystemServerExtraKeys.FORCE_MI_STORE_BYPASS, false))
-        initHook(MarketDetailMiniHook(), HookPrefs.getBoolean(SystemServerExtraKeys.MARKET_OPEN_FREEFORM, false))
+        val storeLinkKeys = StoreLinkHook.SUPPORTED_KEYS.filter {
+            HookPrefs.getBoolean(it, false)
+        }
+        if (storeLinkKeys.isNotEmpty()) initHook(StoreLinkHook(storeLinkKeys), true)
         initHook(ForceDownloadUiBypassHook(), HookPrefs.getBoolean(SystemServerExtraKeys.FORCE_DOWNLOADUI_BYPASS, false))
     }
 }

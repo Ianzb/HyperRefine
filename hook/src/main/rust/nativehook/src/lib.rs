@@ -98,6 +98,8 @@ static IS_HOME_PROCESS: AtomicBool = AtomicBool::new(false);
 static HOME_FAILED_CLOSED: AtomicBool = AtomicBool::new(false);
 /// 串行化桌面配置读取与补丁/恢复，避免监听线程、模块回调与 JNI 交叉。
 static HOME_SYNC_LOCK: Mutex<()> = Mutex::new(());
+/// 目标模块加载回调只置位此标志，由看护线程在链接器锁释放后再应用补丁。
+static HOME_MODULE_LOADED_PENDING: AtomicBool = AtomicBool::new(false);
 #[cfg(not(test))]
 static HOME_CONFIG_WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
 #[cfg(not(test))]
@@ -1183,6 +1185,7 @@ fn library_name_matches(name: &[u8], target: &[u8]) -> bool {
         && &name[name.len() - target.len()..] == target
 }
 
+#[cfg(test)]
 fn library_path_matches(name: &str, target: &str) -> bool {
     name == target
         || name
@@ -5126,6 +5129,7 @@ fn run_home_watchdog() {
     let mut budget_logged = [false; HOME_FEATURE_COUNT];
     loop {
         let generation = home_watchdog_generation();
+        let module_pending = HOME_MODULE_LOADED_PENDING.load(Ordering::Acquire);
         let monitor = {
             let _sync = lock_home_sync();
             if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
@@ -5142,7 +5146,7 @@ fn run_home_watchdog() {
             wait_home_watchdog(generation, None);
             continue;
         }
-        if wait_home_watchdog(
+        if !module_pending && wait_home_watchdog(
             generation,
             Some(std::time::Duration::from_millis(HOME_TICK_INTERVAL_MS)),
         ) {
@@ -5162,6 +5166,32 @@ fn run_home_watchdog() {
             repair_pending = [false; HOME_FEATURE_COUNT];
             budget_logged = [false; HOME_FEATURE_COUNT];
             continue;
+        }
+        if HOME_MODULE_LOADED_PENDING.swap(false, Ordering::AcqRel) {
+            if !HOME_FEATURE_STATES
+                .iter()
+                .all(|state| state.from_jni.load(Ordering::Acquire))
+            {
+                let _ = reload_home_native_config("on_module_loaded");
+            }
+            budget = HomeRepairBudget::new();
+            repair_pending = [false; HOME_FEATURE_COUNT];
+            budget_logged = [false; HOME_FEATURE_COUNT];
+            let world_enabled = HOME_FEATURE_STATES[HOME_FEATURE_WORLD]
+                .enabled
+                .load(Ordering::Acquire);
+            let drawer_enabled = HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]
+                .enabled
+                .load(Ordering::Acquire);
+            let report_enabled = HOME_FEATURE_STATES[HOME_FEATURE_REPORT]
+                .enabled
+                .load(Ordering::Acquire);
+            log(&format!(
+                "home: on_module_loaded library={HOME_APP_LIB}; config {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={} {HOME_CONFIG_REPORT_KEY}={}",
+                u8::from(world_enabled),
+                u8::from(drawer_enabled),
+                u8::from(report_enabled)
+            ));
         }
         let _home = lock_home_patch();
         for feature in 0..HOME_FEATURE_COUNT {
@@ -5475,62 +5505,24 @@ fn service_home_active_locked(
 }
 
 /// 载入回调：按进程类型处理对应库与 AOT 补丁。
+///
+/// 该回调在宿主 `dlopen` 期间同步执行，调用线程仍持有动态链接器锁；此处绝不能
+/// 等待 `HOME_SYNC_LOCK` 或执行需要链接器锁的定位/打补丁操作，否则与看护线程的
+/// `dl_iterate_phdr` 形成 ABBA 死锁。仅无分配地匹配库名并唤醒看护线程。
 unsafe extern "C" fn on_module_loaded(name: *const c_char, handle: *mut c_void) {
     if name.is_null() || handle.is_null() {
         return;
     }
-    // SAFETY: 调用方保证 `name` 为有效 NUL 结尾 C 字符串。
-    let lib_name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
-    if IS_HOME_PROCESS.load(Ordering::Acquire) && library_path_matches(&lib_name, HOME_APP_LIB) {
-        let _guard = lock_home_sync();
-        if (0..HOME_FEATURE_COUNT).any(|feature| {
-            !HOME_FEATURE_STATES[feature]
-                .from_jni
-                .load(Ordering::Acquire)
-        }) {
-            let _ = reload_home_native_config("on_module_loaded");
-        }
-        let world_enabled = HOME_FEATURE_STATES[HOME_FEATURE_WORLD]
-            .enabled
-            .load(Ordering::Acquire);
-        let drawer_enabled = HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]
-            .enabled
-            .load(Ordering::Acquire);
-        let report_enabled = HOME_FEATURE_STATES[HOME_FEATURE_REPORT]
-            .enabled
-            .load(Ordering::Acquire);
-        log(&format!(
-            "home: on_module_loaded library={lib_name}; config {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={} {HOME_CONFIG_REPORT_KEY}={}",
-            u8::from(world_enabled),
-            u8::from(drawer_enabled),
-            u8::from(report_enabled)
-        ));
-        for feature in 0..HOME_FEATURE_COUNT {
-            let spec = &HOME_FEATURE_SPECS[feature];
-            let state = &HOME_FEATURE_STATES[feature];
-            if state.enabled.load(Ordering::Acquire) {
-                let status = apply_home_feature(feature);
-                log(&format!(
-                    "home: on_module_loaded feature={} apply status={} ({status})",
-                    spec.name,
-                    home_status_name(status)
-                ));
-            } else if is_feature_applied(state) {
-                let status = restore_home_feature(feature);
-                log(&format!(
-                    "home: on_module_loaded feature={} restore status={} ({status})",
-                    spec.name,
-                    home_status_name(status)
-                ));
-            } else {
-                state
-                    .status
-                    .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
-            }
-        }
-        persist_home_diagnostics("on_module_loaded");
-        notify_home_watchdog();
+    if !IS_HOME_PROCESS.load(Ordering::Acquire) {
+        return;
     }
+    // SAFETY: 调用方保证 `name` 为有效 NUL 结尾 C 字符串。
+    let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
+    if !library_name_matches(bytes, HOME_APP_LIB.as_bytes()) {
+        return;
+    }
+    HOME_MODULE_LOADED_PENDING.store(true, Ordering::Release);
+    notify_home_watchdog();
 }
 
 /// JNI：由 `NativeHomeBridge` 在桌面进程读取开关后调用。

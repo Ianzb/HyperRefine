@@ -1463,15 +1463,28 @@ class FeatureCatalogTest {
                             availability,
                         )
                     } else {
+                        val declaredLeafTargets = realTargetPackages(spec.targetPackages)
+                        val undeclared = availability.filter { it !in entryPackages && it !in declaredLeafTargets }
                         assertTrue("${spec.key} has no availability packages", availability.isNotEmpty())
                         assertTrue(
-                            "${spec.key} availability $availability not in page packages $entryPackages",
-                            entryPackages.containsAll(availability),
+                            "${spec.key} availability $availability not in page packages $entryPackages or its declared targets",
+                            undeclared.isEmpty(),
                         )
                     }
                 }
             }
         }
+
+        val longPressOwner = FeatureCatalog.ownerOf(KEY_LONG_PRESS_HOME_INTENT_BALL)!!
+        assertEquals("app.voiceassist", longPressOwner.id)
+        assertEquals(
+            listOf("com.miui.voiceassist", "com.miui.home"),
+            FeatureCatalog.availabilityPackages(KEY_LONG_PRESS_HOME_INTENT_BALL),
+        )
+        assertEquals(
+            listOf("com.miui.voiceassist"),
+            FeatureCatalog.pageAvailabilityPackages("app.voiceassist"),
+        )
 
         val nonAppLeaf = specs.first { spec ->
             val owner = FeatureCatalog.ownerOf(spec.key) ?: return@first false

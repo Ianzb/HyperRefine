@@ -369,7 +369,7 @@
  <string name="voice_assist_long_press_intent_ball">Open the inspiration ball on long press</string>
  <string name="voice_assist_double_click_chat_full_effect">Gesture bar double-tap light effect</string>
  <string name="voice_assist_double_click_chat_full_effect_summary">Uses the same ripple light effect as long-pressing power when opening XiaoAI chat via gesture bar.</string>
- <string name="voice_assist_long_press_intent_ball_summary">Long-press the gesture bar for XiaoAI inspiration ball; off keeps system screen recognition.</string>
+ <string name="voice_assist_long_press_intent_ball_summary">Long-press the gesture bar to open and drag the XiaoAI inspiration ball directly; off keeps system screen recognition.</string>
  <string name="voice_assist_remove_ai_mark">Remove translation AI mark</string>
  <string name="voice_assist_remove_ai_mark_summary">Removes the AI-generated mark from screen translation without changing other text.</string>
  <string name="voice_assist_unlock_blacklist">Unlock screen translation app blacklist</string>

@@ -692,7 +692,7 @@ private fun buildFeatureSpecs(): List<OptionSpec> {
             titleRes = R.string.voice_assist_long_press_intent_ball,
             summaryRes = R.string.voice_assist_long_press_intent_ball_summary,
             defaultBoolean = false,
-            targetPackages = listOf("com.miui.voiceassist"),
+            targetPackages = listOf("com.miui.voiceassist", "com.miui.home"),
             showStatus = true,
         ),
         OptionSpec(

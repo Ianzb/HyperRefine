@@ -457,6 +457,10 @@ enum PatchDerive {
         source_offset: usize,
         copy_mask: u32,
     },
+    /// 从补丁位置生成跳转到模板内目标指令的无条件/条件分支（`replacement` 为零位移分支基值）。
+    BranchToOffset {
+        target_offset: usize,
+    },
 }
 
 /// 一次补丁：相对签名起点的偏移 + 掩码期望原值 + 新值（或派生规则）。
@@ -490,16 +494,40 @@ const A64_UNSCALED_OFFSET_IMM9_MASK: u32 = 0x001f_f000;
 const A64_NOP: u32 = 0xd503_201f;
 
 // ---- 桌面 Dart AOT 指令模板：固定骨架 + 易变字段通配，不按构建版本分表 ----
-// `ApplicationConfig.isSupportRecentsMenuEnterWorldCirculate`：入口改写为
-// `add x0, x22, #0x30; ret`（Dart AOT false 单例恒返回 false）；入口跨 4 KB 页时
-// 使用回退计划改写条件分支，跳转到函数内原有 false 返回路径。
+// `ApplicationConfig.isSupportRecentsMenuEnterWorldCirculate`：完整 29 条指令函数骨架；
+// 入口 helper 调用与字段加载偏移为易变字段，其余骨架（含内部条件分支与 false 返回路径）
+// 精确校验。补丁仅把 offset 12 的首个条件分支改为跳转到模板内原有 false 返回路径
+// （offset 0x38），保留 prologue 与 helper 调用，并以单条 4 字节指令写入。
 static HOME_WORLD_TEMPLATE_BYTES: &[u8] = &[
-    0xfd, 0x79, 0xbf, 0xa9, // fixed instruction
-    0xfd, 0x03, 0x0f, 0xaa, // fixed instruction
-    0x8c, 0x68, 0xd8, 0x97, // bl <imm26> (volatile)
-    0xe0, 0x01, 0x20, 0x37, // tbnz, fixed skeleton
-    0x41, 0x3f, 0x40, 0xf9, // fixed instruction
-    0x21, 0x5c, 0x5e, 0xf9, // ldr x1, [x1, #imm12] (volatile)
+    0xfd, 0x79, 0xbf, 0xa9, // word 0: stp fp, lr, [sp, #-0x10]!
+    0xfd, 0x03, 0x0f, 0xaa, // word 1: mov fp, sp
+    0x8f, 0x65, 0xd8, 0x97, // word 2: bl <helper> (imm26 volatile)
+    0xe0, 0x01, 0x20, 0x37, // word 3: tbnz w0, #4, +0x3c
+    0x41, 0x3f, 0x40, 0xf9, // word 4: ldr x1, [x26, #0x78]
+    0x21, 0x5c, 0x5e, 0xf9, // word 5: ldr x1, [x1, #imm12] (volatile)
+    0x01, 0x01, 0x20, 0x37, // word 6: tbnz w1, #4, +8
+    0x41, 0x3f, 0x40, 0xf9, // word 7: ldr x1, [x26, #0x78]
+    0x21, 0x64, 0x5e, 0xf9, // word 8: ldr x1, [x1, #imm12] (volatile)
+    0xa1, 0x00, 0x20, 0x37, // word 9: tbnz w1, #4, +5
+    0x41, 0x3f, 0x40, 0xf9, // word 10: ldr x1, [x26, #0x78]
+    0x21, 0x68, 0x5e, 0xf9, // word 11: ldr x1, [x1, #imm12] (volatile)
+    0xe0, 0x03, 0x01, 0xaa, // word 12: mov x0, x1
+    0x02, 0x00, 0x00, 0x14, // word 13: b +2
+    0xc0, 0xc2, 0x00, 0x91, // word 14 (0x38): add x0, x22, #0x30 (false)
+    0xef, 0x03, 0x1d, 0xaa, // word 15: mov x15, x29
+    0xfd, 0x79, 0xc1, 0xa8, // word 16: ldp fp, lr, [sp], #16
+    0xc0, 0x03, 0x5f, 0xd6, // word 17: ret
+    0x41, 0x3f, 0x40, 0xf9, // word 18: ldr x1, [x26, #0x78]
+    0x21, 0x64, 0x5e, 0xf9, // word 19: ldr x1, [x1, #imm12] (volatile)
+    0xa1, 0x00, 0x20, 0x37, // word 20: tbnz w1, #4, +5
+    0x41, 0x3f, 0x40, 0xf9, // word 21: ldr x1, [x26, #0x78]
+    0x21, 0x68, 0x5e, 0xf9, // word 22: ldr x1, [x1, #imm12] (volatile)
+    0xe0, 0x03, 0x01, 0xaa, // word 23: mov x0, x1
+    0x02, 0x00, 0x00, 0x14, // word 24: b +2
+    0xc0, 0xc2, 0x00, 0x91, // word 25: add x0, x22, #0x30 (false)
+    0xef, 0x03, 0x1d, 0xaa, // word 26: mov x15, x29
+    0xfd, 0x79, 0xc1, 0xa8, // word 27: ldp fp, lr, [sp], #16
+    0xc0, 0x03, 0x5f, 0xd6, // word 28: ret
 ];
 static HOME_WORLD_TEMPLATE_MASK: &[u8] = &[
     0xff, 0xff, 0xff, 0xff, // word 0 exact
@@ -507,31 +535,37 @@ static HOME_WORLD_TEMPLATE_MASK: &[u8] = &[
     0x00, 0x00, 0x00, 0xfc, // word 2: BL imm26 volatile
     0xff, 0xff, 0xff, 0xff, // word 3 exact
     0xff, 0xff, 0xff, 0xff, // word 4 exact
-    0xff, 0x03, 0xc0, 0xff, // word 5: LDR offset volatile
+    0xff, 0x03, 0xc0, 0xff, // word 5: LDR imm12 volatile
+    0xff, 0xff, 0xff, 0xff, // word 6 exact
+    0xff, 0xff, 0xff, 0xff, // word 7 exact
+    0xff, 0x03, 0xc0, 0xff, // word 8: LDR imm12 volatile
+    0xff, 0xff, 0xff, 0xff, // word 9 exact
+    0xff, 0xff, 0xff, 0xff, // word 10 exact
+    0xff, 0x03, 0xc0, 0xff, // word 11: LDR imm12 volatile
+    0xff, 0xff, 0xff, 0xff, // word 12 exact
+    0xff, 0xff, 0xff, 0xff, // word 13 exact
+    0xff, 0xff, 0xff, 0xff, // word 14 exact
+    0xff, 0xff, 0xff, 0xff, // word 15 exact
+    0xff, 0xff, 0xff, 0xff, // word 16 exact
+    0xff, 0xff, 0xff, 0xff, // word 17 exact
+    0xff, 0xff, 0xff, 0xff, // word 18 exact
+    0xff, 0x03, 0xc0, 0xff, // word 19: LDR imm12 volatile
+    0xff, 0xff, 0xff, 0xff, // word 20 exact
+    0xff, 0xff, 0xff, 0xff, // word 21 exact
+    0xff, 0x03, 0xc0, 0xff, // word 22: LDR imm12 volatile
+    0xff, 0xff, 0xff, 0xff, // word 23 exact
+    0xff, 0xff, 0xff, 0xff, // word 24 exact
+    0xff, 0xff, 0xff, 0xff, // word 25 exact
+    0xff, 0xff, 0xff, 0xff, // word 26 exact
+    0xff, 0xff, 0xff, 0xff, // word 27 exact
+    0xff, 0xff, 0xff, 0xff, // word 28 exact
 ];
-static HOME_WORLD_PRIMARY_PATCHES: &[AotPatch] = &[
-    AotPatch {
-        offset: 0,
-        expected: 0xa9bf79fd,
-        expected_mask: PATCH_MASK_EXACT,
-        replacement: 0x9100c2c0, // add x0, x22, #0x30
-        derive: PatchDerive::Fixed,
-    },
-    AotPatch {
-        offset: 4,
-        expected: 0xaa0f03fd,
-        expected_mask: PATCH_MASK_EXACT,
-        replacement: 0xd65f03c0, // ret
-        derive: PatchDerive::Fixed,
-    },
-];
-// 页尾回退：入口条件分支改为无条件跳转到函数内原有 false 返回路径。
-static HOME_WORLD_FALLBACK_PATCHES: &[AotPatch] = &[AotPatch {
+static HOME_WORLD_PRIMARY_PATCHES: &[AotPatch] = &[AotPatch {
     offset: 12,
     expected: 0x372001e0,
     expected_mask: PATCH_MASK_EXACT,
-    replacement: 0x1400000b,
-    derive: PatchDerive::Fixed,
+    replacement: 0x1400_0000, // b <template false return path>
+    derive: PatchDerive::BranchToOffset { target_offset: 0x38 },
 }];
 
 // ---- 抽屉无字模式站点模板：4 个站点由 feature 级多站点事务整体写入 ----
@@ -914,46 +948,90 @@ static HOME_DRAWER_THIRD_PATCHES: &[AotPatch] = &[AotPatch {
     derive: PatchDerive::Fixed,
 }];
 
-// `UninstallController._shouldShowReport`：入口改写为 `add x0, x22, #0x30; ret`
-// （Dart AOT false 单例恒返回 false）；固定 9 字骨架跨手机 / 平板版本一致。
+// `UninstallController._shouldShowReport`：完整 35 条指令函数骨架；返回路径末尾的
+// `eor x0, x1, #0x10` 是正常返回的唯一出口，单条补丁将其替换为 Dart AOT false 单例
+// `add x0, x22, #0x30`，保留 prologue、检查逻辑与 epilogue。
 static HOME_REPORT_TEMPLATE_BYTES: &[u8] = &[
-    0xfd, 0x79, 0xbf, 0xa9, // stp fp, lr, [sp, #-0x10]!
-    0xfd, 0x03, 0x0f, 0xaa, // mov fp, sp
-    0xef, 0x41, 0x00, 0xd1, // sub sp, sp, #0x10
-    0x40, 0xb0, 0x40, 0xb8, // ldur w0, [x2, #0xb]
-    0x01, 0x7c, 0x41, 0x93, // sbfx x1, x0, #1, #31
-    0x61, 0x00, 0x00, 0xb4, // cbz x1, +0xc
-    0x3f, 0x04, 0x00, 0xf1, // cmp x1, #1
-    0x6d, 0x00, 0x00, 0x54, // b.le +0xc
-    0xc1, 0x82, 0x00, 0x91, // add x1, x22, #0x20
+    0xfd, 0x79, 0xbf, 0xa9, // word 0: stp fp, lr, [sp, #-0x10]!
+    0xfd, 0x03, 0x0f, 0xaa, // word 1: mov fp, sp
+    0xef, 0x41, 0x00, 0xd1, // word 2: sub sp, sp, #0x10
+    0x40, 0xb0, 0x40, 0xb8, // word 3: ldur w0, [x2, #0xb]
+    0x01, 0x7c, 0x41, 0x93, // word 4: sbfx x1, x0, #1, #31
+    0x61, 0x00, 0x00, 0xb4, // word 5: cbz x1, +0xc
+    0x3f, 0x04, 0x00, 0xf1, // word 6: cmp x1, #1
+    0x6d, 0x00, 0x00, 0x54, // word 7: b.le +0xc
+    0xc1, 0x82, 0x00, 0x91, // word 8: add x1, x22, #0x20
+    0x15, 0x00, 0x00, 0x14, // word 9: b +0x54
+    0xe0, 0x03, 0x01, 0xaa, // word 10: mov x0, x1
+    0x01, 0x00, 0x80, 0xd2, // word 11: mov x1, #0
+    0x3f, 0x00, 0x00, 0xeb, // word 12: subs xzr, x1, x0
+    0xa2, 0x02, 0x00, 0x54, // word 13: b.hs +0x54
+    0x40, 0xf0, 0x40, 0xb8, // word 14: ldur w0, [x2, #0xf]
+    0x00, 0x80, 0x1c, 0x8b, // word 15: add x0, x0, x28
+    0x01, 0xf0, 0x40, 0xb8, // word 16: ldur w0, [x0, #0xf]
+    0x21, 0x80, 0x1c, 0x8b, // word 17: add x1, x1, x28
+    0x20, 0x70, 0x4c, 0xb8, // word 18: ldur w0, [x1, #0xc7]
+    0x00, 0x80, 0x1c, 0x8b, // word 19: add x0, x0, x28
+    0x01, 0xf0, 0x5f, 0xf8, // word 20: ldur x1, [x0, #-1]
+    0x21, 0x7c, 0x4c, 0xd3, // word 21: ubfx x1, x1, #12, #20
+    0x70, 0xb7, 0x40, 0x91, // word 22: add x16, x27, #imm12 (volatile)
+    0x10, 0x22, 0x46, 0xf9, // word 23: ldr x16, [x16, #imm12] (volatile)
+    0xf0, 0x01, 0x00, 0xa9, // word 24: stp x16, x0, [sp]
+    0xe0, 0x03, 0x01, 0xaa, // word 25: mov x0, x1
+    0xfe, 0x03, 0x00, 0xaa, // word 26: mov x30, x0
+    0xbe, 0x7a, 0x7e, 0xf8, // word 27: ldur x30, [x21, #-0x19]
+    0xc0, 0x03, 0x3f, 0xd6, // word 28: blr x30
+    0xe1, 0x03, 0x00, 0xaa, // word 29: mov x1, x0
+    0x20, 0x00, 0x7c, 0xd2, // word 30 (0x78): eor x0, x1, #0x10
+    0xef, 0x03, 0x1d, 0xaa, // word 31: mov x15, x29
+    0xfd, 0x79, 0xc1, 0xa8, // word 32: ldp fp, lr, [sp], #16
+    0xc0, 0x03, 0x5f, 0xd6, // word 33: ret
+    0xe6, 0x3a, 0x1e, 0x94, // word 34: bl <helper> (imm26 volatile)
 ];
 static HOME_REPORT_TEMPLATE_MASK: &[u8] = &[
-    0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, // word 0 exact
+    0xff, 0xff, 0xff, 0xff, // word 1 exact
+    0xff, 0xff, 0xff, 0xff, // word 2 exact
+    0xff, 0xff, 0xff, 0xff, // word 3 exact
+    0xff, 0xff, 0xff, 0xff, // word 4 exact
+    0xff, 0xff, 0xff, 0xff, // word 5 exact
+    0xff, 0xff, 0xff, 0xff, // word 6 exact
+    0xff, 0xff, 0xff, 0xff, // word 7 exact
+    0xff, 0xff, 0xff, 0xff, // word 8 exact
+    0xff, 0xff, 0xff, 0xff, // word 9 exact
+    0xff, 0xff, 0xff, 0xff, // word 10 exact
+    0xff, 0xff, 0xff, 0xff, // word 11 exact
+    0xff, 0xff, 0xff, 0xff, // word 12 exact
+    0xff, 0xff, 0xff, 0xff, // word 13 exact
+    0xff, 0xff, 0xff, 0xff, // word 14 exact
+    0xff, 0xff, 0xff, 0xff, // word 15 exact
+    0xff, 0xff, 0xff, 0xff, // word 16 exact
+    0xff, 0xff, 0xff, 0xff, // word 17 exact
+    0xff, 0xff, 0xff, 0xff, // word 18 exact
+    0xff, 0xff, 0xff, 0xff, // word 19 exact
+    0xff, 0xff, 0xff, 0xff, // word 20 exact
+    0xff, 0xff, 0xff, 0xff, // word 21 exact
+    0xff, 0x03, 0xc0, 0xff, // word 22: ADD imm12 volatile
+    0xff, 0x03, 0xc0, 0xff, // word 23: LDR imm12 volatile
+    0xff, 0xff, 0xff, 0xff, // word 24 exact
+    0xff, 0xff, 0xff, 0xff, // word 25 exact
+    0xff, 0xff, 0xff, 0xff, // word 26 exact
+    0xff, 0xff, 0xff, 0xff, // word 27 exact
+    0xff, 0xff, 0xff, 0xff, // word 28 exact
+    0xff, 0xff, 0xff, 0xff, // word 29 exact
+    0xff, 0xff, 0xff, 0xff, // word 30 exact
+    0xff, 0xff, 0xff, 0xff, // word 31 exact
+    0xff, 0xff, 0xff, 0xff, // word 32 exact
+    0xff, 0xff, 0xff, 0xff, // word 33 exact
+    0x00, 0x00, 0x00, 0xfc, // word 34: BL imm26 volatile
 ];
-static HOME_REPORT_PRIMARY_PATCHES: &[AotPatch] = &[
-    AotPatch {
-        offset: 0,
-        expected: 0xa9bf79fd,
-        expected_mask: PATCH_MASK_EXACT,
-        replacement: 0x9100c2c0, // add x0, x22, #0x30
-        derive: PatchDerive::Fixed,
-    },
-    AotPatch {
-        offset: 4,
-        expected: 0xaa0f03fd,
-        expected_mask: PATCH_MASK_EXACT,
-        replacement: 0xd65f03c0, // ret
-        derive: PatchDerive::Fixed,
-    },
-];
+static HOME_REPORT_PRIMARY_PATCHES: &[AotPatch] = &[AotPatch {
+    offset: 120,
+    expected: 0xd27c0020,
+    expected_mask: PATCH_MASK_EXACT,
+    replacement: 0x9100c2c0, // add x0, x22, #0x30
+    derive: PatchDerive::Fixed,
+}];
 
 const HOME_AOT_WORLD_TEMPLATE_INDEX: usize = 0;
 const HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX: usize = 1;
@@ -969,7 +1047,7 @@ static AOT_SIGNATURES: &[AotSignature] = &[
         bytes: HOME_WORLD_TEMPLATE_BYTES,
         mask: HOME_WORLD_TEMPLATE_MASK,
         patches: HOME_WORLD_PRIMARY_PATCHES,
-        fallback_patches: HOME_WORLD_FALLBACK_PATCHES,
+        fallback_patches: &[],
         validation_only: false,
     },
     AotSignature {
@@ -1257,6 +1335,15 @@ fn copy_bits_from(replacement_base: u32, source_word: u32, copy_mask: u32) -> Op
     Some((replacement_base & !copy_mask) | (source_word & copy_mask))
 }
 
+fn branch_to_offset(replacement_base: u32, patch_offset: usize, target_offset: usize) -> Option<u32> {
+    let delta_bytes = target_offset as i64 - patch_offset as i64;
+    if delta_bytes % 4 != 0 {
+        return None;
+    }
+    let imm_words = i32::try_from(delta_bytes / 4).ok()?;
+    encode_branch_offset_words(replacement_base, imm_words)
+}
+
 fn patch_word_matches(patch: &AotPatch, word: u32) -> bool {
     (word & patch.expected_mask) == (patch.expected & patch.expected_mask)
 }
@@ -1281,6 +1368,9 @@ fn patch_replacement_with_source(
             copy_mask,
             ..
         } => copy_bits_from(patch.replacement, source_word?, copy_mask)?,
+        PatchDerive::BranchToOffset { target_offset } => {
+            branch_to_offset(patch.replacement, patch.offset, target_offset)?
+        }
     };
     if replacement == word {
         return None;
@@ -1378,6 +1468,33 @@ fn validate_patch_list(
                     return Err("copy bits expected mask overlaps copy mask");
                 }
                 validate_derive_source_offset(source_offset, sig_len)?;
+            }
+            (PatchDerive::BranchToOffset { target_offset }, PATCH_MASK_EXACT) => {
+                if !is_zero_imm_branch(patch.replacement) {
+                    return Err("branch-to-offset replacement must be zero-imm branch");
+                }
+                if target_offset & 3 != 0 {
+                    return Err("unaligned branch target offset");
+                }
+                let Some(target_end) = target_offset.checked_add(4) else {
+                    return Err("branch target offset overflow");
+                };
+                if target_end > sig_len {
+                    return Err("branch target offset outside signature");
+                }
+                if target_offset == patch.offset {
+                    return Err("branch target equals patch offset");
+                }
+                if patch.offset & 3 == 0 {
+                    let Some(derived) =
+                        branch_to_offset(patch.replacement, patch.offset, target_offset)
+                    else {
+                        return Err("branch target displacement out of range");
+                    };
+                    if derived == patch.expected {
+                        return Err("patch replacement equals expected");
+                    }
+                }
             }
             _ => return Err("unsupported patch mask/derive"),
         }
@@ -5712,6 +5829,15 @@ mod tests {
         }
     }
 
+    #[repr(C, align(16384))]
+    struct WidePageMemory([u32; 8192]);
+
+    impl WidePageMemory {
+        fn new() -> Box<Self> {
+            Box::new(Self([0; 8192]))
+        }
+    }
+
     struct FakeBackendState {
         region_start: usize,
         region_end: usize,
@@ -5867,29 +5993,129 @@ mod tests {
         )
     }
 
-    const WORLD_WORDS: [u32; 6] = [
+    const WORLD_WORDS: [u32; 29] = [
         0xa9bf79fd,
         0xaa0f03fd,
         0x97d8688c,
         0x372001e0,
         0xf9403f41,
         0xf95e5c21,
+        0x37200101,
+        0xf9403f41,
+        0xf95e6421,
+        0x372000a1,
+        0xf9403f41,
+        0xf95e6821,
+        0xaa0103e0,
+        0x14000002,
+        0x9100c2c0,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+        0xf9403f41,
+        0xf95e6421,
+        0x372000a1,
+        0xf9403f41,
+        0xf95e6821,
+        0xaa0103e0,
+        0x14000002,
+        0x9100c2c0,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
     ];
-    const WORLD_WORDS_1029: [u32; 6] = [
+    const WORLD_WORDS_1029: [u32; 29] = [
         0xa9bf79fd,
         0xaa0f03fd,
         0x97d8658f,
         0x372001e0,
         0xf9403f41,
         0xf95e5c21,
+        0x37200101,
+        0xf9403f41,
+        0xf95e6421,
+        0x372000a1,
+        0xf9403f41,
+        0xf95e6821,
+        0xaa0103e0,
+        0x14000002,
+        0x9100c2c0,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+        0xf9403f41,
+        0xf95e6421,
+        0x372000a1,
+        0xf9403f41,
+        0xf95e6821,
+        0xaa0103e0,
+        0x14000002,
+        0x9100c2c0,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
     ];
-    const WORLD_WORDS_8244: [u32; 6] = [
+    const WORLD_WORDS_8244: [u32; 29] = [
         0xa9bf79fd,
         0xaa0f03fd,
         0x97e09f95,
         0x372001e0,
         0xf9403f41,
         0xf959e421,
+        0x37200101,
+        0xf9403f41,
+        0xf959ec21,
+        0x372000a1,
+        0xf9403f41,
+        0xf959f021,
+        0xaa0103e0,
+        0x14000002,
+        0x9100c2c0,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+        0xf9403f41,
+        0xf959ec21,
+        0x372000a1,
+        0xf9403f41,
+        0xf959f021,
+        0xaa0103e0,
+        0x14000002,
+        0x9100c2c0,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+    ];
+    const WORLD_WORDS_308: [u32; 29] = [
+        0xa9bf79fd,
+        0xaa0f03fd,
+        0x97de1959,
+        0x372001e0,
+        0xf9403f41,
+        0xf95aac21,
+        0x37200101,
+        0xf9403f41,
+        0xf95ab421,
+        0x372000a1,
+        0xf9403f41,
+        0xf95ab821,
+        0xaa0103e0,
+        0x14000002,
+        0x9100c2c0,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+        0xf9403f41,
+        0xf95ab421,
+        0x372000a1,
+        0xf9403f41,
+        0xf95ab821,
+        0xaa0103e0,
+        0x14000002,
+        0x9100c2c0,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
     ];
     const DRAWER_TOP_WORDS: [u32; 20] = [
         0xaa0103e0,
@@ -6072,7 +6298,7 @@ mod tests {
         0xf81f03a0,
         0x94121f84,
     ];
-    const REPORT_WORDS: [u32; 9] = [
+    const REPORT_WORDS: [u32; 35] = [
         0xa9bf79fd,
         0xaa0f03fd,
         0xd10041ef,
@@ -6082,6 +6308,69 @@ mod tests {
         0xf100043f,
         0x5400006d,
         0x910082c1,
+        0x14000015,
+        0xaa0103e0,
+        0xd2800001,
+        0xeb00003f,
+        0x540002a2,
+        0xb840f040,
+        0x8b1c8000,
+        0xb840f001,
+        0x8b1c8021,
+        0xb84c7020,
+        0x8b1c8000,
+        0xf85ff001,
+        0xd34c7c21,
+        0x9140b770,
+        0xf9462210,
+        0xa90001f0,
+        0xaa0103e0,
+        0xaa0003fe,
+        0xf87e7abe,
+        0xd63f03c0,
+        0xaa0003e1,
+        0xd27c0020,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+        0x941e3ae6,
+    ];
+    const REPORT_WORDS_308: [u32; 35] = [
+        0xa9bf79fd,
+        0xaa0f03fd,
+        0xd10041ef,
+        0xb840b040,
+        0x93417c01,
+        0xb4000061,
+        0xf100043f,
+        0x5400006d,
+        0x910082c1,
+        0x14000015,
+        0xaa0103e0,
+        0xd2800001,
+        0xeb00003f,
+        0x540002a2,
+        0xb840f040,
+        0x8b1c8000,
+        0xb840f001,
+        0x8b1c8021,
+        0xb84c7020,
+        0x8b1c8000,
+        0xf85ff001,
+        0xd34c7c21,
+        0x91409f70,
+        0xf9474e10,
+        0xa90001f0,
+        0xaa0103e0,
+        0xaa0003fe,
+        0xf87e7abe,
+        0xd63f03c0,
+        0xaa0003e1,
+        0xd27c0020,
+        0xaa1d03ef,
+        0xa8c179fd,
+        0xd65f03c0,
+        0x941cc31d,
     ];
 
     fn stamp_words(hit: usize, words: &[u32]) {
@@ -6106,7 +6395,7 @@ mod tests {
             })
     }
 
-    fn concrete_world_primary(base: usize) -> Vec<ConcretePatch> {
+    fn two_word_concrete_patches(base: usize) -> Vec<ConcretePatch> {
         vec![
             ConcretePatch {
                 addr: base,
@@ -6121,19 +6410,20 @@ mod tests {
         ]
     }
 
+    fn concrete_world_primary(base: usize) -> Vec<ConcretePatch> {
+        vec![ConcretePatch {
+            addr: base + 12,
+            original: 0x372001e0,
+            replacement: 0x1400000b,
+        }]
+    }
+
     fn concrete_report_primary(base: usize) -> Vec<ConcretePatch> {
-        vec![
-            ConcretePatch {
-                addr: base,
-                original: 0xa9bf79fd,
-                replacement: 0x9100c2c0,
-            },
-            ConcretePatch {
-                addr: base + 4,
-                original: 0xaa0f03fd,
-                replacement: 0xd65f03c0,
-            },
-        ]
+        vec![ConcretePatch {
+            addr: base + 120,
+            original: 0xd27c0020,
+            replacement: 0x9100c2c0,
+        }]
     }
 
     #[test]
@@ -6141,9 +6431,9 @@ mod tests {
         let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, 0xa9bf79fd);
-        write_word(base + 4, 0xdead_beef);
-        let backend = FakeBackend::new(PAGE, base, 24, vec![]);
+        stamp_words(base, &WORLD_WORDS);
+        write_word(base + 12, 0xdead_beef);
+        let backend = FakeBackend::new(PAGE, base, 128, vec![]);
         let plan = select_signature_plan(sig, base, PAGE).unwrap();
         let site = TemplateSite {
             sig,
@@ -6151,10 +6441,10 @@ mod tests {
             plan,
         };
 
-        assert!(apply_template_sites("world_circulate", &[site], base, 24, &backend).is_none());
+        assert!(apply_template_sites("world_circulate", &[site], base, 128, &backend).is_none());
 
-        assert_eq!(read_word(base), 0xa9bf79fd);
-        assert_eq!(read_word(base + 4), 0xdead_beef);
+        assert_eq!(read_word(base + 12), 0xdead_beef);
+        assert_eq!(read_word(base + 56), WORLD_WORDS[14]);
         backend.with_state(|st| {
             assert!(st.mprotect_calls.is_empty());
             assert!(st.write_calls.is_empty());
@@ -6168,9 +6458,8 @@ mod tests {
         let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, 0xa9bf79fd);
-        write_word(base + 4, 0xaa0f03fd);
-        let backend = FakeBackend::new(PAGE, base, 24, vec![]);
+        stamp_words(base, &WORLD_WORDS);
+        let backend = FakeBackend::new(PAGE, base, 128, vec![]);
         let plan = select_signature_plan(sig, base, PAGE).unwrap();
         let site = TemplateSite {
             sig,
@@ -6178,10 +6467,9 @@ mod tests {
             plan,
         };
 
-        assert!(apply_template_sites("world_circulate", &[site], base, 4, &backend).is_none());
+        assert!(apply_template_sites("world_circulate", &[site], base, 12, &backend).is_none());
 
-        assert_eq!(read_word(base), 0xa9bf79fd);
-        assert_eq!(read_word(base + 4), 0xaa0f03fd);
+        assert_eq!(read_word(base + 12), WORLD_WORDS[3]);
         backend.with_state(|st| {
             assert!(st.mprotect_calls.is_empty());
             assert!(st.write_calls.is_empty());
@@ -6192,14 +6480,14 @@ mod tests {
     #[test]
     fn failure_is_not_marked_applied_and_retry_succeeds() {
         let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
-        let mem = AlignedMemory::new();
+        let mem = PageAlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, 0xa9bf79fd);
-        write_word(base + 4, 0);
+        stamp_words(base, &WORLD_WORDS);
         let (lock, flags) = new_local_state();
-        let backend = FakeBackend::new(PAGE, base, 24, vec![]);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
         let mut resolved = 0usize;
 
+        write_word(base + 12, 0);
         let first = execute_aot_signature_with(
             &lock,
             &flags,
@@ -6207,17 +6495,17 @@ mod tests {
             sig,
             || {
                 resolved += 1;
-                Some((base as *mut u8, base, 24))
+                Some((base as *mut u8, base, 8192))
             },
             &backend,
         );
         assert!(!first);
         assert_eq!(resolved, 1);
         assert!(!flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
-        assert_eq!(read_word(base), 0xa9bf79fd);
-        assert_eq!(read_word(base + 4), 0);
+        assert_eq!(read_word(base + 12), 0);
+        assert_eq!(read_word(base + 56), WORLD_WORDS[14]);
 
-        write_word(base + 4, 0xaa0f03fd);
+        write_word(base + 12, WORLD_WORDS[3]);
         let second = execute_aot_signature_with(
             &lock,
             &flags,
@@ -6225,35 +6513,32 @@ mod tests {
             sig,
             || {
                 resolved += 1;
-                Some((base as *mut u8, base, 24))
+                Some((base as *mut u8, base, 8192))
             },
             &backend,
         );
         assert!(second);
         assert_eq!(resolved, 2);
         assert!(flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
-        assert_eq!(read_word(base), 0x9100c2c0);
-        assert_eq!(read_word(base + 4), 0xd65f03c0);
+        assert_eq!(read_word(base + 12), 0x1400000b);
+        assert_eq!(read_word(base + 56), WORLD_WORDS[14]);
     }
 
     #[test]
     fn signature_plan_prefers_primary_and_selects_fallback_on_page_tail() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
+        let world = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
+        assert_eq!(world.patches.len(), 1);
         let mem = PageAlignedMemory::new();
         let page = mem.0.as_ptr() as usize;
-        let primary = select_signature_plan(sig, page, 4096).unwrap();
-        assert!(!primary.fallback);
-        assert_eq!(primary.patches.len(), 2);
+        let world_plan = select_signature_plan(world, page + 0xffc, 4096).unwrap();
+        assert!(!world_plan.fallback);
+        assert_eq!(world_plan.patches.len(), 1);
+        assert_eq!(world_plan.patches[0].offset, 12);
+        assert_eq!(world_plan.patches[0].derive, PatchDerive::BranchToOffset {
+            target_offset: 0x38,
+        });
 
-        let tail = page + 0xffc;
-        assert!(!patches_fit_single_page(tail, 4096, sig.patches));
-        assert!(patches_fit_single_page(tail, 4096, sig.fallback_patches));
-        let fallback = select_signature_plan(sig, tail, 4096).unwrap();
-        assert!(fallback.fallback);
-        assert_eq!(fallback.patches.len(), 1);
-        assert_eq!(fallback.patches[0].offset, 12);
-
-        let no_fallback_patches: &'static [AotPatch] = &[
+        let primary_patches: &'static [AotPatch] = &[
             AotPatch {
                 offset: 0,
                 expected: 0xa9bf79fd,
@@ -6269,12 +6554,40 @@ mod tests {
                 derive: PatchDerive::Fixed,
             },
         ];
+        let fallback_patches: &'static [AotPatch] = &[AotPatch {
+            offset: 12,
+            expected: 0x372001e0,
+            expected_mask: PATCH_MASK_EXACT,
+            replacement: 0x1400000b,
+            derive: PatchDerive::Fixed,
+        }];
+        let with_fallback = AotSignature {
+            name: "test-with-fallback",
+            module: HOME_APP_LIB,
+            bytes: &[0u8; 16],
+            mask: &[0xffu8; 16],
+            patches: primary_patches,
+            fallback_patches,
+            validation_only: false,
+        };
+        let tail = page + 0xffc;
+        assert!(!patches_fit_single_page(tail, 4096, with_fallback.patches));
+        assert!(patches_fit_single_page(
+            tail,
+            4096,
+            with_fallback.fallback_patches
+        ));
+        let fallback = select_signature_plan(&with_fallback, tail, 4096).unwrap();
+        assert!(fallback.fallback);
+        assert_eq!(fallback.patches.len(), 1);
+        assert_eq!(fallback.patches[0].offset, 12);
+
         let custom = AotSignature {
             name: "test-no-fallback",
             module: HOME_APP_LIB,
-            bytes: &[0u8; 8],
-            mask: &[0xffu8; 8],
-            patches: no_fallback_patches,
+            bytes: &[0u8; 16],
+            mask: &[0xffu8; 16],
+            patches: primary_patches,
             fallback_patches: &[],
             validation_only: false,
         };
@@ -6284,12 +6597,36 @@ mod tests {
 
     #[test]
     fn forced_cross_page_plan_is_rejected_without_any_write() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
+        let cross_page_patches: &'static [AotPatch] = &[
+            AotPatch {
+                offset: 0,
+                expected: 0x04030201,
+                expected_mask: PATCH_MASK_EXACT,
+                replacement: 0x00000001,
+                derive: PatchDerive::Fixed,
+            },
+            AotPatch {
+                offset: 4,
+                expected: 0x08070605,
+                expected_mask: PATCH_MASK_EXACT,
+                replacement: 0x00000002,
+                derive: PatchDerive::Fixed,
+            },
+        ];
+        let sig = AotSignature {
+            name: "test-cross-page",
+            module: HOME_APP_LIB,
+            bytes: &[1, 2, 3, 4, 5, 6, 7, 8],
+            mask: &[0xff; 8],
+            patches: cross_page_patches,
+            fallback_patches: &[],
+            validation_only: false,
+        };
         let mem = PageAlignedMemory::new();
         let page = mem.0.as_ptr() as usize;
         let hit = page + 0xffc;
-        write_word(hit, 0xa9bf79fd);
-        write_word(hit + 4, 0xaa0f03fd);
+        write_word(hit, 0x04030201);
+        write_word(hit + 4, 0x08070605);
         let backend = FakeBackend::new(4096, page, 8192, vec![]);
         let forced = SelectedPlan {
             patches: sig.patches,
@@ -6297,8 +6634,8 @@ mod tests {
         };
 
         assert!(resolve_template_site(
-            "world_circulate",
-            sig,
+            "test_feature",
+            &sig,
             hit,
             forced,
             page,
@@ -6307,94 +6644,105 @@ mod tests {
         )
         .is_none());
 
-        assert_eq!(read_word(hit), 0xa9bf79fd);
-        assert_eq!(read_word(hit + 4), 0xaa0f03fd);
         backend.with_state(|st| {
             assert!(st.mprotect_calls.is_empty());
             assert!(st.write_calls.is_empty());
             assert!(st.flush_calls.is_empty());
-            assert!(st.logs.iter().any(|l| l.contains("cross-page")));
+            assert!(
+                st.logs.iter().any(|l| l.contains("cross-page")),
+                "logs={:?}",
+                st.logs
+            );
         });
     }
 
     #[test]
-    fn home_world_fallback_plan_applies_and_restores_on_4k_page() {
+    fn home_world_single_word_patch_applies_and_restores_on_page_tail() {
         let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
-        let mem = PageAlignedMemory::new();
-        let page = mem.0.as_ptr() as usize;
-        assert_eq!(page & 0xfff, 0);
-        let hit = page + 0xffc;
-        stamp_words(hit, &WORLD_WORDS);
-        let patch_addr = hit + 12;
-        assert_eq!(patch_addr & 0xfff, 8);
-        assert_eq!(WORLD_WORDS[3], 0x372001e0);
+        for page_size in [4096usize, 16384usize] {
+            let mem = WidePageMemory::new();
+            let page = mem.0.as_ptr() as usize;
+            assert_eq!(page & (page_size - 1), 0);
+            let hit = page + page_size - 4;
+            stamp_words(hit, &WORLD_WORDS);
+            let patch_addr = hit + 12;
+            assert_eq!(patch_addr & (page_size - 1), 8);
+            assert_eq!(WORLD_WORDS[3], 0x372001e0);
 
-        let (lock, flags) = new_local_state();
-        let backend = FakeBackend::new(4096, page, 8192, vec![]);
-        let applied = execute_aot_signature_with(
-            &lock,
-            &flags,
-            HOME_AOT_WORLD_TEMPLATE_INDEX,
-            sig,
-            || Some((hit as *mut u8, page, 8192)),
-            &backend,
-        );
-        assert!(applied);
-        assert!(flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
-        for (i, original) in WORLD_WORDS.iter().enumerate() {
-            let expected = if i == 3 { 0x1400000b } else { *original };
-            assert_eq!(read_word(hit + i * 4), expected);
-        }
-        backend.with_state(|st| {
-            assert_eq!(st.mprotect_calls.len(), 2);
-            assert_eq!(
-                st.mprotect_calls[0],
-                (page + 0x1000, 4096, RX | PROT_WRITE)
+            let (lock, flags) = new_local_state();
+            let backend = FakeBackend::new(page_size, page, page_size * 2, vec![]);
+            let applied = execute_aot_signature_with(
+                &lock,
+                &flags,
+                HOME_AOT_WORLD_TEMPLATE_INDEX,
+                sig,
+                || Some((hit as *mut u8, page, page_size * 2)),
+                &backend,
             );
-            assert_eq!(st.mprotect_calls[1], (page + 0x1000, 4096, RX));
-            assert_eq!(st.write_calls, vec![(patch_addr, 0x1400000b)]);
-            assert_eq!(st.flush_calls, vec![(patch_addr, patch_addr + 4)]);
-            assert!(!st.logs.iter().any(|l| l.contains("cross-page")));
-        });
+            assert!(applied, "page_size=0x{page_size:x}");
+            assert!(flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
+            for (i, original) in WORLD_WORDS.iter().enumerate() {
+                let expected = if i == 3 { 0x1400000b } else { *original };
+                assert_eq!(read_word(hit + i * 4), expected);
+            }
+            backend.with_state(|st| {
+                assert_eq!(st.mprotect_calls.len(), 2);
+                assert_eq!(
+                    st.mprotect_calls[0],
+                    (page + page_size, page_size, RX | PROT_WRITE)
+                );
+                assert_eq!(st.mprotect_calls[1], (page + page_size, page_size, RX));
+                assert_eq!(st.write_calls, vec![(patch_addr, 0x1400000b)]);
+                assert_eq!(st.flush_calls, vec![(patch_addr, patch_addr + 4)]);
+                assert!(!st.logs.iter().any(|l| l.contains("cross-page")));
+            });
 
-        let concrete = vec![ConcretePatch {
-            addr: patch_addr,
-            original: WORLD_WORDS[3],
-            replacement: 0x1400000b,
-        }];
-        assert!(rewrite_concrete_patches(
-            "world_circulate",
-            &concrete,
-            1,
-            page,
-            8192,
-            &backend,
-            false
-        ));
-        for (i, original) in WORLD_WORDS.iter().enumerate() {
-            assert_eq!(read_word(hit + i * 4), *original);
+            let concrete = vec![ConcretePatch {
+                addr: patch_addr,
+                original: WORLD_WORDS[3],
+                replacement: 0x1400000b,
+            }];
+            assert!(rewrite_concrete_patches(
+                "world_circulate",
+                &concrete,
+                1,
+                page,
+                page_size * 2,
+                &backend,
+                false
+            ));
+            for (i, original) in WORLD_WORDS.iter().enumerate() {
+                assert_eq!(read_word(hit + i * 4), *original);
+            }
+            backend.with_state(|st| {
+                assert_eq!(st.mprotect_calls.len(), 4);
+                assert_eq!(
+                    st.mprotect_calls[2],
+                    (page + page_size, page_size, RX | PROT_WRITE)
+                );
+                assert_eq!(st.mprotect_calls[3], (page + page_size, page_size, RX));
+                let values: Vec<u32> = st.write_calls.iter().map(|(_, value)| *value).collect();
+                assert_eq!(values, vec![0x1400000b, WORLD_WORDS[3]]);
+            });
         }
-        backend.with_state(|st| {
-            assert_eq!(st.mprotect_calls.len(), 4);
-            assert_eq!(
-                st.mprotect_calls[2],
-                (page + 0x1000, 4096, RX | PROT_WRITE)
-            );
-            assert_eq!(st.mprotect_calls[3], (page + 0x1000, 4096, RX));
-            let values: Vec<u32> = st.write_calls.iter().map(|(_, value)| *value).collect();
-            assert_eq!(values, vec![0x1400000b, WORLD_WORDS[3]]);
-        });
     }
 
     #[test]
     fn home_template_masks_match_known_build_windows_and_volatile_fields() {
         let world = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
-        for words in [&WORLD_WORDS, &WORLD_WORDS_1029, &WORLD_WORDS_8244] {
+        for words in [
+            &WORLD_WORDS,
+            &WORLD_WORDS_1029,
+            &WORLD_WORDS_8244,
+            &WORLD_WORDS_308,
+        ] {
             assert!(template_matches_words(world, words));
         }
         let mut world_volatile = WORLD_WORDS;
         world_volatile[2] ^= 0x03ff_ffff;
-        world_volatile[5] ^= 0x003f_fc00;
+        for &idx in &[5usize, 8, 11, 19, 22] {
+            world_volatile[idx] ^= 0x003f_fc00;
+        }
         assert!(template_matches_words(world, &world_volatile));
         let mut world_bad = WORLD_WORDS;
         world_bad[2] ^= 0x0400_0000;
@@ -6405,6 +6753,12 @@ mod tests {
         let mut world_bad_fixed = WORLD_WORDS;
         world_bad_fixed[0] ^= 0x1;
         assert!(!template_matches_words(world, &world_bad_fixed));
+        let mut world_bad_false_path = WORLD_WORDS;
+        world_bad_false_path[14] ^= 0x1;
+        assert!(!template_matches_words(world, &world_bad_false_path));
+        let mut world_bad_layout = WORLD_WORDS;
+        world_bad_layout[3] ^= 0x20;
+        assert!(!template_matches_words(world, &world_bad_layout));
 
         let top = &AOT_SIGNATURES[HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX];
         for words in [
@@ -6504,6 +6858,27 @@ mod tests {
         let mut third_bad_fixed = DRAWER_THIRD_WORDS;
         third_bad_fixed[0] ^= 0x1;
         assert!(!template_matches_words(third, &third_bad_fixed));
+
+        let report = &AOT_SIGNATURES[HOME_AOT_REPORT_TEMPLATE_INDEX];
+        assert!(template_matches_words(report, &REPORT_WORDS));
+        assert!(template_matches_words(report, &REPORT_WORDS_308));
+        let mut report_volatile = REPORT_WORDS;
+        report_volatile[22] ^= 0x003f_fc00;
+        report_volatile[23] ^= 0x003f_fc00;
+        report_volatile[34] ^= 0x03ff_ffff;
+        assert!(template_matches_words(report, &report_volatile));
+        let mut report_bad_bl = REPORT_WORDS;
+        report_bad_bl[34] ^= 0x0400_0000;
+        assert!(!template_matches_words(report, &report_bad_bl));
+        let mut report_bad_offset = REPORT_WORDS;
+        report_bad_offset[22] ^= 0x1;
+        assert!(!template_matches_words(report, &report_bad_offset));
+        let mut report_bad_return = REPORT_WORDS;
+        report_bad_return[30] ^= 0x1;
+        assert!(!template_matches_words(report, &report_bad_return));
+        let mut report_bad_layout = REPORT_WORDS;
+        report_bad_layout[9] ^= 0x20;
+        assert!(!template_matches_words(report, &report_bad_layout));
     }
 
     #[test]
@@ -6618,13 +6993,32 @@ mod tests {
         assert!(!is_a64_bl(0x14000000));
         assert!(is_a64_tbz_tbnz(0x362000e1));
         assert!(!is_a64_tbz_tbnz(0xd503201f));
+
+        let world_patch = &HOME_WORLD_PRIMARY_PATCHES[0];
+        assert_eq!(
+            patch_replacement_with_source(world_patch, 0x372001e0, None),
+            Some(0x1400000b)
+        );
+        assert_eq!(
+            patch_replacement_with_source(world_patch, WORLD_WORDS[3], None),
+            Some(0x1400000b)
+        );
+        assert_eq!(
+            patch_replacement_with_source(world_patch, 0x372001e0 ^ 0x1, None),
+            None
+        );
+        assert_eq!(branch_to_offset(0x1400_0000, 12, 56), Some(0x1400000b));
+        assert_eq!(branch_to_offset(0x1400_0000, 20, 8), Some(0x17fffffd));
+        assert_eq!(branch_to_offset(0x1400_0001, 12, 56), None);
+        assert_eq!(branch_to_offset(0x5400_0000, 0, 6), None);
+        assert_eq!(branch_to_offset(0x1400_0000, 12, 0x1000_0000), None);
     }
 
     #[test]
     fn restore_failure_rolls_back_written_instructions() {
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        let patches = concrete_world_primary(base);
+        let patches = two_word_concrete_patches(base);
         write_word(base, patches[0].original);
         write_word(base + 4, patches[1].original);
         // 加写成功；恢复首次与重试均失败；回滚阶段重新加写并写回原指令，最后恢复权限成功。
@@ -6668,7 +7062,7 @@ mod tests {
     fn rollback_restore_failure_still_restores_instructions() {
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        let patches = concrete_world_primary(base);
+        let patches = two_word_concrete_patches(base);
         write_word(base, patches[0].original);
         write_word(base + 4, patches[1].original);
         // 加写成功；恢复与重试失败；回滚时加写与重试也失败，但页仍可写，原指令必须全部回写。
@@ -6714,7 +7108,7 @@ mod tests {
     fn transient_restore_failure_retries_and_succeeds() {
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        let patches = concrete_world_primary(base);
+        let patches = two_word_concrete_patches(base);
         write_word(base, patches[0].original);
         write_word(base + 4, patches[1].original);
         // 加写成功；恢复首次失败、重试成功，不应回滚。
@@ -6743,12 +7137,11 @@ mod tests {
     #[test]
     fn duplicate_call_applies_once() {
         let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
-        let mem = AlignedMemory::new();
+        let mem = PageAlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, 0xa9bf79fd);
-        write_word(base + 4, 0xaa0f03fd);
+        stamp_words(base, &WORLD_WORDS);
         let (lock, flags) = new_local_state();
-        let backend = FakeBackend::new(PAGE, base, 24, vec![]);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
         let mut resolved = 0usize;
 
         let first = execute_aot_signature_with(
@@ -6758,7 +7151,7 @@ mod tests {
             sig,
             || {
                 resolved += 1;
-                Some((base as *mut u8, base, 24))
+                Some((base as *mut u8, base, 8192))
             },
             &backend,
         );
@@ -6773,19 +7166,19 @@ mod tests {
             sig,
             || {
                 resolved += 1;
-                Some((base as *mut u8, base, 24))
+                Some((base as *mut u8, base, 8192))
             },
             &backend,
         );
         assert!(!second);
         assert_eq!(resolved, 1);
-        assert_eq!(read_word(base), 0x9100c2c0);
-        assert_eq!(read_word(base + 4), 0xd65f03c0);
+        assert_eq!(read_word(base + 12), 0x1400000b);
+        assert_eq!(read_word(base + 56), WORLD_WORDS[14]);
         backend.with_state(|st| {
-            assert_eq!(st.write_calls.len(), 2);
+            assert_eq!(st.write_calls.len(), 1);
             assert_eq!(
                 st.mprotect_calls,
-                vec![(base, PAGE, RX | PROT_WRITE), (base, PAGE, RX)]
+                vec![(base, 4096, RX | PROT_WRITE), (base, 4096, RX)]
             );
         });
     }
@@ -6793,11 +7186,10 @@ mod tests {
     #[test]
     fn concurrent_calls_apply_once() {
         let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
-        let mem = AlignedMemory::new();
+        let mem = PageAlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, 0xa9bf79fd);
-        write_word(base + 4, 0xaa0f03fd);
-        let backend = Arc::new(FakeBackend::new(PAGE, base, 24, vec![]));
+        stamp_words(base, &WORLD_WORDS);
+        let backend = Arc::new(FakeBackend::new(4096, base, 8192, vec![]));
         let lock = Arc::new(Mutex::new(()));
         let flags = Arc::new([
             AtomicBool::new(false),
@@ -6822,7 +7214,7 @@ mod tests {
                     sig,
                     || {
                         resolved.fetch_add(1, Ordering::SeqCst);
-                        Some((base as *mut u8, base, 24))
+                        Some((base as *mut u8, base, 8192))
                     },
                     backend.as_ref(),
                 )
@@ -6837,10 +7229,10 @@ mod tests {
         assert_eq!(successes, 1);
         assert_eq!(resolved.load(Ordering::SeqCst), 1);
         assert!(flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
-        assert_eq!(read_word(base), 0x9100c2c0);
-        assert_eq!(read_word(base + 4), 0xd65f03c0);
+        assert_eq!(read_word(base + 12), 0x1400000b);
+        assert_eq!(read_word(base + 56), WORLD_WORDS[14]);
         backend.with_state(|st| {
-            assert_eq!(st.write_calls.len(), 2);
+            assert_eq!(st.write_calls.len(), 1);
             assert_eq!(st.mprotect_calls.len(), 2);
         });
     }
@@ -6848,12 +7240,11 @@ mod tests {
     #[test]
     fn unresolved_signature_is_not_marked_applied() {
         let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
-        let mem = AlignedMemory::new();
+        let mem = PageAlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, 0xa9bf79fd);
-        write_word(base + 4, 0xaa0f03fd);
+        stamp_words(base, &WORLD_WORDS);
         let (lock, flags) = new_local_state();
-        let backend = FakeBackend::new(PAGE, base, 24, vec![]);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
         let mut resolved = 0usize;
 
         let first = execute_aot_signature_with(
@@ -6882,13 +7273,14 @@ mod tests {
             sig,
             || {
                 resolved += 1;
-                Some((base as *mut u8, base, 24))
+                Some((base as *mut u8, base, 8192))
             },
             &backend,
         );
         assert!(second);
         assert_eq!(resolved, 2);
         assert!(flags[HOME_AOT_WORLD_TEMPLATE_INDEX].load(Ordering::Acquire));
+        assert_eq!(read_word(base + 12), 0x1400000b);
     }
 
     #[test]
@@ -6918,24 +7310,22 @@ mod tests {
         let world = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         assert_eq!(world.name, "home-world-circulate-template");
         assert!(!world.validation_only);
-        assert_eq!(world.bytes.len(), 24);
+        assert_eq!(world.bytes.len(), 116);
         assert_eq!(world.patches, HOME_WORLD_PRIMARY_PATCHES);
-        assert_eq!(world.patches.len(), 2);
-        assert_eq!(world.patches[0].offset, 0);
+        assert_eq!(world.patches.len(), 1);
+        assert_eq!(world.patches[0].offset, 12);
+        assert_eq!(world.patches[0].expected, 0x372001e0);
         assert_eq!(world.patches[0].expected_mask, PATCH_MASK_EXACT);
-        assert_eq!(world.patches[0].derive, PatchDerive::Fixed);
-        assert_eq!(world.patches[0].replacement, 0x9100c2c0);
-        assert_eq!(world.patches[1].offset, 4);
-        assert_eq!(world.patches[1].replacement, 0xd65f03c0);
-        assert_eq!(world.fallback_patches, HOME_WORLD_FALLBACK_PATCHES);
-        assert_eq!(world.fallback_patches.len(), 1);
-        assert_eq!(world.fallback_patches[0].offset, 12);
-        assert_eq!(world.fallback_patches[0].expected, 0x372001e0);
-        assert_eq!(world.fallback_patches[0].expected_mask, PATCH_MASK_EXACT);
-        assert_eq!(world.fallback_patches[0].derive, PatchDerive::Fixed);
-        assert_eq!(world.fallback_patches[0].replacement, 0x1400000b);
+        assert_eq!(world.patches[0].replacement, 0x1400_0000);
+        assert_eq!(
+            world.patches[0].derive,
+            PatchDerive::BranchToOffset { target_offset: 0x38 }
+        );
+        assert!(world.fallback_patches.is_empty());
         assert_eq!(world.mask[8..12], [0x00, 0x00, 0x00, 0xfc]);
-        assert_eq!(world.mask[20..24], [0xff, 0x03, 0xc0, 0xff]);
+        for range in [20..24, 32..36, 44..48, 76..80, 88..92] {
+            assert_eq!(world.mask[range], [0xff, 0x03, 0xc0, 0xff]);
+        }
 
         let top = &AOT_SIGNATURES[HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX];
         assert_eq!(top.name, "home-drawer-top-padding-template");
@@ -7051,20 +7441,18 @@ mod tests {
         let report = &AOT_SIGNATURES[HOME_AOT_REPORT_TEMPLATE_INDEX];
         assert_eq!(report.name, "home-report-entry-template");
         assert!(!report.validation_only);
-        assert_eq!(report.bytes.len(), 36);
+        assert_eq!(report.bytes.len(), 140);
         assert_eq!(report.patches, HOME_REPORT_PRIMARY_PATCHES);
-        assert_eq!(report.patches.len(), 2);
-        assert_eq!(report.patches[0].offset, 0);
-        assert_eq!(report.patches[0].expected, 0xa9bf79fd);
+        assert_eq!(report.patches.len(), 1);
+        assert_eq!(report.patches[0].offset, 120);
+        assert_eq!(report.patches[0].expected, 0xd27c0020);
         assert_eq!(report.patches[0].expected_mask, PATCH_MASK_EXACT);
         assert_eq!(report.patches[0].replacement, 0x9100c2c0);
         assert_eq!(report.patches[0].derive, PatchDerive::Fixed);
-        assert_eq!(report.patches[1].offset, 4);
-        assert_eq!(report.patches[1].expected, 0xaa0f03fd);
-        assert_eq!(report.patches[1].expected_mask, PATCH_MASK_EXACT);
-        assert_eq!(report.patches[1].replacement, 0xd65f03c0);
-        assert_eq!(report.patches[1].derive, PatchDerive::Fixed);
         assert!(report.fallback_patches.is_empty());
+        assert_eq!(report.mask[88..92], [0xff, 0x03, 0xc0, 0xff]);
+        assert_eq!(report.mask[92..96], [0xff, 0x03, 0xc0, 0xff]);
+        assert_eq!(report.mask[136..140], [0x00, 0x00, 0x00, 0xfc]);
 
         assert_eq!(HOME_FEATURE_SPECS.len(), HOME_FEATURE_COUNT);
         assert_eq!(HOME_FEATURE_COUNT, 3);
@@ -7128,51 +7516,7 @@ mod tests {
         let sig = &AOT_SIGNATURES[HOME_AOT_WORLD_TEMPLATE_INDEX];
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        write_word(base, 0xa9bf79fd);
-        write_word(base + 4, 0xaa0f03fd);
-        let backend = FakeBackend::new(PAGE, base, 24, vec![]);
-        let plan = select_signature_plan(sig, base, PAGE).unwrap();
-        let site = TemplateSite {
-            sig,
-            hit: base,
-            plan,
-        };
-        let patches = apply_template_sites("world_circulate", &[site], base, 24, &backend)
-            .expect("template apply should succeed");
-        assert_eq!(
-            patches,
-            concrete_world_primary(base)
-        );
-        assert_eq!(read_word(base), 0x9100c2c0);
-        assert_eq!(read_word(base + 4), 0xd65f03c0);
-
-        assert!(rewrite_concrete_patches(
-            "world_circulate",
-            &patches,
-            1,
-            base,
-            24,
-            &backend,
-            false
-        ));
-        assert_eq!(read_word(base), 0xa9bf79fd);
-        assert_eq!(read_word(base + 4), 0xaa0f03fd);
-        backend.with_state(|st| {
-            let values: Vec<u32> = st.write_calls.iter().map(|(_, value)| *value).collect();
-            assert_eq!(
-                values,
-                vec![0x9100c2c0, 0xd65f03c0, 0xa9bf79fd, 0xaa0f03fd]
-            );
-            assert_eq!(st.mprotect_calls.len(), 4);
-        });
-    }
-
-    #[test]
-    fn report_entry_roundtrip_restores_original_instructions() {
-        let sig = &AOT_SIGNATURES[HOME_AOT_REPORT_TEMPLATE_INDEX];
-        let mem = AlignedMemory::new();
-        let base = mem.0.as_ptr() as usize;
-        stamp_words(base, &REPORT_WORDS);
+        stamp_words(base, &WORLD_WORDS);
         let backend = FakeBackend::new(PAGE, base, 128, vec![]);
         let plan = select_signature_plan(sig, base, PAGE).unwrap();
         let site = TemplateSite {
@@ -7180,15 +7524,14 @@ mod tests {
             hit: base,
             plan,
         };
-        let patches = apply_template_sites("hide_report", &[site], base, 128, &backend)
-            .expect("report template apply should succeed");
-        assert_eq!(patches, concrete_report_primary(base));
-        assert_eq!(read_word(base), 0x9100c2c0);
-        assert_eq!(read_word(base + 4), 0xd65f03c0);
-        assert_eq!(read_word(base + 8), REPORT_WORDS[2]);
+        let patches = apply_template_sites("world_circulate", &[site], base, 128, &backend)
+            .expect("template apply should succeed");
+        assert_eq!(patches, concrete_world_primary(base));
+        assert_eq!(read_word(base + 12), 0x1400000b);
+        assert_eq!(read_word(base + 56), WORLD_WORDS[14]);
 
         assert!(rewrite_concrete_patches(
-            "hide_report",
+            "world_circulate",
             &patches,
             1,
             base,
@@ -7196,20 +7539,58 @@ mod tests {
             &backend,
             false
         ));
-        assert_eq!(read_word(base), 0xa9bf79fd);
-        assert_eq!(read_word(base + 4), 0xaa0f03fd);
-        assert_eq!(read_word(base + 8), REPORT_WORDS[2]);
+        assert_eq!(read_word(base + 12), 0x372001e0);
+        assert_eq!(read_word(base + 56), WORLD_WORDS[14]);
+        backend.with_state(|st| {
+            let values: Vec<u32> = st.write_calls.iter().map(|(_, value)| *value).collect();
+            assert_eq!(values, vec![0x1400000b, 0x372001e0]);
+            assert_eq!(st.mprotect_calls.len(), 4);
+        });
+    }
+
+    #[test]
+    fn report_entry_roundtrip_restores_original_instructions() {
+        let sig = &AOT_SIGNATURES[HOME_AOT_REPORT_TEMPLATE_INDEX];
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base, &REPORT_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        let plan = select_signature_plan(sig, base, 4096).unwrap();
+        let site = TemplateSite {
+            sig,
+            hit: base,
+            plan,
+        };
+        let patches = apply_template_sites("hide_report", &[site], base, 8192, &backend)
+            .expect("report template apply should succeed");
+        assert_eq!(patches, concrete_report_primary(base));
+        assert_eq!(read_word(base + 120), 0x9100c2c0);
+        assert_eq!(read_word(base), REPORT_WORDS[0]);
+        assert_eq!(read_word(base + 124), REPORT_WORDS[31]);
+
+        assert!(rewrite_concrete_patches(
+            "hide_report",
+            &patches,
+            1,
+            base,
+            8192,
+            &backend,
+            false
+        ));
+        assert_eq!(read_word(base + 120), 0xd27c0020);
+        assert_eq!(read_word(base), REPORT_WORDS[0]);
+        assert_eq!(read_word(base + 124), REPORT_WORDS[31]);
     }
 
     #[test]
     fn report_template_does_not_match_other_home_features() {
         let report = &AOT_SIGNATURES[HOME_AOT_REPORT_TEMPLATE_INDEX];
-        let mem = AlignedMemory::new();
+        let mem = PageAlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
         stamp_words(base, &WORLD_WORDS);
-        let backend = FakeBackend::new(PAGE, base, 128, vec![]);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
         assert_eq!(
-            scan_signature_with(report, base, 128, &backend),
+            scan_signature_with(report, base, 8192, &backend),
             ScanOutcome::NotFound
         );
     }
@@ -7736,7 +8117,7 @@ mod tests {
 
     #[test]
     fn patch_word_classification_covers_applied_reverted_mixed_unknown() {
-        let world = concrete_world_primary(0x1000);
+        let world = two_word_concrete_patches(0x1000);
         assert_eq!(world.len(), 2);
         assert_eq!(
             classify_concrete_words(
@@ -7796,7 +8177,7 @@ mod tests {
     fn probe_outcome_reports_detailed_failure_reasons() {
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        let patches = concrete_world_primary(base);
+        let patches = two_word_concrete_patches(base);
         write_word(base, patches[0].original);
         write_word(base + 4, patches[1].original);
         let backend = FakeBackend::new(PAGE, base, 24, vec![]);
@@ -7834,7 +8215,7 @@ mod tests {
     fn probe_concrete_state_is_read_only_and_rejects_unsafe_reads() {
         let mem = AlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        let patches = concrete_world_primary(base);
+        let patches = two_word_concrete_patches(base);
         write_word(base, patches[0].original);
         write_word(base + 4, patches[1].original);
         let backend = FakeBackend::new(PAGE, base, 24, vec![]);
@@ -7869,7 +8250,7 @@ mod tests {
         );
 
         assert_eq!(probe_concrete_state(&patches, base, 4, &backend), None);
-        let unmapped = concrete_world_primary(base + PAGE);
+        let unmapped = two_word_concrete_patches(base + PAGE);
         assert_eq!(
             probe_concrete_state(&unmapped, base, PAGE * 2, &backend),
             None
@@ -8139,6 +8520,66 @@ mod tests {
             copy_mask: A64_TBZ_TBNZ_IMM14_MASK,
         },
     }];
+    static SCAN_BRANCH_BYTES: &[u8] = &[0u8; 16];
+    static SCAN_BRANCH_MASK: &[u8] = &[0xffu8; 16];
+    static SCAN_BRANCH_TARGET_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_01e0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::BranchToOffset { target_offset: 8 },
+    }];
+    static SCAN_BRANCH_NONZERO_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_01e0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0001,
+        derive: PatchDerive::BranchToOffset { target_offset: 8 },
+    }];
+    static SCAN_BRANCH_UNALIGNED_TARGET_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_01e0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::BranchToOffset { target_offset: 9 },
+    }];
+    static SCAN_BRANCH_OOB_TARGET_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_01e0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::BranchToOffset { target_offset: 16 },
+    }];
+    static SCAN_BRANCH_OVERFLOW_TARGET_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_01e0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::BranchToOffset {
+            target_offset: usize::MAX - 3,
+        },
+    }];
+    static SCAN_BRANCH_SELF_TARGET_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_01e0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::BranchToOffset { target_offset: 0 },
+    }];
+    static SCAN_BRANCH_SAME_REPLACEMENT_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x1400_0002,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::BranchToOffset { target_offset: 8 },
+    }];
+    static SCAN_BRANCH_BAD_MASK_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0x3720_01e0,
+        expected_mask: 0x00ff_ffff,
+        replacement: 0x1400_0000,
+        derive: PatchDerive::BranchToOffset { target_offset: 8 },
+    }];
 
     fn test_sig(
         bytes: &'static [u8],
@@ -8386,6 +8827,70 @@ mod tests {
                 SCAN_COPY_BITS_OOB_SOURCE_PATCHES
             )),
             Err("derive source offset outside signature")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_BRANCH_BYTES,
+                SCAN_BRANCH_MASK,
+                SCAN_BRANCH_TARGET_PATCHES
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_BRANCH_BYTES,
+                SCAN_BRANCH_MASK,
+                SCAN_BRANCH_NONZERO_PATCHES
+            )),
+            Err("branch-to-offset replacement must be zero-imm branch")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_BRANCH_BYTES,
+                SCAN_BRANCH_MASK,
+                SCAN_BRANCH_UNALIGNED_TARGET_PATCHES
+            )),
+            Err("unaligned branch target offset")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_BRANCH_BYTES,
+                SCAN_BRANCH_MASK,
+                SCAN_BRANCH_OOB_TARGET_PATCHES
+            )),
+            Err("branch target offset outside signature")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_BRANCH_BYTES,
+                SCAN_BRANCH_MASK,
+                SCAN_BRANCH_OVERFLOW_TARGET_PATCHES
+            )),
+            Err("branch target offset overflow")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_BRANCH_BYTES,
+                SCAN_BRANCH_MASK,
+                SCAN_BRANCH_SELF_TARGET_PATCHES
+            )),
+            Err("branch target equals patch offset")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_BRANCH_BYTES,
+                SCAN_BRANCH_MASK,
+                SCAN_BRANCH_SAME_REPLACEMENT_PATCHES
+            )),
+            Err("patch replacement equals expected")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_BRANCH_BYTES,
+                SCAN_BRANCH_MASK,
+                SCAN_BRANCH_BAD_MASK_PATCHES
+            )),
+            Err("unsupported patch mask/derive")
         );
         let validation_only = AotSignature {
             name: "validation-only",
@@ -8781,7 +9286,9 @@ mod tests {
         let world = &HOME_FEATURE_SPECS[HOME_FEATURE_WORLD];
         let mut world_volatile = WORLD_WORDS;
         world_volatile[2] ^= 0x03ff_ffff;
-        world_volatile[5] ^= 0x003f_fc00;
+        for &idx in &[5usize, 8, 11, 19, 22] {
+            world_volatile[idx] ^= 0x003f_fc00;
+        }
         let world_cases = [
             &WORLD_WORDS,
             &WORLD_WORDS_1029,
@@ -10108,16 +10615,16 @@ mod tests {
     fn apply_logs_verified_patch_layout_for_crash_correlation() {
         let mem = PageAlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
-        let patches = concrete_world_primary(base);
+        let patches = two_word_concrete_patches(base);
         write_word(base, patches[0].original);
         write_word(base + 4, patches[1].original);
-        let backend = FakeBackend::new(PAGE, base, 24, vec![]);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
         assert!(rewrite_concrete_patches(
             "world_circulate",
             &patches,
             1,
             base,
-            24,
+            8192,
             &backend,
             true
         ));

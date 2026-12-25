@@ -367,7 +367,7 @@
  <string name="section_screen_recognition">识屏</string>
  <string name="section_voice_assist_wakeup">长按小白条</string>
  <string name="voice_assist_long_press_intent_ball">长按小白条打开灵感球</string>
- <string name="voice_assist_long_press_intent_ball_summary">长按底部手势条打开超级小爱灵感球，关闭则保持系统识屏</string>
+ <string name="voice_assist_long_press_intent_ball_summary">长按底部手势条直接打开并拖动超级小爱灵感球，关闭则保持系统识屏</string>
  <string name="voice_assist_double_click_chat_full_effect">双击小白条波纹光效</string>
  <string name="voice_assist_double_click_chat_full_effect_summary">双击底部手势条打开超级小爱时，使用与长按电源键相同的光效</string>
  <string name="voice_assist_remove_ai_mark">移除屏幕翻译 AI 水印</string>

@@ -7,6 +7,9 @@ import android.content.res.Resources
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
+import android.os.IBinder
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
@@ -32,11 +35,19 @@ class LongPressHomeIntentBallHook : BaseHook() {
 
     override val key: String = VoiceAssistKeys.LONG_PRESS_HOME_INTENT_BALL
 
+    private val bridge = IntentBallVoiceBridge(
+        VoiceAssistKeys.LONG_PRESS_HOME_INTENT_BALL,
+        "LongPressHomeIntentBallHook",
+    )
+
     @Volatile
     private var syntheticBallPending = false
 
     @Volatile
     private var syntheticBallAt = 0L
+
+    @Volatile
+    private var syntheticBallSession: String? = null
 
     override fun init() {
         val loader = target.classLoader ?: return
@@ -44,6 +55,12 @@ class LongPressHomeIntentBallHook : BaseHook() {
         val processIntent = findServiceEntry(service) ?: run {
             HookHelper.log("$tag: $SERVICE_CLASS intent entry not found")
             return
+        }
+
+        installServiceTransportHooks(service)
+        installWindowBridgeHook(loader)
+        HookPrefs.registerListener {
+            bridge.onPreferenceChanged(HookPrefs.getBoolean(key, false))
         }
 
         HookHelper.hookBefore(processIntent) { param ->
@@ -70,6 +87,60 @@ class LongPressHomeIntentBallHook : BaseHook() {
         installScreenRecognitionFallback(loader)
         installBallReadyFallback()
         HookHelper.log("$tag: installed")
+    }
+
+    private fun installServiceTransportHooks(service: Class<*>) {
+        val onBind = Reflect.findMethodIfExists(service, "onBind", Intent::class.java)
+            ?: runCatching { service.getMethod("onBind", Intent::class.java) }.getOrNull()
+        if (onBind != null && onBind.returnType == IBinder::class.java) {
+            HookHelper.hookBefore(onBind) { param ->
+                val intent = param.args.getOrNull(0) as? Intent ?: return@hookBefore
+                val context = param.thisObject as? Context ?: return@hookBefore
+                if (bridge.captureBind(context, intent)) {
+                    param.setResultValue(null)
+                }
+            }
+        } else {
+            HookHelper.log("$tag: $SERVICE_CLASS onBind(Intent) not found; direct drag unavailable")
+        }
+        val onDestroy = Reflect.findMethodIfExists(service, "onDestroy")
+        if (onDestroy != null) {
+            HookHelper.hookBefore(onDestroy) { bridge.onServiceDestroyed() }
+        }
+    }
+
+    private fun installWindowBridgeHook(loader: ClassLoader) {
+        val windowClass = Reflect.findClassIfExists(MODERN_BALL_WINDOW_CLASS, loader) ?: run {
+            HookHelper.log("$tag: $MODERN_BALL_WINDOW_CLASS not found; direct drag unavailable")
+            return
+        }
+        val notifyReady = Reflect.findMethodIfExists(windowClass, "z")
+            ?.takeIf {
+                !Modifier.isStatic(it.modifiers) &&
+                    it.parameterCount == 0 &&
+                    it.returnType == Void.TYPE
+            }
+        val touch = Reflect.findMethodIfExists(
+            windowClass,
+            "l",
+            windowClass,
+            View::class.java,
+            MotionEvent::class.java,
+        )?.takeIf {
+            Modifier.isStatic(it.modifiers) && it.returnType == java.lang.Boolean.TYPE
+        }
+        if (notifyReady == null || touch == null) {
+            HookHelper.log("$tag: intentional ball window touch entry missing; direct drag unavailable")
+            return
+        }
+        bridge.configureWindow(touch)
+        HookHelper.hookBefore(notifyReady) { param ->
+            param.thisObject?.let { bridge.onWindowBeforeNotify(it) }
+        }
+        HookHelper.hookAfter(notifyReady) { param ->
+            param.thisObject?.let { bridge.onWindowAfterNotify(it) }
+        }
+        HookHelper.log("$tag: installed intentional ball touch bridge hook")
     }
 
     /**
@@ -143,15 +214,35 @@ class LongPressHomeIntentBallHook : BaseHook() {
         }.getOrNull() ?: return
         runCatching {
             HookHelper.hookBefore(method) { param ->
+                val uri = param.args.getOrNull(0) as? Uri ?: return@hookBefore
+                val methodName = param.args.getOrNull(1) as? String ?: return@hookBefore
+                if (uri.authority != BALL_STATE_AUTHORITY || methodName != BALL_READY_METHOD) {
+                    return@hookBefore
+                }
+                val requestSession = (param.args.getOrNull(3) as? Bundle)?.getString("session")
+                val real = bridge.realCoordsForBallReady(requestSession)
+                if (real != null) {
+                    syntheticBallPending = false
+                    param.setResultValue(Bundle().apply {
+                        putFloat("edge_x", real.x)
+                        putFloat("edge_y", real.y)
+                        putFloat("finger_x", real.x)
+                        putFloat("finger_y", real.y)
+                    })
+                    HookHelper.log("$tag: supplied real long-press touch position")
+                    return@hookBefore
+                }
                 if (!syntheticBallPending) return@hookBefore
                 val elapsed = android.os.SystemClock.uptimeMillis() - syntheticBallAt
                 if (elapsed > 2500L) {
                     syntheticBallPending = false
                     return@hookBefore
                 }
-                val uri = param.args.getOrNull(0) as? Uri ?: return@hookBefore
-                val methodName = param.args.getOrNull(1) as? String ?: return@hookBefore
-                if (uri.authority != BALL_STATE_AUTHORITY || methodName != BALL_READY_METHOD) {
+                val pendingSession = syntheticBallSession
+                if (!requestSession.isNullOrBlank() &&
+                    !pendingSession.isNullOrBlank() &&
+                    requestSession != pendingSession
+                ) {
                     return@hookBefore
                 }
                 syntheticBallPending = false
@@ -206,6 +297,8 @@ class LongPressHomeIntentBallHook : BaseHook() {
         val modern = modernIntentionalBall(context)
         val target = modern?.first ?: legacyIntentionalBallManager(context) ?: return false
         val operate = modern?.second
+        bridge.onBallStart(context, session)
+        syntheticBallSession = session
         syntheticBallAt = android.os.SystemClock.uptimeMillis()
         syntheticBallPending = true
         runCatching {
@@ -216,6 +309,8 @@ class LongPressHomeIntentBallHook : BaseHook() {
             }
         }.getOrElse {
             syntheticBallPending = false
+            syntheticBallSession = null
+            bridge.onBallStartFailed(session)
             HookHelper.log("$tag: IntentionalBallManager.operate failed", it)
             return false
         }
@@ -284,6 +379,8 @@ class LongPressHomeIntentBallHook : BaseHook() {
         )
         private const val MODERN_INTENTIONAL_BALL_MANAGER =
             "com.xiaomi.voiceassistant.mainui.voicebar.intentionalBall.b"
+        private const val MODERN_BALL_WINDOW_CLASS =
+            "com.xiaomi.voiceassistant.mainui.voicebar.intentionalBall.IntentionalBallWindow"
         private const val MODERN_BALL_HOLDER_FIELD = "f"
         private const val MODERN_BALL_HOLDER_GETTER = "a"
         private const val MODERN_BALL_OPERATE = "n"

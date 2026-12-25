@@ -170,6 +170,7 @@
   - `Fixed` + `B.cond` 结构掩码（`0xff00_001f`）：`expected` 必须为 `B.cond`，掩码期望位不得与 `expected` 相同；
   - `Fixed` + `BL` 结构掩码（`0xfc00_0000`）：`expected` 必须为 `BL`，掩码期望位不得与 `expected` 相同；
   - `RetargetBranch { source_offset }` + 精确掩码或 AArch64 未缩放偏移结构掩码（`0xffe0_0fff`）：`replacement` 必须为立即数为 0 的分支基值；运行期读取位于命中地址 + `source_offset` 的原始指令（`TBZ`/`TBNZ` imm14、`B.cond` imm19、`B`/`BL` imm26），按 `(source_offset - patch.offset) / 4` 重定位字偏移并重新编码到分支基值，同时校验源位移与目标位移范围；`source_offset` 必须对齐且落在模板内；
+  - `BranchToOffset { target_offset }` + 精确掩码：`replacement` 必须为立即数为 0 的分支基值（`B` / `BL` / `B.cond` / `TBZ` / `TBNZ`）；`target_offset` 必须对齐、落在模板内且不等于 `patch.offset`；运行期按 `(target_offset - patch.offset) / 4` 从补丁位置编码跳转到模板内目标指令的分支，位移越界或替换值等于当前字一律拒绝；
   - `CopyBitsFrom { source_offset, copy_mask }`：`copy_mask` 非零；`replacement` 不得占用 `copy_mask` 中的位；非精确 `expected_mask` 不得与 `copy_mask` 重叠；运行期把源指令在 `copy_mask` 内的位复制到 `replacement` 空位；`source_offset` 必须对齐且落在模板内。
 - 未声明的 `derive` / `expected_mask` 组合、非法结构指令或不合法派生参数一律拒绝签名，不得运行期兜底。
 - 写入前必须按 `expected_mask` 校验实际指令字、派生替换值并捕获**实际原值（original）**；后续探测、恢复与回滚都使用具体补丁对 `{ addr, original, replacement }`，禁止用模板期望字或通配位重构原值。
@@ -442,7 +443,7 @@
 
 原生库逻辑必须可脱离设备测试：将内存读取、`mprotect`、指令缓存刷新、页大小、映射查询与日志抽象为可注入后端（trait），并在单元测试中使用失败注入与普通内存模拟映射。至少覆盖：
 
-- **模板与定位**：固定骨架匹配成功/失败；易变字段掩码通配；未支持的掩码/派生组合、结构掩码非 `TBZ/TBNZ`、结构固定替换非 `NOP`、派生分支替换非零均被拒绝；补丁偏移越界、未对齐、重叠；主计划与回退计划按页选择，无可用计划拒绝；模板解析捕获具体原值，掩码期望不符或派生失败时零写入；多命中、部分站点命中、站点地址重复与未知固定骨架拒绝；未知版本不写入。
+- **模板与定位**：固定骨架匹配成功/失败；易变字段掩码通配；未支持的掩码/派生组合、结构掩码非 `TBZ/TBNZ`、结构固定替换非 `NOP`、派生分支替换非零均被拒绝；`BranchToOffset` 的目标对齐、越界、自跳、位移范围与替换值不等校验；补丁偏移越界、未对齐、重叠；主计划与回退计划按页选择，无可用计划拒绝；模板解析捕获具体原值，掩码期望不符或派生失败时零写入；多命中、部分站点命中、站点地址重复与未知固定骨架拒绝；未知版本不写入。
 - **状态分类**：基于 `{ original, replacement }` 具体补丁对的 `Applied` / `Reverted` / `Mixed` / `Unknown` 全部路径；空补丁集、数量不符、不可读；探测对映射权限的要求。
 - **事务写入**：成功路径的写入值（含派生替换与捕获原值）、刷新指令缓存范围与权限恢复；预检当前字不符零写入；`mprotect` 加写失败零写入并恢复已加写页；写后回读失败触发逆序回滚并恢复权限；`mprotect` 恢复失败重试一次、仍失败则回滚全部指令并返回失败；多站点跨页整组事务全有或全无；跨页/越界/页权限不一致拒绝。
 - **恢复**：上表全部状态分支（含 `Reverted` 清理、`Mixed`/`Unknown` 拒绝并 fail-closed、映射变化清理）；恢复写回捕获的实际原值（含由易变字段派生的具体原值）；重复恢复幂等。
@@ -513,7 +514,7 @@
 | 映射查询与页大小 | `mapping_info`、`page_size`、`RealBackend`、`PatchBackend` |
 | 状态分类与只读探测 | `PatchWordState`、`ProbeOutcome`、`ProbeFailure`、`ConcretePatch`、`classify_concrete_words`、`probe_concrete_outcome`、`probe_concrete_state` |
 | 事务写入与回滚 | `resolve_template_site`、`apply_template_sites`、`rewrite_concrete_patches`、`restore_page`、`flush_icache`、`PatchBackend` |
-| 模板表与冲突校验 | `AotSignature`、`AotPatch`、`PatchDerive`、`AOT_SIGNATURES`、`HOME_FEATURE_SPECS`、`validate_signature`、`validate_patch_list`、`patch_word_matches`、`patch_replacement_for`、`derive_branch_to_tbz_target`、`scan_signature_with`、`select_signature_plan`、`select_unique_feature_sites` |
+| 模板表与冲突校验 | `AotSignature`、`AotPatch`、`PatchDerive`、`AOT_SIGNATURES`、`HOME_FEATURE_SPECS`、`validate_signature`、`validate_patch_list`、`patch_word_matches`、`patch_replacement_with_source`、`branch_to_offset`、`retarget_branch`、`copy_bits_from`、`scan_signature_with`、`select_signature_plan`、`select_unique_feature_sites` |
 | 看护 / 预算 / 页锁 / 终态 | `HomeRepairBudget`、`run_home_watchdog`、`service_home_active_locked`、`lock_home_pages`、`unlock_home_pages`、`mark_home_failed_closed` |
 | 恢复状态机 | `restore_disposition`、`restore_home_feature_locked` |
 | 页回收拦截 | `hook_madvise`、`install_madvise_hook`、`build_concrete_protected_ranges`、`clear_protected_ranges` |
@@ -523,7 +524,7 @@
 **参考实现覆盖范围**：
 
 - §2.4 / §7.3：配置监听采用 `inotify` 事件驱动，监听设备保护与外部回退配置目录；缺失目录/初始化或读取失败时降级为全部候选元数据变化触发的低频轮询，轮询按有上限退避（空闲逐次加倍、封顶 30s，配置变化或 watch 恢复后重置为 1s），不产生日志风暴；inotify 监听不完整时以 `Instant` 单调时钟维护独立检查截止时间，持续无关事件也不会推迟 metadata 检查或 watch 重武装；监听缺失到期重建成功后即使由无关事件触发也会立即补核对配置并重置备用轮询；每次读取配置前先采集候选元数据时间戳并记录读取前时间戳，读取期间并发更新在下一轮仍会被检测并补读。配置镜像持久化 `updated_at` 与开关状态，未变化冷启动复用版本并跳过本地写盘，所有读取/版本 `commit`/`fsync`/同步在单线程后台串行执行，读取与执行异常时按请求代次正确释放或继续排空已排队请求；版本 `commit` 失败保留旧持久化状态并在后续同配置同步中重试，逻辑版本始终计入下限防止回退；外部媒体目录解析、版本持久化、本地/远程/设备保护通道彼此异常隔离；本地副本写入成功后记录单调时钟验证时间，内容未变时按 30 分钟低频间隔读盘比对，缺失、清空、损坏或读盘失败自动重建；设备保护写入幂等并以版本校验防止旧配置覆盖，写入成功后记录单调时钟验证时间，内容未变时按 30 分钟低频间隔或首次同步重跑幂等 Shell 内容比较，避免永久跳过或频繁启动 root。看护线程在禁用且无已应用补丁时使用条件变量事件等待（不周期唤醒），仅启用或需要完整性看护时按 1s tick 运行。
-- §3.4 / §4.2：模板表校验、唯一命中扫描（易变字段掩码通配、4 字节步长、边界有界）与冲突检测具有完整实现；指令模板采用固定骨架 + 易变字段通配，结构掩码仅允许 `TBZ/TBNZ→NOP` 或同目标无条件分支派生，页尾命中按显式回退计划选择；同一模板多命中、部分站点命中、站点多命中或站点地址重复均拒绝全部写入并记录 `UNSUPPORTED`，身份变化后才重新探测。模板解析在写入前按掩码校验实际字、派生替换并捕获实际原值，后续探测、事务与恢复均基于具体补丁对；多站点事务跨页时按全有或全无回滚。
+- §3.4 / §4.2：模板表校验、唯一命中扫描（易变字段掩码通配、4 字节步长、边界有界）与冲突检测具有完整实现；指令模板采用固定骨架 + 易变字段通配，结构掩码只允许保持结构语义的替换或分支改写，模板内目标分支通过 `BranchToOffset` 派生，页尾命中按显式回退计划选择；同一模板多命中、部分站点命中、站点多命中或站点地址重复均拒绝全部写入并记录 `UNSUPPORTED`，身份变化后才重新探测。模板解析在写入前按掩码校验实际字、派生替换并捕获实际原值，后续探测、事务与恢复均基于具体补丁对；多站点事务跨页时按全有或全无回滚。
 - §5.5：恢复路径写回捕获的实际原值；遇到 `Mixed`/`Unknown`、同身份不可读或已处于 `FAILED_CLOSED` 时拒绝写入并永久停写；`Applied` 失败保留状态供预算内重试；模块卸载/重映射清理陈旧状态并 `munlock`。
 - §6.4：`madvise(MADV_DONTNEED)` 回收拦截在入口安装一次，仅吞掉与已应用补丁页区间重叠的调用；安装失败记录一次并降级为看护线程 + `mlock` 保护。
 - 参考实现与 `lib.rs` 测试模块同时覆盖其余规范条目（事务写入、回滚、页权限恢复、修复预算、配置有界读取、日志字段与单元测试）。

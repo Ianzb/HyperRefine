@@ -21,6 +21,7 @@ class HomeLoad : BaseLoad() {
         HomeWorldCirculateRuntime.onPackageLoaded(target)
         HomeDrawerTitlesRuntime.onPackageLoaded(target)
         HomeHideReportTextRuntime.onPackageLoaded(target)
+        HomeIntentBallBridgeRuntime.onPackageLoaded(target)
         HomeDiagnostics.logPackageReady(target)
     }
 

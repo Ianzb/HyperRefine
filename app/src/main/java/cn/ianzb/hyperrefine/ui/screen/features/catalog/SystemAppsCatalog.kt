@@ -135,6 +135,7 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
                     VoiceAssistScreenTranslationKeys.UNLOCK_SCREEN_TRANSLATION_BLACKLIST,
                 ),
             ),
+            appPackages = listOf("com.miui.voiceassist"),
             aliases = listOf(R.string.app_alias_voice_assist),
         ),
         CatalogPage(

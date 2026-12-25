@@ -1,15 +1,18 @@
 package cn.ianzb.hyperrefine.hook.sogou
 
+import android.content.Context
 import android.content.res.Configuration
 import android.database.ContentObserver
 import android.graphics.BlendMode
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
@@ -19,14 +22,20 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.ViewParent
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.widget.ImageView
+import android.widget.TextView
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.rule.HookSkippedException
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
+import java.lang.ref.WeakReference
+import java.lang.reflect.Field
+import java.lang.reflect.Method
 import kotlin.math.roundToInt
 
 class SogouImeGlassHook : BaseHook() {
@@ -35,83 +44,333 @@ class SogouImeGlassHook : BaseHook() {
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private var panel: Panel? = null
-    private var options = Options.Disabled
+    private var probe: GlassSignalProbe? = null
+    private var rootChildByIdx: Method? = null
+    private var editHookAvailable = true
+    private var platformHookAvailable = false
+    private var options = GlassOptions.Disabled
     private var systemBlurEnabled = false
     private var windowBlurEnabled = false
     private var observingBlur = false
+
     private val upperEdge = Path()
-    private val skinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { blendMode = BlendMode.SRC }
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val transparentDrawable = ColorDrawable(Color.TRANSPARENT)
 
     override fun init() {
         options = readOptions()
-        val toolbar = installDraw(TOOLBAR_CLASS, "dispatchDraw", "mBackgroundDrawable", toolbar = true)
-        val keyboard = installDraw(KEYBOARD_CLASS, "onDraw", "mKeyboardBg", toolbar = false)
+        val builtProbe = GlassSignalProbe.load(target.classLoader)
+        if (builtProbe == null) {
+            throw HookSkippedException("Sogou glass mode/theme probes unavailable")
+        }
+        probe = builtProbe
+
+        val rootClass = findClass(ROOT_CLASS)
+            ?: throw HookSkippedException("Sogou glass NormalIMERootContainer unavailable")
+        val childMethod = Reflect.findMethodIfExists(
+            rootClass, "getChildViewByIndex", java.lang.Integer.TYPE,
+        )?.takeIf { it.returnType == View::class.java }
+            ?: throw HookSkippedException("Sogou glass root child accessor unavailable")
+        childMethod.isAccessible = true
+        rootChildByIdx = childMethod
+
+        val toolbar = installSkinFieldHook(
+            TOOLBAR_CLASS, "dispatchDraw", Canvas::class.java, "mBackgroundDrawable",
+        )
+        val toolbarFunction = installFunctionToolbarBackgroundHook()
+        val keyboard = installSkinFieldHook(
+            KEYBOARD_CLASS, "onDraw", Canvas::class.java, "mKeyboardBg",
+        )
+        val kbl = installRootBackgroundHook()
+        val pageTop = installPageTopBarHook()
+        val stroke = installRootStrokeHook()
+        val style = installStyleSuppressionHook()
         val window = installWindow()
-        if (!toolbar || !keyboard || !window) {
+        editHookAvailable = installEditBackgroundHook()
+        platformHookAvailable = installPlatformBackgroundHook()
+        if (!toolbar || !toolbarFunction || !keyboard || !kbl || !pageTop || !stroke || !style || !window) {
             throw HookSkippedException("Sogou keyboard window or drawing entry unavailable")
         }
+
+        installCornerMonitor()
         HookPrefs.registerListener {
             main.post {
                 val updated = readOptions()
                 if (options != updated) {
                     options = updated
-                    panel?.invalidate()
+                    panel?.requestUpdate()
                 }
             }
         }
-        HookHelper.log("$tag: installed keyboard window and drawing hooks")
+        HookHelper.log("$tag: installed generalized keyboard glass hooks")
     }
 
-    private fun installDraw(className: String, methodName: String, fieldName: String, toolbar: Boolean): Boolean {
-        val clazz = Reflect.findClassIfExists(className, target.classLoader)
-            ?.takeIf { View::class.java.isAssignableFrom(it) } ?: return false
-        val draw = Reflect.findMethodIfExists(clazz, methodName, Canvas::class.java)
-            ?.takeIf { it.returnType == Void.TYPE } ?: return false
-        val skin = runCatching { Reflect.findField(clazz, fieldName) }.getOrNull()
-            ?.takeIf { it.type == Drawable::class.java } ?: return false
+    private fun findClass(name: String): Class<*>? =
+        Reflect.findClassIfExists(name, target.classLoader)
 
-        HookHelper.intercept(draw) { chain ->
-            val view = chain.thisObject as View
-            val state = panel ?: return@intercept chain.proceed()
-            if (view !== (if (toolbar) state.toolbar else state.keys)) return@intercept chain.proceed()
-            val canvas = chain.args[0] as Canvas
-            if (!canvas.isHardwareAccelerated) return@intercept chain.proceed()
-            val original = if (state.blurActive) skin.get(view) else null
-            if (state.blurActive) {
-                // 用带透明度的底色替换皮肤底图，让按键区和工具栏共用窗口模糊。
-                skinPaint.color = state.tint
-                canvas.drawRect(0f, 0f, view.width.toFloat(), view.height.toFloat(), skinPaint)
+    private fun fieldInHierarchy(clazz: Class<*>, name: String): Field? {
+        var current: Class<*>? = clazz
+        while (current != null) {
+            val found = runCatching { current.getDeclaredField(name) }.getOrNull()
+            if (found != null) {
+                found.isAccessible = true
+                return found
             }
-            if (original != null) skin.set(view, null)
-            val result = try {
+            current = current.superclass
+        }
+        return null
+    }
+
+    private fun methodInHierarchy(
+        clazz: Class<*>,
+        name: String,
+        vararg parameterTypes: Class<*>,
+    ): Method? {
+        var current: Class<*>? = clazz
+        while (current != null) {
+            val found = runCatching { current.getDeclaredMethod(name, *parameterTypes) }.getOrNull()
+            if (found != null) {
+                found.isAccessible = true
+                return found
+            }
+            current = current.superclass
+        }
+        return null
+    }
+
+    private fun restoreFieldIfCleared(field: Field, target: Any, original: Any?) {
+        try {
+            if (field.get(target) == null) field.set(target, original)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun installDrawableFieldSuppression(
+        draw: Method,
+        field: Field,
+        resolveHost: (Any) -> View?,
+    ): Boolean {
+        HookHelper.deoptimize(draw)
+        HookHelper.intercept(draw) { chain ->
+            val widget = chain.thisObject
+            val host = resolveHost(widget)
+            if (host == null || !isBlurActiveForView(host)) {
+                return@intercept chain.proceed()
+            }
+            val original = runCatching { field.get(widget) }.getOrNull()
+                ?: return@intercept chain.proceed()
+            val hidden = runCatching { field.set(widget, null) }.isSuccess
+            if (!hidden) return@intercept chain.proceed()
+            try {
                 chain.proceed()
             } finally {
-                if (original != null && skin.get(view) == null) skin.set(view, original)
+                restoreFieldIfCleared(field, widget, original)
             }
-            if (toolbar && state.corner > 0f) drawUpperEdge(view, canvas, state.corner)
+        }
+        return true
+    }
+
+    private fun installSkinFieldHook(
+        className: String,
+        methodName: String,
+        canvasType: Class<*>,
+        fieldName: String,
+    ): Boolean {
+        val clazz = findClass(className)?.takeIf { View::class.java.isAssignableFrom(it) } ?: return false
+        val draw = Reflect.findMethodIfExists(clazz, methodName, canvasType)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return false
+        val skin = fieldInHierarchy(clazz, fieldName)
+            ?.takeIf { Drawable::class.java.isAssignableFrom(it.type) } ?: return false
+        return installDrawableFieldSuppression(draw, skin) { it as? View }
+    }
+
+    private fun installFunctionToolbarBackgroundHook(): Boolean {
+        val clazz = findClass(FUNCTION_VIEW_CLASS) ?: return false
+        val draw = Reflect.findMethodIfExists(clazz, "T2", Canvas::class.java)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return false
+        val backgroundField = fieldInHierarchy(clazz, "m1")
+            ?.takeIf { Drawable::class.java.isAssignableFrom(it.type) } ?: return false
+        val hostViewMethod = methodInHierarchy(clazz, "r1")
+            ?.takeIf { it.parameterTypes.isEmpty() && it.returnType == View::class.java }
+            ?: return false
+        return installDrawableFieldSuppression(draw, backgroundField) { widget ->
+            runCatching { hostViewMethod.invoke(widget) as? View }.getOrNull()
+        }
+    }
+
+    private fun installPlatformBackgroundHook(): Boolean {
+        val clazz = findClass(PLATFORM_ROOT_CLASS) ?: return false
+        if (!View::class.java.isAssignableFrom(clazz)) return false
+        val onDraw = Reflect.findMethodIfExists(clazz, "onDraw", Canvas::class.java)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return false
+        return runCatching {
+            HookHelper.deoptimize(onDraw)
+            HookHelper.intercept(onDraw) { chain ->
+                val view = chain.thisObject as? View
+                if (view != null && isBlurActiveForView(view)) {
+                    null
+                } else {
+                    chain.proceed()
+                }
+            }
+            true
+        }.getOrElse {
+            HookHelper.log("$tag: unable to hook platform background", it)
+            false
+        }
+    }
+
+    private fun installRootBackgroundHook(): Boolean {
+        val clazz = findClass(KBL_CLASS)?.takeIf { View::class.java.isAssignableFrom(it) } ?: return false
+        val onDraw = Reflect.findMethodIfExists(clazz, "onDraw", Canvas::class.java)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return false
+        HookHelper.deoptimize(onDraw)
+        HookHelper.intercept(onDraw) { chain ->
+            val view = chain.thisObject as? View
+            if (view != null && isKblSuppressed(view)) {
+                null
+            } else {
+                chain.proceed()
+            }
+        }
+        return true
+    }
+
+    private fun installPageTopBarHook(): Boolean {
+        val clazz = findClass(PAGE_CONTROLLER_CLASS) ?: return false
+        val draw = Reflect.findMethodIfExists(clazz, "a", Canvas::class.java)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return false
+        val candidateField = fieldInHierarchy(clazz, "c")
+            ?.takeIf { View::class.java.isAssignableFrom(it.type) } ?: return false
+        HookHelper.deoptimize(draw)
+        HookHelper.intercept(draw) { chain ->
+            val controller = chain.thisObject
+            val candidate = runCatching { candidateField.get(controller) as? View }.getOrNull()
+            if (candidate != null && isBlurActiveForView(candidate)) {
+                null
+            } else {
+                chain.proceed()
+            }
+        }
+        return true
+    }
+
+    private fun installRootStrokeHook(): Boolean {
+        val clazz = findClass(ROOT_CONTAINER_CLASS) ?: return false
+        val dispatchDraw = Reflect.findMethodIfExists(clazz, "dispatchDraw", Canvas::class.java)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return false
+        HookHelper.deoptimize(dispatchDraw)
+        HookHelper.intercept(dispatchDraw) { chain ->
+            val result = chain.proceed()
+            val view = chain.thisObject as? View
+            val canvas = chain.args.getOrNull(0) as? Canvas
+            if (view != null && canvas != null && isCornerActiveForRoot(view)) {
+                runCatching { drawPanelStroke(view, canvas) }
+                    .onFailure { HookHelper.log("$tag: unable to draw top edge", it) }
+            }
             result
         }
         return true
     }
 
+    private fun installStyleSuppressionHook(): Boolean {
+        val clazz = findClass(STYLE_CLASS) ?: return false
+        val draw = Reflect.findMethodIfExists(clazz, "draw", Canvas::class.java)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return false
+        val cornerField = fieldInHierarchy(clazz, "mCornerStyle")
+            ?.takeIf { !it.type.isPrimitive } ?: return false
+        val strokeField = fieldInHierarchy(clazz, "mStrokeStyle")
+            ?.takeIf { !it.type.isPrimitive } ?: return false
+        HookHelper.deoptimize(draw)
+        HookHelper.intercept(draw) { chain ->
+            val view = chain.thisObject as? View
+            if (view == null || !isCornerActiveForWindow(view)) {
+                return@intercept chain.proceed()
+            }
+            val corner = runCatching { cornerField.get(view) }.getOrNull()
+            val stroke = runCatching { strokeField.get(view) }.getOrNull()
+            if (corner == null && stroke == null) return@intercept chain.proceed()
+            val cornerCleared = corner != null && runCatching { cornerField.set(view, null) }.isSuccess
+            val strokeCleared = stroke != null && runCatching { strokeField.set(view, null) }.isSuccess
+            try {
+                chain.proceed()
+            } finally {
+                if (cornerCleared) restoreFieldIfCleared(cornerField, view, corner)
+                if (strokeCleared) restoreFieldIfCleared(strokeField, view, stroke)
+            }
+        }
+        return true
+    }
+
+    private fun installEditBackgroundHook(): Boolean {
+        val clazz = findClass(EDIT_CLASS) ?: return true
+        val drawBackground = Reflect.findMethodIfExists(clazz, "drawBackground", Canvas::class.java)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return false
+        HookHelper.deoptimize(drawBackground)
+        HookHelper.intercept(drawBackground) { chain ->
+            val view = chain.thisObject as? View
+            if (view != null && isBlurActiveForView(view)) {
+                null
+            } else {
+                chain.proceed()
+            }
+        }
+        return true
+    }
+
+    private fun installCornerMonitor() {
+        val clazz = findClass(CORNER_CLASS) ?: return
+        val floatType = java.lang.Float.TYPE
+        val methods = listOfNotNull(
+            Reflect.findMethodIfExists(clazz, "setCornerRadius", floatType),
+            Reflect.findMethodIfExists(clazz, "setCornerRadius", floatType, floatType, floatType, floatType),
+        )
+        methods.forEach { method ->
+            runCatching {
+                HookHelper.deoptimize(method)
+                HookHelper.hookAfter(method) { panel?.requestUpdate() }
+            }.onFailure { HookHelper.log("$tag: unable to monitor official corner radius", it) }
+        }
+    }
+
     private fun installWindow(): Boolean {
-        val injector = Reflect.findClassIfExists(
-            "android.inputmethodservice.InputMethodServiceInjector", target.classLoader,
-        ) ?: return false
+        val injector = findClass("android.inputmethodservice.InputMethodServiceInjector") ?: return false
         val addBottom = Reflect.findMethodIfExists(
             injector, "addMiuiBottomView", LayoutInflater::class.java, ViewGroup::class.java,
             ViewGroup::class.java, View::class.java, ViewGroup::class.java,
             InputMethodManager::class.java, InputMethodService::class.java,
         ) ?: return false
 
+        HookHelper.deoptimize(addBottom)
         HookHelper.hookAfter(addBottom) { param ->
             val root = param.args.getOrNull(3) as? ViewGroup ?: return@hookAfter
             val input = param.args.getOrNull(2) as? ViewGroup ?: return@hookAfter
             val bottom = param.args.getOrNull(4) as? ViewGroup
             panel?.detach()
-            panel = Panel(root, input, bottom).also(Panel::attach)
+            val created = Panel(root, input, bottom)
+            panel = created
+            created.attach()
         }
+
+        runCatching {
+            val serviceClass = findClass("android.inputmethodservice.InputMethodService")
+            val hide = serviceClass?.let { methodInHierarchy(it, "hideWindow") }
+            if (hide != null && !java.lang.reflect.Modifier.isAbstract(hide.modifiers)) {
+                HookHelper.deoptimize(hide)
+                HookHelper.hookBefore(hide) {
+                    val action: () -> Unit = { panel?.onWindowHidden() }
+                    if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post(action)
+                }
+            }
+            val shown = serviceClass?.let { methodInHierarchy(it, "onWindowShown") }
+            if (shown != null && !java.lang.reflect.Modifier.isAbstract(shown.modifiers)) {
+                HookHelper.deoptimize(shown)
+                HookHelper.hookAfter(shown) {
+                    val action: () -> Unit = { panel?.requestUpdate() }
+                    if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post(action)
+                }
+            }
+        }.onFailure { HookHelper.log("$tag: unable to monitor window lifecycle", it) }
         return true
     }
 
@@ -132,28 +391,35 @@ class SogouImeGlassHook : BaseHook() {
                 object : ContentObserver(main) {
                     override fun onChange(selfChange: Boolean) {
                         refreshSystemSetting()
-                        panel?.invalidate()
+                        panel?.requestUpdate()
                     }
                 },
             )
             windowBlurEnabled = manager.isCrossWindowBlurEnabled
             manager.addCrossWindowBlurEnabledListener(context.mainExecutor) { enabled ->
                 windowBlurEnabled = enabled
-                panel?.invalidate()
+                panel?.requestUpdate()
             }
         }.onFailure { HookHelper.log("$tag: unable to monitor native window blur", it) }
     }
 
-    private fun drawUpperEdge(toolbar: View, canvas: Canvas, corner: Float) {
-        val width = toolbar.width.toFloat()
+    private fun drawPanelStroke(view: View, canvas: Canvas) {
+        val rect = Rect()
+        synchronized(strokeLock) { rect.set(activeStrokeRect) }
+        if (rect.isEmpty || activeCorner <= 0f) return
+        val corner = activeCorner.coerceAtMost((rect.width() / 2f).coerceAtLeast(0f))
+        if (corner <= 0f) return
+        val left = rect.left.toFloat()
+        val top = rect.top.toFloat()
+        val right = rect.right.toFloat()
         val diameter = 2 * corner
         upperEdge.rewind()
-        upperEdge.moveTo(0f, corner)
-        upperEdge.arcTo(0f, 0f, diameter, diameter, 180f, 90f, false)
-        upperEdge.lineTo(width - corner, 0f)
-        upperEdge.arcTo(width - diameter, 0f, width, diameter, 270f, 90f, false)
-        edgePaint.strokeWidth = (toolbar.resources.displayMetrics.density * 0.5f).coerceAtLeast(1f)
-        edgePaint.color = if (toolbar.isNight()) 0x44FFFFFF else 0x33808080
+        upperEdge.moveTo(left, top + corner)
+        upperEdge.arcTo(left, top, left + diameter, top + diameter, 180f, 90f, false)
+        upperEdge.lineTo(right - corner, top)
+        upperEdge.arcTo(right - diameter, top, right, top + diameter, 270f, 90f, false)
+        edgePaint.strokeWidth = (view.resources.displayMetrics.density * 0.5f).coerceAtLeast(1f)
+        edgePaint.color = if (view.isNightMode()) 0x44FFFFFF else 0x33808080
         val save = canvas.save()
         try {
             canvas.translate(0f, edgePaint.strokeWidth / 2f)
@@ -163,37 +429,40 @@ class SogouImeGlassHook : BaseHook() {
         }
     }
 
-    private fun View.isNight(): Boolean =
-        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-
-    private fun readOptions(): Options {
-        if (!HookPrefs.getBoolean(key, false)) return Options.Disabled
-        return Options(
-            HookPrefs.getFloat(SogouImeKeys.BLUR_RADIUS, SogouImeKeys.DEFAULT_BLUR_RADIUS)
-                .takeIf(Float::isFinite)?.coerceAtLeast(0f) ?: 0f,
-            HookPrefs.getFloat(SogouImeKeys.CORNER_RADIUS, SogouImeKeys.DEFAULT_CORNER_RADIUS)
-                .takeIf(Float::isFinite)?.coerceAtLeast(0f) ?: 0f,
-        )
+    private fun readOptions(): GlassOptions {
+        if (!HookPrefs.getBoolean(key, false)) return GlassOptions.Disabled
+        val blur = HookPrefs.getFloat(SogouImeKeys.BLUR_RADIUS, SogouImeKeys.DEFAULT_BLUR_RADIUS)
+            .takeIf(Float::isFinite)?.coerceAtLeast(0f) ?: 0f
+        val corner = HookPrefs.getFloat(SogouImeKeys.CORNER_RADIUS, SogouImeKeys.DEFAULT_CORNER_RADIUS)
+            .takeIf(Float::isFinite)?.coerceAtLeast(0f) ?: 0f
+        return GlassOptions(true, blur, corner)
     }
 
-    private class Background {
+    private class OwnedBackground {
         private var original: Drawable? = null
         private var applied: Drawable? = null
-        private var replacing = false
+        private var active = false
 
-        fun replace(view: View, drawable: Drawable?) {
-            if (!replacing || view.background !== applied) original = view.background
-            replacing = true
-            applied = drawable
+        fun apply(view: View, drawable: Drawable) {
+            if (!active || view.background !== applied) {
+                original = view.background
+                applied = drawable
+                active = true
+            }
             if (view.background !== drawable) view.background = drawable
         }
 
-        fun restore(view: View) {
-            if (replacing && view.background === applied) view.background = original
-            replacing = false
+        fun release(view: View) {
+            if (active && GlassOwnershipPolicy.stillOwned(view.background, applied)) {
+                view.background = original
+            }
+            active = false
             original = null
             applied = null
         }
+
+        fun isOwnedBy(view: View): Boolean =
+            active && GlassOwnershipPolicy.stillOwned(view.background, applied)
     }
 
     private class Backdrop(val drawable: Drawable) : Drawable() {
@@ -206,61 +475,102 @@ class SogouImeGlassHook : BaseHook() {
 
         override fun setAlpha(alpha: Int) = Unit
         override fun setColorFilter(colorFilter: ColorFilter?) = Unit
-        @Suppress("DEPRECATION")
+        @Suppress("OVERRIDE_DEPRECATION")
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
+
+    private data class ResolvedTarget(
+        val imeRoot: View,
+        val kbl: View,
+        val frameRoot: View,
+        val topBar: View?,
+        val contentRoots: List<View>,
+        val rect: Rect,
+        val docked: Boolean,
+        val footer: View?,
+    )
 
     private inner class Panel(
         private val root: ViewGroup,
         private val input: ViewGroup,
         private val bottom: ViewGroup?,
-    ) : ViewTreeObserver.OnGlobalLayoutListener, ViewTreeObserver.OnPreDrawListener,
-        View.OnAttachStateChangeListener {
-        var toolbar: View? = null
-            private set
-        var keys: View? = null
-            private set
-        var corner = 0f
-            private set
-        var blurActive = false
-            private set
-        var tint = 0
-            private set
-        private val rootAt = IntArray(2)
-        private val toolbarAt = IntArray(2)
-        private val viewAt = IntArray(2)
-        private val visiblePanel = Rect()
-        private var backdrop: Backdrop? = null
+    ) : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+        private val panelRect = Rect()
+        private var imeRoot: View? = null
+        private var kbl: View? = null
+        private var frameRoot: View? = null
+        private var topBar: View? = null
+        private var contentRoots: List<View> = emptyList()
         private var footer: View? = null
-        private val rootBackground = Background()
-        private val footerBackground = Background()
-        private val originalOutline = root.outlineProvider
-        private val originalClip = root.clipToOutline
-        private var appliedRadius = 0
+        private var backdrop: Backdrop? = null
+        private var blurActive = false
+        private var cornerActive = false
+        private var tint = 0
+        private var appliedRadius = -1
         private var appliedCorner = -1f
         private var appliedTint: Int? = null
         private var nativeBlurFailed = false
-        private val outline = object : ViewOutlineProvider() {
-            private val path = Path()
-            private val corners = Path()
+        private var outlineApplied = false
+        private var outlinedView: View? = null
+        private var originalOutline: ViewOutlineProvider? = null
+        private var originalClip = false
+        private val outlineRect = Rect()
+        private var outlineCorner = 0f
+        private var lastStateLog = ""
+        private var probeRetries = 0
+        private val probeRetryRunnable = Runnable {
+            if (root.isAttachedToWindow && panel === this) invalidate()
+        }
+        private val rootAt = IntArray(2)
+        private val viewAt = IntArray(2)
+        private val rootBackground = OwnedBackground()
+        private val footerBackground = OwnedBackground()
+        private val pageBackgrounds = LinkedHashMap<View, OwnedBackground>()
+        private val outlineProvider = PanelOutlineProvider()
+
+        private inner class PanelOutlineProvider : ViewOutlineProvider() {
+            private val lock = Any()
+            private val localRect = Rect()
+            private var localCorner = 0f
+
+            fun update(rect: Rect, radius: Float) {
+                synchronized(lock) {
+                    localRect.set(rect)
+                    localCorner = radius
+                }
+            }
 
             override fun getOutline(view: View, outline: Outline) {
-                path.rewind()
-                corners.rewind()
-                val left = visiblePanel.left.toFloat()
-                val top = visiblePanel.top.toFloat()
-                val right = visiblePanel.right.toFloat()
-                val bottom = visiblePanel.bottom.toFloat()
-                path.addRect(left, top - 1f, right, bottom, Path.Direction.CW)
-                corners.addRoundRect(
+                val snapshot = synchronized(lock) {
+                    if (localRect.isEmpty || localCorner <= 0f) {
+                        null
+                    } else {
+                        floatArrayOf(
+                            localRect.left.toFloat(),
+                            localRect.top.toFloat(),
+                            localRect.right.toFloat(),
+                            localRect.bottom.toFloat(),
+                            localCorner,
+                        )
+                    }
+                } ?: return
+                val left = snapshot[0]
+                val top = snapshot[1]
+                val right = snapshot[2]
+                val bottom = snapshot[3]
+                val corner = snapshot[4]
+                val cutout = Path()
+                cutout.addRoundRect(
                     left, top, right, bottom,
                     floatArrayOf(corner, corner, corner, corner, 0f, 0f, 0f, 0f),
                     Path.Direction.CW,
                 )
-                corners.op(path, corners, Path.Op.DIFFERENCE)
-                path.rewind()
+                val panelPath = Path()
+                panelPath.addRect(left, top - 1f, right, bottom, Path.Direction.CW)
+                cutout.op(panelPath, cutout, Path.Op.DIFFERENCE)
+                val path = Path()
                 path.addRect(0f, 0f, view.width.toFloat(), view.height.toFloat(), Path.Direction.CW)
-                path.op(corners, Path.Op.DIFFERENCE)
+                path.op(path, cutout, Path.Op.DIFFERENCE)
                 outline.setPath(path)
             }
         }
@@ -275,144 +585,399 @@ class SogouImeGlassHook : BaseHook() {
             onViewDetachedFromWindow(root)
         }
 
+        fun requestUpdate() {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                invalidate()
+            } else {
+                main.post { invalidate() }
+            }
+        }
+
         fun invalidate() {
+            if (!root.isAttachedToWindow) return
             root.invalidate()
-            toolbar?.invalidate()
-            keys?.invalidate()
+            imeRoot?.invalidate()
+            topBar?.invalidate()
+            kbl?.invalidate()
+        }
+
+        fun onWindowHidden() {
+            main.removeCallbacks(probeRetryRunnable)
+            probeRetries = 0
+            deactivate("window_hidden")
+            logState("inactive reason=window_hidden")
         }
 
         override fun onViewAttachedToWindow(view: View) {
-            view.viewTreeObserver.apply {
-                addOnGlobalLayoutListener(this@Panel)
-                addOnPreDrawListener(this@Panel)
-            }
+            val observer = view.viewTreeObserver
+            observer.removeOnPreDrawListener(this)
+            observer.addOnPreDrawListener(this)
+            view.invalidate()
         }
 
         override fun onViewDetachedFromWindow(view: View) {
-            view.viewTreeObserver.apply {
-                removeOnGlobalLayoutListener(this@Panel)
-                removeOnPreDrawListener(this@Panel)
-            }
-            updateBlur(0)
-            updateCorner(0f)
+            view.viewTreeObserver.removeOnPreDrawListener(this)
+            main.removeCallbacks(probeRetryRunnable)
+            probeRetries = 0
+            deactivate("detach")
+            nativeBlurFailed = false
             backdrop = null
-            appliedRadius = 0
+            appliedRadius = -1
             appliedCorner = -1f
             appliedTint = null
-            nativeBlurFailed = false
-        }
-
-        override fun onGlobalLayout() {
-            // 仅在启动模糊时提前处理，其余布局更新走统一的绘制前回调。
-            if (!blurActive && !nativeBlurFailed && options.blurDp > 0f) updatePanel()
+            imeRoot = null
+            kbl = null
+            frameRoot = null
+            topBar = null
+            contentRoots = emptyList()
+            footer = null
+            panelRect.setEmpty()
+            rootBackground.release(root)
+            lastStateLog = ""
         }
 
         override fun onPreDraw(): Boolean {
             val wasBlurActive = blurActive
-            updatePanel()
-            // 新注册的原生模糊监听赶不上本轮 pre-draw。推迟绘制一帧，让模糊与透明底同时提交。
+            try {
+                updatePanel()
+            } catch (t: Throwable) {
+                HookHelper.log("$tag: panel update failed", t)
+                deactivate("update_error")
+            }
             return wasBlurActive || !blurActive
         }
 
         private fun updatePanel() {
-            if (options == Options.Disabled || !input.isShown) {
-                updateCorner(0f)
-                updateBlur(0)
+            val opts = options
+            val probeInstance = probe
+            if (!root.isAttachedToWindow || !root.isShown || !input.isShown) {
+                deactivate("panel_unavailable")
+                logState("inactive reason=panel_unavailable")
                 return
             }
-            val bar = findVisible(root) { it.javaClass.name == TOOLBAR_CLASS }
-            val keyboard = findVisible(root) { it.javaClass.name == KEYBOARD_CLASS }
-            if (bar == null || keyboard == null || !resolveRegion(bar, keyboard)) {
-                updateCorner(0f)
-                updateBlur(0)
+            val target = resolveTarget()
+            if (target == null) {
+                deactivate("panel_unavailable")
+                logState("inactive reason=panel_unavailable")
                 return
             }
-            toolbar = bar
-            keys = keyboard
+            if (opts.enabled && opts.blurDp > 0f) observeBlurSettings(root)
+            val outlined = outlinedView
+            if (outlineApplied && (outlined == null || outlined.outlineProvider !== outlineProvider)) {
+                // 官方接管了轮廓（常见于悬浮态切换），立即还原其它修改。
+                releaseOutline(ownedOnly = false)
+                deactivate("outline_reclaimed")
+                logState("inactive reason=outline_reclaimed")
+                return
+            }
+            val signals = probeInstance?.read(
+                context = root.context,
+                imeRoot = target.imeRoot,
+                kbl = target.kbl,
+                systemBlurEnabled = systemBlurEnabled,
+                windowBlurEnabled = windowBlurEnabled,
+                panelReady = true,
+                dockedBottom = target.docked,
+                editHookAvailable = editHookAvailable,
+                platformHookAvailable = platformHookAvailable,
+            ) ?: GlassSignals(
+                floatMode = false, flxFloat = false, floatSplit = false, gameMode = false,
+                inputViewType = null, officialCornerRadius = 0f,
+                systemBlurEnabled = systemBlurEnabled, windowBlurEnabled = windowBlurEnabled,
+                themeSafe = false, panelReady = true, dockedBottom = target.docked,
+                fullscreenHandwriting = false, probeFailed = true,
+            )
+            val decision = SogouGlassPolicy.decide(opts, signals)
+            if (!decision.allowed) {
+                if (decision.reason == "probe_failed") {
+                    if (probeRetries < PROBE_RETRY_LIMIT) {
+                        probeRetries++
+                        main.removeCallbacks(probeRetryRunnable)
+                        main.postDelayed(probeRetryRunnable, PROBE_RETRY_DELAY_MS)
+                    }
+                } else {
+                    probeRetries = 0
+                }
+                deactivate(decision.reason)
+                logState(
+                    "inactive reason=${decision.reason} type=${signals.inputViewType} " +
+                        "float=${signals.floatMode || signals.flxFloat || signals.floatSplit} " +
+                        "officialCorner=${signals.officialCornerRadius}",
+                )
+                return
+            }
+            probeRetries = 0
+            main.removeCallbacks(probeRetryRunnable)
+
+            commitTarget(target)
             val density = root.resources.displayMetrics.density
-            updateCorner((options.cornerDp * density).coerceAtMost(minOf(bar.width / 2f, bar.height.toFloat())))
-            if (options.blurDp > 0f) observeBlurSettings(root)
-            val radius = if (systemBlurEnabled && windowBlurEnabled) {
-                (options.blurDp * density).roundToInt().coerceIn(0, 400)
-            } else 0
-            updateBlur(radius)
+            val newCorner = if (decision.cornerActive) {
+                SogouGlassPolicy.cornerRadiusPx(opts.cornerDp, density, target.rect.width(), target.rect.height())
+            } else {
+                0f
+            }
+            if (newCorner > 0f) {
+                applyOutline(newCorner, target)
+            } else {
+                releaseOutline(ownedOnly = true)
+            }
+
+            var activeBlur = false
+            var blurFailure = false
+            if (decision.blurActive && !nativeBlurFailed) {
+                val radius = SogouGlassPolicy.blurRadiusPx(opts.blurDp, density)
+                if (radius > 0) {
+                    val wrapper = prepareBackdrop(radius, if (newCorner > 0f) newCorner else 0f)
+                    if (wrapper != null) {
+                        activeBlur = true
+                        rootBackground.apply(root, wrapper)
+                        target.footer?.let { footerBackground.apply(it, transparentDrawable) }
+                    } else {
+                        blurFailure = true
+                    }
+                }
+            }
+            if (!activeBlur) {
+                releaseBlurVisuals()
+                if (blurFailure) {
+                    // 原生模糊创建失败时保留圆角，背景恢复官方绘制。
+                    rootBackground.release(root)
+                }
+            } else {
+                reconcilePageBackgrounds(target)
+            }
+            blurActive = activeBlur
+            cornerActive = newCorner > 0f
+            updateRuntime(target, activeBlur, newCorner)
+            logState(
+                "active blur=$activeBlur corner=${newCorner > 0f} type=${signals.inputViewType} " +
+                    "rect=${target.rect} docked=${target.docked} reason=${decision.reason}" +
+                    if (blurFailure) " blur_failed" else "",
+            )
         }
 
-        private fun resolveRegion(bar: View, keyboard: View): Boolean {
-            if (bar.width <= 0 || bar.height <= 0 || keyboard.height <= 0 || root.height <= 0) return false
+        private fun commitTarget(target: ResolvedTarget) {
+            val oldFooter = footer
+            if (oldFooter != null && oldFooter !== target.footer) {
+                footerBackground.release(oldFooter)
+            }
+            panelRect.set(target.rect)
+            imeRoot = target.imeRoot
+            kbl = target.kbl
+            frameRoot = target.frameRoot
+            topBar = target.topBar
+            contentRoots = target.contentRoots
+            footer = target.footer
+        }
+
+        private fun resolveTarget(): ResolvedTarget? {
+            if (root.width <= 0 || root.height <= 0 || root.windowToken == null) return null
             root.getLocationInWindow(rootAt)
-            bar.getLocationInWindow(toolbarAt)
-            keyboard.getLocationInWindow(viewAt)
-            val left = toolbarAt[0] - rootAt[0]
-            val top = toolbarAt[1] - rootAt[1]
-            val right = left + bar.width
-            var bottomEdge = viewAt[1] + keyboard.height - rootAt[1]
-            val footerView = footer?.takeIf { it.isAttachedToWindow } ?: findFooter().also { footer = it }
-            if (footerView != null && footerView.isShown && footerView.width == bar.width) {
-                footerView.getLocationInWindow(viewAt)
-                bottomEdge = maxOf(bottomEdge, viewAt[1] + footerView.height - rootAt[1])
+            val ime = findVisible(root) { it.javaClass.name == ROOT_CLASS } ?: return null
+            if (!ime.isShown || ime.width <= 0 || ime.height <= 0) return null
+            if (ime.windowToken !== root.windowToken) return null
+            val background = findVisible(root) { it.javaClass.name == KBL_CLASS }
+                ?: findVisible(root.rootView) { it.javaClass.name == KBL_CLASS && it.isShown }
+                ?: return null
+            if (!background.isShown || background.windowToken !== root.windowToken) return null
+            val childAccessor = rootChildByIdx ?: return null
+            val density = root.resources.displayMetrics.density
+            val touchTolerance = (2f * density).roundToInt().coerceAtLeast(1)
+            val minWidth = (ime.width * 0.5f).toInt().coerceAtLeast(1)
+            val found = ArrayList<View>(CONTENT_INDICES.size)
+            var left = Int.MAX_VALUE
+            var top = Int.MAX_VALUE
+            var right = Int.MIN_VALUE
+            var bottomEdge = Int.MIN_VALUE
+            var topCandidate: View? = null
+            var topCandidateY = Int.MAX_VALUE
+
+            for (index in CONTENT_INDICES) {
+                val child = runCatching { childAccessor.invoke(ime, index) as? View }.getOrNull() ?: continue
+                if (child.visibility != View.VISIBLE || !child.isShown) continue
+                if (child.width <= 0 || child.height <= 0 || child.width < minWidth) continue
+                if (child.windowToken !== root.windowToken) continue
+                if (isBlockedContentClass(child.javaClass.name)) continue
+                child.getLocationInWindow(viewAt)
+                val l = viewAt[0] - rootAt[0]
+                val t = viewAt[1] - rootAt[1]
+                val r = l + child.width
+                val b = t + child.height
+                if (l < -touchTolerance || t < -touchTolerance ||
+                    r > root.width + touchTolerance || b > root.height + touchTolerance
+                ) {
+                    continue
+                }
+                val cl = l.coerceAtLeast(0)
+                val ct = t.coerceAtLeast(0)
+                val cr = r.coerceAtMost(root.width)
+                val cb = b.coerceAtMost(root.height)
+                if (cr <= cl || cb <= ct) continue
+                found.add(child)
+                if (cl < left) left = cl
+                if (ct < top) top = ct
+                if (cr > right) right = cr
+                if (cb > bottomEdge) bottomEdge = cb
+                if (ct < topCandidateY) {
+                    topCandidateY = ct
+                    topCandidate = child
+                }
             }
-            if (left < 0 || top < 0 || right > root.width || bottomEdge > root.height || bottomEdge <= top) {
-                return false
+            if (found.isEmpty() || left >= right || top >= bottomEdge) return null
+
+            val footerNow = findFooter()
+            val footerForPanel = footerNow?.takeIf { candidate ->
+                candidate.isAttachedToWindow && candidate.isShown &&
+                    candidate.width > 0 && candidate.height > 0 &&
+                    kotlin.math.abs(candidate.width - (right - left)) <= touchTolerance
             }
-            if (visiblePanel.left != left || visiblePanel.top != top ||
-                visiblePanel.right != right || visiblePanel.bottom != bottomEdge
-            ) {
-                visiblePanel.set(left, top, right, bottomEdge)
-                root.invalidateOutline()
-                root.invalidate()
+            if (footerForPanel != null) {
+                footerForPanel.getLocationInWindow(viewAt)
+                val l = viewAt[0] - rootAt[0]
+                val t = viewAt[1] - rootAt[1]
+                val r = l + footerForPanel.width
+                val b = t + footerForPanel.height
+                if (l >= -touchTolerance && t >= -touchTolerance &&
+                    r <= root.width + touchTolerance && b <= root.height + touchTolerance
+                ) {
+                    left = minOf(left, l.coerceAtLeast(0))
+                    right = maxOf(right, r.coerceAtMost(root.width))
+                    top = minOf(top, t.coerceAtLeast(0))
+                    bottomEdge = maxOf(bottomEdge, b.coerceAtMost(root.height))
+                }
             }
-            return true
+            if (left >= right || top >= bottomEdge) return null
+
+            val visibleFrame = Rect()
+            root.getWindowVisibleDisplayFrame(visibleFrame)
+            val panelBottomScreen = rootAt[1] + bottomEdge
+            val windowBottomScreen = maxOf(rootAt[1] + root.height, visibleFrame.bottom)
+            val dockTolerance = (64f * density).roundToInt().coerceAtLeast(1)
+            val docked = panelBottomScreen >= windowBottomScreen - dockTolerance
+
+            val frame = findFrameRoot(root, ime)
+            val rect = Rect(left, top, right, bottomEdge)
+            return ResolvedTarget(
+                imeRoot = ime,
+                kbl = background,
+                frameRoot = frame,
+                topBar = topCandidate,
+                contentRoots = found.toList(),
+                rect = rect,
+                docked = docked,
+                footer = footerForPanel,
+            )
         }
 
-        private fun updateCorner(value: Float) {
-            if (value == corner) return
-            corner = value
-            root.outlineProvider = if (value > 0f) outline else originalOutline
-            root.clipToOutline = value > 0f || originalClip
-            root.invalidateOutline()
-            toolbar?.invalidate()
+        private fun findFrameRoot(root: ViewGroup, ime: View): View {
+            var current: ViewParent? = ime.parent
+            while (current is View) {
+                if (current.javaClass.name == STYLE_CLASS) return current
+                if (current === root) break
+                current = current.parent
+            }
+            return findVisible(root) { it.javaClass.name == STYLE_CLASS } ?: ime
         }
 
-        private fun updateBlur(radius: Int) {
-            val drawable = if (radius > 0 && !nativeBlurFailed) prepareBackdrop(radius) else null
-            setBlurActive(drawable != null)
-            if (drawable == null) {
-                backdrop?.drawable?.setVisible(false, false)
-                rootBackground.restore(root)
-                footer?.let(footerBackground::restore)
+        private fun isBlockedContentClass(name: String): Boolean =
+            name.contains("GameBlank") ||
+                name.contains(".floatmode.") ||
+                name.contains("FloatMode") ||
+                name.contains("ResizeView") ||
+                name.contains("Stylus") ||
+                name.contains("Loading") ||
+                name.contains("PlatformComplete") ||
+                name.contains("Fanlingxi")
+
+        private fun resolveClipView(target: ResolvedTarget): View? {
+            if (target.imeRoot === input) return null
+            var current: View? = target.imeRoot
+            while (current != null) {
+                val parent = current.parent
+                if (parent === input) return current
+                if (parent !is View || parent === root) break
+                current = parent
+            }
+            // 预览浮层直接挂在 input 上；只有确保裁剪目标不含 input 自身时才启用轮廓裁剪。
+            if (isAncestorOrSelf(target.imeRoot, input)) return null
+            return target.imeRoot
+        }
+
+        private fun isAncestorOrSelf(ancestor: View, view: View): Boolean {
+            var current: View? = view
+            while (current != null) {
+                if (current === ancestor) return true
+                current = current.parent as? View
+            }
+            return false
+        }
+
+        private fun applyOutline(radius: Float, target: ResolvedTarget) {
+            val clip = resolveClipView(target)
+            if (clip == null) {
+                releaseOutline(ownedOnly = true)
                 return
             }
-            rootBackground.replace(root, drawable)
-            val footerView = footer ?: findFooter()?.also { footer = it }
-            if (footerView != null) footerBackground.replace(footerView, null)
+            root.getLocationInWindow(rootAt)
+            clip.getLocationInWindow(viewAt)
+            val local = Rect(target.rect)
+            local.offset(rootAt[0] - viewAt[0], rootAt[1] - viewAt[1])
+            if (outlineApplied && outlinedView !== clip) {
+                releaseOutline(ownedOnly = true)
+            }
+            if (!outlineApplied) {
+                originalOutline = clip.outlineProvider
+                originalClip = clip.clipToOutline
+                outlinedView = clip
+                outlineRect.set(local)
+                outlineCorner = radius
+                outlineProvider.update(local, radius)
+                clip.outlineProvider = outlineProvider
+                clip.clipToOutline = true
+                outlineApplied = true
+                clip.invalidateOutline()
+            } else if (outlinedView === clip && (outlineRect != local || outlineCorner != radius)) {
+                outlineRect.set(local)
+                outlineCorner = radius
+                outlineProvider.update(local, radius)
+                clip.invalidateOutline()
+            }
         }
 
-        private fun setBlurActive(active: Boolean) {
-            if (active == blurActive) return
-            blurActive = active
-            toolbar?.invalidate()
-            keys?.invalidate()
+        private fun releaseOutline(ownedOnly: Boolean) {
+            val view = outlinedView
+            if (outlineApplied && view != null && view.outlineProvider === outlineProvider) {
+                view.outlineProvider = originalOutline
+                view.clipToOutline = originalClip
+                view.invalidateOutline()
+            } else if (outlineApplied && !ownedOnly) {
+                // 官方已接管轮廓，不再回写旧快照。
+            }
+            outlineApplied = false
+            outlinedView = null
+            originalOutline = null
+            originalClip = false
+            outlineRect.setEmpty()
+            outlineCorner = 0f
         }
 
-        private fun prepareBackdrop(radius: Int): Drawable? = runCatching {
-            val wrapper = backdrop ?: createBackdrop()?.let(::Backdrop)?.also { backdrop = it } ?: return null
+        private fun prepareBackdrop(radius: Int, cornerRadius: Float): Backdrop? = runCatching {
+            val wrapper = backdrop ?: createBackdrop()?.let(::Backdrop)?.also { backdrop = it }
+                ?: return null
             val drawable = wrapper.drawable
-            wrapper.region.set(visiblePanel)
+            wrapper.region.set(panelRect)
             if (appliedRadius != radius) {
                 Reflect.callMethod(drawable, "setBlurRadius", radius)
                 appliedRadius = radius
             }
-            if (appliedCorner != corner) {
-                Reflect.callMethod(drawable, "setCornerRadius", corner, corner, 0f, 0f)
-                appliedCorner = corner
+            if (appliedCorner != cornerRadius) {
+                Reflect.callMethod(drawable, "setCornerRadius", cornerRadius, cornerRadius, 0f, 0f)
+                appliedCorner = cornerRadius
             }
-            tint = if (root.isNight()) 0x99232529.toInt() else 0x99E5E6E7.toInt()
+            tint = if (root.isNightMode()) 0x99232529.toInt() else 0x99E5E6E7.toInt()
             if (appliedTint != tint) {
                 Reflect.callMethod(drawable, "setColor", tint)
                 appliedTint = tint
-                toolbar?.invalidate()
-                keys?.invalidate()
             }
             drawable.setVisible(true, false)
             wrapper
@@ -425,37 +990,480 @@ class SogouImeGlassHook : BaseHook() {
         private fun createBackdrop(): Drawable? {
             val viewRoot = Reflect.callMethod(root, "getViewRootImpl") ?: return null
             val drawable = Reflect.callMethod(viewRoot, "createBackgroundBlurDrawable") as? Drawable ?: return null
-            HookHelper.log("$tag: created shared native backdrop $visiblePanel in ${root.width}x${root.height}")
+            HookHelper.log("$tag: created shared native backdrop $panelRect in ${root.width}x${root.height}")
             return drawable
         }
 
-        private fun findFooter(): View? {
-            val container = bottom?.getChildAt(0) ?: return null
-            val id = container.resources.getIdentifier("input_bottom_view", "id", "com.miui.phrase")
-            return if (id == 0) null else container.findViewById<View>(id)
+        private fun releaseBlurVisuals() {
+            backdrop?.drawable?.let { drawable ->
+                try {
+                    drawable.setVisible(false, false)
+                } catch (_: Throwable) {
+                }
+            }
+            rootBackground.release(root)
+            footer?.let { footerBackground.release(it) }
+            releaseAllPageBackgrounds()
+            blurActive = false
         }
-    }
 
-    private fun findVisible(view: View, predicate: (View) -> Boolean): View? {
-        if (view.visibility != View.VISIBLE) return null
-        if (predicate(view)) return view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                findVisible(view.getChildAt(index), predicate)?.let { return it }
+        private fun releaseAllPageBackgrounds() {
+            val iterator = pageBackgrounds.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                entry.value.release(entry.key)
+                iterator.remove()
             }
         }
-        return null
-    }
 
-    private data class Options(val blurDp: Float, val cornerDp: Float) {
-        companion object {
-            val Disabled = Options(0f, 0f)
+        private fun reconcilePageBackgrounds(target: ResolvedTarget) {
+            val desired = collectBackgroundCandidates(target)
+            val iterator = pageBackgrounds.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                val view = entry.key
+                val record = entry.value
+                val owned = record.isOwnedBy(view)
+                if (!owned || !desired.contains(view)) {
+                    if (owned) record.release(view)
+                    iterator.remove()
+                }
+            }
+            for (view in desired) {
+                if (pageBackgrounds.containsKey(view)) continue
+                val background = view.background ?: continue
+                if (!shouldNeutralize(background)) continue
+                val record = OwnedBackground()
+                record.apply(view, transparentDrawable)
+                pageBackgrounds[view] = record
+            }
+        }
+
+        private fun collectBackgroundCandidates(target: ResolvedTarget): Set<View> {
+            val wanted = LinkedHashSet<View>()
+            val visited = HashSet<View>()
+            val contentSet = target.contentRoots.toHashSet()
+            val density = root.resources.displayMetrics.density
+            val minHeight = (12f * density).roundToInt().coerceAtLeast(1)
+            val minWidth = (target.rect.width() * 0.5f).toInt().coerceAtLeast(1)
+
+            fun consider(view: View) {
+                if (!visited.add(view)) return
+                if (view !== root && (view.visibility != View.VISIBLE || !view.isShown)) return
+                if (view !== root &&
+                    view.javaClass.name != KBL_CLASS &&
+                    view.width >= minWidth && view.height >= minHeight
+                ) {
+                    val isContentRoot = contentSet.contains(view)
+                    val eligible = (view is ViewGroup || isContentRoot) &&
+                        view !is ImageView && view !is TextView
+                    if (eligible) {
+                        val owned = pageBackgrounds[view]?.isOwnedBy(view) == true
+                        val background = view.background
+                        val neutralizable = background != null && shouldNeutralize(background)
+                        if (GlassOwnershipPolicy.backgroundDesired(owned, neutralizable)) wanted.add(view)
+                    }
+                }
+                if (view !is ViewGroup) return
+                if (view === root) {
+                    for (i in 0 until view.childCount) consider(view.getChildAt(i))
+                    return
+                }
+                if (view === target.imeRoot) {
+                    // 只进入可见面板内容层，避免把首候选预览、切换动画与智能浮层透明化。
+                    for (content in target.contentRoots) consider(content)
+                    return
+                }
+                if (view.javaClass.name == KEYBOARD_CLASS) return
+                for (i in 0 until view.childCount) consider(view.getChildAt(i))
+            }
+            consider(target.frameRoot)
+            if (target.frameRoot !== target.imeRoot) consider(target.imeRoot)
+            return wanted
+        }
+
+        private fun shouldNeutralize(drawable: Drawable): Boolean {
+            if (drawable === transparentDrawable) return false
+            if (drawable is ColorDrawable) return Color.alpha(drawable.color) > 0
+            // 搜狗主题皮肤 Drawable 的 opacity 固定报告为 TRANSPARENT，但实际会绘制不透明底色。
+            return true
+        }
+
+        private fun updateRuntime(target: ResolvedTarget, blur: Boolean, radius: Float) {
+            val loc = IntArray(2)
+            target.imeRoot.getLocationInWindow(viewAt)
+            root.getLocationInWindow(loc)
+            val offsetX = viewAt[0] - loc[0]
+            val offsetY = viewAt[1] - loc[1]
+            synchronized(strokeLock) {
+                activeRootRef = WeakReference(root)
+                activeImeRootRef = WeakReference(target.imeRoot)
+                activeKblRef = WeakReference(target.kbl)
+                activeBlur = blur
+                activeCorner = if (radius > 0f) radius else 0f
+                activeStrokeRect.set(
+                    target.rect.left - offsetX,
+                    target.rect.top - offsetY,
+                    target.rect.right - offsetX,
+                    target.rect.bottom - offsetY,
+                )
+            }
+        }
+
+        private fun deactivate(reason: String) {
+            releaseBlurVisuals()
+            releaseOutline(ownedOnly = true)
+            clearRuntime()
+            blurActive = false
+            cornerActive = false
+        }
+
+        private fun clearRuntime() {
+            synchronized(strokeLock) {
+                activeBlur = false
+                activeCorner = 0f
+                activeRootRef = null
+                activeImeRootRef = null
+                activeKblRef = null
+                activeStrokeRect.setEmpty()
+            }
+        }
+
+        private fun logState(state: String) {
+            if (state == lastStateLog) return
+            lastStateLog = state
+            HookHelper.log("$tag: $state")
+        }
+
+        private fun findVisible(view: View, predicate: (View) -> Boolean): View? {
+            if (view.visibility != View.VISIBLE) return null
+            if (predicate(view)) return view
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) {
+                    findVisible(view.getChildAt(index), predicate)?.let { return it }
+                }
+            }
+            return null
+        }
+
+        private fun findFooter(): View? {
+            val cached = footer
+            if (cached != null && cached.isAttachedToWindow && cached.parent != null) return cached
+            val container = bottom?.getChildAt(0) ?: return null
+            val id = container.resources.getIdentifier("input_bottom_view", "id", "com.miui.phrase")
+            if (id == 0) return null
+            return container.findViewById<View>(id)
         }
     }
 
     private companion object {
         const val SYSTEM_BLUR = "background_blur_enable"
         const val TOOLBAR_CLASS = "com.sohu.inputmethod.main.view.IMEInputCandidateViewContainer"
+        const val FUNCTION_VIEW_CLASS = "com.sohu.inputmethod.sogou.NewIMEFunctionCandidateView"
         const val KEYBOARD_CLASS = "com.sohu.inputmethod.sogou.keyboard.KeyboardRootComponentView"
+        const val KBL_CLASS = "com.sogou.core.ui.view.KeyboardBackgroundLayout"
+        const val ROOT_CLASS = "com.sohu.inputmethod.ui.frame.NormalIMERootContainer"
+        const val ROOT_CONTAINER_CLASS = "com.sohu.inputmethod.ui.frame.RootContainer"
+        const val STYLE_CLASS = "com.sogou.core.ui.window.StyleConstraintLayout"
+        const val PAGE_CONTROLLER_CLASS = "com.sohu.inputmethod.main.view.y"
+        const val EDIT_CLASS = "com.sohu.inputmethod.ui.EditView"
+        const val PLATFORM_ROOT_CLASS = "com.sohu.inputmethod.platform.widget.PlatformRootView"
+        const val CORNER_CLASS = "com.sohu.inputmethod.ui.CornerRelativeLayout"
+        const val PROBE_RETRY_LIMIT = 5
+        const val PROBE_RETRY_DELAY_MS = 150L
+        val CONTENT_INDICES = intArrayOf(2, 3, 6, 7, 8, 15, 16)
+
+        @Volatile private var activeBlur = false
+        @Volatile private var activeCorner = 0f
+        private val strokeLock = Any()
+        private val activeStrokeRect = Rect()
+        @Volatile private var activeRootRef: WeakReference<View>? = null
+        @Volatile private var activeImeRootRef: WeakReference<View>? = null
+        @Volatile private var activeKblRef: WeakReference<View>? = null
+
+        private fun isBlurActiveForView(view: View): Boolean {
+            if (!activeBlur) return false
+            val ime = activeImeRootRef?.get() ?: return false
+            if (view === ime || isDescendantOf(view, ime)) return true
+            return view === activeKblRef?.get()
+        }
+
+        private fun isKblSuppressed(view: View): Boolean {
+            if (!activeBlur) return false
+            if (view === activeKblRef?.get()) return true
+            val root = activeRootRef?.get() ?: return false
+            val token = view.windowToken
+            return token != null && token === root.windowToken
+        }
+
+        private fun isCornerActiveForRoot(view: View): Boolean {
+            if (activeCorner <= 0f) return false
+            if (activeImeRootRef?.get() !== view) return false
+            synchronized(strokeLock) { return !activeStrokeRect.isEmpty }
+        }
+
+        private fun isCornerActiveForWindow(view: View): Boolean {
+            if (activeCorner <= 0f) return false
+            val token = view.windowToken ?: return false
+            val root = activeRootRef?.get() ?: return false
+            return token === root.windowToken
+        }
+
+        private fun isDescendantOf(view: View, ancestor: View): Boolean {
+            var current: View? = view
+            while (current != null) {
+                if (current === ancestor) return true
+                current = current.parent as? View
+            }
+            return false
+        }
+    }
+}
+
+private fun View.isNightMode(): Boolean =
+    resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+/**
+ * 读取搜狗官方模式 / 主题 / 页面状态，全部通过反射验证成员；任何探针异常按失败关闭处理。
+ */
+private class GlassSignalProbe private constructor(
+    private val getInstance: Method,
+    private val inputViewTypeField: Field,
+    private val isFullScreenHw: Method,
+    private val isGameKeyboardMode: Method,
+    private val windowDGet: Method,
+    private val windowDF: Method,
+    private val windowDV: Method,
+    private val flxFloat: Method,
+    private val windowFGet: Method,
+    private val windowFC: Method,
+    private val kblDrawerField: Field,
+    private val drawerO: Method,
+    private val drawerHField: Field,
+    private val themeOpPlaying: Method,
+    private val videoS: Method,
+    private val videoV: Method,
+    private val gyroStateField: Field,
+    private val cornerRadiusField: Field,
+    private val cornerArrayField: Field,
+    private val gameStaticField: Field?,
+) {
+
+    fun read(
+        context: Context,
+        imeRoot: View,
+        kbl: View,
+        systemBlurEnabled: Boolean,
+        windowBlurEnabled: Boolean,
+        panelReady: Boolean,
+        dockedBottom: Boolean,
+        editHookAvailable: Boolean,
+        platformHookAvailable: Boolean,
+    ): GlassSignals {
+        return try {
+            val service = getInstance.invoke(null) ?: return failed(systemBlurEnabled, windowBlurEnabled, panelReady, dockedBottom)
+            val inputViewType = (inputViewTypeField.get(service) as? Enum<*>)?.name
+            val fullscreenHw = isFullScreenHw.invoke(service) as? Boolean ?: false
+            val gameByService = isGameKeyboardMode.invoke(service) as? Boolean ?: false
+            val windowD = windowDGet.invoke(null, context) ?: return failed(systemBlurEnabled, windowBlurEnabled, panelReady, dockedBottom)
+            val floatMode = windowDF.invoke(windowD) as? Boolean ?: return failed(systemBlurEnabled, windowBlurEnabled, panelReady, dockedBottom)
+            val gameByD = windowDV.invoke(windowD) as? Boolean ?: false
+            val flx = try {
+                flxFloat.invoke(null) as? Boolean
+                    ?: return failed(systemBlurEnabled, windowBlurEnabled, panelReady, dockedBottom)
+            } catch (e: java.lang.reflect.InvocationTargetException) {
+                if (e.cause is NullPointerException) {
+                    // 悬浮桥尚未注入管理器时视为未启用。
+                    false
+                } else {
+                    throw e
+                }
+            }
+            val windowF = windowFGet.invoke(null) ?: return failed(systemBlurEnabled, windowBlurEnabled, panelReady, dockedBottom)
+            val floatSplit = windowFC.invoke(windowF) as? Boolean ?: return failed(systemBlurEnabled, windowBlurEnabled, panelReady, dockedBottom)
+            val gameStatic = gameStaticField?.let { runCatching { it.getBoolean(null) }.getOrDefault(false) } ?: false
+            val officialCorner = readOfficialCorner(imeRoot)
+            val drawer = kblDrawerField.get(kbl) ?: return failed(systemBlurEnabled, windowBlurEnabled, panelReady, dockedBottom)
+            val gifActive = drawerO.invoke(drawer) as? Boolean ?: return failed(systemBlurEnabled, windowBlurEnabled, panelReady, dockedBottom)
+            val video = videoS.invoke(null)?.let { videoV.invoke(it) as? Boolean ?: false } ?: false
+            val gyroState = runCatching { gyroStateField.getInt(null) }.getOrDefault(-1)
+            val gyroActive = gyroState in GYRO_ACTIVE_STATES
+            val themeOp = drawerHField.get(drawer)
+            val animating = if (themeOp != null) {
+                themeOpPlaying.invoke(themeOp) as? Boolean ?: false
+            } else {
+                false
+            }
+            val themeSafe = !gifActive && !video && !gyroActive && !animating
+            logThemeSignals(gifActive, video, gyroState, animating, themeSafe)
+            GlassSignals(
+                floatMode = floatMode,
+                flxFloat = flx,
+                floatSplit = floatSplit,
+                gameMode = gameByService || gameByD || gameStatic,
+                inputViewType = inputViewType,
+                officialCornerRadius = officialCorner,
+                systemBlurEnabled = systemBlurEnabled,
+                windowBlurEnabled = windowBlurEnabled,
+                themeSafe = themeSafe,
+                panelReady = panelReady,
+                dockedBottom = dockedBottom,
+                fullscreenHandwriting = fullscreenHw,
+                probeFailed = false,
+                pageHookMissing = when (inputViewType) {
+                    "EDIT_VIEW" -> !editHookAvailable
+                    "PLATFORM_COMPLETE_VIEW" -> !platformHookAvailable
+                    else -> false
+                },
+            )
+        } catch (_: Throwable) {
+            failed(systemBlurEnabled, windowBlurEnabled, panelReady, dockedBottom)
+        }
+    }
+
+    private fun failed(
+        systemBlurEnabled: Boolean,
+        windowBlurEnabled: Boolean,
+        panelReady: Boolean,
+        dockedBottom: Boolean,
+    ): GlassSignals = GlassSignals(
+        floatMode = false, flxFloat = false, floatSplit = false, gameMode = false,
+        inputViewType = null, officialCornerRadius = 0f,
+        systemBlurEnabled = systemBlurEnabled, windowBlurEnabled = windowBlurEnabled,
+        themeSafe = false, panelReady = panelReady, dockedBottom = dockedBottom,
+        fullscreenHandwriting = false, probeFailed = true, pageHookMissing = false,
+    )
+
+    private fun readOfficialCorner(imeRoot: View): Float {
+        var radius = 0f
+        if (cornerRadiusField.declaringClass.isInstance(imeRoot)) {
+            val value = cornerRadiusField.getFloat(imeRoot)
+            if (value.isFinite() && value > radius) radius = value
+        }
+        if (cornerArrayField.declaringClass.isInstance(imeRoot)) {
+            val values = cornerArrayField.get(imeRoot) as? FloatArray
+            if (values != null) {
+                for (value in values) {
+                    if (value.isFinite() && value > radius) radius = value
+                }
+            }
+        }
+        return radius
+    }
+
+    private fun logThemeSignals(
+        gifActive: Boolean,
+        video: Boolean,
+        gyroState: Int,
+        animating: Boolean,
+        themeSafe: Boolean,
+    ) {
+        val state = "gif=$gifActive video=$video gyro=$gyroState anim=$animating safe=$themeSafe"
+        if (state == lastThemeSignalLog) return
+        lastThemeSignalLog = state
+        HookHelper.log("$TAG: theme $state")
+    }
+
+    companion object {
+        private const val TAG = "SogouImeGlassHook"
+        private val GYRO_ACTIVE_STATES = 3..6
+        @Volatile private var lastThemeSignalLog = ""
+
+        fun load(loader: ClassLoader?): GlassSignalProbe? {
+            fun cls(name: String): Class<*>? = runCatching {
+                Reflect.findClassIfExists(name, loader)
+            }.getOrNull()
+            fun virtual(clazz: Class<*>, name: String, vararg params: Class<*>): Method? {
+                var current: Class<*>? = clazz
+                while (current != null) {
+                    val found = runCatching { current.getDeclaredMethod(name, *params) }.getOrNull()
+                    if (found != null) {
+                        found.isAccessible = true
+                        return found
+                    }
+                    current = current.superclass
+                }
+                return null
+            }
+            fun field(clazz: Class<*>, name: String): Field? {
+                var current: Class<*>? = clazz
+                while (current != null) {
+                    val found = runCatching { current.getDeclaredField(name) }.getOrNull()
+                    if (found != null) {
+                        found.isAccessible = true
+                        return found
+                    }
+                    current = current.superclass
+                }
+                return null
+            }
+            fun staticMethod(clazz: Class<*>, name: String, vararg params: Class<*>): Method? =
+                runCatching {
+                    val m = clazz.getDeclaredMethod(name, *params)
+                    m.isAccessible = true
+                    if (!java.lang.reflect.Modifier.isStatic(m.modifiers)) return@runCatching null
+                    m
+                }.getOrNull()
+
+            val serviceClass = cls("com.sohu.inputmethod.sogou.MainImeServiceDel") ?: return null
+            val getInstance = staticMethod(serviceClass, "getInstance") ?: return null
+            val inputViewTypeField = field(serviceClass, "mInputViewType") ?: return null
+            val isFullScreenHw = virtual(serviceClass, "isFullScreenHW") ?: return null
+            val isGameKeyboardMode = virtual(serviceClass, "isGameKeyboardMode") ?: return null
+
+            val windowDClass = cls("com.sohu.inputmethod.sogou.window.d") ?: return null
+            val windowDGet = staticMethod(windowDClass, "t", Context::class.java) ?: return null
+            val windowDF = virtual(windowDClass, "F") ?: return null
+            val windowDV = virtual(windowDClass, "V") ?: return null
+
+            val flxClass = cls("com.sohu.inputmethod.flx.FlxImeServiceBridge") ?: return null
+            val flxFloat = staticMethod(flxClass, "isFloatModeApply") ?: return null
+
+            val windowFClass = cls("com.sohu.inputmethod.sogou.window.f") ?: return null
+            val windowFGet = staticMethod(windowFClass, "b") ?: return null
+            val windowFC = virtual(windowFClass, "c") ?: return null
+
+            val kblClass = cls("com.sogou.core.ui.view.KeyboardBackgroundLayout") ?: return null
+            val kblDrawerField = field(kblClass, "mBgDrawer") ?: return null
+            val drawerClass = cls("com.sohu.inputmethod.ui.frame.c") ?: return null
+            val drawerO = virtual(drawerClass, "o") ?: return null
+            val drawerHField = field(drawerClass, "h") ?: return null
+
+            val themeOpClass = cls("com.sogou.theme.operation.IThemeOpProvider") ?: return null
+            val themeOpPlaying = virtual(themeOpClass, "isChangeAnimIsPlaying") ?: return null
+
+            val videoClass = cls("com.sohu.inputmethod.wallpaper.videotheme.VideoThemePlayer") ?: return null
+            val videoS = staticMethod(videoClass, "s") ?: return null
+            val videoV = virtual(videoClass, "v") ?: return null
+
+            val gyroClass = cls("com.sohu.inputmethod.wallpaper.gyroscopetheme.a") ?: return null
+            val gyroStateField = field(gyroClass, "k")?.takeIf { it.type == java.lang.Integer.TYPE } ?: return null
+
+            val cornerClass = cls("com.sohu.inputmethod.ui.CornerRelativeLayout") ?: return null
+            val cornerRadiusField = field(cornerClass, "mCornerRadius") ?: return null
+            val cornerArrayField = field(cornerClass, "mCornerRadiusArray") ?: return null
+            if (cornerRadiusField.type != java.lang.Float.TYPE) return null
+            if (cornerArrayField.type != FloatArray::class.java) return null
+
+            val gameStaticField = cls("com.sogou.bu.basic.h")?.let { game ->
+                field(game, "a")?.takeIf { it.type == java.lang.Boolean.TYPE }
+            }
+
+            val methods = listOf(
+                getInstance, isFullScreenHw, isGameKeyboardMode,
+                windowDGet, windowDF, windowDV, flxFloat, windowFGet, windowFC,
+                drawerO, themeOpPlaying, videoS, videoV,
+            )
+            if (methods.any { !isBooleanOrFactory(it) }) return null
+            return GlassSignalProbe(
+                getInstance, inputViewTypeField, isFullScreenHw, isGameKeyboardMode,
+                windowDGet, windowDF, windowDV, flxFloat, windowFGet, windowFC,
+                kblDrawerField, drawerO, drawerHField, themeOpPlaying,
+                videoS, videoV, gyroStateField, cornerRadiusField, cornerArrayField, gameStaticField,
+            )
+        }
+
+        private fun isBooleanOrFactory(method: Method): Boolean = !method.returnType.isPrimitive ||
+            method.returnType == java.lang.Boolean.TYPE
     }
 }

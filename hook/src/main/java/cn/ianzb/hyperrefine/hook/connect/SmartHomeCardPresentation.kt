@@ -34,27 +34,51 @@ internal class SmartHomeCardPresentation(private val loader: ClassLoader?) {
 
     fun hookOpeningAnimation() {
         val host = Reflect.findClassIfExists("com.xiaomi.smarthome.fusion.MiJiaControlViewHostService", loader)
-            ?: return
+            ?: run {
+                HookHelper.log("Mi Home card opening animation host not found")
+                return
+            }
         val register = host.declaredMethods.firstOrNull { it.name == "registerBlurView" && it.parameterCount == 3 }
-            ?: return
+            ?: run {
+                HookHelper.log("Mi Home card opening animation registerBlurView not found")
+                return
+            }
         HookHelper.hookAfter(register) { param ->
             if ((param.args.getOrNull(1) as? Enum<*>)?.name == "MAIN_CARD") {
                 (param.args.getOrNull(0) as? View)?.let { backdrops[it] = true }
             }
         }
-        val helper = Reflect.findClassIfExists("_m_j.n76", loader)
-            ?: Reflect.findClassIfExists("_m_j.sia", loader)
-            ?: return
-        val animState = Reflect.findClassIfExists("miuix.animation.controller.AnimState", loader) ?: return
-        val property = Reflect.findClassIfExists("miuix.animation.property.ViewProperty", loader) ?: return
-        val alpha = Reflect.getStaticObjectField(property, "ALPHA") ?: return
+        val helper = SMART_HOME_ANIMATION_HELPERS.firstNotNullOfOrNull { className ->
+            Reflect.findClassIfExists(className, loader)?.takeIf { cls ->
+                cls.declaredMethods.any {
+                    it.name == "OooO00o" && it.returnType == Void.TYPE &&
+                        it.parameterCount == 1 && it.parameterTypes[0] == View::class.java
+                }
+            }
+        }
+        if (helper == null) {
+            HookHelper.log("Mi Home card opening animation helper not found")
+            return
+        }
+        val animState = Reflect.findClassIfExists("miuix.animation.controller.AnimState", loader) ?: run {
+            HookHelper.log("Mi Home card opening animation AnimState not found")
+            return
+        }
+        val property = Reflect.findClassIfExists("miuix.animation.property.ViewProperty", loader) ?: run {
+            HookHelper.log("Mi Home card opening animation ViewProperty not found")
+            return
+        }
+        val alpha = runCatching { Reflect.getStaticObjectField(property, "ALPHA") }.getOrNull() ?: run {
+            HookHelper.log("Mi Home card opening animation ALPHA not found")
+            return
+        }
         runCatching {
             val add = animState.getMethod("add", property, Int::class.javaPrimitiveType, LongArray::class.java)
             val addFloat = animState.getMethod("add", property, Float::class.javaPrimitiveType, LongArray::class.java)
             val show = helper.declaredMethods.firstOrNull {
-                it.name == "OooO00o" && it.returnType == Void.TYPE && it.parameterCount == 1 &&
-                    it.parameterTypes[0] == View::class.java
-            } ?: return@runCatching
+                it.name == "OooO00o" && it.returnType == Void.TYPE &&
+                    it.parameterCount == 1 && it.parameterTypes[0] == View::class.java
+            } ?: throw NoSuchMethodException("${helper.name}.OooO00o(View)")
             HookHelper.deoptimize(show)
             HookHelper.intercept(add) { chain ->
                 val start = openingAlpha.get()
@@ -80,6 +104,7 @@ internal class SmartHomeCardPresentation(private val loader: ClassLoader?) {
                     if (previous == null) openingAlpha.remove() else openingAlpha.set(previous)
                 }
             }
+            HookHelper.log("Mi Home card opening animation helper = ${helper.name}")
         }.onFailure { HookHelper.log("Mi Home card opening animation hook failed", it) }
     }
 
@@ -135,3 +160,5 @@ internal class SmartHomeCardPresentation(private val loader: ClassLoader?) {
         )
     }
 }
+
+internal val SMART_HOME_ANIMATION_HELPERS = arrayOf("_m_j.l76", "_m_j.n76", "_m_j.sia")

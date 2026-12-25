@@ -62,6 +62,7 @@ internal class FloatState(
          * 气泡是独立的「最小化图标」，不随「浮窗圆角」设置变化，保持固定的圆角外观。
          */
         private const val BUBBLE_RADIUS_DP = 14
+        private const val SINK_CONTROLLER_CLASS = "com.xiaomi.mirror.sink.e"
     }
 
     // 外部协调尺寸
@@ -133,6 +134,16 @@ internal class FloatState(
 
     /** 四角拖拽缩放提示（仅视觉，不拦截触摸）。 */
     val cornerHints = CornerHintView(root.context)
+
+    private val modernSinkLayout: Boolean by lazy {
+        Reflect.findMethodIfExists(
+            view.javaClass,
+            "c2",
+            java.lang.Boolean.TYPE,
+            java.lang.Integer.TYPE,
+            java.lang.Integer.TYPE,
+        ) != null
+    }
 
     init {
         updateMinWidth()
@@ -262,7 +273,9 @@ internal class FloatState(
         }
         // 半透明系统阴影框（miuix SmoothFrameLayout2，原生固定 20dp）跟随自定义圆角。
         var shadowOk = false
-        MirrorCompat.findViewByClass(root, "com.xiaomi.mirror.sink.ShadowView")?.let { shadow ->
+        val shadowView = runCatching { Reflect.getObjectField(view, "t4") }.getOrNull() as? View
+            ?: MirrorCompat.findViewByClass(root, "com.xiaomi.mirror.sink.ShadowView")
+        shadowView?.let { shadow ->
             val frame = runCatching { Reflect.getObjectField(shadow, "h") }.getOrNull() as? View
             if (frame != null) {
                 shadowOk = runCatching { Reflect.callMethod(frame, "setCornerRadius", radiusPx) }.isSuccess
@@ -530,10 +543,24 @@ internal class FloatState(
         runCatching { Reflect.callMethod(controller, "j") }
     }
 
-    /** 通过原生收起动画（`l1` / `m2`）收起；失败时直接收起。 */
+    /** 通过原生收起动画收起；失败或超时后直接收起。 */
     fun collapseViaNative() {
         if (collapsing || mode != 0) return
         collapsing = true
+        if (modernSinkLayout) {
+            collapse()
+            val triggered = runCatching {
+                val cls = Reflect.findClassIfExists(SINK_CONTROLLER_CLASS, view.javaClass.classLoader)
+                    ?: throw ClassNotFoundException("native sink controller not found")
+                val controller = callStaticAny(cls, arrayOf("U", "S", "T", "m13677S"))
+                    ?: throw ClassNotFoundException("native sink controller returned null")
+                callMethodAny(controller, arrayOf("E1"), true)
+            }.onFailure {
+                HookHelper.log("MirrorFloat: native collapse animation unavailable", it)
+            }.isSuccess
+            if (!triggered) completeNativeCollapse()
+            return
+        }
         runCatching { Reflect.callMethod(view, "l1", null) }
             .recoverCatching { Reflect.callMethod(view, "m2", true) }
             .recoverCatching { Reflect.callMethod(view, "h1", null) }
@@ -559,7 +586,7 @@ internal class FloatState(
             } finally {
                 suppress = false
             }
-            val cls = Reflect.findClassIfExists("com.xiaomi.mirror.sink.e", view.javaClass.classLoader)
+            val cls = Reflect.findClassIfExists(SINK_CONTROLLER_CLASS, view.javaClass.classLoader)
                 ?: Reflect.findClassIfExists("com.xiaomi.mirror.sink.C3570e", view.javaClass.classLoader)
                 ?: throw ClassNotFoundException("native sink controller not found")
             val controller = callStaticAny(cls, arrayOf("U", "S", "T", "m13677S"))
@@ -585,7 +612,8 @@ internal class FloatState(
         val gen = generation
         val runnable = Runnable {
             if (generation != gen || mode != 0 || pendingRestore || busy) return@Runnable
-            val shadow = runCatching { Reflect.getObjectField(view, "p3") }.getOrNull() as? View
+            val shadow = runCatching { Reflect.getObjectField(view, "t4") }.getOrNull() as? View
+                ?: runCatching { Reflect.getObjectField(view, "p3") }.getOrNull() as? View
                 ?: MirrorCompat.findShadowView(root)
                 ?: return@Runnable
             shadow.invalidate()

@@ -4,6 +4,7 @@ import cn.ianzb.hyperrefine.hook.appfont.AppFontConfig
 import cn.ianzb.hyperrefine.hook.appfont.AppFontKeys
 import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleColorUtils
 import java.math.BigDecimal
 import java.math.BigInteger
 
@@ -208,8 +209,10 @@ object ConfigBackupValidator {
         }
         if (spec == null) return validateUnknownValue(key, value)
         return when (spec.type) {
-            OptionType.SWITCH, OptionType.CHECKBOX, OptionType.ARROW ->
+            OptionType.SWITCH, OptionType.CHECKBOX ->
                 value as? Boolean ?: fail("expected boolean for $key")
+
+            OptionType.ARROW -> validateArrowValue(key, value, spec)
 
             OptionType.SLIDER -> validateSlider(key, value, spec)
             OptionType.DROPDOWN, OptionType.SPINNER, OptionType.RADIO ->
@@ -219,13 +222,26 @@ object ConfigBackupValidator {
         }
     }
 
+    private fun validateArrowValue(key: String, value: Any?, spec: OptionSpec): Any {
+        if (!spec.defaultString.startsWith("#")) {
+            return value as? Boolean ?: fail("expected boolean for $key")
+        }
+        val text = value as? String ?: fail("expected color string for $key")
+        return CapsuleColorUtils.normalize(validateString(text)) ?: fail("invalid color for $key")
+    }
+
     private fun validateSlider(key: String, value: Any?, spec: OptionSpec): Float {
         val numeric: Double = when {
             value is Number && !isBoolean(value) -> value.toDouble()
-            key.endsWith("_font_weight") && value is String -> {
-                LEGACY_FONT_WEIGHTS[value.trim()]?.toDouble()
-                    ?: value.trim().toDoubleOrNull()
-                    ?: fail("invalid font weight for $key")
+            value is String -> {
+                val trimmed = value.trim()
+                if (key.endsWith("_font_weight")) {
+                    LEGACY_FONT_WEIGHTS[trimmed]?.toDouble()
+                        ?: trimmed.toDoubleOrNull()
+                        ?: fail("invalid font weight for $key")
+                } else {
+                    trimmed.toDoubleOrNull() ?: fail("expected number for $key")
+                }
             }
             else -> fail("expected number for $key")
         }

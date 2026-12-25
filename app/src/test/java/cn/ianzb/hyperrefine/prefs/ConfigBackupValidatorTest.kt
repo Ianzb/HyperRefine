@@ -56,6 +56,14 @@ class ConfigBackupValidatorTest {
             min = 100f,
             max = 900f,
         ),
+        "arrow_flag" to spec("arrow_flag", OptionType.ARROW),
+        "arrow_color" to OptionSpec(
+            key = "arrow_color",
+            type = OptionType.ARROW,
+            titleRes = 0,
+            defaultString = "#4ADE80",
+        ),
+        "speed_interval" to spec("speed_interval", OptionType.SLIDER, min = 1f, max = 10f),
     )
 
     private fun versioned(
@@ -123,6 +131,41 @@ class ConfigBackupValidatorTest {
         assertEquals(setOf("x", "y"), result.features["legacy_list"])
 
         assertEquals(setOf("com.android.systemui", "system"), result.safeModePackages)
+    }
+
+    @Test
+    fun arrowTextAndLegacyNumericSliderValuesAreAccepted() {
+        val result = ConfigBackupValidator.validate(
+            versioned(
+                features = mapOf(
+                    "arrow_flag" to true,
+                    "arrow_color" to "#4ade80",
+                    "speed_interval" to "1",
+                ),
+            ),
+            specs,
+        )
+        assertEquals(true, result.features["arrow_flag"])
+        assertEquals("#4ADE80", result.features["arrow_color"])
+        assertEquals(1f, result.features["speed_interval"])
+
+        val invalid = listOf(
+            mapOf("arrow_flag" to "#4ADE80"),
+            mapOf("arrow_color" to true),
+            mapOf("arrow_color" to "#12345"),
+            mapOf("arrow_color" to "red"),
+            mapOf("arrow_color" to 42),
+            mapOf("speed_interval" to "abc"),
+            mapOf("speed_interval" to "11"),
+            mapOf("speed_interval" to "NaN"),
+        )
+        invalid.forEach { features ->
+            try {
+                ConfigBackupValidator.validate(versioned(features = features), specs)
+                throw AssertionError("expected rejection for $features")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
     }
 
     @Test

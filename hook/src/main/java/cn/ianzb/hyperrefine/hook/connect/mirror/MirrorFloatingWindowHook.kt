@@ -13,6 +13,7 @@ import cn.ianzb.hyperrefine.hook.rule.HookSkippedException
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.HookParam
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
+import java.lang.reflect.Modifier
 
 /**
  * 自由浮窗 / 下拉通知栏最小化（接收端）。
@@ -32,16 +33,25 @@ class MirrorFloatingWindowHook : BaseHook() {
 
     private lateinit var classLoader: ClassLoader
     private var modern: Boolean = false
+    private var newLayout: Boolean = false
 
     override fun init() {
         classLoader = target.classLoader ?: throw IllegalStateException("$tag: classLoader unavailable")
         val sinkWindow = Reflect.findClassIfExists(SINK_WINDOW, classLoader)
             ?: throw HookSkippedException("SinkWindow not found")
         val args = arrayOf(Boolean::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!)
+        val newLayoutEntry = Reflect.findMethodIfExists(sinkWindow, "c2", *args)
         val modernEntry = Reflect.findMethodIfExists(sinkWindow, "V1", *args)
-        modern = modernEntry != null
-        val entry = modernEntry ?: Reflect.findMethodIfExists(sinkWindow, "P1", *args)
-            ?: throw HookSkippedException("SinkWindow size initialization not found")
+        val legacyEntry = Reflect.findMethodIfExists(sinkWindow, "P1", *args)
+        val kind = resolveSinkEntryKind(newLayoutEntry != null, modernEntry != null, legacyEntry != null)
+        newLayout = kind == SinkEntryKind.NEW
+        modern = kind == SinkEntryKind.MODERN
+        val entry = when (kind) {
+            SinkEntryKind.NEW -> newLayoutEntry
+            SinkEntryKind.MODERN -> modernEntry
+            SinkEntryKind.LEGACY -> legacyEntry
+            null -> null
+        } ?: throw HookSkippedException("SinkWindow size initialization not found")
         HookHelper.hookAfter(entry) { configureFloatingWindow(it, it.args.toTypedArray()) }
         installFloatingWindow(sinkWindow)
     }
@@ -53,34 +63,39 @@ class MirrorFloatingWindowHook : BaseHook() {
             hookBeforeAll(receiver, "onReceive") { param -> onShadeReceive(param) }
         }
 
-        val latestLayout = Reflect.findMethodIfExists(
-            sinkWindow, "o1",
-            Int::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!,
-        ) != null
-        if (latestLayout) {
-            hookAfterAll(sinkWindow, "o1") { restoreNativeResize(it) }
-            hookAfterAll(sinkWindow, "K1") { restoreFloatingLayout(it) }
-            hookAfterAll(sinkWindow, "T1") { restoreFloatingSize(it) }
-            hookAfterAll(sinkWindow, "U1") { restoreFloatingPosition(it) }
+        if (newLayout) {
+            hookAfterAll(sinkWindow, "t1") { restoreNewNativeResize(it) }
+            hookAfterAll(sinkWindow, "a2") { restoreFloatingLayout(it) }
         } else {
-            for (name in arrayOf("j1", "k1", "k2")) {
-                hookAfterAll(sinkWindow, name) { restoreFloatingPosition(it) }
+            val latestLayout = Reflect.findMethodIfExists(
+                sinkWindow, "o1",
+                Int::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!,
+            ) != null
+            if (latestLayout) {
+                hookAfterAll(sinkWindow, "o1") { restoreNativeResize(it) }
+                hookAfterAll(sinkWindow, "K1") { restoreFloatingLayout(it) }
+                hookAfterAll(sinkWindow, "T1") { restoreFloatingSize(it) }
+                hookAfterAll(sinkWindow, "U1") { restoreFloatingPosition(it) }
+            } else {
+                for (name in arrayOf("j1", "k1", "k2")) {
+                    hookAfterAll(sinkWindow, name) { restoreFloatingPosition(it) }
+                }
             }
-        }
 
-        hookBeforeAll(sinkWindow, "h1") { param ->
-            if (modern && param.args.isEmpty()) return@hookBeforeAll
-            val state = MirrorFloatStore.floatingStates[param.thisObject as? View] ?: return@hookBeforeAll
-            if (!MirrorConfig.floatingWindow()) return@hookBeforeAll
-            state.updateWindowFocusState()
-            state.collapse()
-        }
+            hookBeforeAll(sinkWindow, "h1") { param ->
+                if (modern && param.args.isEmpty()) return@hookBeforeAll
+                val state = MirrorFloatStore.floatingStates[param.thisObject as? View] ?: return@hookBeforeAll
+                if (!MirrorConfig.floatingWindow()) return@hookBeforeAll
+                state.updateWindowFocusState()
+                state.collapse()
+            }
 
-        if (modern) {
-            hookBeforeAll(sinkWindow, "l1") { param ->
-                val state = MirrorFloatStore.floatingStates[param.thisObject as? View]
-                if (state != null && MirrorConfig.floatingWindow() && state.mode == 0 && !state.pendingRestore) {
-                    state.collapse()
+            if (modern) {
+                hookBeforeAll(sinkWindow, "l1") { param ->
+                    val state = MirrorFloatStore.floatingStates[param.thisObject as? View]
+                    if (state != null && MirrorConfig.floatingWindow() && state.mode == 0 && !state.pendingRestore) {
+                        state.collapse()
+                    }
                 }
             }
         }
@@ -162,7 +177,7 @@ class MirrorFloatingWindowHook : BaseHook() {
             if (state.onGesture(event)) param.setResultValue(true)
         }
 
-        HookHelper.log("$tag: floating window hooks installed (modern=$modern)")
+        HookHelper.log("$tag: floating window hooks installed (modern=$modern, newLayout=$newLayout)")
     }
 
     // ---------------- 回调 ----------------
@@ -193,6 +208,17 @@ class MirrorFloatingWindowHook : BaseHook() {
         state.reconcile(param.args.toTypedArray())
         if (state.busy) return
         state.applyLayout(state.lp)
+    }
+
+    private fun restoreNewNativeResize(param: HookParam) {
+        if (!MirrorConfig.floatingWindow()) return
+        val view = param.thisObject as? View ?: return
+        val state = MirrorFloatStore.floatingStates[view] ?: return
+        state.nativeResizeUntil = SystemClock.uptimeMillis() + NATIVE_RESIZE_GUARD_MS
+        state.reconcile(param.args.toTypedArray())
+        if (state.busy) return
+        state.applyLayout(state.lp)
+        MirrorCompat.updateWindow(view.context, state)
     }
 
     private fun restoreFloatingLayout(param: HookParam) {
@@ -363,7 +389,7 @@ class MirrorFloatingWindowHook : BaseHook() {
     }
 
     private fun findWindowParams(obj: Any): WindowManager.LayoutParams? {
-        for (name in arrayOf("x1", "y1")) {
+        for (name in arrayOf("b2", "x1", "y1")) {
             val value = runCatching { Reflect.getObjectField(obj, name) }.getOrNull()
             if (value is WindowManager.LayoutParams) return value
         }
@@ -382,16 +408,33 @@ class MirrorFloatingWindowHook : BaseHook() {
     }
 
     private fun findNativeBubbleController(obj: Any): Any? {
-        for (name in arrayOf("V2", "y2")) {
+        for (name in arrayOf("p3", "V2", "y2")) {
             val field = runCatching { Reflect.getObjectField(obj, name) }.getOrNull() ?: continue
-            val methods = field.javaClass.declaredMethods.map { it.name }.toHashSet()
-            if (("p" in methods || "q" in methods) && "j" in methods && "l" in methods) {
+            if (isNativeBubbleController(field)) {
                 HookHelper.log("$tag: native bubble controller field = $name")
                 return field
             }
         }
+        var cls: Class<*>? = obj.javaClass
+        while (cls != null) {
+            for (field in cls.declaredFields) {
+                if (Modifier.isStatic(field.modifiers) || field.type.isPrimitive) continue
+                field.isAccessible = true
+                val value = runCatching { field.get(obj) }.getOrNull() ?: continue
+                if (isNativeBubbleController(value)) {
+                    HookHelper.log("$tag: native bubble controller field = ${field.name}")
+                    return value
+                }
+            }
+            cls = cls.superclass
+        }
         HookHelper.log("$tag: native bubble controller not found")
         return null
+    }
+
+    private fun isNativeBubbleController(value: Any): Boolean {
+        val methods = value.javaClass.declaredMethods.map { it.name }.toHashSet()
+        return isNativeBubbleControllerMethods(methods)
     }
 
     private fun hookBubbleControllerClass(cls: Class<*>?) {
@@ -468,3 +511,17 @@ class MirrorFloatingWindowHook : BaseHook() {
         const val NATIVE_RESIZE_GUARD_MS = 800L
     }
 }
+
+internal enum class SinkEntryKind { NEW, MODERN, LEGACY }
+
+internal fun resolveSinkEntryKind(
+    newLayout: Boolean, modernEntry: Boolean, legacyEntry: Boolean,
+): SinkEntryKind? = when {
+    newLayout -> SinkEntryKind.NEW
+    modernEntry -> SinkEntryKind.MODERN
+    legacyEntry -> SinkEntryKind.LEGACY
+    else -> null
+}
+
+internal fun isNativeBubbleControllerMethods(methodNames: Set<String>): Boolean =
+    ("p" in methodNames || "q" in methodNames) && "j" in methodNames && "l" in methodNames

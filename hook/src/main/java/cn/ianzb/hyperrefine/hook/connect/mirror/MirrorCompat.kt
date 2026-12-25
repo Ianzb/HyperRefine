@@ -30,7 +30,11 @@ internal object MirrorCompat {
         val modernClasses = Reflect.findClassIfExists("s3.I", classLoader) != null ||
             Reflect.findClassIfExists("u3.H", classLoader) != null ||
             Reflect.findClassIfExists("E3.L", classLoader) != null ||
-            Reflect.findClassIfExists("G3.H", classLoader) != null
+            Reflect.findClassIfExists("G3.H", classLoader) != null ||
+            Reflect.findClassIfExists("D3.L", classLoader) != null ||
+            Reflect.findClassIfExists("F3.H", classLoader) != null ||
+            Reflect.findClassIfExists("D3.A", classLoader) != null ||
+            Reflect.findClassIfExists("D3.m", classLoader) != null
         val legacyClasses = Reflect.findClassIfExists("r3.J", classLoader) != null ||
             Reflect.findClassIfExists("t3.H", classLoader) != null
         return when {

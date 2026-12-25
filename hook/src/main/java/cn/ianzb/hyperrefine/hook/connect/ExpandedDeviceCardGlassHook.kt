@@ -96,16 +96,21 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
         hookSmartHomeCardControls(legacyApply, latestApply, presentation)
     }
 
-    /** Latest Mi Home (11.11.x) delegates to `_m_j.xj9` for native glass; reuse its own renderer. */
+    /** Latest Mi Home (11.11.x) uses its own material renderer; reuse its glass implementation. */
     private fun resolveSmartHomeNativeGlass(loader: ClassLoader?): ((View) -> Unit)? {
-        val cls = Reflect.findClassIfExists(SMART_HOME_GLASS_RENDERER, loader) ?: return null
-        val renderer = Reflect.getStaticObjectField(cls, "OooO00o")?.takeIf { cls.isInstance(it) } ?: return null
-        val apply = cls.declaredMethods.firstOrNull {
-            it.name == "OooO0OO" && !Modifier.isStatic(it.modifiers) &&
-                it.returnType == Void.TYPE && it.parameterCount == 1 &&
-                it.parameterTypes[0] == View::class.java
-        }?.apply { isAccessible = true } ?: return null
-        return { view -> apply.invoke(renderer, view) }
+        for (className in SMART_HOME_GLASS_RENDERERS) {
+            val cls = Reflect.findClassIfExists(className, loader) ?: continue
+            val renderer = runCatching { Reflect.getStaticObjectField(cls, "OooO00o") }.getOrNull()
+                ?.takeIf { cls.isInstance(it) } ?: continue
+            val apply = cls.declaredMethods.firstOrNull {
+                it.name == "OooO0OO" && !Modifier.isStatic(it.modifiers) &&
+                    it.returnType == Void.TYPE && it.parameterCount == 1 &&
+                    it.parameterTypes[0] == View::class.java
+            }?.apply { isAccessible = true } ?: continue
+            HookHelper.log("$tag: smart home glass renderer = $className")
+            return { view -> apply.invoke(renderer, view) }
+        }
+        return null
     }
 
     /** Pre-11.11 Mi Home bundles the MiLink card material SDK under `com.milink.util.MaterialUtils`. */
@@ -328,14 +333,19 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
         var installed = 0
 
         if (latestApplyGlass != null) {
-            val material = Reflect.findClassIfExists(SMART_HOME_MATERIAL_LATEST, loader)
-            val applyMaterial = material?.declaredMethods?.firstOrNull {
-                it.name == "OooO00o" && Modifier.isStatic(it.modifiers) &&
-                    it.returnType == Void.TYPE && it.parameterCount == 2 &&
-                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
-                    it.parameterTypes[1] == View::class.java
+            val material = SMART_HOME_MATERIAL_CLASSES.firstNotNullOfOrNull { className ->
+                val cls = Reflect.findClassIfExists(className, loader) ?: return@firstNotNullOfOrNull null
+                val method = cls.declaredMethods.firstOrNull {
+                    it.name == "OooO00o" && Modifier.isStatic(it.modifiers) &&
+                        it.returnType == Void.TYPE && it.parameterCount == 2 &&
+                        it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                        it.parameterTypes[1] == View::class.java
+                } ?: return@firstNotNullOfOrNull null
+                className to method
             }
-            if (applyMaterial != null) {
+            if (material != null) {
+                val applyMaterial = material.second
+                HookHelper.log("$tag: smart home card material API bound to ${material.first}")
                 HookHelper.intercept(applyMaterial) { chain ->
                     val type = chain.args.getOrNull(0) as? Int ?: return@intercept chain.proceed()
                     val view = chain.args.getOrNull(1) as? View ?: return@intercept chain.proceed()
@@ -504,8 +514,9 @@ class ExpandedDeviceCardGlassHook : BaseHook() {
         )
         const val SMART_HOME_CARD_HOST = "com.xiaomi.smarthome.fusion.MiJiaControlViewHostService"
         const val SMART_HOME_MATERIAL = "com.xiaomi.smarthome.control.utils.material.MaterialUtils"
-        const val SMART_HOME_MATERIAL_LATEST = "_m_j.zk9"
-        const val SMART_HOME_GLASS_RENDERER = "_m_j.xj9"
         const val SMART_HOME_SKETCH = "com.xiaomi.smarthome.newui.widget.topnavi.widgets.SketchCardView"
     }
 }
+
+internal val SMART_HOME_MATERIAL_CLASSES = arrayOf("_m_j.xk9", "_m_j.zk9")
+internal val SMART_HOME_GLASS_RENDERERS = arrayOf("_m_j.vj9", "_m_j.xj9")

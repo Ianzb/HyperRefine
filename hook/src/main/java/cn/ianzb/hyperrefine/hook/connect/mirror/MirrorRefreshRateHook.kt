@@ -28,6 +28,7 @@ class MirrorRefreshRateHook : BaseHook() {
     private lateinit var classLoader: ClassLoader
     private var modern: Boolean = false
     private var currentLayout: Boolean = false
+    private var newLayout: Boolean = false
 
     override fun init() {
         classLoader = target.classLoader ?: throw IllegalStateException("$tag: classLoader unavailable")
@@ -37,11 +38,17 @@ class MirrorRefreshRateHook : BaseHook() {
             it.name == "Q0" && it.returnType == MediaFormat::class.java &&
                 it.parameterTypes.contentEquals(arrayOf(String::class.java))
         } == true
+        newLayout = firstClass("D3.L")?.declaredMethods?.any {
+            it.name == "q" && it.parameterCount == 0 && it.returnType == Int::class.javaPrimitiveType
+        } == true && firstClass("F3.H")?.declaredMethods?.any {
+            it.name == "R0" && it.returnType == MediaFormat::class.java &&
+                it.parameterTypes.contentEquals(arrayOf(String::class.java))
+        } == true
         modern = MirrorCompat.isModern(classLoader, target.appVersionCode)
         if (DeviceContext.current.isTablet) {
             installReceiver()
         } else {
-            if (currentLayout) installDisplayConfig()
+            if (currentLayout || newLayout) installDisplayConfig()
             installSender()
         }
     }
@@ -57,15 +64,14 @@ class MirrorRefreshRateHook : BaseHook() {
         }
         hookBeforeAll(sink, "setVideoSinkOption") { param ->
             val option = param.args.getOrNull(0)
-            val isFps = if (currentLayout) option == 1048579 || option == 1048586 else option == 259
-            if (isFps && param.args.getOrNull(1) is Int) {
+            if (isMirrorFpsSinkOption(option) && param.args.getOrNull(1) is Int) {
                 param.setArg(1, MirrorConfig.fps())
             }
         }
         hookBeforeAll(sink, "startMirror") { param ->
             applyFps(param.thisObject)
             val target = param.thisObject
-            if (target != null && !currentLayout) {
+            if (target != null && !currentLayout && !newLayout) {
                 runCatching { Reflect.callMethod(target, "setMirrorSinkOption", 37, MirrorConfig.fps()) }
                     .onFailure { HookHelper.log("$tag: sink option 37 update failed", it) }
             }
@@ -81,7 +87,9 @@ class MirrorRefreshRateHook : BaseHook() {
                 }
             }
         }
-        HookHelper.log("$tag: receiver refresh-rate hooks installed (modern=$modern, currentLayout=$currentLayout)")
+        HookHelper.log(
+            "$tag: receiver refresh-rate hooks installed (modern=$modern, currentLayout=$currentLayout, newLayout=$newLayout)"
+        )
     }
 
     private fun applyFps(obj: Any?) {
@@ -90,13 +98,7 @@ class MirrorRefreshRateHook : BaseHook() {
     }
 
     private fun installDisplayConfig() {
-        val config = firstClass(
-            *(when {
-                currentLayout -> arrayOf("E3.L")
-                modern -> arrayOf("s3.I", "r3.J")
-                else -> arrayOf("r3.J", "s3.I")
-            }),
-        )
+        val config = firstClass(*mirrorDisplayConfigClassNames(newLayout, currentLayout, modern))
         if (config != null) {
             for (ctor in config.declaredConstructors) {
                 HookHelper.hookAfter(ctor) { MirrorCompat.setIntFieldIfPresent(it.thisObject, "a", MirrorConfig.fps()) }
@@ -105,13 +107,7 @@ class MirrorRefreshRateHook : BaseHook() {
                 if (param.args.size == 1) param.setArg(0, MirrorConfig.fps())
             }
         }
-        val builder = firstClass(
-            *(when {
-                currentLayout -> arrayOf("E3.L\$b")
-                modern -> arrayOf("s3.I\$b", "r3.J\$b")
-                else -> arrayOf("r3.J\$b", "s3.I\$b")
-            }),
-        )
+        val builder = firstClass(*mirrorDisplayConfigBuilderClassNames(newLayout, currentLayout, modern))
         if (builder != null) {
             for (ctor in builder.declaredConstructors) {
                 HookHelper.hookAfter(ctor) { MirrorCompat.setIntFieldIfPresent(it.thisObject, "a", MirrorConfig.fps()) }
@@ -137,7 +133,9 @@ class MirrorRefreshRateHook : BaseHook() {
         installEncoder()
         installStartCapture()
         installMediaCodec()
-        HookHelper.log("$tag: sender refresh-rate hooks installed (modern=$modern, currentLayout=$currentLayout)")
+        HookHelper.log(
+            "$tag: sender refresh-rate hooks installed (modern=$modern, currentLayout=$currentLayout, newLayout=$newLayout)"
+        )
     }
 
     private fun installSource() {
@@ -145,7 +143,7 @@ class MirrorRefreshRateHook : BaseHook() {
         for (ctor in source.declaredConstructors) {
             HookHelper.hookAfter(ctor) { param ->
                 sourceFpsFields(param.thisObject)
-                if (!currentLayout) sourceSetOption(param.thisObject)
+                if (!currentLayout && !newLayout) sourceSetOption(param.thisObject)
             }
         }
         for (name in arrayOf("initVideo", "initVideo2", "initVideoCapture", "initVideoCapture2")) {
@@ -155,9 +153,11 @@ class MirrorRefreshRateHook : BaseHook() {
                 sourceFpsFields(param.thisObject)
             }
         }
-        hookBeforeAll(source, "setMirrorSourceOption") { param ->
-            if (param.args.getOrNull(0) == 37 && param.args.getOrNull(1) is Int) {
-                param.setArg(1, MirrorConfig.fps())
+        if (!newLayout) {
+            hookBeforeAll(source, "setMirrorSourceOption") { param ->
+                if (param.args.getOrNull(0) == 37 && param.args.getOrNull(1) is Int) {
+                    param.setArg(1, MirrorConfig.fps())
+                }
             }
         }
     }
@@ -174,13 +174,11 @@ class MirrorRefreshRateHook : BaseHook() {
     }
 
     private fun installEncoder() {
-        val encoder = firstClass(
-            *(when {
-                currentLayout -> arrayOf("G3.H")
-                modern -> arrayOf("u3.H", "t3.H")
-                else -> arrayOf("t3.H", "u3.H")
-            }),
-        ) ?: return
+        if (newLayout) {
+            installNewEncoder()
+            return
+        }
+        val encoder = firstClass(*mirrorEncoderClassNames(newLayout = false, currentLayout, modern)) ?: return
         for (ctor in encoder.declaredConstructors) {
             HookHelper.hookAfter(ctor) { encoderFps(it.thisObject) }
         }
@@ -214,6 +212,24 @@ class MirrorRefreshRateHook : BaseHook() {
         hookAfterAll(encoder, "X") { encoderFps(it.thisObject) }
     }
 
+    private fun installNewEncoder() {
+        val encoder = firstClass(*mirrorEncoderClassNames(newLayout = true, currentLayout = false, modern = false)) ?: return
+        for (ctor in encoder.declaredConstructors) {
+            HookHelper.hookAfter(ctor) { encoderFps(it.thisObject) }
+        }
+        hookBeforeAll(encoder, "w1") { param ->
+            if (param.args.singleOrNull() is Int) param.setArg(0, MirrorConfig.fps())
+        }
+        hookBeforeAll(encoder, "v1") { param ->
+            if (param.args.size == 2 && param.args[1] is Int) param.setArg(1, MirrorConfig.fps())
+        }
+        hookAfterAll(encoder, "R0") { param ->
+            (param.result as? MediaFormat)?.let(::applyFormatFps)
+        }
+        hookAfterAll(encoder, "Y") { param -> encoderFps(param.thisObject) }
+        hookAfterAll(encoder, "X") { encoderFps(it.thisObject) }
+    }
+
     private fun encoderFps(obj: Any?) {
         if (obj == null) return
         MirrorCompat.setIntFieldIfPresent(obj, "T", MirrorConfig.fps())
@@ -221,13 +237,7 @@ class MirrorRefreshRateHook : BaseHook() {
     }
 
     private fun installStartCapture() {
-        val names = if (currentLayout) {
-            arrayOf("E3.A", "E3.m")
-        } else if (modern) {
-            arrayOf("s3.z", "s3.m", "r3.A", "r3.m")
-        } else {
-            arrayOf("r3.A", "r3.m", "s3.z", "s3.m")
-        }
+        val names = mirrorStartCaptureClassNames(newLayout, currentLayout, modern)
         for (name in names) {
             firstClass(name)?.let { clazz ->
                 hookBeforeAll(clazz, "onStartCapture") { param ->
@@ -282,4 +292,43 @@ class MirrorRefreshRateHook : BaseHook() {
         const val MIRROR_CONTROL = "com.xiaomi.mirrorcontrol.MirrorControl"
         const val MIRROR_CONTROL_SOURCE = "com.xiaomi.mirrorcontrol.MirrorControlSource"
     }
+}
+
+internal fun isMirrorFpsSinkOption(option: Any?): Boolean =
+    option == 259 || option == 1048579 || option == 1048586
+
+internal fun mirrorDisplayConfigClassNames(
+    newLayout: Boolean, currentLayout: Boolean, modern: Boolean,
+): Array<String> = when {
+    newLayout -> arrayOf("D3.L")
+    currentLayout -> arrayOf("E3.L")
+    modern -> arrayOf("s3.I", "r3.J")
+    else -> arrayOf("r3.J", "s3.I")
+}
+
+internal fun mirrorDisplayConfigBuilderClassNames(
+    newLayout: Boolean, currentLayout: Boolean, modern: Boolean,
+): Array<String> = when {
+    newLayout -> arrayOf("D3.L\$b")
+    currentLayout -> arrayOf("E3.L\$b")
+    modern -> arrayOf("s3.I\$b", "r3.J\$b")
+    else -> arrayOf("r3.J\$b", "s3.I\$b")
+}
+
+internal fun mirrorEncoderClassNames(
+    newLayout: Boolean, currentLayout: Boolean, modern: Boolean,
+): Array<String> = when {
+    newLayout -> arrayOf("F3.H")
+    currentLayout -> arrayOf("G3.H")
+    modern -> arrayOf("u3.H", "t3.H")
+    else -> arrayOf("t3.H", "u3.H")
+}
+
+internal fun mirrorStartCaptureClassNames(
+    newLayout: Boolean, currentLayout: Boolean, modern: Boolean,
+): Array<String> = when {
+    newLayout -> arrayOf("D3.A", "D3.m")
+    currentLayout -> arrayOf("E3.A", "E3.m")
+    modern -> arrayOf("s3.z", "s3.m", "r3.A", "r3.m")
+    else -> arrayOf("r3.A", "r3.m", "s3.z", "s3.m")
 }

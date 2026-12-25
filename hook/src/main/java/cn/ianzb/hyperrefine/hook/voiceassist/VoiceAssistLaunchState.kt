@@ -6,7 +6,7 @@ import cn.ianzb.hyperrefine.hook.xposed.Reflect
 import java.lang.reflect.Method
 
 /**
- * 记录最近一次 `VoiceService.processIntent` 的启动来源，并复用 8.3.30 的 PowerWake 光效。
+ * 记录最近一次 `VoiceService` 处理 Intent 时的启动来源，并复用旧版电源键的 PowerWake 光效。
  *
  * 双击小白条时 `voice_assist_start_from_key` 会先到 VoiceService，但不一定原样带到聊天
  * Activity 的 Intent；聊天首帧读取这里即可判断来源。
@@ -38,6 +38,14 @@ object VoiceAssistLaunchState {
 
     fun attachService(service: Any?) {
         if (service != null) voiceService = service
+    }
+
+    /** 当前记录的启动来源是否仍在有效时间窗内（优先于应用侧兜底读取）。 */
+    fun hasRecentLaunch(maxAgeMs: Long): Boolean {
+        val value = startFrom
+        return !value.isNullOrBlank() &&
+            updatedAt != 0L &&
+            SystemClock.uptimeMillis() - updatedAt <= maxAgeMs
     }
 
     /**
@@ -105,44 +113,76 @@ object VoiceAssistLaunchState {
         .getOrDefault(false)
 
     /**
-     * 8.3.30 的 `com.xiaomi.voiceassistant.utils.x6` 保存当前启动来源；
+     * 8.3.30 的 `com.xiaomi.voiceassistant.utils.x6/y6` 保存当前启动来源；
+     * 8.4.30 改为 `com.xiaomi.voiceassistant.utils.y5`（`d()` 启动来源、`a()` 查询来源）。
      * VoiceService 没有把 extra 带到聊天 Activity 时，用这里兜底。
      */
     fun refreshFromApp(loader: ClassLoader?) {
         if (loader == null) return
-        val value = runCatching {
-            for (className in APP_ORIGIN_CLASSES) {
-                val clazz = Reflect.findClassIfExists(className, loader) ?: continue
-                val start = Reflect.findMethodIfExists(clazz, "getVoiceAssistStartFromKey")
-                    ?.takeIf { java.lang.reflect.Modifier.isStatic(it.modifiers) } ?: continue
-                val origin = (Reflect.callStaticMethod(clazz, "getVoiceAssistStartFromKey") as? String)
-                    ?.takeIf { it.isNotBlank() }
-                if (origin != null) return@runCatching origin
-                val last = Reflect.findMethodIfExists(clazz, "getLastQueryOrigin")
-                    ?.takeIf { java.lang.reflect.Modifier.isStatic(it.modifiers) } ?: continue
-                return@runCatching (Reflect.callStaticMethod(clazz, "getLastQueryOrigin") as? String)
-                    ?.takeIf { it.isNotBlank() }
-            }
-            null
-        }.getOrNull() ?: return
-
+        val value = readLegacyOrigin(loader) ?: readY5Origin(loader) ?: return
         if (value != startFrom) {
             startFrom = value
             updatedAt = SystemClock.uptimeMillis()
         }
     }
 
-    fun isDoubleClickGestureLine(): Boolean {
-        val value = startFrom ?: return false
-        if (!value.startsWith("double_click")) return false
-        return value.contains("gesture_line") ||
-            value.contains("fullscreen") ||
-            value.contains("full_screen")
+    private fun readLegacyOrigin(loader: ClassLoader): String? {
+        for (className in APP_ORIGIN_CLASSES) {
+            val clazz = Reflect.findClassIfExists(className, loader) ?: continue
+            val start = Reflect.findMethodIfExists(clazz, "getVoiceAssistStartFromKey")
+                ?.takeIf { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            if (start != null) {
+                val origin = runCatching { start.invoke(null) as? String }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                if (origin != null) return origin
+            }
+            val last = Reflect.findMethodIfExists(clazz, "getLastQueryOrigin")
+                ?.takeIf { java.lang.reflect.Modifier.isStatic(it.modifiers) } ?: continue
+            val origin = runCatching { last.invoke(null) as? String }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+            if (origin != null) return origin
+        }
+        return null
     }
+
+    private fun readY5Origin(loader: ClassLoader): String? {
+        val clazz = Reflect.findClassIfExists(NEW_ORIGIN_CLASS, loader) ?: return null
+        for (name in NEW_ORIGIN_METHODS) {
+            val method = clazz.declaredMethods.firstOrNull {
+                it.name == name &&
+                    it.parameterCount == 0 &&
+                    java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                    it.returnType == String::class.java
+            } ?: continue
+            val value = runCatching {
+                method.isAccessible = true
+                method.invoke(null) as? String
+            }.getOrNull()
+            if (isUsableNewOrigin(value)) return value
+        }
+        return null
+    }
+
+    fun isDoubleClickGestureLine(): Boolean = matchesDoubleClickGestureLine(startFrom)
 
     private val APP_ORIGIN_CLASSES = listOf(
         "com.xiaomi.voiceassistant.utils.y6",
         "com.xiaomi.voiceassistant.utils.x6",
     )
     private const val POWER_MANAGER_CLASS = "ms1.j"
+    private const val NEW_ORIGIN_CLASS = "com.xiaomi.voiceassistant.utils.y5"
+    private val NEW_ORIGIN_METHODS = listOf("d", "a")
+
+    fun matchesDoubleClickGestureLine(value: String?): Boolean {
+        if (value.isNullOrBlank()) return false
+        val candidate = value.substringAfterLast("&&").takeIf { it.isNotBlank() } ?: value
+        if (!candidate.startsWith("double_click") && !value.startsWith("double_click")) return false
+        val matched = if (candidate.startsWith("double_click")) candidate else value
+        return matched.contains("gesture_line") ||
+            matched.contains("fullscreen") ||
+            matched.contains("full_screen")
+    }
+
+    fun isUsableNewOrigin(value: String?): Boolean =
+        !value.isNullOrBlank() && !value.equals("none", ignoreCase = true)
 }

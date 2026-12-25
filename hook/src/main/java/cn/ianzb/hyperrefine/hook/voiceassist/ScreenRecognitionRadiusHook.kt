@@ -5,6 +5,8 @@ import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import kotlin.math.min
 
 /**
@@ -14,7 +16,8 @@ import kotlin.math.min
  *
  * 打开识屏时，`ScreenRecognitionView` 会把当前截图交给
  * `ClipImageView#startAnimation(onStart, onEnd, config)` 做「屏幕内容缩小成卡片」的动画，参数
- * `es1.a(targetWidth, targetHeight, topCropPx, bottomCropPx, topMarginPx, startCornerDp, endCornerDp, duration)`：
+ * `config(targetWidth, targetHeight, topCropPx, bottomCropPx, topMarginPx, startCornerDp, endCornerDp, duration)`
+ * （旧版 `es1.a`，新版 `au0.a`，构造签名一致）：
  * `endCornerDp` = 卡片圆角（`screen_recognition_container_radius` 24dp），`startCornerDp` 被写死成
  * `px2dp(5f)`（≈直角）。
  *
@@ -46,9 +49,7 @@ class ScreenRecognitionRadiusHook : BaseHook() {
             HookHelper.log("$tag: $CLIP_IMAGE_VIEW not found")
             return
         }
-        val method = cls.declaredMethods.firstOrNull {
-            it.name == "startAnimation" && it.parameterCount == 3
-        } ?: run {
+        val method = findStartMethod(cls) ?: run {
             HookHelper.log("$tag: startAnimation not found")
             return
         }
@@ -58,9 +59,10 @@ class ScreenRecognitionRadiusHook : BaseHook() {
                 if (!HookPrefs.getBoolean(KEY, false)) return@hookBefore
                 val config = param.args.getOrNull(2) ?: return@hookBefore
                 val view = param.thisObject as? View ?: return@hookBefore
-                val end = cornerOf(config, "getEndCornerDp") ?: return@hookBefore
+                val values = readConfig(config) ?: return@hookBefore
+                val end = values.endCornerDp
                 // 应用写死的起始圆角：约 5px（未乘密度）≈ 1.8dp，观感为直角。
-                val original = cornerOf(config, "getStartCornerDp") ?: return@hookBefore
+                val original = values.startCornerDp
                 val cornerPx = screenCornerPx(view)
                 if (cornerPx <= 0) return@hookBefore
                 val density = view.resources.displayMetrics.density
@@ -69,7 +71,7 @@ class ScreenRecognitionRadiusHook : BaseHook() {
                 // 仅当屏幕圆角比原起始圆角更大时才需要改写；与卡片圆角 [end] 无关：
                 // 大屏 / 高密度设备上屏幕圆角可能小于卡片圆角，此时动画同样应从屏幕圆角开始过渡。
                 if (startDp <= original) return@hookBefore
-                val rebuilt = rebuild(config, startDp, end) ?: return@hookBefore
+                val rebuilt = rebuildConfig(config, startDp, end) ?: return@hookBefore
                 HookHelper.log("$tag: corner ${startDp}dp (screen ${cornerPx}px) -> card ${end}dp")
                 param.setArg(2, rebuilt)
             }
@@ -201,37 +203,10 @@ class ScreenRecognitionRadiusHook : BaseHook() {
     private fun i(view: Any, name: String): Int? =
         runCatching { Reflect.getObjectField(view, name) }.getOrNull() as? Int
 
-    private fun cornerOf(config: Any, getter: String): Float? =
-        runCatching { Reflect.callMethod(config, getter) }.getOrNull() as? Float
-
     /** 读取屏幕物理圆角（像素）。失败 / 不可用时返回 0。 */
     private fun screenCornerPx(view: View): Int = runCatching {
         view.display?.getRoundedCorner(0)?.radius ?: 0
     }.getOrDefault(0)
-
-    /** 用相同字段重建动画配置，仅替换起始圆角。 */
-    private fun rebuild(config: Any, startDp: Float, endDp: Float): Any? = runCatching {
-        val ctor = config.javaClass.getConstructor(
-            Integer.TYPE,
-            Integer.TYPE,
-            Integer.TYPE,
-            Integer.TYPE,
-            Integer.TYPE,
-            java.lang.Float.TYPE,
-            java.lang.Float.TYPE,
-            java.lang.Long.TYPE,
-        )
-        ctor.newInstance(
-            Reflect.callMethod(config, "getTargetWidth"),
-            Reflect.callMethod(config, "getTargetHeight"),
-            Reflect.callMethod(config, "getTopCropPx"),
-            Reflect.callMethod(config, "getBottomCropPx"),
-            Reflect.callMethod(config, "getTopMarginPx"),
-            startDp,
-            endDp,
-            Reflect.callMethod(config, "getDuration"),
-        )
-    }.getOrNull()
 
     companion object {
         const val KEY = "sr_animation_radius"
@@ -242,5 +217,121 @@ class ScreenRecognitionRadiusHook : BaseHook() {
             "com.xiaomi.voiceassistant.screenrecognition.view.ClipImageView\$b"
         private const val EXIT_LISTENER =
             "com.xiaomi.voiceassistant.screenrecognition.view.ClipImageView\$c"
+        private const val FUNCTION0 = "kotlin.jvm.functions.Function0"
+
+        data class ConfigValues(
+            val targetWidth: Int,
+            val targetHeight: Int,
+            val topCropPx: Int,
+            val bottomCropPx: Int,
+            val topMarginPx: Int,
+            val startCornerDp: Float,
+            val endCornerDp: Float,
+            val duration: Long,
+        )
+
+        /**
+         * 旧版方法名为 `startAnimation(Function0, Function0, config)`；
+         * 新版混淆为 `r(Function0, Function0, config)`，按参数结构定位。
+         */
+        fun findStartMethod(cls: Class<*>): Method? =
+            cls.declaredMethods.firstOrNull {
+                it.name == "startAnimation" && it.parameterCount == 3 && !Modifier.isStatic(it.modifiers)
+            } ?: cls.declaredMethods.firstOrNull(::isStartAnimationShape)
+
+        fun isStartAnimationShape(method: Method): Boolean {
+            if (Modifier.isStatic(method.modifiers)) return false
+            if (method.returnType != Void.TYPE || method.parameterCount != 3) return false
+            val types = method.parameterTypes
+            return types[0].name == FUNCTION0 &&
+                types[1].name == FUNCTION0 &&
+                types[2].name != FUNCTION0
+        }
+
+        /** 旧版按命名 getter 读取；新版配置类字段固定为 a..h（公开 final）。 */
+        fun readConfig(config: Any): ConfigValues? =
+            readLegacyConfig(config) ?: readFieldConfig(config)
+
+        private fun readLegacyConfig(config: Any): ConfigValues? {
+            val targetWidth = callInt(config, "getTargetWidth") ?: return null
+            val targetHeight = callInt(config, "getTargetHeight") ?: return null
+            val topCropPx = callInt(config, "getTopCropPx") ?: return null
+            val bottomCropPx = callInt(config, "getBottomCropPx") ?: return null
+            val topMarginPx = callInt(config, "getTopMarginPx") ?: return null
+            val startCornerDp = callFloat(config, "getStartCornerDp") ?: return null
+            val endCornerDp = callFloat(config, "getEndCornerDp") ?: return null
+            val duration = callLong(config, "getDuration") ?: return null
+            return ConfigValues(
+                targetWidth,
+                targetHeight,
+                topCropPx,
+                bottomCropPx,
+                topMarginPx,
+                startCornerDp,
+                endCornerDp,
+                duration,
+            )
+        }
+
+        private fun readFieldConfig(config: Any): ConfigValues? {
+            val cls = config.javaClass
+            fun value(name: String): Any? = runCatching {
+                cls.getDeclaredField(name).apply { isAccessible = true }.get(config)
+            }.getOrNull()
+            val targetWidth = value("a") as? Int ?: return null
+            val targetHeight = value("b") as? Int ?: return null
+            val topCropPx = value("c") as? Int ?: return null
+            val bottomCropPx = value("d") as? Int ?: return null
+            val topMarginPx = value("e") as? Int ?: return null
+            val startCornerDp = value("f") as? Float ?: return null
+            val endCornerDp = value("g") as? Float ?: return null
+            val duration = value("h") as? Long ?: return null
+            return ConfigValues(
+                targetWidth,
+                targetHeight,
+                topCropPx,
+                bottomCropPx,
+                topMarginPx,
+                startCornerDp,
+                endCornerDp,
+                duration,
+            )
+        }
+
+        private fun callInt(config: Any, name: String): Int? =
+            runCatching { Reflect.callMethod(config, name) }.getOrNull() as? Int
+
+        private fun callFloat(config: Any, name: String): Float? =
+            runCatching { Reflect.callMethod(config, name) }.getOrNull() as? Float
+
+        private fun callLong(config: Any, name: String): Long? =
+            runCatching { Reflect.callMethod(config, name) }.getOrNull() as? Long
+
+        /** 用相同字段重建动画配置，仅替换起始圆角。 */
+        fun rebuildConfig(config: Any, startDp: Float, endDp: Float): Any? {
+            val values = readConfig(config) ?: return null
+            return runCatching {
+                val ctor = config.javaClass.getConstructor(
+                    Integer.TYPE,
+                    Integer.TYPE,
+                    Integer.TYPE,
+                    Integer.TYPE,
+                    Integer.TYPE,
+                    java.lang.Float.TYPE,
+                    java.lang.Float.TYPE,
+                    java.lang.Long.TYPE,
+                )
+                ctor.newInstance(
+                    values.targetWidth,
+                    values.targetHeight,
+                    values.topCropPx,
+                    values.bottomCropPx,
+                    values.topMarginPx,
+                    startDp,
+                    endDp,
+                    values.duration,
+                )
+            }.getOrNull()
+        }
     }
 }

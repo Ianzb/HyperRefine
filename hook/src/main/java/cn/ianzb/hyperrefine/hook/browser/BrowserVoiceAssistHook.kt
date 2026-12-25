@@ -5,6 +5,7 @@ import android.content.Intent
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
+import java.lang.reflect.Method
 
 /**
  * 小爱识屏 / 超级小爱（目标 `com.miui.voiceassist`）。
@@ -19,7 +20,7 @@ class BrowserVoiceAssistHook : BaseHook() {
 
     override fun init() {
         val loader = target.classLoader ?: return
-        for (name in listOf("c3", "b3", "t2")) {
+        for (name in listOf("n2", "c3", "b3", "t2")) {
             val owner = Reflect.findClassIfExists("com.xiaomi.voiceassistant.utils.$name", loader) ?: continue
             hookIsIntentAvailable(owner)
             hookOpenInBrowser(owner)
@@ -27,8 +28,7 @@ class BrowserVoiceAssistHook : BaseHook() {
     }
 
     private fun hookIsIntentAvailable(cls: Class<*>) {
-        val method = Reflect.findMethodIfExists(cls, "isIntentAvailable", Intent::class.java, Context::class.java)
-            ?: return
+        val method = findAvailabilityMethod(cls) ?: return
         if (method.returnType != java.lang.Boolean.TYPE) return
         HookHelper.hookBefore(method) { param ->
             val intent = param.args.getOrNull(0) as? Intent ?: return@hookBefore
@@ -39,7 +39,7 @@ class BrowserVoiceAssistHook : BaseHook() {
     }
 
     private fun hookOpenInBrowser(cls: Class<*>) {
-        val method = Reflect.findMethodIfExists(cls, "openInBrowser", String::class.java) ?: return
+        val method = findBrowserIntentMethod(cls) ?: return
         HookHelper.hookBefore(method) { param ->
             BrowserUrlRecovery.rememberFromValue(param.args.getOrNull(0))
         }
@@ -76,5 +76,21 @@ class BrowserVoiceAssistHook : BaseHook() {
         // 选择器自身需要启动标志，网页 Intent 仍保留原始标志和附加数据。
         intent.flags = replacement.flags or web.flags
         return true
+    }
+
+    companion object {
+        /** 8.4.30 的 `IntentUtils.q(Intent, Context)` 承接旧版可用性检查。 */
+        fun findAvailabilityMethod(cls: Class<*>): Method? =
+            Reflect.findMethodIfExists(cls, "isIntentAvailable", Intent::class.java, Context::class.java)
+                ?: cls.declaredMethods.firstOrNull {
+                    it.returnType == java.lang.Boolean.TYPE &&
+                        it.parameterTypes.contentEquals(arrayOf(Intent::class.java, Context::class.java))
+                }
+
+        /** 8.4.30 的 `IntentUtils.y(String)` 承接旧版 `openInBrowser(String)`。 */
+        fun findBrowserIntentMethod(cls: Class<*>): Method? =
+            Reflect.findMethodIfExists(cls, "openInBrowser", String::class.java)
+                ?: Reflect.findMethodIfExists(cls, "y", String::class.java)
+                    ?.takeIf { it.returnType == Intent::class.java }
     }
 }

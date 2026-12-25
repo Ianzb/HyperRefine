@@ -12,6 +12,8 @@ import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.UUID
 
 /**
@@ -20,9 +22,9 @@ import java.util.UUID
  * 系统长按小白条最终会以 `android.intent.action.ASSIST` 启动超级小爱的
  * `VoiceService`，并带上 `triggerType=NavLongPress` 或
  * `voice_assist_start_from_key=long_press_fullscreen_gesture_line`。
- * 官方默认在这里进入长按识屏；本 Hook 在 [VoiceService.processIntent] 之前
- * 接管，直接调用官方的 `IntentionalBallManager.operate("home_intentional_ball", session)`，
- * 复用它自己的悬浮球窗口、录音和识屏链路，不额外绘制 UI。
+ * 官方默认在这里进入长按识屏；本 Hook 在 VoiceService 处理 Intent 之前
+ * 接管，直接调用官方的 `IntentionalBallManager.operate("home_intentional_ball", session)`
+ * （8.4.30 为 `intentionalBall.b.n`），复用它自己的悬浮球窗口、录音和识屏链路，不额外绘制 UI。
  *
  * 关闭开关时完全不拦截，保持系统原生长按识屏。
  */
@@ -39,7 +41,10 @@ class LongPressHomeIntentBallHook : BaseHook() {
     override fun init() {
         val loader = target.classLoader ?: return
         val service = Reflect.findClassIfExists(SERVICE_CLASS, loader) ?: return
-        val processIntent = Reflect.findMethodIfExists(service, "processIntent", Intent::class.java) ?: return
+        val processIntent = findServiceEntry(service) ?: run {
+            HookHelper.log("$tag: $SERVICE_CLASS intent entry not found")
+            return
+        }
 
         HookHelper.hookBefore(processIntent) { param ->
             val intent = param.args.getOrNull(0) as? Intent ?: return@hookBefore
@@ -76,9 +81,7 @@ class LongPressHomeIntentBallHook : BaseHook() {
     private fun installScreenRecognitionFallback(loader: ClassLoader) {
         val (helper, method) = SCREEN_RECOGNITION_HELPER_CLASSES.firstNotNullOfOrNull { name ->
             val clazz = Reflect.findClassIfExists(name, loader) ?: return@firstNotNullOfOrNull null
-            val target = clazz.declaredMethods.firstOrNull {
-                it.name == "startScreenRecognition" && it.parameterTypes.size == 5
-            } ?: return@firstNotNullOfOrNull null
+            val target = findScreenRecognitionEntry(clazz) ?: return@firstNotNullOfOrNull null
             clazz to target
         } ?: return
         runCatching {
@@ -101,7 +104,7 @@ class LongPressHomeIntentBallHook : BaseHook() {
     }
 
     private fun findContext(owner: Any): Context? {
-        for (name in arrayOf("b", "a")) {
+        for (name in arrayOf("p", "b", "a")) {
             val context = runCatching { Reflect.callMethod(owner, name) }.getOrNull() as? Context
             if (context != null) return context
         }
@@ -193,18 +196,24 @@ class LongPressHomeIntentBallHook : BaseHook() {
     }
 
     /**
-     * 通过官方 `UiManager -> FloatManager -> IntentionalBallManager` 触发灵感球，
-     * 避免复制其窗口 / 录音 / 识屏逻辑。拿不到实例时再回退到管理器单例。
+     * 官方 8.4.30 通过 `intentionalBall.b.f -> b$a.a(context) -> b.n(functionKey, session)`
+     * 触发灵感球；旧版回退到 `UiManager -> FloatManager -> IntentionalBallManager`。
      */
     private fun startIntentionalBall(context: Context, intent: Intent?): Boolean {
         val session = intent?.getStringExtra(EXTRA_SESSION)
             ?.takeIf { it.isNotBlank() }
             ?: UUID.randomUUID().toString()
-        val target = intentionalBallManager(context) ?: return false
+        val modern = modernIntentionalBall(context)
+        val target = modern?.first ?: legacyIntentionalBallManager(context) ?: return false
+        val operate = modern?.second
         syntheticBallAt = android.os.SystemClock.uptimeMillis()
         syntheticBallPending = true
         runCatching {
-            Reflect.callMethod(target, "operate", FUNCTION_KEY, session)
+            if (operate != null) {
+                operate.invoke(target, FUNCTION_KEY, session)
+            } else {
+                Reflect.callMethod(target, LEGACY_BALL_OPERATE, FUNCTION_KEY, session)
+            }
         }.getOrElse {
             syntheticBallPending = false
             HookHelper.log("$tag: IntentionalBallManager.operate failed", it)
@@ -213,7 +222,28 @@ class LongPressHomeIntentBallHook : BaseHook() {
         return true
     }
 
-    private fun intentionalBallManager(context: Context): Any? {
+    private fun modernIntentionalBall(context: Context): Pair<Any, Method>? {
+        val loader = context.classLoader
+        val managerClass = Reflect.findClassIfExists(MODERN_INTENTIONAL_BALL_MANAGER, loader)
+            ?: return null
+        val operate = Reflect.findMethodIfExists(
+            managerClass,
+            MODERN_BALL_OPERATE,
+            String::class.java,
+            String::class.java,
+        ) ?: return null
+        if (operate.returnType != Void.TYPE) return null
+        val holder = runCatching {
+            Reflect.getStaticObjectField(managerClass, MODERN_BALL_HOLDER_FIELD)
+        }.getOrNull() ?: return null
+        val target = runCatching {
+            Reflect.callMethod(holder, MODERN_BALL_HOLDER_GETTER, context)
+        }.getOrNull() ?: return null
+        if (!managerClass.isInstance(target)) return null
+        return target to operate
+    }
+
+    private fun legacyIntentionalBallManager(context: Context): Any? {
         val loader = context.classLoader
         val uiManagerClass = Reflect.findClassIfExists(UI_MANAGER_CLASS, loader)
         val uiManager = uiManagerClass?.let {
@@ -241,7 +271,9 @@ class LongPressHomeIntentBallHook : BaseHook() {
 
     companion object {
         const val SERVICE_CLASS = "com.xiaomi.voiceassistant.VoiceService"
+        private const val MODERN_SCREEN_RECOGNITION_HELPER = "com.xiaomi.voiceassistant.ba"
         val SCREEN_RECOGNITION_HELPER_CLASSES = listOf(
+            MODERN_SCREEN_RECOGNITION_HELPER,
             "com.xiaomi.voiceassistant.xb",
             "com.xiaomi.voiceassistant.db",
         )
@@ -250,6 +282,12 @@ class LongPressHomeIntentBallHook : BaseHook() {
             "ro1.i",
             "fn1.f",
         )
+        private const val MODERN_INTENTIONAL_BALL_MANAGER =
+            "com.xiaomi.voiceassistant.mainui.voicebar.intentionalBall.b"
+        private const val MODERN_BALL_HOLDER_FIELD = "f"
+        private const val MODERN_BALL_HOLDER_GETTER = "a"
+        private const val MODERN_BALL_OPERATE = "n"
+        private const val LEGACY_BALL_OPERATE = "operate"
         const val FUNCTION_KEY = "home_intentional_ball"
         const val BALL_STATE_AUTHORITY = "com.miui.home.gesture.enableState"
         const val BALL_READY_METHOD = "xiaoai_ball_ready"
@@ -270,5 +308,35 @@ class LongPressHomeIntentBallHook : BaseHook() {
             "double_click_and_long_click_full_screen_gesture_line",
             "double_click_and_long_press_full_screen_gesture_line",
         )
+
+        fun findServiceEntry(service: Class<*>): Method? {
+            val legacy = Reflect.findMethodIfExists(service, "processIntent", Intent::class.java)
+            if (legacy != null && legacy.returnType == Void.TYPE && !Modifier.isStatic(legacy.modifiers)) {
+                return legacy
+            }
+            return service.declaredMethods.firstOrNull(::isModernServiceEntry)
+        }
+
+        fun isModernServiceEntry(method: Method): Boolean =
+            method.name == "A0" &&
+                !Modifier.isStatic(method.modifiers) &&
+                method.returnType == Void.TYPE &&
+                method.parameterTypes.contentEquals(arrayOf(Intent::class.java))
+
+        fun findScreenRecognitionEntry(clazz: Class<*>): Method? {
+            val legacy = clazz.declaredMethods.firstOrNull {
+                it.name == "startScreenRecognition" && it.parameterCount == 5
+            }
+            if (legacy != null) return legacy
+            if (clazz.name != MODERN_SCREEN_RECOGNITION_HELPER) return null
+            return clazz.declaredMethods.firstOrNull(::isModernScreenRecognitionShape)
+        }
+
+        fun isModernScreenRecognitionShape(method: Method): Boolean =
+            method.returnType == java.lang.Boolean.TYPE &&
+                !Modifier.isStatic(method.modifiers) &&
+                method.parameterCount == 5 &&
+                method.parameterTypes[0].name == "android.graphics.Bitmap" &&
+                method.parameterTypes[1].name == "java.lang.String"
     }
 }

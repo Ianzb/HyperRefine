@@ -33,9 +33,6 @@ class IntentBallTouchLogicTest {
         assertFalse(IntentBallTouchPolicy.isInBottomBand(-1f, 2560f, 1080, 2608, 96))
         assertFalse(IntentBallTouchPolicy.isInBottomBand(Float.NaN, 2560f, 1080, 2608, 96))
         assertFalse(IntentBallTouchPolicy.isInBottomBand(0f, 0f, 0, 2608, 96))
-        assertTrue(IntentBallTouchPolicy.isWithinSlop(3f, 4f, 5f))
-        assertFalse(IntentBallTouchPolicy.isWithinSlop(6f, 0f, 5f))
-        assertFalse(IntentBallTouchPolicy.isWithinSlop(Float.POSITIVE_INFINITY, 0f, 5f))
     }
 
     @Test
@@ -55,11 +52,19 @@ class IntentBallTouchLogicTest {
         assertFalse(IntentBallBridgeProtocol.tokensEqual(first, null))
         val changed = first.dropLast(1) + (if (first.last() == '0') '1' else '0')
         assertFalse(IntentBallBridgeProtocol.tokensEqual(first, changed))
+        assertEquals(
+            IntentBallBridgeProtocol.BRIDGE_DATA_PREFIX + first,
+            IntentBallBridgeProtocol.bridgeIntentData(first),
+        )
+        assertTrue(
+            IntentBallBridgeProtocol.bridgeIntentData(first) !=
+                IntentBallBridgeProtocol.bridgeIntentData(second),
+        )
     }
 
     @Test
     fun trackerSchedulesCandidateAndStartsOnlyOnDeadline() {
-        val tracker = IntentBallGestureTracker(slopPx = 10f)
+        val tracker = IntentBallGestureTracker()
         val down = point(7, 540f, 2560f, 1000L, 1000L)
         val commands = tracker.onDown(down, candidateId = 11L, delayMs = 165L, allowed = true)
         assertEquals(
@@ -79,18 +84,25 @@ class IntentBallTouchLogicTest {
     }
 
     @Test
-    fun trackerCancelsCandidateWhenFingerMovesBeyondSlop() {
-        val tracker = IntentBallGestureTracker(slopPx = 10f)
+    fun trackerKeepsCandidateWhileFingerStaysInBandAndCancelsWhenLeaving() {
+        val tracker = IntentBallGestureTracker()
         tracker.onDown(point(1, 500f, 2500f, 0L, 0L), 1L, 165L, allowed = true)
-        val commands = tracker.onMove(1, point(1, 520f, 2500f, 0L, 50L))
+        val moved = point(1, 540f, 2530f, 0L, 50L)
+        assertTrue(tracker.onMove(1, moved).isEmpty())
+        assertTrue(tracker.isCandidate())
+        assertEquals(listOf(IntentBallGestureCommand.StartSession(moved)), tracker.onCandidateDeadline(1L))
+
+        val leaving = IntentBallGestureTracker()
+        leaving.onDown(point(1, 500f, 2500f, 0L, 0L), 2L, 165L, allowed = true)
+        val commands = leaving.onMove(1, point(1, 500f, 2400f, 0L, 50L), withinCandidateBand = false)
         assertEquals(listOf(IntentBallGestureCommand.CancelCandidate), commands)
-        assertFalse(tracker.isCandidate())
-        assertTrue(tracker.onCandidateDeadline(1L).isEmpty())
+        assertFalse(leaving.isCandidate())
+        assertTrue(leaving.onCandidateDeadline(2L).isEmpty())
     }
 
     @Test
     fun trackerIgnoresOtherPointerIdAndRejectsNotAllowedTouches() {
-        val tracker = IntentBallGestureTracker(slopPx = 10f)
+        val tracker = IntentBallGestureTracker()
         assertTrue(
             tracker.onDown(point(2, 500f, 2500f, 0L, 0L), 1L, 165L, allowed = false).isEmpty(),
         )
@@ -129,7 +141,7 @@ class IntentBallTouchLogicTest {
         assertEquals(listOf(IntentBallGestureCommand.AbortActive), second.onSecondaryPointer())
         assertFalse(second.isActive())
 
-        val pending = IntentBallGestureTracker(slopPx = 10f)
+        val pending = IntentBallGestureTracker()
         pending.onDown(point(1, 500f, 2500f, 0L, 0L), 9L, 165L, allowed = true)
         assertEquals(listOf(IntentBallGestureCommand.CancelCandidate), pending.onSecondaryPointer())
     }
@@ -196,7 +208,7 @@ class IntentBallTouchLogicTest {
     }
 
     private fun activeTracker(): IntentBallGestureTracker {
-        val tracker = IntentBallGestureTracker(slopPx = 10f)
+        val tracker = IntentBallGestureTracker()
         tracker.onDown(point(4, 500f, 2500f, 1000L, 1000L), 1L, 165L, allowed = true)
         val started = tracker.onCandidateDeadline(1L)
         assertNotNull(started.singleOrNull() as? IntentBallGestureCommand.StartSession)

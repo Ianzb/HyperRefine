@@ -5,19 +5,20 @@ import java.security.SecureRandom
 /**
  * 灵感球跨进程触摸桥接的协议常量与安全校验。
  *
- * 传输通道复用桌面显式绑定 `VoiceService` 的 `onBind`：只传一次会话令牌与
- * 桌面侧 Binder 宿主，不导出额外的 Provider / Service / 广播。
+ * 传输通道复用系统界面显式绑定 `VoiceService` 的 `onBind`：只传一次会话令牌与
+ * 系统界面侧 Binder 宿主，不导出额外的 Provider / Service / 广播。
  */
 object IntentBallBridgeProtocol {
 
     const val ACTION_BRIDGE = "cn.ianzb.hyperrefine.action.INTENT_BALL_TOUCH_BRIDGE"
+    const val BRIDGE_DATA_PREFIX = "hyperrefine://intent-ball/"
     const val EXTRA_VERSION = "cn.ianzb.hyperrefine.bridge.version"
     const val EXTRA_TOKEN = "cn.ianzb.hyperrefine.bridge.token"
     const val EXTRA_HOST = "cn.ianzb.hyperrefine.bridge.host"
 
     const val VERSION = 1
 
-    const val HOME_PACKAGE = "com.miui.home"
+    const val HOST_PACKAGE = "com.android.systemui"
     const val VOICE_ASSIST_PACKAGE = "com.miui.voiceassist"
     const val VOICE_SERVICE_CLASS = "com.xiaomi.voiceassistant.VoiceService"
 
@@ -42,10 +43,10 @@ object IntentBallBridgeProtocol {
     const val STATUS_AUTH_FAILED = 4
     const val STATUS_BUSY = 5
 
-    /** 桌面发出绑定后，VoiceService 等待窗口调用 `ball_ready` 的最长时间。 */
+    /** 系统界面发出绑定后，VoiceService 等待窗口调用 `ball_ready` 的最长时间。 */
     const val PENDING_BIND_TTL_MS = 2_500L
 
-    /** VoiceAssist 主线程等待桌面宿主完成 Binder 握手的最长时间。 */
+    /** VoiceAssist 主线程等待系统界面宿主完成 Binder 握手的最长时间。 */
     const val REGISTRATION_TIMEOUT_MS = 150L
 
     /** 注册完成后到首帧 `notifyBallReady` 返回、分发 DOWN 的最长等待。 */
@@ -54,7 +55,7 @@ object IntentBallBridgeProtocol {
     /** 单次直接拖拽驱动的最长存活时间。 */
     const val DRIVER_MAX_MS = 10_000L
 
-    /** 桌面触摸会话从候选触发开始的最长存活时间。 */
+    /** 系统界面触摸会话从候选触发开始的最长存活时间。 */
     const val SESSION_MAX_MS = 12_000L
 
     /** 手指抬起后保留绑定，等待 VoiceAssist 迟到的首帧注册。 */
@@ -85,6 +86,9 @@ object IntentBallBridgeProtocol {
         token != null && TOKEN_REGEX.matches(token)
 
     fun isBridgeAction(action: String?): Boolean = action == ACTION_BRIDGE
+
+    /** 每次会话附带唯一 data，避免 Android 按相同 Intent filter 复用首次绑定记录而不再回调 onBind。 */
+    fun bridgeIntentData(token: String): String = "$BRIDGE_DATA_PREFIX$token"
 
     fun tokensEqual(expected: String?, actual: String?): Boolean {
         if (expected == null || actual == null || expected.length != actual.length) return false

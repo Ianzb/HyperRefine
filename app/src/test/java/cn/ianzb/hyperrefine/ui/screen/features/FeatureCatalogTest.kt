@@ -1481,7 +1481,7 @@ class FeatureCatalogTest {
         val longPressOwner = FeatureCatalog.ownerOf(KEY_LONG_PRESS_HOME_INTENT_BALL)!!
         assertEquals("app.voiceassist", longPressOwner.id)
         assertEquals(
-            listOf("com.miui.voiceassist", "com.miui.home"),
+            listOf("com.miui.voiceassist", "com.android.systemui"),
             FeatureCatalog.availabilityPackages(KEY_LONG_PRESS_HOME_INTENT_BALL),
         )
         assertEquals(

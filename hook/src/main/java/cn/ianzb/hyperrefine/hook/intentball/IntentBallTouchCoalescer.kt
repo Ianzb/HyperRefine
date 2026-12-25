@@ -1,7 +1,7 @@
 package cn.ianzb.hyperrefine.hook.intentball
 
 /**
- * 将桌面转发来的触摸事件按序号过滤并把连续 MOVE 合并为最新一条。
+ * 将宿主转发来的触摸事件按序号过滤并把连续 MOVE 合并为最新一条。
  * 终端 UP/CANCEL 一旦接收即冻结输入，后续事件全部丢弃。
  */
 class IntentBallTouchCoalescer {

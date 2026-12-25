@@ -587,11 +587,11 @@ class BatteryMoreInfoHook : BaseHook() {
             MoreBatteryInfoPolicy.maxCapacityPercent(design, full),
         )
 
-        val rawVoltage = (voltageMethod?.let { callStaticInt(it) } ?: 0).takeIf { it > 0 }
-            ?: batteryIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)?.takeIf { it > 0 }
-            ?: readFirstSysfsPositiveLong(VOLTAGE_PATHS)?.let {
-                if (it > 100000L) (it / 1000L).toInt() else it.toInt()
-            }
+        val rawVoltage = listOf(
+            voltageMethod?.let { callStaticInt(it) }?.toLong(),
+            batteryIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)?.toLong(),
+            readFirstSysfsPositiveLong(VOLTAGE_PATHS),
+        ).firstNotNullOfOrNull { MoreBatteryInfoPolicy.normalizeVoltageMilliVolt(it) }
         result[MoreBatteryInfoPolicy.KEY_VOLTAGE] = MoreBatteryInfoPolicy.voltageText(rawVoltage)
 
         val rawCurrent = readCurrentRaw(batteryManager)
@@ -713,23 +713,48 @@ class BatteryMoreInfoHook : BaseHook() {
     }
 
     private fun resolveCycleCount(batteryIntent: Intent?, batteryManager: BatteryManager?): Int? {
+        val candidates = mutableListOf<Int>()
+        fun add(value: Any?) {
+            MoreBatteryInfoPolicy.parseCycleCount(value)?.let { candidates += it }
+        }
+
         val miCharge = runCatching {
             val cls = Class.forName("miui.util.IMiCharge")
             val instance = cls.getMethod("getInstance").invoke(null)
-            val raw = instance.javaClass.getMethod("getBatteryCycleCount").invoke(instance) as? Int
-            raw?.takeIf { it >= 0 }
+            if (instance == null) null else cls to instance
         }.getOrNull()
-        if (miCharge != null) return miCharge
-
-        val bmCycles = runCatching { batteryManager?.getIntProperty(10) }.getOrNull()
-        if (bmCycles != null && bmCycles >= 0) return bmCycles
-
-        for (key in listOf("android.os.extra.CYCLE_COUNT", "cycle_count")) {
-            val c = batteryIntent?.getIntExtra(key, -1) ?: -1
-            if (c >= 0) return c
+        if (miCharge != null) {
+            val (cls, instance) = miCharge
+            add(runCatching { cls.getMethod("getBatteryCycleCount").invoke(instance) }.getOrNull())
+            if (candidates.none { it > 0 }) {
+                val pathMethod = runCatching {
+                    cls.getMethod("getMiChargePath", String::class.java)
+                }.getOrNull()
+                if (pathMethod != null) {
+                    for (key in listOf("fg1_cycle", "fg2_cycle")) {
+                        add(runCatching { pathMethod.invoke(instance, key) }.getOrNull())
+                        if (candidates.any { it > 0 }) break
+                    }
+                }
+            }
         }
 
-        return readFirstSysfsLine(CYCLE_PATHS)?.toIntOrNull()?.takeIf { it >= 0 }
+        if (candidates.none { it > 0 }) {
+            add(runCatching { batteryManager?.getIntProperty(10) }.getOrNull()?.takeIf { it > 0 })
+        }
+        if (candidates.none { it > 0 }) {
+            for (key in listOf(BatteryManager.EXTRA_CYCLE_COUNT, "cycle_count")) {
+                add(batteryIntent?.getIntExtra(key, -1)?.takeIf { it >= 0 })
+                if (candidates.any { it > 0 }) break
+            }
+        }
+        if (candidates.none { it > 0 }) {
+            for (path in CYCLE_PATHS) {
+                add(readFirstSysfsLine(listOf(path)))
+                if (candidates.any { it > 0 }) break
+            }
+        }
+        return MoreBatteryInfoPolicy.selectCycleCount(candidates)
     }
 
     private fun resolveDateText(
@@ -776,6 +801,8 @@ class BatteryMoreInfoHook : BaseHook() {
         val CYCLE_PATHS = listOf(
             "$BATTERY_SYSFS/cycle_count",
             "$BMS_SYSFS/cycle_count",
+            "/sys/class/xm_power/fg_master/cyclecount",
+            "/sys/class/xm_power/fg_slave/cyclecount",
             "/sys/class/power_supply/mtk-gauge/cycle_count",
         )
     }

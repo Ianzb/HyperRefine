@@ -1,10 +1,11 @@
-package cn.ianzb.hyperrefine.hook.home
+package cn.ianzb.hyperrefine.hook.intentball
 
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.net.Uri
 import android.os.Binder
 import android.os.Handler
 import android.os.HandlerThread
@@ -12,32 +13,27 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.InputDevice
 import android.view.MotionEvent
-import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
-import cn.ianzb.hyperrefine.hook.intentball.IntentBallBridgeEvent
-import cn.ianzb.hyperrefine.hook.intentball.IntentBallBridgeProtocol
-import cn.ianzb.hyperrefine.hook.intentball.IntentBallBridgeSnapshot
-import cn.ianzb.hyperrefine.hook.intentball.IntentBallGestureCommand
-import cn.ianzb.hyperrefine.hook.intentball.IntentBallGestureTracker
-import cn.ianzb.hyperrefine.hook.intentball.IntentBallTouchPoint
-import cn.ianzb.hyperrefine.hook.intentball.IntentBallTouchPolicy
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 桌面进程内的隐藏输入监视器。
+ * 系统界面进程内的灵感球触摸输入驱动。
  *
- * 通过 `InputManager.monitorGestureInput` + `SimpleBatchedInputEventReceiver` 只读旁听
- * 默认屏幕触摸，不拦截也不消费桌面原本的手势事件。所有反射都按需执行，
- * 隐藏 API 不可用或结构变化时返回失败并停止，不抛出到桌面主流程。
+ * 主路径由系统界面 WMShell 官方手势接收器回调实时送入 MotionEvent（只读旁听，
+ * 不拦截也不消费原有手势），隐藏手势监视器仅在官方接收器不可用时作为回退。
+ * 所有反射都按需执行，初始化失败时停止并上报，不抛出到系统界面主流程。
  */
+internal enum class IntentBallCaptureMode {
+    OFFICIAL_RECEIVER,
+    HIDDEN_MONITOR,
+}
+
 internal class IntentBallGestureMonitor(
     private val context: Context,
     private val voiceAssistUid: Int,
@@ -48,17 +44,17 @@ internal class IntentBallGestureMonitor(
     private val thread = HandlerThread(THREAD_NAME)
     private lateinit var handler: Handler
     private lateinit var coordinator: TouchBridgeCoordinator
-    private val candidateCounter = AtomicLong(0L)
+    private var candidateCounter = 0L
     private var candidateRunnable: Runnable? = null
-    private val slopPx = runCatching {
-        ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    }.getOrElse { 8f * context.resources.displayMetrics.density }
-    private val tracker = IntentBallGestureTracker(slopPx)
+    private val tracker = IntentBallGestureTracker()
 
     private var inputMonitor: Any? = null
     private var receiver: Any? = null
     private var initError: String? = null
-    private val firstTouchLogged = AtomicBoolean(false)
+    private var firstTouchLogged = false
+
+    @Volatile
+    private var started = false
 
     @Volatile
     private var stopped = false
@@ -66,14 +62,30 @@ internal class IntentBallGestureMonitor(
     @Volatile
     private var ready = false
 
-    fun start() {
+    @Volatile
+    private var gestureTracking = false
+
+    @Volatile
+    private var pendingDown = false
+
+    fun start(captureMode: IntentBallCaptureMode) {
+        if (started) return
         thread.start()
         val looper = thread.looper
         handler = Handler(looper)
         coordinator = TouchBridgeCoordinator(context, voiceAssistUid, handler)
+        pendingDown = false
+        gestureTracking = false
+        started = true
         handler.post {
             if (stopped) {
                 quitThread()
+                return@post
+            }
+            if (captureMode == IntentBallCaptureMode.OFFICIAL_RECEIVER) {
+                ready = true
+                HookHelper.log("$TAG: official gesture receiver feed ready")
+                notifyState(true, null)
                 return@post
             }
             val installed = runCatching { installHiddenMonitor() }.getOrElse { error ->
@@ -98,10 +110,30 @@ internal class IntentBallGestureMonitor(
         }
     }
 
+    /** 官方手势接收器线程上的只读入口：当场提取字段，避免宿主回收 MotionEvent 后失效。 */
+    fun offerMotionEvent(event: MotionEvent) {
+        if (stopped || !started || !ready) return
+        val action = event.actionMasked
+        // 状态机空闲时 MOVE / UP / CANCEL 不会改变状态，直接丢弃以减少跨线程投递。
+        if (action != MotionEvent.ACTION_DOWN && !gestureTracking && !pendingDown) return
+        val sample = TouchSample.from(event) ?: return
+        if (!::handler.isInitialized) return
+        if (action == MotionEvent.ACTION_DOWN) pendingDown = true
+        val posted = handler.post {
+            if (!stopped && ready) safeHandleTouch(sample)
+        }
+        if (!posted) {
+            pendingDown = false
+            gestureTracking = false
+        }
+    }
+
     fun stop(reason: String) {
         if (stopped) return
         stopped = true
         ready = false
+        pendingDown = false
+        gestureTracking = false
         if (!::handler.isInitialized) {
             runCatching { thread.quitSafely() }
             return
@@ -109,7 +141,7 @@ internal class IntentBallGestureMonitor(
         handler.post {
             cancelCandidateTimer()
             runCatching { tracker.abort() }
-            runCatching { coordinator.releaseLocal(reason) }
+            runCatching { if (::coordinator.isInitialized) coordinator.releaseLocal(reason) }
             disposeHiddenMonitor()
             handler.removeCallbacksAndMessages(null)
             quitThread()
@@ -211,42 +243,61 @@ internal class IntentBallGestureMonitor(
 
     private fun handleMotionEvent(event: MotionEvent) {
         if (stopped || !ready) return
-        if ((event.source and InputDevice.SOURCE_TOUCHSCREEN) == 0) return
-        val action = event.actionMasked
-        if (action != MotionEvent.ACTION_DOWN &&
-            action != MotionEvent.ACTION_MOVE &&
-            action != MotionEvent.ACTION_UP &&
-            action != MotionEvent.ACTION_CANCEL &&
-            action != MotionEvent.ACTION_POINTER_DOWN &&
-            action != MotionEvent.ACTION_POINTER_UP
-        ) {
-            return
+        val sample = TouchSample.from(event) ?: return
+        safeHandleTouch(sample)
+    }
+
+    private fun safeHandleTouch(sample: TouchSample) {
+        try {
+            handleTouch(sample)
+        } catch (t: Throwable) {
+            failClosed("touch-failed", t)
         }
-        val pointerCount = event.pointerCount
-        if (pointerCount <= 0) return
-        val index = event.actionIndex.coerceIn(0, pointerCount - 1)
-        val pointerId = event.getPointerId(index)
-        val x = event.getRawX(index)
-        val y = event.getRawY(index)
-        if (!x.isFinite() || !y.isFinite()) return
-        val point = IntentBallTouchPoint(pointerId, x, y, event.downTime, event.eventTime)
-        if (firstTouchLogged.compareAndSet(false, true)) {
+    }
+
+    private fun failClosed(message: String, t: Throwable) {
+        HookHelper.log("$TAG: $message", t)
+        pendingDown = false
+        gestureTracking = false
+        cancelCandidateTimer()
+        runCatching { tracker.abort() }
+        runCatching { if (::coordinator.isInitialized) coordinator.releaseLocal(message) }
+    }
+
+    private fun handleTouch(sample: TouchSample) {
+        if (stopped || !ready) return
+        if (sample.action == MotionEvent.ACTION_DOWN) pendingDown = false
+        val pointerCount = sample.pointerCount
+        val point = IntentBallTouchPoint(
+            pointerId = sample.pointerId,
+            x = sample.x,
+            y = sample.y,
+            downTime = sample.downTime,
+            eventTime = sample.eventTime,
+        )
+        if (!firstTouchLogged) {
+            firstTouchLogged = true
             HookHelper.log(
-                "$TAG: first touch source=0x${event.source.toString(16)} action=$action " +
-                    "x=${x.toInt()} y=${y.toInt()}",
+                "$TAG: first touch source=0x${sample.source.toString(16)} action=${sample.action} " +
+                    "x=${sample.x.toInt()} y=${sample.y.toInt()}",
             )
         }
         when {
-            pointerCount > 1 -> applyCommands(tracker.onSecondaryPointer(point))
-            action == MotionEvent.ACTION_DOWN -> {
-                val gate = coordinator.evaluateDown(x, y)
+            pointerCount > 1 -> {
+                if (tracker.isCandidate()) {
+                    HookHelper.log("$TAG: candidate cancelled secondary pointer count=$pointerCount")
+                }
+                applyCommands(tracker.onSecondaryPointer(point))
+            }
+            sample.action == MotionEvent.ACTION_DOWN -> {
+                val gate = coordinator.evaluateDown(sample.x, sample.y)
                 if (gate.allowed) {
                     HookHelper.log(
-                        "$TAG: gesture-bar candidate x=${x.toInt()} y=${y.toInt()} " +
+                        "$TAG: gesture-bar candidate x=${sample.x.toInt()} y=${sample.y.toInt()} " +
                             "delay=${gate.delayMs}ms",
                     )
                 }
-                val candidateId = candidateCounter.incrementAndGet()
+                val candidateId = candidateCounter++
                 applyCommands(
                     tracker.onDown(
                         point = point,
@@ -256,9 +307,78 @@ internal class IntentBallGestureMonitor(
                     ),
                 )
             }
-            action == MotionEvent.ACTION_MOVE -> applyCommands(tracker.onMove(pointerId, point))
-            action == MotionEvent.ACTION_UP -> applyCommands(tracker.onUp(pointerId, point))
-            action == MotionEvent.ACTION_CANCEL -> applyCommands(tracker.onCancel(point))
+            sample.action == MotionEvent.ACTION_MOVE -> {
+                val withinBand = if (tracker.isCandidate()) {
+                    coordinator.isWithinBottomBand(sample.x, sample.y)
+                } else {
+                    true
+                }
+                if (!withinBand) {
+                    HookHelper.log(
+                        "$TAG: candidate cancelled move outside bottom band " +
+                            "x=${sample.x.toInt()} y=${sample.y.toInt()}",
+                    )
+                }
+                applyCommands(tracker.onMove(sample.pointerId, point, withinCandidateBand = withinBand))
+            }
+            sample.action == MotionEvent.ACTION_UP -> {
+                if (tracker.isCandidate()) {
+                    HookHelper.log(
+                        "$TAG: candidate cancelled up x=${sample.x.toInt()} y=${sample.y.toInt()}",
+                    )
+                }
+                applyCommands(tracker.onUp(sample.pointerId, point))
+            }
+            sample.action == MotionEvent.ACTION_CANCEL -> {
+                if (tracker.isCandidate()) {
+                    HookHelper.log("$TAG: candidate cancelled cancel action")
+                }
+                applyCommands(tracker.onCancel(point))
+            }
+        }
+        gestureTracking = tracker.isCandidate() || tracker.isActive()
+    }
+
+    private data class TouchSample(
+        val source: Int,
+        val action: Int,
+        val pointerCount: Int,
+        val pointerId: Int,
+        val x: Float,
+        val y: Float,
+        val downTime: Long,
+        val eventTime: Long,
+    ) {
+        companion object {
+            fun from(event: MotionEvent): TouchSample? {
+                if ((event.source and InputDevice.SOURCE_TOUCHSCREEN) == 0) return null
+                val action = event.actionMasked
+                if (action != MotionEvent.ACTION_DOWN &&
+                    action != MotionEvent.ACTION_MOVE &&
+                    action != MotionEvent.ACTION_UP &&
+                    action != MotionEvent.ACTION_CANCEL &&
+                    action != MotionEvent.ACTION_POINTER_DOWN &&
+                    action != MotionEvent.ACTION_POINTER_UP
+                ) {
+                    return null
+                }
+                val pointerCount = event.pointerCount
+                if (pointerCount <= 0) return null
+                val index = event.actionIndex.coerceIn(0, pointerCount - 1)
+                val x = event.getRawX(index)
+                val y = event.getRawY(index)
+                if (!x.isFinite() || !y.isFinite()) return null
+                return TouchSample(
+                    source = event.source,
+                    action = action,
+                    pointerCount = pointerCount,
+                    pointerId = event.getPointerId(index),
+                    x = x,
+                    y = y,
+                    downTime = event.downTime,
+                    eventTime = event.eventTime,
+                )
+            }
         }
     }
 
@@ -286,7 +406,13 @@ internal class IntentBallGestureMonitor(
         val runnable = Runnable {
             candidateRunnable = null
             if (!stopped) {
-                applyCommands(tracker.onCandidateDeadline(command.candidateId))
+                try {
+                    applyCommands(tracker.onCandidateDeadline(command.candidateId))
+                } catch (t: Throwable) {
+                    failClosed("candidate-start-failed", t)
+                } finally {
+                    gestureTracking = tracker.isCandidate() || tracker.isActive()
+                }
             }
         }
         candidateRunnable = runnable
@@ -301,11 +427,18 @@ internal class IntentBallGestureMonitor(
     private companion object {
         const val THREAD_NAME = "HyperRefineIntentBallInput"
         const val MONITOR_NAME = "HyperRefineIntentBallMonitor"
-        const val TAG = "HomeIntentBallBridge"
+        const val TAG = "IntentBallBridge"
     }
 }
 
 private data class TouchGate(val allowed: Boolean, val delayMs: Long)
+
+private data class BottomBand(
+    val width: Int,
+    val height: Int,
+    val bandPx: Int,
+    val edgeTolerancePx: Float,
+)
 
 private class TouchBridgeCoordinator(
     private val context: Context,
@@ -319,32 +452,17 @@ private class TouchBridgeCoordinator(
     private val keyguardManager = runCatching { context.getSystemService(KeyguardManager::class.java) }.getOrNull()
     private val windowManager = runCatching { context.getSystemService(WindowManager::class.java) }.getOrNull()
     private var active: HostSession? = null
+    private var lastBottomBand: BottomBand? = null
 
     fun evaluateDown(x: Float, y: Float): TouchGate {
         return try {
             if (powerManager?.isInteractive != true) return TouchGate(false, 0L)
             if (keyguardManager?.isKeyguardLocked == true) return TouchGate(false, 0L)
+            val band = resolveBottomBand() ?: return TouchGate(false, 0L)
+            lastBottomBand = band
+            if (!inBottomBand(x, y, band)) return TouchGate(false, 0L)
             val resolver = context.contentResolver
             if (Settings.Secure.getInt(resolver, "navigation_mode", 0) != 2) {
-                return TouchGate(false, 0L)
-            }
-            val wm = windowManager ?: return TouchGate(false, 0L)
-            val metrics = wm.maximumWindowMetrics
-            val bounds = metrics.bounds
-            val density = context.resources.displayMetrics.density
-            val navInset = runCatching {
-                metrics.windowInsets.getInsets(WindowInsets.Type.navigationBars()).bottom
-            }.getOrDefault(0)
-            val band = IntentBallTouchPolicy.bottomBandHeightPx(navInset, density)
-            if (!IntentBallTouchPolicy.isInBottomBand(
-                    x,
-                    y,
-                    bounds.width(),
-                    bounds.height(),
-                    band,
-                    edgeTolerancePx = 2f * density,
-                )
-            ) {
                 return TouchGate(false, 0L)
             }
             val timeout = runCatching {
@@ -359,6 +477,39 @@ private class TouchBridgeCoordinator(
             TouchGate(false, 0L)
         }
     }
+
+    fun isWithinBottomBand(x: Float, y: Float): Boolean {
+        return try {
+            val band = lastBottomBand ?: resolveBottomBand()?.also { lastBottomBand = it } ?: return false
+            inBottomBand(x, y, band)
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    private fun resolveBottomBand(): BottomBand? = runCatching {
+        val wm = windowManager ?: return@runCatching null
+        val metrics = wm.maximumWindowMetrics
+        val bounds = metrics.bounds
+        val density = context.resources.displayMetrics.density
+        val navInset = metrics.windowInsets.getInsets(WindowInsets.Type.navigationBars()).bottom
+        BottomBand(
+            width = bounds.width(),
+            height = bounds.height(),
+            bandPx = IntentBallTouchPolicy.bottomBandHeightPx(navInset, density),
+            edgeTolerancePx = 2f * density,
+        )
+    }.getOrNull()
+
+    private fun inBottomBand(x: Float, y: Float, band: BottomBand): Boolean =
+        IntentBallTouchPolicy.isInBottomBand(
+            x,
+            y,
+            band.width,
+            band.height,
+            band.bandPx,
+            edgeTolerancePx = band.edgeTolerancePx,
+        )
 
     fun startSession(point: IntentBallTouchPoint) {
         if (!point.x.isFinite() || !point.y.isFinite() || point.pointerId < 0) return
@@ -383,7 +534,6 @@ private class TouchBridgeCoordinator(
         }
         val session = HostSession(
             token = token,
-            binder = binder,
             connection = connection,
             pointerId = point.pointerId,
             downTime = point.downTime,
@@ -391,7 +541,15 @@ private class TouchBridgeCoordinator(
             y = point.y,
             eventTime = point.eventTime,
         )
-        synchronized(lock) { active = session }
+        val previous = synchronized(lock) {
+            val old = active
+            active = session
+            old
+        }
+        if (previous != null) {
+            HookHelper.log("$TAG: replacing previous session")
+            releaseSessionNow(previous, notifyRelease = true, reason = "replaced")
+        }
         HookHelper.log(
             "$TAG: session start x=${point.x.toInt()} y=${point.y.toInt()} " +
                 "pointer=${point.pointerId} tokenLen=${token.length}",
@@ -403,6 +561,7 @@ private class TouchBridgeCoordinator(
                 IntentBallBridgeProtocol.VOICE_SERVICE_CLASS,
             )
             action = IntentBallBridgeProtocol.ACTION_BRIDGE
+            data = Uri.parse(IntentBallBridgeProtocol.bridgeIntentData(token))
             putExtras(android.os.Bundle().apply {
                 putInt(
                     IntentBallBridgeProtocol.EXTRA_VERSION,
@@ -825,7 +984,6 @@ private class TouchBridgeCoordinator(
 
     private class HostSession(
         val token: String,
-        val binder: HostBinder,
         val connection: ServiceConnection,
         val pointerId: Int,
         val downTime: Long,
@@ -843,6 +1001,6 @@ private class TouchBridgeCoordinator(
     )
 
     private companion object {
-        const val TAG = "HomeIntentBallBridge"
+        const val TAG = "IntentBallBridge"
     }
 }

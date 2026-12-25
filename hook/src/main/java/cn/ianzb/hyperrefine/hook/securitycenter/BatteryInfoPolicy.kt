@@ -158,8 +158,15 @@ internal object MoreBatteryInfoPolicy {
     fun percentText(percent: Int?): String? =
         percent?.takeIf { it in 1..100 }?.let { "$it%" }
 
-    fun voltageText(mv: Int?): String? =
-        if (mv != null && mv > 0) "$mv mV" else null
+    fun voltageText(raw: Int?): String? =
+        normalizeVoltageMilliVolt(raw?.toLong())?.let { "$it mV" }
+
+    /** 官方 getter 与 sysfs 可能返回微伏，统一换算为毫伏并过滤异常值。 */
+    fun normalizeVoltageMilliVolt(raw: Long?): Int? {
+        if (raw == null || raw <= 0L) return null
+        val mv = if (raw > 100_000L) raw / 1000L else raw
+        return mv.takeIf { it in 1L..30_000L }?.toInt()
+    }
 
     fun normalizeCurrentMilliAmp(raw: Int): Int =
         if (abs(raw.toLong()) >= 10000L) raw / 1000 else raw
@@ -247,8 +254,24 @@ internal object MoreBatteryInfoPolicy {
         }.getOrNull()
     }
 
+    fun parseCycleCount(value: Any?): Int? {
+        val parsed = when (value) {
+            is Int -> value
+            is Long -> value.takeIf { it in 0L..1_000_000L }?.toInt() ?: return null
+            is Number -> value.toLong().takeIf { it in 0L..1_000_000L }?.toInt() ?: return null
+            is String -> value.trim().toIntOrNull() ?: return null
+            else -> return null
+        }
+        return parsed.takeIf { it in 0..1_000_000 }
+    }
+
+    fun selectCycleCount(candidates: List<Int?>): Int? {
+        val values = candidates.filterNotNull()
+        return values.firstOrNull { it > 0 } ?: values.firstOrNull()
+    }
+
     fun cycleText(cycles: Int?): String? =
-        cycles?.takeIf { it >= 0 }?.toString()
+        cycles?.takeIf { it in 0..1_000_000 }?.toString()
 
     fun nonBlankOrNull(text: String?): String? =
         text?.trim()?.takeIf { it.isNotEmpty() }

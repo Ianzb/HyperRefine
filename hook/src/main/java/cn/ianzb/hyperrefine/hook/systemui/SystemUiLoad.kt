@@ -139,6 +139,7 @@ class SystemUiLoad : BaseLoad() {
             HookPrefs.getBoolean(SplitScreenKeys.UNLOCK_DIRECTION, false) ||
                 HookPrefs.getBoolean(SplitScreenKeys.CAPTION_BOTH_DIRECTIONS, false),
         )
+        SystemUiIntentBallBridgeRuntime.onPackageLoaded(target)
     }
 
     companion object {

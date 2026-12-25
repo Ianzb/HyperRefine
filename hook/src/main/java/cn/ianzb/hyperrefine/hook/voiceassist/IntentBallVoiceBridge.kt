@@ -29,8 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * 超级小爱侧的灵感球直接拖拽桥接。
  *
- * 桌面在长按候选时刻显式绑定 VoiceService，并带上一次性令牌和桌面 Binder 宿主；
- * 本桥在 `onBind` 中识别并吞掉该绑定，窗口首帧 `notifyBallReady` 时与桌面宿主完成
+ * 系统界面在长按候选时刻显式绑定 VoiceService，并带上一次性令牌和系统界面 Binder 宿主；
+ * 本桥在 `onBind` 中识别并吞掉该绑定，窗口首帧 `notifyBallReady` 时与系统界面宿主完成
  * 双向 UID 认证，再把真实手指的 MOVE / UP / CANCEL 排队交回官方
  * `IntentionalBallWindow` 的触摸入口，复用官方拖拽、速度检测与误触判定。
  * 任一侧校验失败、超时或开关关闭都直接退回原有固定坐标兜底。
@@ -44,7 +44,7 @@ internal class IntentBallVoiceBridge(
     private val lock = Any()
     @Volatile
     private var prefEnabled: Boolean = runCatching { HookPrefs.getBoolean(key, false) }.getOrDefault(false)
-    private var expectedLauncherUid = -1
+    private var expectedHostUid = -1
     private var touchMethod: Method? = null
 
     private var pendingBind: HostBinding? = null
@@ -119,7 +119,7 @@ internal class IntentBallVoiceBridge(
     fun onBallStart(context: Context, session: String) {
         prefEnabled = readPref()
         ensureScreenReceiver(context)
-        resolveLauncherUid(context)?.let { expectedLauncherUid = it }
+        resolveHostUid(context)?.let { expectedHostUid = it }
         stopActiveDriver("new-long-press", sendUnregister = true)
         synchronized(lock) {
             activeSession = session
@@ -170,12 +170,12 @@ internal class IntentBallVoiceBridge(
             HookHelper.log("$logTag: window context unavailable; bridge skipped")
             return
         }
-        val uid = resolveLauncherUid(context)
+        val uid = resolveHostUid(context)
         if (uid == null || uid <= 0) {
-            HookHelper.log("$logTag: unable to resolve launcher uid; bridge skipped")
+            HookHelper.log("$logTag: unable to resolve host uid; bridge skipped")
             return
         }
-        expectedLauncherUid = uid
+        expectedHostUid = uid
         val shouldClaim = synchronized(lock) {
             activeSession == session && activeDriver == null
         }
@@ -296,12 +296,12 @@ internal class IntentBallVoiceBridge(
         }
     }
 
-    fun resolveLauncherUid(context: Context): Int? {
-        expectedLauncherUid.takeIf { it > 0 }?.let { return it }
+    fun resolveHostUid(context: Context): Int? {
+        expectedHostUid.takeIf { it > 0 }?.let { return it }
         val uid = runCatching {
-            context.packageManager.getPackageUid(IntentBallBridgeProtocol.HOME_PACKAGE, 0)
+            context.packageManager.getPackageUid(IntentBallBridgeProtocol.HOST_PACKAGE, 0)
         }.getOrNull()?.takeIf { it > 0 } ?: return null
-        expectedLauncherUid = uid
+        expectedHostUid = uid
         return uid
     }
 
@@ -631,7 +631,7 @@ internal class IntentBallVoiceBridge(
 
     private class TouchCallbackBinder(
         private val expectedToken: String,
-        private val expectedLauncherUid: Int,
+        private val expectedHostUid: Int,
         private val logTag: String,
     ) : Binder() {
 
@@ -651,7 +651,7 @@ internal class IntentBallVoiceBridge(
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (!active) return false
             val caller = Binder.getCallingUid()
-            if (caller != expectedLauncherUid) {
+            if (caller != expectedHostUid) {
                 if (securityLogged.compareAndSet(false, true)) {
                     HookHelper.log("$logTag: rejected callback caller uid=$caller")
                 }

@@ -3,7 +3,7 @@ package cn.ianzb.hyperrefine.hook.intentball
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-/** 桌面侧识别「长按手势条」的纯策略：只有落在底部手势区且静止的触摸才启动桥接候选。 */
+/** 宿主侧识别「长按手势条」的纯策略：只有落在底部手势区并保持在该区域的触摸才启动桥接候选。 */
 object IntentBallTouchPolicy {
 
     const val DEFAULT_LONG_PRESS_TIMEOUT_MS = 400
@@ -43,12 +43,6 @@ object IntentBallTouchPolicy {
         if (y < height - bandPx || y > height + tolerance) return false
         return true
     }
-
-    fun isWithinSlop(dx: Float, dy: Float, slopPx: Float): Boolean {
-        if (!dx.isFinite() || !dy.isFinite()) return false
-        val slop = if (slopPx.isFinite()) slopPx.coerceAtLeast(0f) else 0f
-        return dx * dx + dy * dy <= slop * slop
-    }
 }
 
 sealed interface IntentBallGestureCommand {
@@ -61,19 +55,18 @@ sealed interface IntentBallGestureCommand {
 }
 
 /**
- * 桌面触摸监听的状态机：只跟踪单指、同一 pointerId 的触摸。
- * 候选触发前移动超过 touch slop 即取消；已经交给桥接的会话在第二指出现时直接中止，
+ * 宿主的触摸监听状态机：只跟踪单指、同一 pointerId 的触摸。
+ * 候选触发前只要手指仍在底部手势区就保留（容忍长按过程中的少量位移）；
+ * 离开手势区即取消。已经交给桥接的会话在第二指出现时直接中止，
  * 不向官方窗口合成 UP/CANCEL，避免误触发识屏。
  */
-class IntentBallGestureTracker(private val slopPx: Float) {
+class IntentBallGestureTracker {
 
     private enum class State { IDLE, CANDIDATE, ACTIVE }
 
     private var state = State.IDLE
     private var pointerId = -1
     private var candidateId = -1L
-    private var downX = 0f
-    private var downY = 0f
     private var lastPoint: IntentBallTouchPoint? = null
 
     fun isActive(): Boolean = state == State.ACTIVE
@@ -99,21 +92,21 @@ class IntentBallGestureTracker(private val slopPx: Float) {
         state = State.CANDIDATE
         pointerId = point.pointerId
         this.candidateId = candidateId
-        downX = point.x
-        downY = point.y
         lastPoint = point
         commands += IntentBallGestureCommand.ScheduleCandidate(candidateId, delayMs)
         return commands
     }
 
-    fun onMove(pointerId: Int, point: IntentBallTouchPoint): List<IntentBallGestureCommand> {
+    fun onMove(
+        pointerId: Int,
+        point: IntentBallTouchPoint,
+        withinCandidateBand: Boolean = true,
+    ): List<IntentBallGestureCommand> {
         if (state == State.IDLE || pointerId != this.pointerId) return emptyList()
         if (!IntentBallBridgeProtocol.isValidCoordinate(point.x, point.y)) return emptyList()
         lastPoint = point
         if (state == State.CANDIDATE) {
-            if (IntentBallTouchPolicy.isWithinSlop(point.x - downX, point.y - downY, slopPx)) {
-                return emptyList()
-            }
+            if (withinCandidateBand) return emptyList()
             reset()
             return listOf(IntentBallGestureCommand.CancelCandidate)
         }
@@ -194,8 +187,6 @@ class IntentBallGestureTracker(private val slopPx: Float) {
         state = State.IDLE
         pointerId = -1
         candidateId = -1L
-        downX = 0f
-        downY = 0f
         lastPoint = null
     }
 }

@@ -1,38 +1,51 @@
-package cn.ianzb.hyperrefine.hook.home
+package cn.ianzb.hyperrefine.hook.systemui
 
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.InputEvent
+import android.view.MotionEvent
+import cn.ianzb.hyperrefine.hook.base.PackageTarget
+import cn.ianzb.hyperrefine.hook.intentball.IntentBallBridgeProtocol
+import cn.ianzb.hyperrefine.hook.intentball.IntentBallCaptureMode
+import cn.ianzb.hyperrefine.hook.intentball.IntentBallGestureMonitor
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.status.HookStatusReporter
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistKeys
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import cn.ianzb.hyperrefine.hook.xposed.Reflect
 
 /**
- * 桌面侧灵感球触摸桥接的运行期控制。
+ * 系统界面侧灵感球触摸桥接的运行期控制。
  *
- * 开关开启时在桌面进程内启动只读的隐藏手势输入监视器；长按小白条期间把实时坐标
- * 通过一次性 Binder 会话交给超级小爱，使官方灵感球出现后可直接继续拖动。
- * 开关关闭、作用域缺失或隐藏 API 不可用时静默退出，保留原有长按后点球拖拽的降级路径。
+ * 开关开启时只读旁听系统界面 WMShell 官方手势接收器的输入事件（官方接收器不可用时
+ * 回退到隐藏手势监视器）；长按时把实时坐标通过一次性 Binder 会话交给超级小爱，
+ * 使官方灵感球出现后可直接继续拖动。开关关闭、作用域缺失或输入源不可用时静默退出，
+ * 保留原有长按后点球拖拽的降级路径。
  */
-internal object HomeIntentBallBridgeRuntime {
+internal object SystemUiIntentBallBridgeRuntime {
 
-    private const val TAG = "HomeIntentBallBridge"
+    private const val TAG = "IntentBallBridge"
     private val key = VoiceAssistKeys.LONG_PRESS_HOME_INTENT_BALL
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
-    private var sourcePackage = HomeKeys.TARGET_PACKAGE
-    private var sourceProcess = HomeKeys.TARGET_PACKAGE
     private var initialized = false
     private var enabled = false
     private var starting = false
     private var initAttempts = 0
+    @Volatile
     private var monitor: IntentBallGestureMonitor? = null
+    private var classLoader: ClassLoader? = null
+    private var receiverHookInstalled = false
+    private var sourcePackage = SystemUiLoad.TARGET_PACKAGE
+    private var sourceProcess = SystemUiLoad.TARGET_PACKAGE
     private var publishedInstalled: Boolean? = null
 
-    fun onPackageLoaded(target: cn.ianzb.hyperrefine.hook.base.PackageTarget) {
+    fun onPackageLoaded(target: PackageTarget) {
+        if (target.processName != SystemUiLoad.TARGET_PACKAGE) return
         sourcePackage = target.packageName
         sourceProcess = target.processName
+        classLoader = target.classLoader
         HookStatusReporter.markEvaluated(key)
         HookStatusReporter.markInstalled(key)
         if (!initialized) {
@@ -43,7 +56,7 @@ internal object HomeIntentBallBridgeRuntime {
         }
         mainHandler.post { syncPreference("startup") }
         HookHelper.log(
-            "$TAG: package ready version=${target.appVersionName} (${target.appVersionCode}) " +
+            "$TAG: host ready version=${target.appVersionName} (${target.appVersionCode}) " +
                 "pref=${runCatching { HookPrefs.getBoolean(key, false) }.getOrDefault(false)}",
         )
     }
@@ -84,16 +97,18 @@ internal object HomeIntentBallBridgeRuntime {
             }, INIT_RETRY_MS)
             return
         }
-        val voiceUid = resolvePackageUid(app, "com.miui.voiceassist")
+        val voiceUid = resolvePackageUid(app, IntentBallBridgeProtocol.VOICE_ASSIST_PACKAGE)
         if (voiceUid == null) {
-            HookHelper.log("$TAG: unable to resolve com.miui.voiceassist uid")
+            HookHelper.log("$TAG: unable to resolve ${IntentBallBridgeProtocol.VOICE_ASSIST_PACKAGE} uid")
             publish(false)
             return
         }
         starting = true
+        val officialFeed = installOfficialReceiverHook()
+        var createdRef: IntentBallGestureMonitor? = null
         val created = try {
             IntentBallGestureMonitor(app.applicationContext, voiceUid) { ready, reason ->
-                onMonitorState(created = monitor, ready = ready, reason = reason)
+                onMonitorState(created = createdRef, ready = ready, reason = reason)
             }
         } catch (t: Throwable) {
             starting = false
@@ -101,15 +116,59 @@ internal object HomeIntentBallBridgeRuntime {
             publish(false)
             return
         }
+        createdRef = created
         monitor = created
+        if (!officialFeed) {
+            HookHelper.log("$TAG: official receiver unavailable; using hidden monitor fallback")
+        }
         try {
-            created.start()
+            created.start(
+                if (officialFeed) {
+                    IntentBallCaptureMode.OFFICIAL_RECEIVER
+                } else {
+                    IntentBallCaptureMode.HIDDEN_MONITOR
+                },
+            )
         } catch (t: Throwable) {
             starting = false
             if (monitor === created) monitor = null
             runCatching { created.stop("start-failed") }
             HookHelper.log("$TAG: start monitor failed", t)
             publish(false)
+        }
+    }
+
+    private fun installOfficialReceiverHook(): Boolean {
+        if (receiverHookInstalled) return true
+        val loader = classLoader ?: return false
+        return try {
+            val clazz = Reflect.findClassIfExists(RECEIVER_CLASS, loader)
+            if (clazz == null) {
+                HookHelper.log("$TAG: official receiver class unavailable: $RECEIVER_CLASS")
+                false
+            } else {
+                val method = clazz.declaredMethods.firstOrNull { candidate ->
+                    candidate.name == RECEIVER_METHOD &&
+                        candidate.parameterTypes.size == 1 &&
+                        InputEvent::class.java.isAssignableFrom(candidate.parameterTypes[0])
+                }
+                if (method == null) {
+                    HookHelper.log("$TAG: official receiver method unavailable: ${clazz.name}#$RECEIVER_METHOD")
+                    false
+                } else {
+                    method.isAccessible = true
+                    HookHelper.hookBefore(method) { param ->
+                        val event = param.args.getOrNull(0) as? MotionEvent ?: return@hookBefore
+                        monitor?.offerMotionEvent(event)
+                    }
+                    receiverHookInstalled = true
+                    HookHelper.log("$TAG: official receiver hook installed: ${clazz.name}#$RECEIVER_METHOD")
+                    true
+                }
+            }
+        } catch (t: Throwable) {
+            HookHelper.log("$TAG: official receiver hook failed", t)
+            false
         }
     }
 
@@ -125,10 +184,10 @@ internal object HomeIntentBallBridgeRuntime {
             return
         }
         if (ready) {
-            HookHelper.log("$TAG: touch bridge ready trigger=${if (reason == null) "ok" else reason}")
+            HookHelper.log("$TAG: gesture monitor ready trigger=${reason ?: "ok"}")
             publish(true)
         } else {
-            HookHelper.log("$TAG: touch bridge unavailable: $reason")
+            HookHelper.log("$TAG: gesture monitor unavailable: $reason")
             created.stop("init-failed")
             monitor = null
             publish(false)
@@ -165,6 +224,10 @@ internal object HomeIntentBallBridgeRuntime {
         }.getOrNull()
     }
 
+    private const val RECEIVER_CLASS =
+        "com.android.wm.shell.multitasking.miuimultiwinswitch.miuiwindowdecor." +
+            "MulWinSwitchEventController\$EventReceiver"
+    private const val RECEIVER_METHOD = "onInputEvent"
     private const val INIT_RETRY_MS = 100L
     private const val MAX_INIT_ATTEMPTS = 100
 }

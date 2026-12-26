@@ -26,8 +26,7 @@ import android.view.ViewParent
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
-import android.widget.ImageView
-import android.widget.TextView
+import android.widget.PopupWindow
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.rule.HookSkippedException
@@ -55,7 +54,6 @@ class SogouImeGlassHook : BaseHook() {
 
     private val upperEdge = Path()
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val transparentDrawable = ColorDrawable(Color.TRANSPARENT)
 
     override fun init() {
         options = readOptions()
@@ -80,6 +78,7 @@ class SogouImeGlassHook : BaseHook() {
         )
         val toolbarFunction = installFunctionToolbarBackgroundHook()
         val candidateBackground = installCandidateBackgroundHook()
+        val floatBackground = installFloatBackgroundHook()
         val keyboard = installSkinFieldHook(
             KEYBOARD_CLASS, "onDraw", Canvas::class.java, "mKeyboardBg",
             label = "keyboard_background", allowSameWindow = true,
@@ -91,13 +90,16 @@ class SogouImeGlassHook : BaseHook() {
         val window = installWindow()
         editHookAvailable = installEditBackgroundHook()
         platformHookAvailable = installPlatformBackgroundHook()
-        if (!toolbar || !toolbarFunction || !candidateBackground || !keyboard ||
+        installBottomColorMonitor()
+        installToolbarAppearanceMonitor()
+        if (!toolbar || !toolbarFunction || !candidateBackground || !floatBackground || !keyboard ||
             !kbl || !pageTop || !stroke || !style || !window
         ) {
             throw HookSkippedException("Sogou keyboard window or drawing entry unavailable")
         }
 
         installCornerMonitor()
+        installPhrasePopupMonitor()
         HookPrefs.registerListener {
             main.post {
                 val updated = readOptions()
@@ -112,6 +114,11 @@ class SogouImeGlassHook : BaseHook() {
 
     private fun findClass(name: String): Class<*>? =
         Reflect.findClassIfExists(name, target.classLoader)
+
+    private fun loadFrameworkClass(name: String): Class<*>? =
+        findClass(name)
+            ?: runCatching { Class.forName(name, false, null) }.getOrNull()
+            ?: runCatching { Class.forName(name) }.getOrNull()
 
     private fun fieldInHierarchy(clazz: Class<*>, name: String): Field? {
         var current: Class<*>? = clazz
@@ -238,6 +245,56 @@ class SogouImeGlassHook : BaseHook() {
             ?: return false
         return installDrawableFieldSuppression(draw, backgroundField, "candidate_background", true) { widget ->
             runCatching { hostViewMethod.invoke(widget) as? View }.getOrNull()
+        }
+    }
+
+    private fun installFloatBackgroundHook(): Boolean {
+        val clazz = findClass(FLOAT_BG_CLASS) ?: return true
+        val draw = Reflect.findMethodIfExists(clazz, "T2", Canvas::class.java)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return false
+        val hostViewMethod = methodInHierarchy(clazz, "r1")
+            ?.takeIf { it.parameterTypes.isEmpty() && it.returnType == View::class.java }
+            ?: return false
+        return runCatching {
+            HookHelper.deoptimize(draw)
+            HookHelper.intercept(draw) { chain ->
+                val widget = chain.thisObject
+                val host = runCatching { hostViewMethod.invoke(widget) as? View }.getOrNull()
+                val active = if (host != null) isBlurActiveForViewOrWindow(host) else activeBlur
+                if (active) null else chain.proceed()
+            }
+            true
+        }.getOrElse {
+            HookHelper.log("$tag: unable to hook toolbar virtual background", it)
+            false
+        }
+    }
+
+    private fun installBottomColorMonitor() {
+        val injector = loadFrameworkClass(INJECTOR_CLASS) ?: return
+        val intType = Int::class.javaPrimitiveType ?: return
+        val boolType = Boolean::class.javaPrimitiveType ?: return
+        val customize = Reflect.findMethodIfExists(
+            injector, "customizeBottomViewColor", boolType, intType, intType, intType,
+        )?.takeIf { it.returnType == Void.TYPE } ?: return
+        runCatching {
+            HookHelper.deoptimize(customize)
+            HookHelper.hookAfter(customize) { panel?.onHostAppearanceChanged(bottomOnly = true) }
+        }.onFailure { HookHelper.log("$tag: unable to monitor bottom view color", it) }
+    }
+
+    private fun installToolbarAppearanceMonitor() {
+        val clazz = findClass(TOOLBAR_CLASS) ?: return
+        val targets = clazz.declaredMethods.filter { method ->
+            method.returnType == Void.TYPE &&
+                ((method.name == "setTheme" && method.parameterCount == 3) ||
+                    (method.name == "setDoubleLineTheme" && method.parameterCount == 2))
+        }
+        for (method in targets) {
+            runCatching {
+                HookHelper.deoptimize(method)
+                HookHelper.hookAfter(method) { panel?.onHostAppearanceChanged(bottomOnly = false) }
+            }.onFailure { HookHelper.log("$tag: unable to monitor toolbar appearance", it) }
         }
     }
 
@@ -376,6 +433,24 @@ class SogouImeGlassHook : BaseHook() {
         }
     }
 
+    // 系统常用语插件使用独立类加载器，按弹窗实际类型和布局资源双重限定。
+    private fun installPhrasePopupMonitor() {
+        runCatching {
+            val show = PopupWindow::class.java.getDeclaredMethod(
+                "showAtLocation", View::class.java, Integer.TYPE, Integer.TYPE, Integer.TYPE,
+            )
+            HookHelper.hookAfter(show) { param ->
+                val popup = param.thisObject as? PopupWindow ?: return@hookAfter
+                if (popup.javaClass.name != PHRASE_POPUP || !popup.isShowing) return@hookAfter
+                val content = popup.contentView ?: return@hookAfter
+                val id = content.resources.getIdentifier("inside_view", "id", "com.miui.phrase")
+                if (id == 0) return@hookAfter
+                val inside = content.findViewById<ViewGroup>(id) ?: return@hookAfter
+                panel?.observePhrasePopup(inside, popup.width)
+            }
+        }.onFailure { HookHelper.log("$tag: phrase popup unavailable", it) }
+    }
+
     private fun installWindow(): Boolean {
         val injector = findClass("android.inputmethodservice.InputMethodServiceInjector") ?: return false
         val addBottom = Reflect.findMethodIfExists(
@@ -481,6 +556,22 @@ class SogouImeGlassHook : BaseHook() {
         return GlassOptions(true, blur, corner)
     }
 
+    // View.setBackgroundColor 会原地改写 ColorDrawable，导致按引用判断的接管失效。
+    // 每个 View 独占一个不绘制的背景，宿主重新配色时必须替换它，便于接管并恢复最新底色。
+    private class TransparentBackground(source: Drawable) : Drawable() {
+        // 保留原背景的测量约束。View 在最小尺寸变化时会 requestLayout，
+        // 搜狗 RootComponentView 会因此清除 hasLaidOut，跳过整个虚拟按键树。
+        private val minWidth = source.minimumWidth
+        private val minHeight = source.minimumHeight
+        override fun getMinimumWidth(): Int = minWidth
+        override fun getMinimumHeight(): Int = minHeight
+        override fun draw(canvas: Canvas) = Unit
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(colorFilter: ColorFilter?) = Unit
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun getOpacity(): Int = PixelFormat.TRANSPARENT
+    }
+
     private class OwnedBackground {
         private var original: Drawable? = null
         private var applied: Drawable? = null
@@ -539,6 +630,45 @@ class SogouImeGlassHook : BaseHook() {
         private val bottom: ViewGroup?,
     ) : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
         private val panelRect = Rect()
+        private var phraseView: View? = null
+        private val phraseBackground = OwnedBackground()
+        private val phraseListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                if (phraseView === v) releasePhrasePopup()
+            }
+        }
+
+        fun observePhrasePopup(inside: ViewGroup, width: Int) {
+            // 系统弹窗会在首帧后重新对齐底栏，内部布局的首轮高度并非最终高度。
+            // 只接管全宽弹窗，在首次绘制前隐藏按键，保留输入区测量与根窗口模糊。
+            if (!blurActive || !root.isAttachedToWindow || input === root ||
+                bottom?.let { isAncestorOrSelf(input, it) } == true ||
+                (width != ViewGroup.LayoutParams.MATCH_PARENT && width != panelRect.width())
+            ) return
+            val background = inside.background ?: return
+            if (phraseView === inside || !shouldNeutralize(background)) return
+            releasePhrasePopup()
+            if (input.alpha != 1f) return
+            phraseView = inside
+            inside.addOnAttachStateChangeListener(phraseListener)
+            try {
+                phraseBackground.apply(inside, TransparentBackground(background))
+                input.alpha = 0f
+            } catch (error: Throwable) {
+                releasePhrasePopup()
+                HookHelper.log("$tag: phrase popup skipped", error)
+            }
+        }
+
+        private fun releasePhrasePopup() {
+            val view = phraseView ?: return
+            phraseView = null
+            view.removeOnAttachStateChangeListener(phraseListener)
+            if (input.alpha == 0f) input.alpha = 1f
+            phraseBackground.release(view)
+        }
+
         private var imeRoot: View? = null
         private var kbl: View? = null
         private var frameRoot: View? = null
@@ -546,6 +676,7 @@ class SogouImeGlassHook : BaseHook() {
         private var contentRoots: List<View> = emptyList()
         private var footer: View? = null
         private var backdrop: Backdrop? = null
+        private var lastTarget: ResolvedTarget? = null
         private var blurActive = false
         private var cornerActive = false
         private var tint = 0
@@ -652,6 +783,20 @@ class SogouImeGlassHook : BaseHook() {
             logState("inactive reason=window_hidden")
         }
 
+        fun onHostAppearanceChanged(bottomOnly: Boolean) {
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                main.post { onHostAppearanceChanged(bottomOnly) }
+                return
+            }
+            if (panel !== this || !blurActive || !root.isAttachedToWindow) return
+            val target = lastTarget ?: return
+            try {
+                if (bottomOnly) reconcileBottomBackgrounds(target) else reconcilePageBackgrounds(target)
+            } catch (t: Throwable) {
+                HookHelper.log("$tag: unable to reconcile host background", t)
+            }
+        }
+
         override fun onViewAttachedToWindow(view: View) {
             val observer = view.viewTreeObserver
             observer.removeOnPreDrawListener(this)
@@ -676,6 +821,7 @@ class SogouImeGlassHook : BaseHook() {
             topBar = null
             contentRoots = emptyList()
             footer = null
+            lastTarget = null
             panelRect.setEmpty()
             rootBackground.release(root)
             loggedDiagnostics.clear()
@@ -804,6 +950,7 @@ class SogouImeGlassHook : BaseHook() {
         }
 
         private fun commitTarget(target: ResolvedTarget) {
+            lastTarget = target
             panelRect.set(target.rect)
             imeRoot = target.imeRoot
             kbl = target.kbl
@@ -1060,6 +1207,7 @@ class SogouImeGlassHook : BaseHook() {
         }
 
         private fun releaseBlurVisuals() {
+            releasePhrasePopup()
             backdrop?.drawable?.let { drawable ->
                 try {
                     drawable.setVisible(false, false)
@@ -1108,8 +1256,19 @@ class SogouImeGlassHook : BaseHook() {
                 val background = view.background ?: continue
                 if (!shouldNeutralize(background)) continue
                 val record = OwnedBackground()
-                record.apply(view, transparentDrawable)
+                record.apply(view, TransparentBackground(background))
                 records[view] = record
+                if (view.javaClass.name == SWITCH_VIEW_CLASS && view.isLayoutRequested) {
+                    view.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                        override fun onLayoutChange(
+                            v: View, l: Int, t: Int, r: Int, b: Int,
+                            oldL: Int, oldT: Int, oldR: Int, oldB: Int,
+                        ) {
+                            v.removeOnLayoutChangeListener(this)
+                            v.invalidate()
+                        }
+                    })
+                }
             }
         }
 
@@ -1124,7 +1283,6 @@ class SogouImeGlassHook : BaseHook() {
         private fun collectBottomBackgrounds(target: ResolvedTarget): Set<View> {
             val wanted = LinkedHashSet<View>()
             val visited = HashSet<View>()
-            val footer = target.footer ?: return wanted
             val density = root.resources.displayMetrics.density
             val minSize = (12f * density).roundToInt().coerceAtLeast(1)
             val wideWidth = (target.rect.width() * 0.5f).toInt().coerceAtLeast(1)
@@ -1133,17 +1291,7 @@ class SogouImeGlassHook : BaseHook() {
                 if (!visited.add(view)) return
                 if (view === root || view === input) return
                 if (view.visibility != View.VISIBLE || !view.isShown) return
-                if (view.width < minSize || view.height < minSize) return
-                if ((view is ImageView || view is TextView) && view.width < wideWidth) {
-                    val background = view.background
-                    if (background != null && shouldNeutralize(background)) {
-                        logDiagnostic(
-                            "bottom_text_image:${view.javaClass.name}",
-                            "bottom background kept on ${view.javaClass.name} ${view.width}x${view.height}",
-                        )
-                    }
-                    return
-                }
+                if (view.width < wideWidth || view.height < minSize) return
                 val owned = bottomBackgrounds[view]?.isOwnedBy(view) == true
                 val background = view.background
                 val neutralizable = background != null && shouldNeutralize(background)
@@ -1157,14 +1305,23 @@ class SogouImeGlassHook : BaseHook() {
                 }
             }
 
-            walk(footer)
-            var current: ViewParent? = footer.parent
-            while (current is View && current !== root && current !== input) {
-                consider(current)
-                if (current === bottom) break
-                current = current.parent
+            target.footer?.let { footer ->
+                walk(footer)
+                var current: ViewParent? = footer.parent
+                while (current is View && current !== root && current !== input) {
+                    consider(current)
+                    if (current === bottom) break
+                    current = current.parent
+                }
             }
-            if (bottom != null) consider(bottom)
+            bottom?.let { area ->
+                if (!isAncestorOrSelf(area, target.imeRoot)) walk(area) else consider(area)
+                var current: ViewParent? = area.parent
+                while (current is View && current !== root && current !== input) {
+                    consider(current)
+                    current = current.parent
+                }
+            }
             return wanted
         }
 
@@ -1211,7 +1368,7 @@ class SogouImeGlassHook : BaseHook() {
         }
 
         private fun shouldNeutralize(drawable: Drawable): Boolean {
-            if (drawable === transparentDrawable) return false
+            if (drawable is TransparentBackground) return false
             if (drawable is ColorDrawable) return Color.alpha(drawable.color) > 0
             // 搜狗主题皮肤 Drawable 的 opacity 固定报告为 TRANSPARENT，但实际会绘制不透明底色。
             return true
@@ -1290,8 +1447,11 @@ class SogouImeGlassHook : BaseHook() {
     private companion object {
         const val SYSTEM_BLUR = "background_blur_enable"
         const val TOOLBAR_CLASS = "com.sohu.inputmethod.main.view.IMEInputCandidateViewContainer"
+        const val SWITCH_VIEW_CLASS = "com.sohu.inputmethod.ui.KeyboardSwitchView"
+        const val PHRASE_POPUP = "com.miui.inputmethod.InputMethodClipboardPhrasePopupView"
         const val FUNCTION_VIEW_CLASS = "com.sohu.inputmethod.sogou.NewIMEFunctionCandidateView"
         const val CANDIDATE_BACKGROUND_CLASS = "com.sohu.inputmethod.sogou.o2"
+        const val FLOAT_BG_CLASS = "com.sohu.inputmethod.sogou.floatmode.a"
         const val KEYBOARD_CLASS = "com.sohu.inputmethod.sogou.keyboard.KeyboardRootComponentView"
         const val KBL_CLASS = "com.sogou.core.ui.view.KeyboardBackgroundLayout"
         const val ROOT_CLASS = "com.sohu.inputmethod.ui.frame.NormalIMERootContainer"
@@ -1301,6 +1461,7 @@ class SogouImeGlassHook : BaseHook() {
         const val EDIT_CLASS = "com.sohu.inputmethod.ui.EditView"
         const val PLATFORM_ROOT_CLASS = "com.sohu.inputmethod.platform.widget.PlatformRootView"
         const val CORNER_CLASS = "com.sohu.inputmethod.ui.CornerRelativeLayout"
+        const val INJECTOR_CLASS = "android.inputmethodservice.InputMethodServiceInjector"
         const val PROBE_RETRY_LIMIT = 5
         const val PROBE_RETRY_DELAY_MS = 150L
         const val SUPPRESSION_SKIP_LOG_INTERVAL_MS = 3000L

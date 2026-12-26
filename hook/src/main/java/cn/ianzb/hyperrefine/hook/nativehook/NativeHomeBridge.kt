@@ -39,6 +39,30 @@ object NativeHomeBridge {
     private external fun nativeGetHideReportTextStatus(): Int
 
     @JvmStatic
+    private external fun nativeSetShareApp(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetShareAppStatus(): Int
+
+    @JvmStatic
+    private external fun nativeSetShortcutMenuSoftGlass(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetShortcutMenuSoftGlassStatus(): Int
+
+    @JvmStatic
+    private external fun nativeSetUnlockTabletDockApps(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetUnlockTabletDockAppsStatus(): Int
+
+    @JvmStatic
+    private external fun nativeSetUnlockTabletDockRecents(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetUnlockTabletDockRecentsStatus(): Int
+
+    @JvmStatic
     fun setHideWorldCirculate(enabled: Boolean): Int {
         if (!NativeHookHelper.isLoaded("nativehook")) {
             HookHelper.log("NativeHomeBridge: nativehook not loaded")
@@ -97,6 +121,90 @@ object NativeHomeBridge {
         if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
         return runCatching { nativeGetHideReportTextStatus() }.getOrElse { t ->
             HookHelper.log("NativeHomeBridge: nativeGetHideReportTextStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setShareApp(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetShareApp(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetShareApp failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getShareAppStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetShareAppStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetShareAppStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setShortcutMenuSoftGlass(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetShortcutMenuSoftGlass(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetShortcutMenuSoftGlass failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getShortcutMenuSoftGlassStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetShortcutMenuSoftGlassStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetShortcutMenuSoftGlassStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setUnlockTabletDockApps(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetUnlockTabletDockApps(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetUnlockTabletDockApps failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getUnlockTabletDockAppsStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetUnlockTabletDockAppsStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetUnlockTabletDockAppsStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setUnlockTabletDockRecents(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetUnlockTabletDockRecents(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetUnlockTabletDockRecents failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getUnlockTabletDockRecentsStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetUnlockTabletDockRecentsStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetUnlockTabletDockRecentsStatus failed", t)
             STATUS_BRIDGE_UNAVAILABLE
         }
     }

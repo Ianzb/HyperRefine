@@ -174,6 +174,16 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE,
                     HomeKeys.HIDE_REPORT_TEXT,
                 ),
+                keySection(
+                    R.string.home_section_long_press_menu,
+                    HomeKeys.LONG_PRESS_SHARE_APP,
+                    HomeKeys.SHORTCUT_MENU_SOFT_GLASS,
+                ),
+                keySection(
+                    R.string.home_section_tablet_dock,
+                    HomeKeys.TABLET_DOCK_UNLOCK_APPS,
+                    HomeKeys.TABLET_DOCK_UNLOCK_RECENTS,
+                ),
             ),
             aliases = listOf(
                 R.string.category_multitask_home,

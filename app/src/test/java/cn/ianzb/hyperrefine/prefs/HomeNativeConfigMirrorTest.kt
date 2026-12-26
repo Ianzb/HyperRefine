@@ -980,6 +980,240 @@ class HomeNativeConfigMirrorTest {
             synced,
         )
     }
+
+    @Test
+    fun renderIncludesAllSevenNativeKeysAndRoundTripsParse() {
+        val content = HomeNativeConfigMirror.render(
+            enabled = true,
+            updatedAt = 42L,
+            drawerTitles = true,
+            hideReport = true,
+            shareApp = true,
+            shortcutGlass = true,
+            dockFixedApps = true,
+            dockRecentApps = true,
+        )
+        listOf(
+            "home_hide_recents_world_circulate",
+            "home_show_drawer_titles_in_no_word",
+            "home_title_hide_report_text",
+            "home_long_press_share_app",
+            "home_shortcut_menu_soft_glass",
+            "home_tablet_dock_unlock_apps",
+            "home_tablet_dock_unlock_recents",
+        ).forEach { key ->
+            assertTrue("$key=1", content.contains("$key=1\n"))
+        }
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(
+                42L,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+            ),
+            HomeNativeConfigMirror.parseExistingVersion(content),
+        )
+
+        val defaults = HomeNativeConfigMirror.render(false, 7L)
+        listOf(
+            "home_long_press_share_app",
+            "home_shortcut_menu_soft_glass",
+            "home_tablet_dock_unlock_apps",
+            "home_tablet_dock_unlock_recents",
+        ).forEach { key ->
+            assertTrue("$key=0", defaults.contains("$key=0\n"))
+        }
+        assertEquals(
+            HomeNativeConfigMirror.MirrorVersion(7L, false),
+            HomeNativeConfigMirror.parseExistingVersion(defaults),
+        )
+    }
+
+    @Test
+    fun legacyConfigWithoutNewKeysParsesNewFeaturesOff() {
+        val legacy = "updated_at=42\n" +
+            "home_hide_recents_world_circulate=1\n" +
+            "home_show_drawer_titles_in_no_word=0\n"
+        val parsed = HomeNativeConfigMirror.parseExistingVersion(legacy)
+        assertEquals(HomeNativeConfigMirror.MirrorVersion(42L, true, false, false), parsed)
+        assertFalse(parsed!!.shareApp)
+        assertFalse(parsed.shortcutGlass)
+        assertFalse(parsed.dockFixedApps)
+        assertFalse(parsed.dockRecentApps)
+    }
+
+    @Test
+    fun parseExistingVersionRejectsMalformedNewFeatureEntries() {
+        val newKeys = listOf(
+            "home_long_press_share_app",
+            "home_shortcut_menu_soft_glass",
+            "home_tablet_dock_unlock_apps",
+            "home_tablet_dock_unlock_recents",
+        )
+        for ((index, key) in newKeys.withIndex()) {
+            assertNull(
+                HomeNativeConfigMirror.parseExistingVersion(
+                    "updated_at=42\n$key=1\n$key=1\n",
+                ),
+            )
+            assertNull(
+                HomeNativeConfigMirror.parseExistingVersion("updated_at=42\n$key=2\n"),
+            )
+            val parsed = HomeNativeConfigMirror.parseExistingVersion("updated_at=42\n$key=1\n")
+            val values = listOf(
+                parsed!!.shareApp,
+                parsed.shortcutGlass,
+                parsed.dockFixedApps,
+                parsed.dockRecentApps,
+            )
+            assertTrue(values[index])
+            assertEquals(1, values.count { it })
+        }
+    }
+
+    @Test
+    fun newFeatureToggleAdvancesVersionAndSteadyStateIsReused() {
+        val base = HomeNativeConfigMirror.planSync(
+            desiredEnabled = false,
+            nowMs = 1_000L,
+            persisted = null,
+            existingLocalContent = null,
+        )
+        val basePersisted = HomeNativeConfigMirror.MirrorVersion(base.updatedAt, base.enabled)
+        val changed = HomeNativeConfigMirror.planSync(
+            desiredEnabled = false,
+            nowMs = 1_000L,
+            persisted = basePersisted,
+            existingLocalContent = base.content,
+            storedUpdatedAt = base.updatedAt,
+            desiredShareApp = true,
+            desiredShortcutGlass = true,
+            desiredDockFixedApps = true,
+            desiredDockRecentApps = true,
+        )
+        assertEquals(base.updatedAt + 1L, changed.updatedAt)
+        assertTrue(changed.shareApp)
+        assertTrue(changed.shortcutGlass)
+        assertTrue(changed.dockFixedApps)
+        assertTrue(changed.dockRecentApps)
+        assertTrue(changed.persistVersion)
+        assertTrue(changed.localWriteNeeded)
+        assertTrue(changed.content.contains("home_long_press_share_app=1\n"))
+        assertTrue(changed.content.contains("home_shortcut_menu_soft_glass=1\n"))
+        assertTrue(changed.content.contains("home_tablet_dock_unlock_apps=1\n"))
+        assertTrue(changed.content.contains("home_tablet_dock_unlock_recents=1\n"))
+
+        val steadyPersisted = HomeNativeConfigMirror.MirrorVersion(
+            changed.updatedAt,
+            changed.enabled,
+            changed.drawerTitles,
+            changed.hideReport,
+            changed.shareApp,
+            changed.shortcutGlass,
+            changed.dockFixedApps,
+            changed.dockRecentApps,
+        )
+        val steady = HomeNativeConfigMirror.planSync(
+            desiredEnabled = false,
+            nowMs = 2_000L,
+            persisted = steadyPersisted,
+            existingLocalContent = changed.content,
+            storedUpdatedAt = changed.updatedAt,
+            desiredShareApp = true,
+            desiredShortcutGlass = true,
+            desiredDockFixedApps = true,
+            desiredDockRecentApps = true,
+        )
+        assertEquals(changed.updatedAt, steady.updatedAt)
+        assertTrue(steady.reusedVersion)
+        assertFalse(steady.persistVersion)
+        assertFalse(steady.localWriteNeeded)
+    }
+
+    @Test
+    fun newFeatureConflictAtSameVersionForcesNewerTimestamp() {
+        val version = 5_000_000L
+        val persisted = HomeNativeConfigMirror.MirrorVersion(version, false)
+        val conflicting = HomeNativeConfigMirror.render(
+            enabled = false,
+            updatedAt = version,
+            dockRecentApps = true,
+        )
+        val plan = HomeNativeConfigMirror.planSync(
+            desiredEnabled = false,
+            nowMs = 1_000L,
+            persisted = persisted,
+            existingLocalContent = conflicting,
+            storedUpdatedAt = version,
+        )
+        assertEquals(version + 1L, plan.updatedAt)
+        assertFalse(plan.reusedVersion)
+        assertTrue(plan.persistVersion)
+        assertTrue(plan.localWriteNeeded)
+        assertFalse(plan.dockRecentApps)
+    }
+
+    @Test
+    fun tabletDockMirrorIsForcedOffOnPhoneAndFold() {
+        val phone = HomeNativeConfigMirror.resolveDesiredTarget(
+            enabled = true,
+            drawerTitles = true,
+            hideReport = true,
+            shareApp = true,
+            shortcutGlass = true,
+            dockFixedAppsPref = true,
+            dockRecentAppsPref = true,
+            device = cn.ianzb.hyperrefine.hook.device.DeviceType.PHONE,
+        )
+        assertTrue(phone.shareApp)
+        assertTrue(phone.shortcutGlass)
+        assertFalse(phone.dockFixedApps)
+        assertFalse(phone.dockRecentApps)
+
+        val fold = HomeNativeConfigMirror.resolveDesiredTarget(
+            enabled = false,
+            drawerTitles = false,
+            hideReport = false,
+            shareApp = false,
+            shortcutGlass = false,
+            dockFixedAppsPref = true,
+            dockRecentAppsPref = true,
+            device = cn.ianzb.hyperrefine.hook.device.DeviceType.FOLD,
+        )
+        assertFalse(fold.dockFixedApps)
+        assertFalse(fold.dockRecentApps)
+
+        val pad = HomeNativeConfigMirror.resolveDesiredTarget(
+            enabled = true,
+            drawerTitles = true,
+            hideReport = true,
+            shareApp = true,
+            shortcutGlass = true,
+            dockFixedAppsPref = true,
+            dockRecentAppsPref = true,
+            device = cn.ianzb.hyperrefine.hook.device.DeviceType.PAD,
+        )
+        assertTrue(pad.shareApp)
+        assertTrue(pad.shortcutGlass)
+        assertTrue(pad.dockFixedApps)
+        assertTrue(pad.dockRecentApps)
+        val padOff = HomeNativeConfigMirror.resolveDesiredTarget(
+            enabled = false,
+            drawerTitles = false,
+            hideReport = false,
+            shareApp = false,
+            shortcutGlass = false,
+            dockFixedAppsPref = false,
+            dockRecentAppsPref = false,
+            device = cn.ianzb.hyperrefine.hook.device.DeviceType.PAD,
+        )
+        assertFalse(padOff.dockFixedApps)
+        assertFalse(padOff.dockRecentApps)
+    }
 }
 
 private class FakeRootProcess(

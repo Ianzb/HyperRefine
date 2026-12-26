@@ -9,4 +9,17 @@
     <string name="hme_ext_home_appearance_summary">为桌面单独设置浅色或深色，部分桌面元素的颜色可能不跟随</string>
     <string name="hme_ext_home_rotation">桌面旋转</string>
     <string name="hme_ext_home_rotation_summary">允许桌面跟随系统方向旋转，部分机型或横屏布局可能显示不佳</string>
+    <string name="home_section_long_press_menu">长按菜单</string>
+    <string name="home_section_tablet_dock">平板底栏</string>
+    <string name="home_long_press_share_app">分享应用</string>
+    <string name="home_long_press_share_app_summary">长按应用图标时在快捷菜单中增加分享入口，通过系统分享面板发送应用安装包（分包应用仅包含基础安装包）</string>
+    <string name="home_shortcut_menu_soft_glass">快捷菜单柔光玻璃</string>
+    <string name="home_shortcut_menu_soft_glass_summary">让长按应用图标弹出的快捷菜单使用桌面柔光玻璃背景；设备不支持或系统关闭模糊时保持原有外观</string>
+    <string name="home_tablet_dock_unlock_apps">解锁底栏应用数量</string>
+    <string name="home_tablet_dock_unlock_apps_summary">平板桌面底栏最多可放置 9 个固定应用，图标尺寸与间距保持官方效果</string>
+    <string name="home_tablet_dock_unlock_recents">解锁底栏最近任务数量</string>
+    <string name="home_tablet_dock_unlock_recents_summary">平板桌面底栏最多显示 5 个最近任务应用，保留原有排序、去重与图标更新</string>
+    <string name="home_share_app_chooser_title">分享应用</string>
+    <string name="home_share_app_missing">应用不存在或安装包不可读取</string>
+    <string name="home_share_app_unavailable">无法打开系统分享</string>
 </resources>

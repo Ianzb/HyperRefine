@@ -646,8 +646,8 @@ class FeatureCatalogTest {
         val home = FeatureCatalog[KEY_MULTITASK_HOME]!!
         assertEquals(R.string.feature_system_home_title, home.titleRes)
         assertNull(home.parentId)
-        assertEquals(1, home.sections.size)
-        assertEquals(0, home.sections.single().titleRes)
+        assertEquals(3, home.sections.size)
+        assertEquals(0, home.sections[0].titleRes)
         assertEquals(
             listOf(
                 HomeExtraKeys.APPEARANCE,
@@ -656,7 +656,23 @@ class FeatureCatalogTest {
                 HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE,
                 HomeKeys.HIDE_REPORT_TEXT,
             ),
-            home.sections.single().specs.map { it.key },
+            home.sections[0].specs.map { it.key },
+        )
+        assertEquals(R.string.home_section_long_press_menu, home.sections[1].titleRes)
+        assertEquals(
+            listOf(
+                HomeKeys.LONG_PRESS_SHARE_APP,
+                HomeKeys.SHORTCUT_MENU_SOFT_GLASS,
+            ),
+            home.sections[1].specs.map { it.key },
+        )
+        assertEquals(R.string.home_section_tablet_dock, home.sections[2].titleRes)
+        assertEquals(
+            listOf(
+                HomeKeys.TABLET_DOCK_UNLOCK_APPS,
+                HomeKeys.TABLET_DOCK_UNLOCK_RECENTS,
+            ),
+            home.sections[2].specs.map { it.key },
         )
         assertEquals(listOf("com.miui.home"), FeatureCatalog.requiredScopePackages(KEY_MULTITASK_HOME))
 

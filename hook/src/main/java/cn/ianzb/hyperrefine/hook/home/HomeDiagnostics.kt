@@ -16,7 +16,7 @@ internal data class HomeFeatureDiagnostic(
 )
 
 internal object HomeDiagnosticFormatter {
-    const val MAX_LENGTH = 480
+    const val MAX_LENGTH = 1200
 
     fun format(
         version: String,
@@ -46,7 +46,7 @@ internal object HomeDiagnosticFormatter {
 /**
  * 桌面进程启动与开关切换时的诊断快照。
  *
- * 记录目标版本、进程号、模块文件指纹、三个开关偏好与原生真实状态，配合原生库写入的
+ * 记录目标版本、进程号、模块文件指纹、七个开关偏好与原生真实状态，配合原生库写入的
  * 固定路径诊断文件，可在桌面异常退出后核对当时是否启用了原生补丁及补丁布局。
  */
 internal object HomeDiagnostics {
@@ -75,6 +75,26 @@ internal object HomeDiagnostics {
                 "hide_report",
                 HomeKeys.HIDE_REPORT_TEXT,
                 NativeHomeBridge::getHideReportTextStatus,
+            ),
+            feature(
+                "share_app",
+                HomeKeys.LONG_PRESS_SHARE_APP,
+                NativeHomeBridge::getShareAppStatus,
+            ),
+            feature(
+                "shortcut_glass",
+                HomeKeys.SHORTCUT_MENU_SOFT_GLASS,
+                NativeHomeBridge::getShortcutMenuSoftGlassStatus,
+            ),
+            feature(
+                "dock_fixed_apps",
+                HomeKeys.TABLET_DOCK_UNLOCK_APPS,
+                NativeHomeBridge::getUnlockTabletDockAppsStatus,
+            ),
+            feature(
+                "dock_recent_apps",
+                HomeKeys.TABLET_DOCK_UNLOCK_RECENTS,
+                NativeHomeBridge::getUnlockTabletDockRecentsStatus,
             ),
         )
         val line = HomeDiagnosticFormatter.format(

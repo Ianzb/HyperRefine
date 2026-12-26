@@ -35,6 +35,17 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_file_paths" />
         </provider>
+        <provider
+            android:name=".share.ShareApkProvider"
+            android:authorities="${applicationId}.shareapk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <activity
+            android:name=".share.ShareApkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.HyperRefine.ShareApk" />
         <activity android:name=".ui.component.pref.AppPickerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 
         <activity

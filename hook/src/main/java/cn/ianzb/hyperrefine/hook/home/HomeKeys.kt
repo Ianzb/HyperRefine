@@ -13,4 +13,16 @@ object HomeKeys {
 
     /** 隐藏部分应用卸载对话框中的「举报该应用」入口。 */
     const val HIDE_REPORT_TEXT = "home_title_hide_report_text"
+
+    /** 长按菜单中显示「分享应用」入口。 */
+    const val LONG_PRESS_SHARE_APP = "home_long_press_share_app"
+
+    /** 长按快捷菜单背景使用官方柔光玻璃材质。 */
+    const val SHORTCUT_MENU_SOFT_GLASS = "home_shortcut_menu_soft_glass"
+
+    /** 平板底栏固定应用数量上限解锁（仅平板）。 */
+    const val TABLET_DOCK_UNLOCK_APPS = "home_tablet_dock_unlock_apps"
+
+    /** 平板底栏最近任务应用数量上限解锁（仅平板）。 */
+    const val TABLET_DOCK_UNLOCK_RECENTS = "home_tablet_dock_unlock_recents"
 }

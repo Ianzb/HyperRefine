@@ -28,9 +28,11 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
+#[cfg(all(not(test), target_arch = "aarch64"))]
+use core::cell::UnsafeCell;
 use std::ffi::{CStr, CString};
 use std::io::{BufRead, BufReader, Read};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 /// 框架提供的内联 hook 原语。
 pub type HookFunType =
@@ -56,10 +58,16 @@ const HOME_PROCESS: &str = "com.miui.home";
 
 /// 桌面 Dart AOT 主库名。
 const HOME_APP_LIB: &str = "libapp.so";
+/// Flutter 引擎主库名（快捷菜单超材质与玻璃滤镜绘制入口）。
+const HOME_ENGINE_LIB: &str = "libhyper_os_flutter.so";
 /// 纯原生桌面进程读取的配置文件与键（App 侧 `HomeNativeConfigMirror` 原子写入）。
 const HOME_CONFIG_KEY: &str = "home_hide_recents_world_circulate";
 const HOME_CONFIG_DRAWER_KEY: &str = "home_show_drawer_titles_in_no_word";
 const HOME_CONFIG_REPORT_KEY: &str = "home_title_hide_report_text";
+const HOME_CONFIG_SHARE_KEY: &str = "home_long_press_share_app";
+const HOME_CONFIG_SHORTCUT_GLASS_KEY: &str = "home_shortcut_menu_soft_glass";
+const HOME_CONFIG_DOCK_FIXED_KEY: &str = "home_tablet_dock_unlock_apps";
+const HOME_CONFIG_DOCK_RECENTS_KEY: &str = "home_tablet_dock_unlock_recents";
 const HOME_CONFIG_UPDATED_KEY: &str = "updated_at";
 const HOME_CONFIG_FILE: &str = "hyperrefine-native.conf";
 /// 设备保护存储中的配置：桌面 directBootAware，首次解锁前外部媒体路径不可读但此路径可读。
@@ -98,12 +106,78 @@ static IS_HOME_PROCESS: AtomicBool = AtomicBool::new(false);
 static HOME_FAILED_CLOSED: AtomicBool = AtomicBool::new(false);
 /// 串行化桌面配置读取与补丁/恢复，避免监听线程、模块回调与 JNI 交叉。
 static HOME_SYNC_LOCK: Mutex<()> = Mutex::new(());
-/// 目标模块加载回调只置位此标志，由看护线程在链接器锁释放后再应用补丁。
+/// 目标模块加载回调置位此标志，由看护线程在链接器锁释放后再应用补丁。
 static HOME_MODULE_LOADED_PENDING: AtomicBool = AtomicBool::new(false);
 #[cfg(not(test))]
 static HOME_CONFIG_WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
 #[cfg(not(test))]
 static HOME_WATCHDOG_STARTED: AtomicBool = AtomicBool::new(false);
+
+// 只在加载通知中推进。等待同步锁期间发生重载时，释放锁后重新枚举。
+static HOME_MODULE_EPOCH: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Copy, Default)]
+struct HomeScan {
+    range: ModuleRange,
+    engine_range: ModuleRange,
+    epoch: usize,
+    #[cfg(all(not(test), target_arch = "aarch64"))]
+    share_failed: bool,
+}
+
+impl HomeScan {
+    fn reloaded(self) -> bool {
+        self.epoch != HOME_MODULE_EPOCH.load(Ordering::Acquire)
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn prepare_share_symbols() -> ShareHookPrepare {
+    if SHARE_NATIVE_API.get().is_none() {
+        if find_module(SHARE_UI_LIB).0 == 0
+            || (find_module(SHARE_SCHEMA_LIB).0 == 0 && find_module(SHARE_INTENT_LIB).0 == 0)
+        {
+            return share_wait_once("system scene/intent native API not loaded yet");
+        }
+        let Some(api) = (unsafe { resolve_share_native_api() }) else {
+            return share_fail_once("required scene/intent system symbols missing");
+        };
+        let _ = SHARE_NATIVE_API.set(api);
+        SHARE_HOOK_WAITING_LOGGED.store(false, Ordering::Release);
+    }
+    ShareHookPrepare::Ready
+}
+
+fn scan_and_lock_home(_request_share: bool) -> (std::sync::MutexGuard<'static, ()>, HomeScan) {
+    scan_and_lock_with(|| {
+        let epoch = HOME_MODULE_EPOCH.load(Ordering::Acquire);
+        let range = find_module(HOME_APP_LIB);
+        let engine_range = find_module(HOME_ENGINE_LIB);
+        #[cfg(all(not(test), target_arch = "aarch64"))]
+        let share_failed = range.0 != 0
+            && (_request_share || HOME_FEATURE_STATES[HOME_FEATURE_SHARE].enabled.load(Ordering::Acquire))
+            && prepare_share_symbols() == ShareHookPrepare::Failed;
+        HomeScan {
+            range,
+            engine_range,
+            epoch,
+            #[cfg(all(not(test), target_arch = "aarch64"))]
+            share_failed,
+        }
+    })
+}
+
+fn scan_and_lock_with(mut discover: impl FnMut() -> HomeScan)
+    -> (std::sync::MutexGuard<'static, ()>, HomeScan)
+{
+    loop {
+        let scan = discover();
+        let guard = lock_home_sync();
+        if !scan.reloaded() {
+            return (guard, scan);
+        }
+    }
+}
 
 fn lock_home_sync() -> std::sync::MutexGuard<'static, ()> {
     match HOME_SYNC_LOCK.lock() {
@@ -132,6 +206,7 @@ struct HomeFeatureSpec {
     name: &'static str,
     config_key: &'static str,
     sites: &'static [usize],
+    alternatives: &'static [&'static [usize]],
 }
 
 const HOME_FEATURE_MAX_SITES: usize = 4;
@@ -382,6 +457,7 @@ struct ElfPhdr {
 }
 
 const PT_LOAD: u32 = 1;
+const PT_DYNAMIC: u32 = 2;
 const PF_X: u32 = 1;
 
 #[cfg(not(test))]
@@ -440,11 +516,10 @@ const PROT_WRITE: c_int = 2;
 const PROT_EXEC: c_int = 4;
 const AT_PAGESZ: usize = 6;
 
-static MOD_BASE: AtomicUsize = AtomicUsize::new(0);
-static MOD_EXEC: AtomicUsize = AtomicUsize::new(0);
-static MOD_EXEC_LEN: AtomicUsize = AtomicUsize::new(0);
+type ModuleRange = (usize, usize, usize);
 
 struct PhdrSearch {
+    result: ModuleRange,
     target: *const c_char,
 }
 
@@ -1035,12 +1110,423 @@ static HOME_REPORT_PRIMARY_PATCHES: &[AotPatch] = &[AotPatch {
     derive: PatchDerive::Fixed,
 }];
 
+// ---- `ValidShareAppShortcutMenu.isValid`：校验区段窗口 0x180..0x228（42 words）；末尾返回表达式将 Dart false 单例改为 true 单例。
+// 易变字段掩码：word 3: 0xff 0x03 0xc0 0xff; word 4: 0xff 0x03 0xc0 0xff; word 7: 0xff 0x03 0xc0 0xff; word 8: 0xff 0x03 0xc0 0xff; word 11: 0xff 0x03 0xc0 0xff; word 12: 0xff 0x03 0xc0 0xff; word 13: 0xff 0x03 0xc0 0xff; word 16: 0xff 0x03 0xc0 0xff; word 17: 0x00 0x00 0x00 0xfc; word 18: 0xff 0x03 0xc0 0xff; word 19: 0xff 0x03 0xc0 0xff; word 20: 0xff 0x03 0xc0 0xff; word 21: 0xff 0x03 0xc0 0xff; word 22: 0x00 0x00 0x00 0xfc; word 24: 0xff 0x03 0xc0 0xff; word 26: 0xff 0x03 0xc0 0xff; word 27: 0xff 0x03 0xc0 0xff; word 28: 0xff 0x03 0xc0 0xff; word 31: 0xff 0x03 0xc0 0xff; word 32: 0x00 0x00 0x00 0xfc; word 34: 0xff 0x03 0xc0 0xff; word 36: 0xff 0x03 0xc0 0xff; word 37: 0xff 0x03 0xc0 0xff; word 38: 0xff 0x03 0xc0 0xff; word 39: 0x00 0x00 0x00 0xfc; word 41: 0x00 0x00 0x00 0xfc
+static HOME_SHARE_TEMPLATE_BYTES: &[u8] = &[
+    0x42, 0x80, 0x1c, 0x8b, 0x43, 0xf0, 0x40, 0xf8, 0x3f, 0x00, 0x03, 0xeb, 0xd0, 0x82, 0x00, 0x91,
+    0xd1, 0xc2, 0x00, 0x91, 0x02, 0x02, 0x91, 0x9a, 0xa2, 0x03, 0x11, 0xf8, 0x41, 0x3f, 0x40, 0xf9,
+    0x21, 0x24, 0x5f, 0xf9, 0x3f, 0x00, 0x16, 0x6b, 0xc1, 0x03, 0x00, 0x54, 0x40, 0x3f, 0x40, 0xf9,
+    0x00, 0xf0, 0x4e, 0xf9, 0x70, 0x23, 0x40, 0xf9, 0x1f, 0x00, 0x10, 0x6b, 0x61, 0x00, 0x00, 0x54,
+    0x62, 0xc7, 0x7c, 0xf9, 0xa8, 0x97, 0x06, 0x94, 0x70, 0x27, 0x40, 0x91, 0x10, 0xe6, 0x46, 0xf9,
+    0xf0, 0x01, 0x00, 0xf9, 0x64, 0x2b, 0x40, 0xf9, 0x06, 0x7e, 0xc1, 0x97, 0x11, 0x00, 0x00, 0x14,
+    0xaf, 0x03, 0x04, 0xd1, 0xa0, 0x83, 0x12, 0xf8, 0x40, 0x3f, 0x40, 0xf9, 0x00, 0xdc, 0x52, 0xf9,
+    0x70, 0x23, 0x40, 0xf9, 0x1f, 0x00, 0x10, 0x6b, 0x61, 0x00, 0x00, 0x54, 0x62, 0x33, 0x40, 0xf9,
+    0x99, 0x97, 0x06, 0x94, 0xb0, 0x83, 0x52, 0xf8, 0xf0, 0x01, 0x00, 0xf9, 0xe1, 0x03, 0x00, 0xaa,
+    0x62, 0x4f, 0x42, 0x91, 0x42, 0x78, 0x44, 0xf9, 0x64, 0x93, 0x40, 0xf9, 0x83, 0x1a, 0xb7, 0x97,
+    0xc0, 0xc2, 0x00, 0x91, 0x00, 0x08, 0xfb, 0x17,
+];
+static HOME_SHARE_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff,
+    0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff, 0x00, 0x00, 0x00, 0xfc,
+    0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc,
+];
+static HOME_SHARE_PRIMARY_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 160,
+        expected: 0x9100c2c0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x910082c0,
+        derive: PatchDerive::Fixed,
+},
+];
+
+// ---- `ShortcutMenu.build` 内联闭包材质判定区段（build+0x120..0x198，30 words）；将 isMaterialDisabled 调用替换为 Dart false，保留 isBlurSupported 原生回退。
+// 易变字段掩码：word 0: 0x00 0x00 0x00 0xfc; word 1: 0x00 0x00 0x00 0xfc; word 6: 0x00 0x00 0x00 0xfc; word 18: 0x00 0x00 0x00 0xfc; word 23: 0x00 0x00 0x00 0xfc; word 28: 0xff 0x03 0xc0 0xff
+static HOME_SHORTCUT_BG_TEMPLATE_BYTES: &[u8] = &[
+    0xb6, 0xd9, 0xdf, 0x97, 0xb0, 0xa9, 0x12, 0x94, 0x00, 0x10, 0x67, 0x1e, 0xa0, 0x03, 0x1f, 0xf8,
+    0x00, 0x70, 0x00, 0xfc, 0x00, 0xf0, 0x00, 0xfc, 0xf7, 0xa9, 0x12, 0x94, 0xe1, 0x03, 0x00, 0xaa,
+    0xa0, 0x03, 0x5f, 0xf8, 0xa1, 0x83, 0x1e, 0xf8, 0x20, 0x70, 0x00, 0xb8, 0x20, 0xb0, 0x00, 0xb8,
+    0x20, 0xf0, 0x00, 0xb8, 0x20, 0x30, 0x01, 0xb8, 0xa0, 0x83, 0x5f, 0xf8, 0x02, 0xf0, 0x40, 0xb8,
+    0x42, 0x80, 0x1c, 0x8b, 0xa2, 0x03, 0x1f, 0xf8, 0x9d, 0x5a, 0xd8, 0x97, 0x1f, 0x00, 0x7c, 0xf2,
+    0xe1, 0x07, 0x9f, 0x9a, 0x21, 0xf8, 0x7f, 0xd3, 0xa1, 0x03, 0x1e, 0xf8, 0xf8, 0xdb, 0x11, 0x94,
+    0xa0, 0x03, 0x5c, 0xfc, 0xa0, 0x83, 0x1d, 0xf8, 0x00, 0x70, 0x00, 0xfc, 0x00, 0xf0, 0x00, 0xfc,
+    0xc1, 0x82, 0x00, 0x91, 0x01, 0xb0, 0x01, 0xb8,
+];
+static HOME_SHORTCUT_BG_TEMPLATE_MASK: &[u8] = &[
+    0x00, 0x00, 0x00, 0xfc, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff,
+];
+static HOME_SHORTCUT_BG_PRIMARY_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 72,
+        expected: 0x94000000,
+        expected_mask: A64_BL_STRUCT_MASK,
+        replacement: 0x9100c2c0,
+        derive: PatchDerive::Fixed,
+},
+];
+
+// ---- `ValidShareAppShortcutMenu.onItemClick`：点击处理窗口 function+0xb4..+0x16c（46 words）；模块按包名解析 base APK，文件对象为空或不存在时也进入原有分享续体，直达 shareApk。
+// 易变字段掩码：word 0/3/16/23/28/34: 0xfc000000；word 1: 0xffe00fff；word 20/21/25/26/29: 0xffc003ff
+static HOME_SHARE_ONITEM_TEMPLATE_BYTES: &[u8] = &[
+    0x5b, 0x82, 0x1a, 0x94, 0x01, 0xf0, 0x40, 0xb8, 0x21, 0x80, 0x1c, 0x8b, 0x49, 0x0d, 0xdc, 0x97,
+    0xa0, 0x00, 0x20, 0x37, 0xe0, 0x03, 0x16, 0xaa, 0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6, 0xa0, 0x83, 0x5f, 0xf8, 0x01, 0xb0, 0x40, 0xb8, 0x21, 0x80, 0x1c, 0x8b,
+    0x3f, 0x00, 0x16, 0x6b, 0x61, 0x00, 0x00, 0x54, 0xe0, 0x03, 0x16, 0xaa, 0x02, 0x00, 0x00, 0x14,
+    0x1d, 0x5e, 0xc3, 0x97, 0x1f, 0x00, 0x16, 0x6b, 0x20, 0x02, 0x00, 0x54, 0x00, 0x02, 0x20, 0x37,
+    0x61, 0x3b, 0x42, 0x91, 0x21, 0xdc, 0x42, 0xf9, 0xc2, 0xc2, 0x00, 0x91, 0x06, 0xbb, 0x0e, 0x94,
+    0xa2, 0x03, 0x5e, 0xf8, 0x61, 0x47, 0x43, 0x91, 0x21, 0x74, 0x47, 0xf9, 0xa0, 0x83, 0x1f, 0xf8,
+    0xba, 0x86, 0x1a, 0x94, 0x70, 0xdf, 0x46, 0xf9, 0xbe, 0x83, 0x5f, 0xf8, 0xfe, 0xc1, 0x00, 0xa9,
+    0xe0, 0x01, 0x00, 0xf9, 0x64, 0x27, 0x40, 0xf9, 0x56, 0x72, 0x08, 0x94, 0xe0, 0x03, 0x16, 0xaa,
+    0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8, 0xc0, 0x03, 0x5f, 0xd6, 0xfd, 0x79, 0xbf, 0xa9,
+    0xfd, 0x03, 0x0f, 0xaa, 0xa0, 0x0f, 0x40, 0xf9, 0x01, 0x70, 0x41, 0xb8, 0x21, 0x80, 0x1c, 0x8b,
+    0xa0, 0x0b, 0x40, 0xf9, 0xa0, 0x02, 0x20, 0x37,
+];
+static HOME_SHARE_ONITEM_TEMPLATE_MASK: &[u8] = &[
+    0x00, 0x00, 0x00, 0xfc, 0xff, 0x0f, 0xe0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, 0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+];
+static HOME_SHARE_ONITEM_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 0x10,
+        expected: 0x372000a0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x14000000,
+        derive: PatchDerive::BranchToOffset { target_offset: 0x24 },
+    },
+    AotPatch {
+        offset: 0x48,
+        expected: 0x54000220,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x14000000,
+        derive: PatchDerive::BranchToOffset { target_offset: 0x50 },
+    },
+    AotPatch {
+        offset: 0xb4,
+        expected: 0x372002a0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: A64_NOP,
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// ShortcutMenu.build：以 Shor 场景标记和配置字段写入序列限定快捷菜单。
+// 与同版布局切换菜单对齐 +0x4f，保留原始半径、场景编号和系统模糊开关。
+static HOME_SHORTCUT_BACKDROP_TEMPLATE_BYTES: &[u8] = &[
+    0xa0, 0x83, 0x5d, 0xf8, 0xa1, 0x83, 0x1c, 0xf8, 0x20, 0xb0, 0x00, 0xb8, 0xa0, 0x03, 0x5d, 0xf8,
+    0x20, 0xf0, 0x00, 0xb8, 0xc0, 0xc2, 0x00, 0x91, 0x20, 0xf0, 0x04, 0xb8, 0x22, 0x00, 0x80, 0xd2,
+    0x22, 0x30, 0x01, 0xf8, 0xa2, 0x03, 0x5e, 0xf8, 0x43, 0x7c, 0x41, 0x93, 0x23, 0xb0, 0x01, 0xf8,
+    0x3f, 0x30, 0x02, 0xf8, 0x3f, 0xb0, 0x02, 0xf8, 0x62, 0x3b, 0x42, 0x91, 0x42, 0x50, 0x46, 0xf9,
+    0x22, 0x30, 0x03, 0xb8, 0x62, 0x3b, 0x42, 0x91, 0x42, 0x54, 0x46, 0xf9, 0x22, 0x70, 0x03, 0xb8,
+    0x42, 0xee, 0x8d, 0xd2, 0x02, 0x6d, 0xaa, 0xf2, 0x22, 0xb0, 0x03, 0xf8, 0x42, 0x01, 0x80, 0xd2,
+    0x22, 0x30, 0x04, 0xf8,
+];
+static HOME_SHORTCUT_BACKDROP_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_SHORTCUT_BACKDROP_PATCHES: &[AotPatch] = &[AotPatch {
+    offset: 20,
+    expected: 0x9100_c2c0,
+    expected_mask: PATCH_MASK_EXACT,
+    replacement: 0x9100_82c0,
+    derive: PatchDerive::Fixed,
+}];
+
+// ---- `LayerMaterialState.hasBackdropMaterial`：完整 17 条指令函数骨架；仅内部调用目标为易变字段，其余骨架（含字段短路与返回路径）精确校验。补丁将首个短路分支改为无条件跳转到原有 Dart true 返回路径，使面板背景材质闸门恒真。
+// 易变字段掩码：word 13: 0x00 0x00 0x00 0xfc
+static HOME_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_BYTES: &[u8] = &[
+    0xfd, 0x79, 0xbf, 0xa9, 0xfd, 0x03, 0x0f, 0xaa,
+    0x20, 0xf0, 0x40, 0xb8, 0x00, 0x80, 0x1c, 0x8b,
+    0x80, 0x00, 0x20, 0x36, 0x20, 0xb0, 0x40, 0xb8,
+    0x00, 0x80, 0x1c, 0x8b, 0x60, 0x00, 0x20, 0x37,
+    0xc0, 0x82, 0x00, 0x91, 0x05, 0x00, 0x00, 0x14,
+    0x20, 0xf0, 0x43, 0xb8, 0x00, 0x80, 0x1c, 0x8b,
+    0xe1, 0x03, 0x00, 0xaa, 0x04, 0x00, 0x00, 0x94,
+    0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6,
+];
+static HOME_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_SHORTCUT_BACKDROP_MATERIAL_PATCHES: &[AotPatch] = &[AotPatch {
+    offset: 0x10,
+    expected: 0x3620_0080,
+    expected_mask: PATCH_MASK_EXACT,
+    replacement: 0x1400_0000,
+    derive: PatchDerive::BranchToOffset { target_offset: 0x20 },
+}];
+
+// ---- `_PopupMenuFolmeAnimationState._isMaterialEffective`：完整 25 条指令函数骨架；仅内部调用目标为易变字段，其余骨架（含短路闸门、设备判定与返回路径）精确校验。补丁跳过两处短路返回 Dart false 的闸门、把既有 false 单例改为 true 单例，并将末尾设备材质判定调用改为 Dart true，使超材质判定恒真并走官方原生玻璃管线。
+// 易变字段掩码：word 6: 0x00 0x00 0x00 0xfc; word 19: 0x00 0x00 0x00 0xfc
+static HOME_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_BYTES: &[u8] = &[
+    0xfd, 0x79, 0xbf, 0xa9, 0xfd, 0x03, 0x0f, 0xaa,
+    0xef, 0x21, 0x00, 0xd1, 0xe0, 0x03, 0x01, 0xaa,
+    0xa1, 0x83, 0x1f, 0xf8, 0xe1, 0x03, 0x02, 0xaa,
+    0x6f, 0xa7, 0xff, 0x97, 0x1f, 0x00, 0x16, 0x6b,
+    0x41, 0x01, 0x00, 0x54, 0xa0, 0x83, 0x5f, 0xf8,
+    0x01, 0xb0, 0x40, 0xb8, 0x21, 0x80, 0x1c, 0x8b,
+    0x3f, 0x00, 0x16, 0x6b, 0x80, 0x01, 0x00, 0x54,
+    0x20, 0xb0, 0x42, 0xb8, 0x00, 0x80, 0x1c, 0x8b,
+    0xa0, 0x00, 0x20, 0x37, 0x02, 0x00, 0x00, 0x14,
+    0x60, 0x00, 0x20, 0x37, 0xf6, 0x1c, 0xfc, 0x97,
+    0x02, 0x00, 0x00, 0x14, 0xc0, 0xc2, 0x00, 0x91,
+    0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6,
+];
+static HOME_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_SHORTCUT_MATERIAL_EFFECTIVE_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 0x40,
+        expected: 0x3720_00a0,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: A64_NOP,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 0x48,
+        expected: 0x3720_0060,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: A64_NOP,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 0x4c,
+        expected: 0x9400_0000,
+        expected_mask: A64_BL_STRUCT_MASK,
+        replacement: 0x9100_82c0,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 0x54,
+        expected: 0x9100_c2c0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100_82c0,
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// ---- `HotSeatsConstants2.hotseatMaxFixedCount` 新版布局（size 0x84，22 words）；pad 分支的 isQsbOn 调用替换为 Dart false，使 pad 固定项上限为 9。
+// 易变字段掩码：word 2: 0x00 0x00 0x00 0xfc; word 8: 0x00 0x00 0x00 0xfc; word 9: 0xff 0x03 0xc0 0xff; word 10: 0xff 0x03 0xc0 0xff; word 13: 0x00 0x00 0x00 0xfc; word 16: 0xff 0x03 0xc0 0xff; word 18: 0xff 0x03 0xc0 0xff
+static HOME_DOCK_FIXED_NEW_TEMPLATE_BYTES: &[u8] = &[
+    0xfd, 0x79, 0xbf, 0xa9, 0xfd, 0x03, 0x0f, 0xaa, 0xb5, 0x1c, 0x37, 0x94, 0xa0, 0x00, 0x20, 0x37,
+    0xa0, 0x01, 0x80, 0xd2, 0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8, 0xc0, 0x03, 0x5f, 0xd6,
+    0x13, 0xe7, 0xf3, 0x97, 0x70, 0x27, 0x40, 0x91, 0x10, 0xa2, 0x41, 0xf9, 0x1f, 0x00, 0x10, 0x6b,
+    0x61, 0x01, 0x00, 0x54, 0xa4, 0x1f, 0xf6, 0x97, 0x1f, 0x00, 0x7c, 0xf2, 0xe1, 0x07, 0x9f, 0x9a,
+    0x21, 0x04, 0x00, 0xd1, 0x21, 0xf0, 0x7d, 0x92, 0x21, 0x48, 0x00, 0x91, 0x20, 0x7c, 0x41, 0x93,
+    0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8,
+];
+static HOME_DOCK_FIXED_NEW_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, 0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+];
+static HOME_DOCK_FIXED_NEW_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 52,
+        expected: 0x94000000,
+        expected_mask: A64_BL_STRUCT_MASK,
+        replacement: 0x9100c2c0,
+        derive: PatchDerive::Fixed,
+},
+];
+
+// ---- `HotSeatsConstants2.hotseatMaxFixedCount` 旧版布局（size 0xe8，14 words）；pad 特殊分支 movz #5 改为 movz #9。
+// 易变字段掩码：word 1: 0xff 0x03 0xc0 0xff; word 2: 0x00 0x00 0x00 0xfc; word 5: 0x00 0x00 0x00 0xfc; word 6: 0xff 0x03 0xc0 0xff
+static HOME_DOCK_FIXED_OLD_TEMPLATE_BYTES: &[u8] = &[
+    0x61, 0x00, 0x00, 0x54, 0x62, 0x83, 0x7b, 0xf9, 0xb9, 0x27, 0x3c, 0x94, 0x01, 0x70, 0x46, 0xb8,
+    0x21, 0x80, 0x1c, 0x8b, 0xd6, 0xe3, 0x2d, 0x94, 0x1f, 0x20, 0x00, 0x71, 0x61, 0x00, 0x00, 0x54,
+    0xa0, 0x00, 0x80, 0xd2, 0x02, 0x00, 0x00, 0x14, 0x20, 0x01, 0x80, 0xd2, 0xef, 0x03, 0x1d, 0xaa,
+    0xfd, 0x79, 0xc1, 0xa8, 0xc0, 0x03, 0x5f, 0xd6,
+];
+static HOME_DOCK_FIXED_OLD_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0x03, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+];
+static HOME_DOCK_FIXED_OLD_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 32,
+        expected: 0xd28000a0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd2800120,
+        derive: PatchDerive::Fixed,
+},
+];
+
+// ---- `HotseatsList._migrateOverflowFixedToWorkspaceIfNeeded`（size 0x16c，20 words）；冻结项阈值 5 改为 9，避免第 6~9 个固定应用被迁移。
+// 易变字段掩码：word 15: 0xff 0x03 0xc0 0xff; word 16: 0x00 0x00 0x00 0xfc; word 18: 0xff 0x03 0xc0 0xff; word 19: 0x00 0x00 0x00 0xfc
+static HOME_DOCK_MIGRATE_TEMPLATE_BYTES: &[u8] = &[
+    0xfd, 0x79, 0xc1, 0xa8, 0xc0, 0x03, 0x5f, 0xd6, 0xa0, 0x83, 0x5f, 0xf8, 0x01, 0xb0, 0x42, 0xb8,
+    0x21, 0x80, 0x1c, 0x8b, 0x22, 0xb0, 0x40, 0xb8, 0x43, 0x7c, 0x41, 0x93, 0x7f, 0x14, 0x00, 0xf1,
+    0xac, 0x00, 0x00, 0x54, 0xe0, 0x03, 0x16, 0xaa, 0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6, 0xa3, 0x83, 0x5e, 0xf8, 0xa2, 0x00, 0x80, 0xd2, 0x64, 0x3b, 0x40, 0xf9,
+    0x0d, 0x61, 0x0a, 0x94, 0xe1, 0x03, 0x00, 0xaa, 0x64, 0x07, 0x42, 0xf9, 0x26, 0x0c, 0x1c, 0x94,
+];
+static HOME_DOCK_MIGRATE_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff,
+    0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff, 0x00, 0x00, 0x00, 0xfc,
+];
+static HOME_DOCK_MIGRATE_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 28,
+        expected: 0xf100147f,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf100247f,
+        derive: PatchDerive::Fixed,
+},
+    AotPatch {
+        offset: 56,
+        expected: 0xd28000a2,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd2800122,
+        derive: PatchDerive::Fixed,
+},
+];
+
+// ---- `HotSeatsConstants2.recommendMaxCount` 新版布局（size 0xcc，20 words）；pad 分支 isQsbOn 替换为 Dart false 并将返回 3 改为返回 5。
+// 易变字段掩码：word 2: 0x00 0x00 0x00 0xfc; word 8: 0x00 0x00 0x00 0xfc; word 14: 0x00 0x00 0x00 0xfc
+static HOME_DOCK_RECENT_NEW_TEMPLATE_BYTES: &[u8] = &[
+    0xfd, 0x79, 0xbf, 0xa9, 0xfd, 0x03, 0x0f, 0xaa, 0x92, 0xb2, 0x47, 0x94, 0xa0, 0x00, 0x20, 0x37,
+    0x40, 0x01, 0x80, 0xd2, 0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8, 0xc0, 0x03, 0x5f, 0xd6,
+    0x64, 0x30, 0x02, 0x94, 0xa0, 0x00, 0x20, 0x36, 0x00, 0x00, 0x80, 0xd2, 0xef, 0x03, 0x1d, 0xaa,
+    0xfd, 0x79, 0xc1, 0xa8, 0xc0, 0x03, 0x5f, 0xd6, 0x35, 0x30, 0x02, 0x94, 0xa0, 0x00, 0x20, 0x36,
+    0x60, 0x00, 0x80, 0xd2, 0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8, 0xc0, 0x03, 0x5f, 0xd6,
+];
+static HOME_DOCK_RECENT_NEW_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+];
+static HOME_DOCK_RECENT_NEW_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 56,
+        expected: 0x94000000,
+        expected_mask: A64_BL_STRUCT_MASK,
+        replacement: 0x9100c2c0,
+        derive: PatchDerive::Fixed,
+},
+    AotPatch {
+        offset: 64,
+        expected: 0xd2800060,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd28000a0,
+        derive: PatchDerive::Fixed,
+},
+];
+
+// ---- `HotSeatsConstants2.recommendMaxCount` 旧版布局（size 0xe8，22 words）；pad 分支 isQsbOn 替换为 Dart false 并将返回 3 改为返回 5。
+// 易变字段掩码：word 2: 0xff 0x03 0xc0 0xff; word 3: 0x00 0x00 0x00 0xfc; word 9: 0x00 0x00 0x00 0xfc; word 15: 0x00 0x00 0x00 0xfc; word 21: 0xff 0x03 0xc0 0xff
+static HOME_DOCK_RECENT_OLD_TEMPLATE_BYTES: &[u8] = &[
+    0xfd, 0x79, 0xbf, 0xa9, 0xfd, 0x03, 0x0f, 0xaa, 0xef, 0x21, 0x00, 0xd1, 0x53, 0x2a, 0x43, 0x94,
+    0xa0, 0x00, 0x20, 0x37, 0x40, 0x01, 0x80, 0xd2, 0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6, 0x70, 0x2d, 0x02, 0x94, 0xa0, 0x00, 0x20, 0x36, 0x00, 0x00, 0x80, 0xd2,
+    0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8, 0xc0, 0x03, 0x5f, 0xd6, 0x41, 0x2d, 0x02, 0x94,
+    0xa0, 0x00, 0x20, 0x36, 0x60, 0x00, 0x80, 0xd2, 0xef, 0x03, 0x1d, 0xaa, 0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6, 0x40, 0x3f, 0x40, 0xf9,
+];
+static HOME_DOCK_RECENT_OLD_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff, 0x00, 0x00, 0x00, 0xfc,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xfc,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0xff,
+];
+static HOME_DOCK_RECENT_OLD_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 60,
+        expected: 0x94000000,
+        expected_mask: A64_BL_STRUCT_MASK,
+        replacement: 0x9100c2c0,
+        derive: PatchDerive::Fixed,
+},
+    AotPatch {
+        offset: 68,
+        expected: 0xd2800060,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd28000a0,
+        derive: PatchDerive::Fixed,
+},
+];
+
 const HOME_AOT_WORLD_TEMPLATE_INDEX: usize = 0;
 const HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX: usize = 1;
 const HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX: usize = 2;
 const HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX: usize = 3;
 const HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX: usize = 4;
 const HOME_AOT_REPORT_TEMPLATE_INDEX: usize = 5;
+const HOME_AOT_SHARE_TEMPLATE_INDEX: usize = 6;
+const HOME_AOT_SHORTCUT_BG_TEMPLATE_INDEX: usize = 7;
+const HOME_AOT_DOCK_FIXED_NEW_TEMPLATE_INDEX: usize = 8;
+const HOME_AOT_DOCK_FIXED_OLD_TEMPLATE_INDEX: usize = 9;
+const HOME_AOT_DOCK_MIGRATE_TEMPLATE_INDEX: usize = 10;
+const HOME_AOT_DOCK_RECENT_NEW_TEMPLATE_INDEX: usize = 11;
+const HOME_AOT_DOCK_RECENT_OLD_TEMPLATE_INDEX: usize = 12;
+const HOME_AOT_SHARE_ONITEM_TEMPLATE_INDEX: usize = 13;
+const HOME_AOT_SHORTCUT_BACKDROP_TEMPLATE_INDEX: usize = 14;
+const HOME_AOT_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_INDEX: usize = 15;
+const HOME_AOT_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_INDEX: usize = 16;
 
 static AOT_SIGNATURES: &[AotSignature] = &[
     AotSignature {
@@ -1097,6 +1583,105 @@ static AOT_SIGNATURES: &[AotSignature] = &[
         fallback_patches: &[],
         validation_only: false,
     },
+    AotSignature {
+        name: "home-share-app-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_SHARE_TEMPLATE_BYTES,
+        mask: HOME_SHARE_TEMPLATE_MASK,
+        patches: HOME_SHARE_PRIMARY_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-shortcut-glass-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_SHORTCUT_BG_TEMPLATE_BYTES,
+        mask: HOME_SHORTCUT_BG_TEMPLATE_MASK,
+        patches: HOME_SHORTCUT_BG_PRIMARY_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-dock-fixed-new-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_DOCK_FIXED_NEW_TEMPLATE_BYTES,
+        mask: HOME_DOCK_FIXED_NEW_TEMPLATE_MASK,
+        patches: HOME_DOCK_FIXED_NEW_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-dock-fixed-old-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_DOCK_FIXED_OLD_TEMPLATE_BYTES,
+        mask: HOME_DOCK_FIXED_OLD_TEMPLATE_MASK,
+        patches: HOME_DOCK_FIXED_OLD_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-dock-migrate-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_DOCK_MIGRATE_TEMPLATE_BYTES,
+        mask: HOME_DOCK_MIGRATE_TEMPLATE_MASK,
+        patches: HOME_DOCK_MIGRATE_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-dock-recent-new-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_DOCK_RECENT_NEW_TEMPLATE_BYTES,
+        mask: HOME_DOCK_RECENT_NEW_TEMPLATE_MASK,
+        patches: HOME_DOCK_RECENT_NEW_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-dock-recent-old-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_DOCK_RECENT_OLD_TEMPLATE_BYTES,
+        mask: HOME_DOCK_RECENT_OLD_TEMPLATE_MASK,
+        patches: HOME_DOCK_RECENT_OLD_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-share-onitem-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_SHARE_ONITEM_TEMPLATE_BYTES,
+        mask: HOME_SHARE_ONITEM_TEMPLATE_MASK,
+        patches: HOME_SHARE_ONITEM_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-shortcut-backdrop-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_SHORTCUT_BACKDROP_TEMPLATE_BYTES,
+        mask: HOME_SHORTCUT_BACKDROP_TEMPLATE_MASK,
+        patches: HOME_SHORTCUT_BACKDROP_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-shortcut-backdrop-material-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_BYTES,
+        mask: HOME_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_MASK,
+        patches: HOME_SHORTCUT_BACKDROP_MATERIAL_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-shortcut-material-effective-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_BYTES,
+        mask: HOME_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_MASK,
+        patches: HOME_SHORTCUT_MATERIAL_EFFECTIVE_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
 ];
 
 const HOME_WORLD_SITES: [usize; 1] = [HOME_AOT_WORLD_TEMPLATE_INDEX];
@@ -1107,27 +1692,80 @@ const HOME_DRAWER_SITES: [usize; 4] = [
     HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX,
 ];
 const HOME_REPORT_SITES: [usize; 1] = [HOME_AOT_REPORT_TEMPLATE_INDEX];
+const HOME_SHARE_SITES: [usize; 2] = [
+    HOME_AOT_SHARE_TEMPLATE_INDEX,
+    HOME_AOT_SHARE_ONITEM_TEMPLATE_INDEX,
+];
+const HOME_SHORTCUT_GLASS_SITES: [usize; 4] = [
+    HOME_AOT_SHORTCUT_BG_TEMPLATE_INDEX,
+    HOME_AOT_SHORTCUT_BACKDROP_TEMPLATE_INDEX,
+    HOME_AOT_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_INDEX,
+    HOME_AOT_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_INDEX,
+];
+const HOME_DOCK_FIXED_NEW_SITES: [usize; 2] = [
+    HOME_AOT_DOCK_FIXED_NEW_TEMPLATE_INDEX,
+    HOME_AOT_DOCK_MIGRATE_TEMPLATE_INDEX,
+];
+const HOME_DOCK_FIXED_OLD_SITES: [usize; 2] = [
+    HOME_AOT_DOCK_FIXED_OLD_TEMPLATE_INDEX,
+    HOME_AOT_DOCK_MIGRATE_TEMPLATE_INDEX,
+];
+const HOME_DOCK_FIXED_ALTS: [&[usize]; 1] = [&HOME_DOCK_FIXED_OLD_SITES];
+const HOME_DOCK_RECENT_NEW_SITES: [usize; 1] = [HOME_AOT_DOCK_RECENT_NEW_TEMPLATE_INDEX];
+const HOME_DOCK_RECENT_OLD_SITES: [usize; 1] = [HOME_AOT_DOCK_RECENT_OLD_TEMPLATE_INDEX];
+const HOME_DOCK_RECENT_ALTS: [&[usize]; 1] = [&HOME_DOCK_RECENT_OLD_SITES];
 
 const HOME_FEATURE_WORLD: usize = 0;
 const HOME_FEATURE_DRAWER: usize = 1;
 const HOME_FEATURE_REPORT: usize = 2;
-const HOME_FEATURE_COUNT: usize = 3;
+const HOME_FEATURE_SHARE: usize = 3;
+const HOME_FEATURE_SHORTCUT_GLASS: usize = 4;
+const HOME_FEATURE_DOCK_FIXED: usize = 5;
+const HOME_FEATURE_DOCK_RECENTS: usize = 6;
+const HOME_FEATURE_COUNT: usize = 7;
 
 static HOME_FEATURE_SPECS: [HomeFeatureSpec; HOME_FEATURE_COUNT] = [
     HomeFeatureSpec {
         name: "world_circulate",
         config_key: HOME_CONFIG_KEY,
         sites: &HOME_WORLD_SITES,
+        alternatives: &[],
     },
     HomeFeatureSpec {
         name: "drawer_titles",
         config_key: HOME_CONFIG_DRAWER_KEY,
         sites: &HOME_DRAWER_SITES,
+        alternatives: &[],
     },
     HomeFeatureSpec {
         name: "hide_report",
         config_key: HOME_CONFIG_REPORT_KEY,
         sites: &HOME_REPORT_SITES,
+        alternatives: &[],
+    },
+    HomeFeatureSpec {
+        name: "share_app",
+        config_key: HOME_CONFIG_SHARE_KEY,
+        sites: &HOME_SHARE_SITES,
+        alternatives: &[],
+    },
+    HomeFeatureSpec {
+        name: "shortcut_glass",
+        config_key: HOME_CONFIG_SHORTCUT_GLASS_KEY,
+        sites: &HOME_SHORTCUT_GLASS_SITES,
+        alternatives: &[],
+    },
+    HomeFeatureSpec {
+        name: "dock_fixed_apps",
+        config_key: HOME_CONFIG_DOCK_FIXED_KEY,
+        sites: &HOME_DOCK_FIXED_NEW_SITES,
+        alternatives: &HOME_DOCK_FIXED_ALTS,
+    },
+    HomeFeatureSpec {
+        name: "dock_recent_apps",
+        config_key: HOME_CONFIG_DOCK_RECENTS_KEY,
+        sites: &HOME_DOCK_RECENT_NEW_SITES,
+        alternatives: &HOME_DOCK_RECENT_ALTS,
     },
 ];
 /// 桌面补丁的定位/启用/恢复串行化；保证 `MOD_*` 扫描上下文不被并发覆盖。
@@ -1152,25 +1790,23 @@ static HOME_FEATURE_STATES: [HomeFeatureState; HOME_FEATURE_COUNT] = [
     HomeFeatureState::new(),
     HomeFeatureState::new(),
     HomeFeatureState::new(),
+    HomeFeatureState::new(),
+    HomeFeatureState::new(),
+    HomeFeatureState::new(),
+    HomeFeatureState::new(),
 ];
 
 /// 查找指定模块（完整库名或路径最后一段精确匹配），返回 `(load_base, exec_addr, exec_len)`；未找到返回 0。
 fn find_module(suffix: &str) -> (usize, usize, usize) {
-    MOD_BASE.store(0, Ordering::Release);
-    MOD_EXEC.store(0, Ordering::Release);
-    MOD_EXEC_LEN.store(0, Ordering::Release);
     let name = cstring(suffix);
     let mut search = PhdrSearch {
+        result: (0, 0, 0),
         target: name.as_ptr(),
     };
     let data = (&mut search as *mut PhdrSearch).cast::<c_void>();
     // SAFETY: `data` 指向本栈帧的 `PhdrSearch`，在 `dl_iterate_phdr` 同步回调期间有效。
     let _ = unsafe { dl_iterate_phdr(phdr_cb, data) };
-    (
-        MOD_BASE.load(Ordering::Acquire),
-        MOD_EXEC.load(Ordering::Acquire),
-        MOD_EXEC_LEN.load(Ordering::Acquire),
-    )
+    search.result
 }
 
 fn library_name_matches(name: &[u8], target: &[u8]) -> bool {
@@ -1200,7 +1836,7 @@ unsafe extern "C" fn phdr_cb(info: *mut DlPhdrInfo, _size: usize, data: *mut c_v
         return 0;
     }
     // SAFETY: 回调数据来自 `find_module` 的栈上 `PhdrSearch`，同步调用期间有效。
-    let search = unsafe { &*(data as *const PhdrSearch) };
+    let search = unsafe { &mut *(data as *mut PhdrSearch) };
     if search.target.is_null() {
         return 0;
     }
@@ -1238,9 +1874,7 @@ unsafe extern "C" fn phdr_cb(info: *mut DlPhdrInfo, _size: usize, data: *mut c_v
             if exec.checked_add(len).is_none() {
                 return 0;
             }
-            MOD_BASE.store(info.dlpi_addr, Ordering::Release);
-            MOD_EXEC.store(exec, Ordering::Release);
-            MOD_EXEC_LEN.store(len, Ordering::Release);
+            search.result = (info.dlpi_addr, exec, len);
             break;
         }
     }
@@ -1702,13 +2336,81 @@ fn select_unique_signature<B: PatchBackend>(
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum FeatureChoice {
     None,
-    One { hits: Vec<usize> },
+    One { sites: Vec<usize>, hits: Vec<usize> },
     Conflict,
     Invalid(&'static str),
 }
 
-/// 扫描一个功能的全部站点模板：仅当全部站点都唯一命中且互不重复时选中；
-/// 任一站点多命中、站点地址重复或只有部分站点命中一律视为冲突并拒绝写入。
+#[derive(Debug, PartialEq, Eq)]
+enum FeatureGroupScan {
+    None,
+    Complete(Vec<usize>),
+    Partial,
+    Conflict,
+    Invalid(&'static str),
+}
+
+fn scan_feature_site_group<B: PatchBackend>(
+    spec_name: &str,
+    sites: &[usize],
+    signatures: &[AotSignature],
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+) -> FeatureGroupScan {
+    if sites.is_empty() {
+        return FeatureGroupScan::Invalid("feature has no sites");
+    }
+    let mut hits = Vec::with_capacity(sites.len());
+    let mut any_found = false;
+    let mut any_missing = false;
+    for &site_idx in sites {
+        let Some(sig) = signatures.get(site_idx) else {
+            return FeatureGroupScan::Invalid("signature index out of range");
+        };
+        if let Err(reason) = validate_signature(sig) {
+            backend.log(&format!("AOT: {} signature invalid: {reason}", sig.name));
+            return FeatureGroupScan::Invalid(reason);
+        }
+        match scan_signature_with(sig, exec, exec_len, backend) {
+            ScanOutcome::Found(hit) => {
+                if hits.contains(&hit) {
+                    backend.log(&format!(
+                        "AOT conflict: feature={spec_name} matched duplicate site address 0x{hit:x}; rejecting all writes"
+                    ));
+                    return FeatureGroupScan::Conflict;
+                }
+                hits.push(hit);
+                any_found = true;
+            }
+            ScanOutcome::NotFound => {
+                any_missing = true;
+            }
+            ScanOutcome::Multiple { first, second } => {
+                backend.log(&format!(
+                    "AOT conflict: {} (feature={spec_name}) matched multiple locations 0x{first:x} and 0x{second:x}; rejecting all writes",
+                    sig.name
+                ));
+                return FeatureGroupScan::Conflict;
+            }
+            ScanOutcome::Invalid(reason) => {
+                backend.log(&format!("AOT: {} scan failed: {reason}", sig.name));
+                return FeatureGroupScan::Invalid(reason);
+            }
+        }
+    }
+    if any_found && any_missing {
+        FeatureGroupScan::Partial
+    } else if any_missing {
+        FeatureGroupScan::None
+    } else {
+        FeatureGroupScan::Complete(hits)
+    }
+}
+
+/// 扫描一个功能的全部站点模板（主布局与显式替代布局）：主布局或任一替代布局必须
+/// 完整且唯一命中，且只能有一个布局命中；结构多命中 / 重复地址 / 多个布局同时命中
+/// 或仅部分站点命中一律拒绝写入，全部未命中才视为版本不支持。
 fn select_unique_feature_sites<B: PatchBackend>(
     spec: &HomeFeatureSpec,
     signatures: &[AotSignature],
@@ -1716,60 +2418,51 @@ fn select_unique_feature_sites<B: PatchBackend>(
     exec_len: usize,
     backend: &B,
 ) -> FeatureChoice {
-    if spec.sites.is_empty() {
+    if spec.sites.is_empty() || spec.sites.len() > HOME_FEATURE_MAX_SITES {
         return FeatureChoice::Invalid("feature has no sites");
     }
-    let mut hits = Vec::with_capacity(spec.sites.len());
-    let mut any_found = false;
-    let mut any_missing = false;
-    for &site_idx in spec.sites {
-        let Some(sig) = signatures.get(site_idx) else {
-            return FeatureChoice::Invalid("signature index out of range");
-        };
-        if let Err(reason) = validate_signature(sig) {
-            backend.log(&format!("AOT: {} signature invalid: {reason}", sig.name));
-            return FeatureChoice::Invalid(reason);
+    let expected_len = spec.sites.len();
+    let mut selected: Option<(Vec<usize>, Vec<usize>)> = None;
+    let mut any_partial = false;
+    let groups = core::iter::once(spec.sites).chain(spec.alternatives.iter().copied());
+    for sites in groups {
+        if sites.len() != expected_len {
+            backend.log(&format!(
+                "AOT: feature={} variant site count {} differs from primary {}; rejecting all writes",
+                spec.name,
+                sites.len(),
+                expected_len
+            ));
+            return FeatureChoice::Invalid("feature variant site count mismatch");
         }
-        match scan_signature_with(sig, exec, exec_len, backend) {
-            ScanOutcome::Found(hit) => {
-                if hits.contains(&hit) {
+        match scan_feature_site_group(spec.name, sites, signatures, exec, exec_len, backend) {
+            FeatureGroupScan::Invalid(reason) => return FeatureChoice::Invalid(reason),
+            FeatureGroupScan::Conflict => return FeatureChoice::Conflict,
+            FeatureGroupScan::Partial => any_partial = true,
+            FeatureGroupScan::None => {}
+            FeatureGroupScan::Complete(hits) => {
+                if selected.is_some() {
                     backend.log(&format!(
-                        "AOT conflict: feature={} matched duplicate site address 0x{hit:x}; rejecting all writes",
+                        "AOT conflict: feature={} matched more than one layout variant; rejecting all writes",
                         spec.name
                     ));
                     return FeatureChoice::Conflict;
                 }
-                hits.push(hit);
-                any_found = true;
-            }
-            ScanOutcome::NotFound => {
-                hits.push(0);
-                any_missing = true;
-            }
-            ScanOutcome::Multiple { first, second } => {
-                backend.log(&format!(
-                    "AOT conflict: {} (feature={}) matched multiple locations 0x{first:x} and 0x{second:x}; rejecting all writes",
-                    sig.name, spec.name
-                ));
-                return FeatureChoice::Conflict;
-            }
-            ScanOutcome::Invalid(reason) => {
-                backend.log(&format!("AOT: {} scan failed: {reason}", sig.name));
-                return FeatureChoice::Invalid(reason);
+                selected = Some((sites.to_vec(), hits));
             }
         }
     }
-    if any_found && any_missing {
-        backend.log(&format!(
-            "AOT conflict: feature={} partially matched sites without all sites; rejecting all writes",
-            spec.name
-        ));
-        return FeatureChoice::Conflict;
+    match selected {
+        Some((sites, hits)) => FeatureChoice::One { sites, hits },
+        None if any_partial => {
+            backend.log(&format!(
+                "AOT conflict: feature={} partially matched sites without a complete layout variant; rejecting all writes",
+                spec.name
+            ));
+            FeatureChoice::Conflict
+        }
+        None => FeatureChoice::None,
     }
-    if any_missing {
-        return FeatureChoice::None;
-    }
-    FeatureChoice::One { hits }
 }
 
 /// 一条签名全部目标指令字的运行期状态。
@@ -2239,6 +2932,15 @@ trait PatchBackend {
     fn read_u32(&self, addr: usize) -> Option<u32>;
     /// 调用方必须先用 `mapping()` 校验该地址所在范围可读。
     fn read_byte(&self, addr: usize) -> u8;
+    /// 调用方必须先用 `mapping()` 校验 `addr..addr+4` 完整可读且按 4 字节对齐。
+    fn read_u32_raw(&self, addr: usize) -> u32 {
+        u32::from_le_bytes([
+            self.read_byte(addr),
+            self.read_byte(addr + 1),
+            self.read_byte(addr + 2),
+            self.read_byte(addr + 3),
+        ])
+    }
     fn write_u32(&self, addr: usize, value: u32);
     fn flush_icache(&self, begin: usize, end: usize);
     fn log(&self, msg: &str);
@@ -2273,6 +2975,11 @@ impl PatchBackend for RealBackend {
     fn read_byte(&self, addr: usize) -> u8 {
         // SAFETY: 调用方用 `mapping()` 确认该地址落在已校验可读映射范围内。
         unsafe { core::ptr::read_volatile(addr as *const u8) }
+    }
+
+    fn read_u32_raw(&self, addr: usize) -> u32 {
+        // SAFETY: 调用方已确认 `addr..addr+4` 完整落在可读映射内且按 4 字节对齐。
+        unsafe { core::ptr::read_unaligned(addr as *const u32) }
     }
 
     fn write_u32(&self, addr: usize, value: u32) {
@@ -3109,12 +3816,51 @@ static HOME_MODULE_LOGGED: AtomicBool = AtomicBool::new(false);
 
 const HOME_CONFIG_MAX_BYTES: usize = 64 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct HomeNativeConfig {
     enabled: bool,
     show_drawer_titles: bool,
     hide_report: bool,
+    share_app: bool,
+    shortcut_glass: bool,
+    dock_fixed_apps: bool,
+    dock_recent_apps: bool,
     updated_at: u64,
+}
+
+fn home_native_config_flags(config: &HomeNativeConfig) -> [bool; HOME_FEATURE_COUNT] {
+    [
+        config.enabled,
+        config.show_drawer_titles,
+        config.hide_report,
+        config.share_app,
+        config.shortcut_glass,
+        config.dock_fixed_apps,
+        config.dock_recent_apps,
+    ]
+}
+
+fn home_config_keys_text(flags: [bool; HOME_FEATURE_COUNT]) -> String {
+    let mut out = String::new();
+    for feature in 0..HOME_FEATURE_COUNT {
+        if feature > 0 {
+            out.push(' ');
+        }
+        out.push_str(HOME_FEATURE_SPECS[feature].config_key);
+        out.push('=');
+        out.push(char::from(b'0' + u8::from(flags[feature])));
+    }
+    out
+}
+
+fn current_home_enabled_flags() -> [bool; HOME_FEATURE_COUNT] {
+    let mut flags = [false; HOME_FEATURE_COUNT];
+    for feature in 0..HOME_FEATURE_COUNT {
+        flags[feature] = HOME_FEATURE_STATES[feature]
+            .enabled
+            .load(Ordering::Acquire);
+    }
+    flags
 }
 
 fn parse_home_native_bool(raw_value: &str) -> Result<bool, &'static str> {
@@ -3126,12 +3872,10 @@ fn parse_home_native_bool(raw_value: &str) -> Result<bool, &'static str> {
     }
 }
 
-/// 解析原生配置文件：只认三个功能开关与可选 `updated_at`，缺单个开关时该项按关闭处理；
+/// 解析原生配置文件：只认七个功能开关与可选 `updated_at`，缺单个开关时该项按关闭处理；
 /// 无任何功能键返回 None，重复键或非法布尔值返回错误。
 fn parse_home_native_config_entry(text: &str) -> Result<Option<HomeNativeConfig>, &'static str> {
-    let mut enabled: Option<bool> = None;
-    let mut show_drawer_titles: Option<bool> = None;
-    let mut hide_report: Option<bool> = None;
+    let mut flags: [Option<bool>; HOME_FEATURE_COUNT] = [None; HOME_FEATURE_COUNT];
     let mut updated_at: Option<u64> = None;
     for raw in text.lines() {
         let line = raw.trim();
@@ -3153,34 +3897,27 @@ fn parse_home_native_config_entry(text: &str) -> Result<Option<HomeNativeConfig>
             updated_at = Some(parsed);
             continue;
         }
-        if key == HOME_CONFIG_KEY {
-            if enabled.is_some() {
-                return Err("duplicate key");
+        for feature in 0..HOME_FEATURE_COUNT {
+            if key == HOME_FEATURE_SPECS[feature].config_key {
+                if flags[feature].is_some() {
+                    return Err("duplicate key");
+                }
+                flags[feature] = Some(parse_home_native_bool(raw_value)?);
+                break;
             }
-            enabled = Some(parse_home_native_bool(raw_value)?);
-            continue;
-        }
-        if key == HOME_CONFIG_DRAWER_KEY {
-            if show_drawer_titles.is_some() {
-                return Err("duplicate key");
-            }
-            show_drawer_titles = Some(parse_home_native_bool(raw_value)?);
-            continue;
-        }
-        if key == HOME_CONFIG_REPORT_KEY {
-            if hide_report.is_some() {
-                return Err("duplicate key");
-            }
-            hide_report = Some(parse_home_native_bool(raw_value)?);
         }
     }
-    if enabled.is_none() && show_drawer_titles.is_none() && hide_report.is_none() {
+    if flags.iter().all(Option::is_none) {
         return Ok(None);
     }
     Ok(Some(HomeNativeConfig {
-        enabled: enabled.unwrap_or(false),
-        show_drawer_titles: show_drawer_titles.unwrap_or(false),
-        hide_report: hide_report.unwrap_or(false),
+        enabled: flags[HOME_FEATURE_WORLD].unwrap_or(false),
+        show_drawer_titles: flags[HOME_FEATURE_DRAWER].unwrap_or(false),
+        hide_report: flags[HOME_FEATURE_REPORT].unwrap_or(false),
+        share_app: flags[HOME_FEATURE_SHARE].unwrap_or(false),
+        shortcut_glass: flags[HOME_FEATURE_SHORTCUT_GLASS].unwrap_or(false),
+        dock_fixed_apps: flags[HOME_FEATURE_DOCK_FIXED].unwrap_or(false),
+        dock_recent_apps: flags[HOME_FEATURE_DOCK_RECENTS].unwrap_or(false),
         updated_at: updated_at.unwrap_or(0),
     }))
 }
@@ -3245,54 +3982,50 @@ fn read_home_native_config(paths: &[&str]) -> HomeConfigRead {
 }
 
 /// 纯原生桌面入口的配置读取：任何失败/缺省均 fail-closed 为关闭；Java JNI 已设置的
-/// 功能保持其显式启停决策，不被磁盘配置覆盖。返回三个功能当前生效的开启状态。
-fn reload_home_native_config(trigger: &str) -> (bool, bool, bool) {
+/// 功能保持其显式启停决策，不被磁盘配置覆盖。返回全部功能当前生效的开启状态。
+fn reload_home_native_config(trigger: &str) -> [bool; HOME_FEATURE_COUNT] {
     let outcome = read_home_native_config(HOME_CONFIG_PATHS);
-    let apply = |world: bool, drawer: bool, report: bool| {
-        let world_state = &HOME_FEATURE_STATES[HOME_FEATURE_WORLD];
-        let drawer_state = &HOME_FEATURE_STATES[HOME_FEATURE_DRAWER];
-        let report_state = &HOME_FEATURE_STATES[HOME_FEATURE_REPORT];
-        if !world_state.from_jni.load(Ordering::Acquire) {
-            world_state.enabled.store(world, Ordering::Release);
+    let apply = |desired: [bool; HOME_FEATURE_COUNT]| {
+        for feature in 0..HOME_FEATURE_COUNT {
+            let state = &HOME_FEATURE_STATES[feature];
+            if !state.from_jni.load(Ordering::Acquire) {
+                state.enabled.store(desired[feature], Ordering::Release);
+            }
         }
-        if !drawer_state.from_jni.load(Ordering::Acquire) {
-            drawer_state.enabled.store(drawer, Ordering::Release);
+        let mut current = [false; HOME_FEATURE_COUNT];
+        for feature in 0..HOME_FEATURE_COUNT {
+            current[feature] = HOME_FEATURE_STATES[feature].enabled.load(Ordering::Acquire);
         }
-        if !report_state.from_jni.load(Ordering::Acquire) {
-            report_state.enabled.store(report, Ordering::Release);
-        }
-        (
-            world_state.enabled.load(Ordering::Acquire),
-            drawer_state.enabled.load(Ordering::Acquire),
-            report_state.enabled.load(Ordering::Acquire),
-        )
+        current
     };
-    let (world, drawer, report) = match outcome {
+    let disabled = [false; HOME_FEATURE_COUNT];
+    let flags = match outcome {
         HomeConfigRead::Loaded { path, config } => {
+            let flags = home_native_config_flags(&config);
             log(&format!(
-                "home: native config [{trigger}] path={path} {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={} {HOME_CONFIG_REPORT_KEY}={}",
-                u8::from(config.enabled),
-                u8::from(config.show_drawer_titles),
-                u8::from(config.hide_report)
+                "home: native config [{trigger}] path={path} {}",
+                home_config_keys_text(flags)
             ));
-            apply(config.enabled, config.show_drawer_titles, config.hide_report)
+            apply(flags)
         }
         HomeConfigRead::Missing => {
             log(&format!(
-                "home: native config [{trigger}] {HOME_CONFIG_FILE} not found in {} candidates; fail-closed {HOME_CONFIG_KEY}=0 {HOME_CONFIG_DRAWER_KEY}=0 {HOME_CONFIG_REPORT_KEY}=0",
-                HOME_CONFIG_PATHS.len()
+                "home: native config [{trigger}] {HOME_CONFIG_FILE} not found in {} candidates; fail-closed {}",
+                HOME_CONFIG_PATHS.len(),
+                home_config_keys_text(disabled)
             ));
-            apply(false, false, false)
+            apply(disabled)
         }
         HomeConfigRead::Invalid(path, reason) => {
             log(&format!(
-                "home: native config [{trigger}] invalid at {path}: {reason}; fail-closed {HOME_CONFIG_KEY}=0 {HOME_CONFIG_DRAWER_KEY}=0 {HOME_CONFIG_REPORT_KEY}=0"
+                "home: native config [{trigger}] invalid at {path}: {reason}; fail-closed {}",
+                home_config_keys_text(disabled)
             ));
-            apply(false, false, false)
+            apply(disabled)
         }
     };
     notify_home_watchdog();
-    (world, drawer, report)
+    flags
 }
 
 #[cfg(test)]
@@ -3315,7 +4048,7 @@ fn start_home_config_watcher() {
 
 #[cfg(not(test))]
 fn reconcile_home_config_from_watch() {
-    let _guard = lock_home_sync();
+    let config_guard = lock_home_sync();
     if HOME_FEATURE_STATES
         .iter()
         .all(|state| state.from_jni.load(Ordering::Acquire))
@@ -3323,6 +4056,9 @@ fn reconcile_home_config_from_watch() {
         return;
     }
     let _ = reload_home_native_config("config-watch");
+    // 先获取分享开关，再锁外解析符号。重新加锁后以最新配置和 JNI 覆盖为准。
+    drop(config_guard);
+    let (_guard, scan) = scan_and_lock_home(false);
     for feature in 0..HOME_FEATURE_COUNT {
         let spec = &HOME_FEATURE_SPECS[feature];
         let state = &HOME_FEATURE_STATES[feature];
@@ -3331,14 +4067,14 @@ fn reconcile_home_config_from_watch() {
         }
         let enabled = state.enabled.load(Ordering::Acquire);
         if enabled {
-            let status = apply_home_feature(feature);
+            let status = apply_home_feature(feature, scan);
             log(&format!(
                 "home: config-watch feature={} apply status={} ({status})",
                 spec.name,
                 home_status_name(status)
             ));
         } else if is_feature_applied(state) {
-            let status = restore_home_feature(feature);
+            let status = restore_home_feature(feature, scan);
             log(&format!(
                 "home: config-watch feature={} restore status={} ({status})",
                 spec.name,
@@ -4077,6 +4813,9 @@ fn clear_home_unsupported_mapping() {
 
 fn clear_feature_applied_locked(feature: usize) {
     let state = &HOME_FEATURE_STATES[feature];
+    if feature == HOME_FEATURE_SHORTCUT_GLASS {
+        glass_set_inject_active(false);
+    }
     state.applied.store(false, Ordering::Release);
     state.applied_patch_count.store(0, Ordering::Release);
     for slot in 0..HOME_FEATURE_MAX_PATCHES {
@@ -4262,6 +5001,7 @@ fn mark_home_failed_closed(reason: &str, detail: Option<&str>) {
     }
     clear_protected_ranges();
     unlock_home_pages();
+    glass_set_inject_active(false);
     for state in &HOME_FEATURE_STATES {
         state
             .status
@@ -4271,14 +5011,1449 @@ fn mark_home_failed_closed(reason: &str, detail: Option<&str>) {
     notify_home_watchdog();
 }
 
-/// 桌面进程：只有开关开启时才应用对应功能的补丁。
-/// 返回 HOME_STATUS_*，明确区分等待模块、版本未适配、补丁失败与已生效。
-fn apply_home_feature(feature: usize) -> i32 {
-    let _guard = lock_home_patch();
-    apply_home_feature_locked(feature)
+// =====================================================================
+// 长按菜单「分享应用」：原生入口拦截（系统 Scene / Intent C API）
+// ---------------------------------------------------------------------
+// 官方 `shareApk` 经 Flutter FRB 进入 `libapp_launcher.so`，由 Rust 原生库调用
+// `libhyper_os_ui_public.so` 的 `Scene_start_activity` 原生 Binder 启动，不经过 Java
+// `Context/Activity` 框架方法。菜单元数据由 AOT 模板放行后，此处在原生 Intent 上把
+// 官方 SEND APK Intent 的 component 改为模块只读分享 Activity，保留原 action/type/
+// flags/extras（含目标包名），其余 Intent 原样放行。系统 API 缺失或 hook 安装失败时
+// 不写入菜单模板（fail-closed），避免出现无法点击的入口。
+// =====================================================================
+
+const SHARE_UI_LIB: &str = "libhyper_os_ui_public.so";
+const SHARE_SCHEMA_LIB: &str = "libhyper_os_schema_public.so";
+const SHARE_INTENT_LIB: &str = "libhyper_os_intent_public.so";
+const SHARE_ACTION_SEND: &[u8] = b"android.intent.action.SEND";
+const SHARE_APK_MIME: &[u8] = b"application/vnd.android.package-archive";
+const SHARE_COMPONENT_NAME: &[u8] =
+    b"cn.ianzb.hyperrefine/cn.ianzb.hyperrefine.share.ShareApkActivity";
+const SHARE_INTENT_FLAGS: u32 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShareHookPrepare {
+    Ready,
+    Waiting,
+    Failed,
 }
 
-fn apply_home_feature_locked(feature: usize) -> i32 {
+#[derive(Clone, Copy)]
+struct ShareNativeApi {
+    scene_start_activity: usize,
+    intent_get_action: usize,
+    intent_get_type: usize,
+    intent_get_extras: usize,
+    intent_get_data: usize,
+    intent_get_component: usize,
+    intent_get_flags: usize,
+    intent_set_component: usize,
+    component_unflatten: usize,
+}
+
+static SHARE_NATIVE_API: OnceLock<ShareNativeApi> = OnceLock::new();
+
+/// `Intent_get_action` / `Intent_get_type` 的 sret 结果前缀布局。
+/// 实际结构不超过 72 字节：tag 位于 +0，UTF-8 指针与长度位于 +8/+16；
+/// 其余字段为尾随存储，读取时只访问已确认的前缀。
+#[repr(C)]
+struct ShareMaybeString {
+    tag: u8,
+    _pad: [u8; 7],
+    ptr: *const u8,
+    len: usize,
+    _rest: [usize; 6],
+}
+
+#[repr(C)]
+struct ShareMaybeComponent {
+    tag: u32,
+    _pad: u32,
+    ptr: *mut c_void,
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+type ShareIntentGetPtrFn = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+#[cfg(all(not(test), target_arch = "aarch64"))]
+type ShareIntentGetMaybeStrFn =
+    unsafe extern "C" fn(*mut c_void) -> core::mem::MaybeUninit<ShareMaybeString>;
+#[cfg(all(not(test), target_arch = "aarch64"))]
+type ShareIntentGetFlagsFn = unsafe extern "C" fn(*mut c_void) -> u32;
+#[cfg(all(not(test), target_arch = "aarch64"))]
+type ShareIntentSetComponentFn = unsafe extern "C" fn(*mut c_void, *mut c_void);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+type ShareComponentUnflattenFn =
+    unsafe extern "C" fn(*const u8, usize) -> ShareMaybeComponent;
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+const SHARE_SYMBOL_NAMES: [&str; 9] = [
+    "Scene_start_activity",
+    "Intent_get_action",
+    "Intent_get_type",
+    "Intent_get_extras",
+    "Intent_get_data",
+    "Intent_get_component",
+    "Intent_get_flags",
+    "Intent_set_component",
+    "ComponentName_unflatten_from_string",
+];
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ShareElf64Dyn {
+    d_tag: i64,
+    d_val: u64,
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ShareElf64Sym {
+    st_name: u32,
+    st_info: u8,
+    st_other: u8,
+    st_shndx: u16,
+    st_value: u64,
+    st_size: u64,
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+const DT_NULL: i64 = 0;
+#[cfg(all(not(test), target_arch = "aarch64"))]
+const DT_STRTAB: i64 = 5;
+#[cfg(all(not(test), target_arch = "aarch64"))]
+const DT_SYMTAB: i64 = 6;
+#[cfg(all(not(test), target_arch = "aarch64"))]
+const DT_SYMENT: i64 = 11;
+#[cfg(all(not(test), target_arch = "aarch64"))]
+const DT_GNU_HASH: i64 = 0x6fff_fef5;
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+struct ShareSymbolSearch {
+    found: [usize; 9],
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn share_module_contains(info: &DlPhdrInfo, addr: usize, len: usize) -> bool {
+    if len == 0 || info.dlpi_phdr.is_null() {
+        return false;
+    }
+    let Some(end) = addr.checked_add(len) else {
+        return false;
+    };
+    for i in 0..info.dlpi_phnum as usize {
+        // SAFETY: `dlpi_phdr` 非空且 `i < dlpi_phnum`，由加载器提供有效程序头表。
+        let ph = unsafe { &*info.dlpi_phdr.add(i) };
+        if ph.p_type != PT_LOAD {
+            continue;
+        }
+        let Ok(vaddr) = usize::try_from(ph.p_vaddr) else {
+            continue;
+        };
+        let Ok(memsz) = usize::try_from(ph.p_memsz) else {
+            continue;
+        };
+        let Some(start) = info.dlpi_addr.checked_add(vaddr) else {
+            continue;
+        };
+        let Some(seg_end) = start.checked_add(memsz) else {
+            continue;
+        };
+        if addr >= start && end <= seg_end {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn share_read_u32(info: &DlPhdrInfo, addr: usize) -> Option<u32> {
+    if !unsafe { share_module_contains(info, addr, 4) } {
+        return None;
+    }
+    // SAFETY: 地址与长度已确认位于该模块已映射的 PT_LOAD 段内，使用非对齐读取。
+    Some(unsafe { core::ptr::read_unaligned(addr as *const u32) })
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn share_dynamic_pointer(info: &DlPhdrInfo, value: u64) -> Option<usize> {
+    let raw = usize::try_from(value).ok()?;
+    if unsafe { share_module_contains(info, raw, 1) } {
+        return Some(raw);
+    }
+    let adjusted = info.dlpi_addr.checked_add(raw)?;
+    if unsafe { share_module_contains(info, adjusted, 1) } {
+        Some(adjusted)
+    } else {
+        None
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn share_module_dynamic(info: &DlPhdrInfo) -> Option<(usize, usize, usize)> {
+    if info.dlpi_phdr.is_null() || info.dlpi_phnum == 0 {
+        return None;
+    }
+    let base = info.dlpi_addr;
+    let mut dyn_addr = 0usize;
+    let mut dyn_memsz = 0usize;
+    for i in 0..info.dlpi_phnum as usize {
+        // SAFETY: `dlpi_phdr` 非空且 `i < dlpi_phnum`。
+        let ph = unsafe { &*info.dlpi_phdr.add(i) };
+        if ph.p_type == PT_DYNAMIC {
+            let vaddr = usize::try_from(ph.p_vaddr).ok()?;
+            let memsz = usize::try_from(ph.p_memsz).ok()?;
+            dyn_addr = base.checked_add(vaddr)?;
+            dyn_memsz = memsz;
+            break;
+        }
+    }
+    if dyn_memsz < size_of::<ShareElf64Dyn>()
+        || !unsafe { share_module_contains(info, dyn_addr, dyn_memsz) }
+    {
+        return None;
+    }
+    let mut symtab = 0usize;
+    let mut strtab = 0usize;
+    let mut gnu_hash = 0usize;
+    let mut syment = 0usize;
+    let entries = (dyn_memsz / size_of::<ShareElf64Dyn>()).min(256);
+    for i in 0..entries {
+        let addr = dyn_addr.checked_add(i.checked_mul(size_of::<ShareElf64Dyn>())?)?;
+        if !unsafe { share_module_contains(info, addr, size_of::<ShareElf64Dyn>()) } {
+            break;
+        }
+        // SAFETY: 条目地址与大小已确认在映射段内。
+        let entry = unsafe { core::ptr::read_unaligned(addr as *const ShareElf64Dyn) };
+        if entry.d_tag == DT_NULL {
+            break;
+        }
+        match entry.d_tag {
+            DT_SYMTAB => symtab = unsafe { share_dynamic_pointer(info, entry.d_val) }?,
+            DT_STRTAB => strtab = unsafe { share_dynamic_pointer(info, entry.d_val) }?,
+            DT_GNU_HASH => gnu_hash = unsafe { share_dynamic_pointer(info, entry.d_val) }?,
+            DT_SYMENT => syment = usize::try_from(entry.d_val).ok()?,
+            _ => {}
+        }
+    }
+    if symtab == 0 || strtab == 0 || gnu_hash == 0 {
+        return None;
+    }
+    if syment != 0 && syment != size_of::<ShareElf64Sym>() {
+        return None;
+    }
+    Some((symtab, strtab, gnu_hash))
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn share_symbol_name_matches(info: &DlPhdrInfo, addr: usize, expected: &[u8]) -> bool {
+    for (i, &byte) in expected.iter().enumerate() {
+        let Some(p) = addr.checked_add(i) else {
+            return false;
+        };
+        if !unsafe { share_module_contains(info, p, 1) } {
+            return false;
+        }
+        // SAFETY: 单字节地址已确认位于模块映射段内。
+        if unsafe { *(p as *const u8) } != byte {
+            return false;
+        }
+    }
+    let Some(end) = addr.checked_add(expected.len()) else {
+        return false;
+    };
+    if !unsafe { share_module_contains(info, end, 1) } {
+        return false;
+    }
+    // SAFETY: 终止字节地址已确认位于模块映射段内。
+    unsafe { *(end as *const u8) == 0 }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn share_lookup_symbol_in_dynamic(
+    info: &DlPhdrInfo,
+    symtab: usize,
+    strtab: usize,
+    gnu_hash: usize,
+    name: &str,
+) -> Option<usize> {
+    let mut hash = 5381u32;
+    for &byte in name.as_bytes() {
+        hash = hash.wrapping_mul(33).wrapping_add(byte as u32);
+    }
+    let nbuckets = unsafe { share_read_u32(info, gnu_hash) }?;
+    let symoffset = unsafe { share_read_u32(info, gnu_hash.checked_add(4)?) }?;
+    let bloom_size = unsafe { share_read_u32(info, gnu_hash.checked_add(8)?) }?;
+    if nbuckets == 0 || nbuckets > 1_000_000 || bloom_size > 1_000_000 || symoffset == 0 {
+        return None;
+    }
+    let bloom_bytes = (bloom_size as usize).checked_mul(8)?;
+    let buckets = gnu_hash.checked_add(16)?.checked_add(bloom_bytes)?;
+    let chains = buckets.checked_add((nbuckets as usize).checked_mul(4)?)?;
+    let bucket_index = (hash % nbuckets) as usize;
+    let bucket_addr = buckets.checked_add(bucket_index.checked_mul(4)?)?;
+    let mut idx = unsafe { share_read_u32(info, bucket_addr) }?;
+    if idx < symoffset {
+        return None;
+    }
+    let expected = name.as_bytes();
+    for _ in 0..1_000_000 {
+        let chain_index = (idx - symoffset) as usize;
+        let chain_addr = chains.checked_add(chain_index.checked_mul(4)?)?;
+        let chain = unsafe { share_read_u32(info, chain_addr) }?;
+        if (chain | 1) == (hash | 1) {
+            let sym_addr = symtab.checked_add(
+                (idx as usize).checked_mul(size_of::<ShareElf64Sym>())?,
+            )?;
+            if unsafe {
+                share_module_contains(info, sym_addr, size_of::<ShareElf64Sym>())
+            } {
+                // SAFETY: 符号表项地址与大小已确认在模块映射段内。
+                let sym = unsafe { core::ptr::read_unaligned(sym_addr as *const ShareElf64Sym) };
+                if sym.st_shndx != 0 && sym.st_value != 0 {
+                    let Ok(value) = usize::try_from(sym.st_value) else {
+                        return None;
+                    };
+                    if let Some(name_addr) = strtab.checked_add(sym.st_name as usize) {
+                        if unsafe { share_symbol_name_matches(info, name_addr, expected) } {
+                            let addr = info.dlpi_addr.checked_add(value)?;
+                            if unsafe { share_module_contains(info, addr, 1) } {
+                                return Some(addr);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if chain & 1 != 0 {
+            break;
+        }
+        idx = idx.checked_add(1)?;
+    }
+    None
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe extern "C" fn share_resolve_symbols_cb(
+    info: *mut DlPhdrInfo,
+    _size: usize,
+    data: *mut c_void,
+) -> c_int {
+    if info.is_null() || data.is_null() {
+        return 1;
+    }
+    // SAFETY: `data` 来自 `resolve_share_native_api` 栈上搜索状态，同步回调期间有效。
+    let state = unsafe { &mut *(data as *mut ShareSymbolSearch) };
+    if state.found.iter().all(|&addr| addr != 0) {
+        return 1;
+    }
+    // SAFETY: `info` 已判空，由 `dl_iterate_phdr` 提供。
+    let info = unsafe { &*info };
+    if info.dlpi_phdr.is_null() || info.dlpi_phnum == 0 {
+        return 0;
+    }
+    let Some((symtab, strtab, gnu_hash)) = (unsafe { share_module_dynamic(info) }) else {
+        return 0;
+    };
+    for (i, &name) in SHARE_SYMBOL_NAMES.iter().enumerate() {
+        if state.found[i] != 0 {
+            continue;
+        }
+        if let Some(addr) =
+            unsafe { share_lookup_symbol_in_dynamic(info, symtab, strtab, gnu_hash, name) }
+        {
+            state.found[i] = addr;
+        }
+    }
+    if state.found.iter().all(|&addr| addr != 0) {
+        1
+    } else {
+        0
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn resolve_share_native_api() -> Option<ShareNativeApi> {
+    let mut search = ShareSymbolSearch { found: [0; 9] };
+    let data = (&mut search as *mut ShareSymbolSearch).cast::<c_void>();
+    // SAFETY: 回调同步执行，`data` 指向本次调用栈上的有效搜索状态。
+    let _ = unsafe { dl_iterate_phdr(share_resolve_symbols_cb, data) };
+    if search.found.iter().any(|&addr| addr == 0) {
+        return None;
+    }
+    Some(ShareNativeApi {
+        scene_start_activity: search.found[0],
+        intent_get_action: search.found[1],
+        intent_get_type: search.found[2],
+        intent_get_extras: search.found[3],
+        intent_get_data: search.found[4],
+        intent_get_component: search.found[5],
+        intent_get_flags: search.found[6],
+        intent_set_component: search.found[7],
+        component_unflatten: search.found[8],
+    })
+}
+
+fn share_feature_intercepts(enabled: bool, applied: bool, status: i32) -> bool {
+    enabled && applied && status == HOME_STATUS_APPLIED
+}
+
+fn share_intent_shape_matches(
+    action: Option<&[u8]>,
+    mime: Option<&[u8]>,
+    flags: u32,
+    has_data: bool,
+    has_component: bool,
+    has_extras: bool,
+) -> bool {
+    !has_data
+        && !has_component
+        && has_extras
+        && flags == SHARE_INTENT_FLAGS
+        && action == Some(SHARE_ACTION_SEND)
+        && mime == Some(SHARE_APK_MIME)
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn share_feature_active() -> bool {
+    let state = &HOME_FEATURE_STATES[HOME_FEATURE_SHARE];
+    share_feature_intercepts(
+        state.enabled.load(Ordering::Acquire),
+        is_feature_applied(state),
+        state.status.load(Ordering::Acquire) as i32,
+    )
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn share_maybe_str_bytes<'a>(
+    raw: &core::mem::MaybeUninit<ShareMaybeString>,
+) -> Option<&'a [u8]> {
+    let base = raw.as_ptr().cast::<u8>();
+    // SAFETY: 系统 getter 成功时写入 tag 字节；仅在 tag 为 0 时读取 +8/+16 的指针与长度。
+    let tag = unsafe { core::ptr::read_unaligned(base) };
+    if tag != 0 {
+        return None;
+    }
+    let ptr = unsafe { core::ptr::read_unaligned(base.add(8).cast::<*const u8>()) };
+    let len = unsafe { core::ptr::read_unaligned(base.add(16).cast::<usize>()) };
+    if ptr.is_null() || len == 0 || len > 128 {
+        return None;
+    }
+    // SAFETY: 系统 Intent getter 返回的 UTF-8 字符串在 Intent 生命周期内有效；
+    // 仅在成功 tag 且长度有界时读取。
+    Some(unsafe { core::slice::from_raw_parts(ptr, len) })
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+extern "C" fn share_rewrite_scene_intent(intent: *mut c_void) {
+    if intent.is_null() || !share_feature_active() {
+        return;
+    }
+    let Some(api) = SHARE_NATIVE_API.get() else {
+        return;
+    };
+    // SAFETY: 函数地址来自已加载系统库导出符号；参数为 Scene_start_activity 的 Intent 指针。
+    unsafe {
+        let get_data: ShareIntentGetPtrFn = core::mem::transmute(api.intent_get_data);
+        let get_component: ShareIntentGetPtrFn = core::mem::transmute(api.intent_get_component);
+        let get_extras: ShareIntentGetPtrFn = core::mem::transmute(api.intent_get_extras);
+        let get_flags: ShareIntentGetFlagsFn = core::mem::transmute(api.intent_get_flags);
+        let get_action: ShareIntentGetMaybeStrFn = core::mem::transmute(api.intent_get_action);
+        let get_type: ShareIntentGetMaybeStrFn = core::mem::transmute(api.intent_get_type);
+        let action_raw = get_action(intent);
+        let action = share_maybe_str_bytes(&action_raw);
+        if action != Some(SHARE_ACTION_SEND) {
+            return;
+        }
+        let flags = get_flags(intent);
+        if flags != SHARE_INTENT_FLAGS {
+            return;
+        }
+        let existing_component = get_component(intent);
+        let has_component = !existing_component.is_null();
+        if has_component {
+            return;
+        }
+        let extras = get_extras(intent);
+        let has_extras = !extras.is_null();
+        if !has_extras {
+            return;
+        }
+        let mime_raw = get_type(intent);
+        let mime = share_maybe_str_bytes(&mime_raw);
+        if mime != Some(SHARE_APK_MIME) {
+            return;
+        }
+        let data = get_data(intent);
+        let has_data = !data.is_null();
+        if has_data {
+            return;
+        }
+        if !share_intent_shape_matches(
+            action,
+            mime,
+            flags,
+            has_data,
+            has_component,
+            has_extras,
+        ) {
+            return;
+        }
+        let unflatten: ShareComponentUnflattenFn =
+            core::mem::transmute(api.component_unflatten);
+        let component = unflatten(SHARE_COMPONENT_NAME.as_ptr(), SHARE_COMPONENT_NAME.len());
+        if component.tag & 1 != 0 || component.ptr.is_null() {
+            return;
+        }
+        // Intent_set_component 接管 ComponentName 所有权，调用后不能再 drop。
+        let set_component: ShareIntentSetComponentFn =
+            core::mem::transmute(api.intent_set_component);
+        set_component(intent, component.ptr);
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static SHARE_SCENE_BACKUP: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static SHARE_SCENE_TARGET: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static SHARE_SCENE_HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static SHARE_HOOK_WAITING_LOGGED: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static SHARE_HOOK_FAILED_LOGGED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+#[unsafe(naked)]
+unsafe extern "C" fn share_scene_start_activity_replace() {
+    core::arch::naked_asm!(
+        "sub sp, sp, #0x60",
+        "stp x0, x1, [sp, #0x00]",
+        "stp x2, x3, [sp, #0x10]",
+        "stp x4, x5, [sp, #0x20]",
+        "stp x6, x7, [sp, #0x30]",
+        "str x8, [sp, #0x40]",
+        "str x18, [sp, #0x48]",
+        "str x30, [sp, #0x50]",
+        "mov x0, x1",
+        "bl {helper}",
+        "ldr x8, [sp, #0x40]",
+        "ldp x0, x1, [sp, #0x00]",
+        "ldp x2, x3, [sp, #0x10]",
+        "ldp x4, x5, [sp, #0x20]",
+        "ldp x6, x7, [sp, #0x30]",
+        "ldr x18, [sp, #0x48]",
+        "ldr x30, [sp, #0x50]",
+        "add sp, sp, #0x60",
+        "1:",
+        "adrp x16, {slot}",
+        "ldr x16, [x16, :lo12:{slot}]",
+        "cbz x16, 2f",
+        "br x16",
+        "2:",
+        "yield",
+        "b 1b",
+        helper = sym share_rewrite_scene_intent,
+        slot = sym SHARE_SCENE_BACKUP,
+    );
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn share_wait_once(reason: &str) -> ShareHookPrepare {
+    if !SHARE_HOOK_WAITING_LOGGED.swap(true, Ordering::AcqRel) {
+        log(&format!(
+            "home: share native hook waiting: {reason}; menu patch withheld until ready"
+        ));
+    }
+    ShareHookPrepare::Waiting
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn share_fail_once(reason: &str) -> ShareHookPrepare {
+    if !SHARE_HOOK_FAILED_LOGGED.swap(true, Ordering::AcqRel) {
+        log(&format!(
+            "home: share native hook unavailable: {reason}; menu patch withheld"
+        ));
+    }
+    ShareHookPrepare::Failed
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn ensure_share_native_hook_locked(scan: HomeScan) -> ShareHookPrepare {
+    if SHARE_SCENE_HOOK_INSTALLED.load(Ordering::Acquire) && SHARE_NATIVE_API.get().is_some() {
+        SHARE_HOOK_WAITING_LOGGED.store(false, Ordering::Release);
+        SHARE_HOOK_FAILED_LOGGED.store(false, Ordering::Release);
+        return ShareHookPrepare::Ready;
+    }
+    let hook = HOOK.load(Ordering::Acquire);
+    let unhook = UNHOOK.load(Ordering::Acquire);
+    if hook.is_null() || unhook.is_null() {
+        return share_fail_once("framework hook/unhook primitive missing");
+    }
+    let Some(api) = SHARE_NATIVE_API.get() else {
+        return if scan.share_failed {
+            ShareHookPrepare::Failed
+        } else {
+            ShareHookPrepare::Waiting
+        };
+    };
+    let target = api.scene_start_activity as *mut c_void;
+    if target.is_null() {
+        return share_fail_once("Scene_start_activity resolved to null");
+    }
+    SHARE_SCENE_BACKUP.store(core::ptr::null_mut(), Ordering::Release);
+    match install_hook(
+        target,
+        share_scene_start_activity_replace as *const () as *mut c_void,
+    ) {
+        Ok(backup) if !backup.is_null() => {
+            SHARE_SCENE_TARGET.store(target, Ordering::Release);
+            SHARE_SCENE_BACKUP.store(backup, Ordering::Release);
+            SHARE_SCENE_HOOK_INSTALLED.store(true, Ordering::Release);
+            SHARE_HOOK_FAILED_LOGGED.store(false, Ordering::Release);
+            SHARE_HOOK_WAITING_LOGGED.store(false, Ordering::Release);
+            log("home: share native hook installed (Scene_start_activity)");
+            ShareHookPrepare::Ready
+        }
+        Ok(_) => {
+            // SAFETY: 上方已确认 unhook 非空且来自框架注入的 UnhookFunType。
+            let unhook_fn: UnhookFunType = unsafe { core::mem::transmute(unhook) };
+            let _ = unsafe { unhook_fn(target) };
+            share_fail_once("hook returned empty backup")
+        }
+        Err(ret) => share_fail_once(&format!("hook install failed code={ret}")),
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn release_share_native_hook_locked() {
+    if !SHARE_SCENE_HOOK_INSTALLED.load(Ordering::Acquire) {
+        return;
+    }
+    let target = SHARE_SCENE_TARGET.load(Ordering::Acquire);
+    let unhook = UNHOOK.load(Ordering::Acquire);
+    if target.is_null() || unhook.is_null() {
+        log("home: share native hook release skipped (missing target/unhook)");
+        return;
+    }
+    // SAFETY: unhook 指针来自框架注入的 UnhookFunType，目标为本模块安装 hook 的地址。
+    let unhook_fn: UnhookFunType = unsafe { core::mem::transmute(unhook) };
+    let ret = unsafe { unhook_fn(target) };
+    if ret == 0 {
+        SHARE_SCENE_HOOK_INSTALLED.store(false, Ordering::Release);
+        SHARE_SCENE_TARGET.store(core::ptr::null_mut(), Ordering::Release);
+        log("home: share native hook removed");
+    } else {
+        log(&format!(
+            "home: share native hook removal failed (code={ret}); kept gated off"
+        ));
+    }
+}
+
+#[cfg(test)]
+fn ensure_share_native_hook_locked(_scan: HomeScan) -> ShareHookPrepare {
+    ShareHookPrepare::Ready
+}
+
+#[cfg(test)]
+fn release_share_native_hook_locked() {}
+
+#[cfg(all(not(test), not(target_arch = "aarch64")))]
+fn ensure_share_native_hook_locked(_scan: HomeScan) -> ShareHookPrepare {
+    ShareHookPrepare::Failed
+}
+
+#[cfg(all(not(test), not(target_arch = "aarch64")))]
+fn release_share_native_hook_locked() {}
+
+fn release_share_hook_if_unapplied(feature: usize) {
+    if feature == HOME_FEATURE_SHARE && !is_feature_applied(&HOME_FEATURE_STATES[feature]) {
+        release_share_native_hook_locked();
+    }
+}
+
+// =====================================================================
+// 快捷菜单柔光玻璃：Flutter 引擎超材质与玻璃滤镜原生 hook
+// ---------------------------------------------------------------------
+// Dart 侧材质闸门放行后，官方 `DrawHyperMaterial` 只在滤镜链含玻璃滤镜时
+// 走玻璃路径。此处按运行期指令签名定位引擎库的 `Canvas::DrawHyperMaterial`
+// 与 `Canvas::FindGlassFilter`：绘制入口记录本次矩形面积与历史最大面积；
+// 首个真实玻璃滤镜出现时经其虚表 `shared()` 复制并保留一份模板；缺少玻璃
+// 滤镜且当前面积小于历史最大面积 90% 时注入模板，由官方引擎完成玻璃渲染。
+// 引擎未加载时等待；签名非唯一命中、hook 失败或模板校验失败时停写 Dart
+// 模板（fail-closed）。热路径无日志、无分配、无阻塞。
+// =====================================================================
+
+struct EngineSignature {
+    name: &'static str,
+    words: &'static [u32],
+    masks: &'static [u32],
+}
+
+// `impeller::Canvas::FindGlassFilter(DlImageFilter const*, int)` 入口 40 条指令骨架。
+static ENGINE_GLASS_FIND_FILTER_WORDS: &[u32] = &[
+    0xa9bd5ffe, 0xa90157f6, 0xa9024ff4, 0x2a0103f3, 0xaa0003f4, 0xaa1f03e0, 0xb4000ad4, 0x7100427f,
+    0x54000a8c, 0xf9400288, 0xaa1403e0, 0xf9403d08, 0xd63f0100, 0xb50009e0, 0xf9400288, 0xaa1403e0,
+    0xf9400108, 0xd63f0100, 0x7100181f, 0x54000901, 0xf9400288, 0xaa1403e0, 0xf9403108, 0xd63f0100,
+    0xa943d416, 0xaa0003f4, 0xb40003d5, 0x910022a1, 0x52800020, 0x97e9a836, 0x11000661, 0xaa1603e0,
+    0x97ffffe0, 0xaa0003f6, 0x910022a1, 0x92800000, 0x97e9a723, 0xb5000200, 0xaa1503f7, 0xaa1503e0,
+];
+static ENGINE_GLASS_FIND_FILTER_MASKS: &[u32] = &[
+    0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+    0xff00001f, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+    0xffffffff, 0xffffffff, 0xffffffff, 0xff00001f, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+    0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xfc000000, 0xffffffff, 0xffffffff,
+    0xfc000000, 0xffffffff, 0xffffffff, 0xffffffff, 0xfc000000, 0xffffffff, 0xffffffff, 0xffffffff,
+];
+static ENGINE_GLASS_FIND_FILTER_SIGNATURE: EngineSignature = EngineSignature {
+    name: "FindGlassFilter",
+    words: ENGINE_GLASS_FIND_FILTER_WORDS,
+    masks: ENGINE_GLASS_FIND_FILTER_MASKS,
+};
+
+// `impeller::Canvas::DrawHyperMaterial(...)` 入口 22 条指令骨架：浮点保存区、参数保存区、
+// 栈帧分配、TPIDR_EL0 栈金丝雀读取与首条参数搬运保持固定语义；参数寄存器分配、栈帧大小、
+// 金丝雀目标寄存器与栈槽偏移按掩码通配，覆盖不同系统引擎构建。
+static ENGINE_GLASS_DRAW_HYPER_MATERIAL_WORDS: &[u32] = &[
+    0x6db63bef, 0x6d0133ed, 0x6d022beb, 0x6d0323e9, 0xa9047bfd, 0xa9056ffc, 0xa90667fa, 0xa9075ff8,
+    0xa90857f6, 0xa9094ff4, 0xd12e03ff, 0xd53bd059, 0x1e20400c, 0xaa0703fd, 0xf9401728, 0xaa0603f7,
+    0xaa0003f3, 0xaa0503f6, 0xaa0403f5, 0xaa0303f4, 0xf905bfe8, 0xaa0203f8,
+];
+static ENGINE_GLASS_DRAW_HYPER_MATERIAL_MASKS: &[u32] = &[
+    0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+    0xffffffff, 0xffffffff, 0xffc003ff, 0xffffffe0, 0xffffffe0, 0xffe0ffe0, 0xffffffff, 0xffe0ffe0,
+    0xffe0ffe0, 0xffe0ffe0, 0xffe0ffe0, 0xffe0ffe0, 0xffc003ff, 0xffe0ffe0,
+];
+static ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE: EngineSignature = EngineSignature {
+    name: "DrawHyperMaterial",
+    words: ENGINE_GLASS_DRAW_HYPER_MATERIAL_WORDS,
+    masks: ENGINE_GLASS_DRAW_HYPER_MATERIAL_MASKS,
+};
+
+fn validate_engine_signature(sig: &EngineSignature) -> Result<(), &'static str> {
+    if sig.words.is_empty() {
+        return Err("empty engine signature");
+    }
+    if sig.words.len() != sig.masks.len() {
+        return Err("engine signature mask length mismatch");
+    }
+    if sig.masks.iter().any(|&mask| mask == 0) {
+        return Err("engine signature has empty word mask");
+    }
+    Ok(())
+}
+
+/// 在可执行段内按 4 字节步长扫描引擎指令骨架；校验映射可读可执行后逐字掩码比较。
+fn scan_engine_signature_with<B: PatchBackend>(
+    sig: &EngineSignature,
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+) -> ScanOutcome {
+    if let Err(reason) = validate_engine_signature(sig) {
+        return ScanOutcome::Invalid(reason);
+    }
+    if exec == 0 || exec_len == 0 {
+        return ScanOutcome::Invalid("empty exec segment");
+    }
+    if exec & 3 != 0 {
+        return ScanOutcome::Invalid("unaligned exec segment");
+    }
+    let Some(exec_end) = exec.checked_add(exec_len) else {
+        return ScanOutcome::Invalid("exec segment overflow");
+    };
+    let Some(n) = sig.words.len().checked_mul(4) else {
+        return ScanOutcome::Invalid("engine signature length overflow");
+    };
+    if n > exec_len {
+        return ScanOutcome::NotFound;
+    }
+    let Some(limit) = exec_end.checked_sub(n) else {
+        return ScanOutcome::NotFound;
+    };
+    let mut cursor = exec;
+    let mut first_hit: Option<usize> = None;
+    while cursor <= limit {
+        let Some(map) = backend.mapping(cursor) else {
+            return ScanOutcome::Invalid("exec segment mapping unavailable");
+        };
+        if map.start > cursor || map.end <= cursor || map.end < map.start {
+            return ScanOutcome::Invalid("invalid exec mapping range");
+        }
+        if map.prot & PROT_READ == 0 || map.prot & PROT_EXEC == 0 {
+            return ScanOutcome::Invalid("exec mapping lacks read/execute");
+        }
+        let chunk_end = map.end.min(exec_end);
+        while cursor <= limit {
+            let Some(sig_end) = cursor.checked_add(n) else {
+                return ScanOutcome::Invalid("candidate range overflow");
+            };
+            if sig_end > chunk_end {
+                break;
+            }
+            let mut matched = true;
+            for (j, (&expected, &mask)) in sig.words.iter().zip(sig.masks.iter()).enumerate() {
+                let Some(addr) = j.checked_mul(4).and_then(|off| cursor.checked_add(off)) else {
+                    return ScanOutcome::Invalid("signature word offset overflow");
+                };
+                // 调用方已确认候选窗口完整落在当前可读映射内，且地址按 4 字节对齐。
+                let word = backend.read_u32_raw(addr);
+                if (word & mask) != (expected & mask) {
+                    matched = false;
+                    break;
+                }
+            }
+            if matched {
+                if let Some(first) = first_hit {
+                    return ScanOutcome::Multiple {
+                        first,
+                        second: cursor,
+                    };
+                }
+                first_hit = Some(cursor);
+            }
+            cursor += 4;
+        }
+        if cursor <= limit {
+            let Some(aligned) = chunk_end.checked_add(3).map(|v| v & !3usize) else {
+                return ScanOutcome::Invalid("scan boundary overflow");
+            };
+            if aligned < cursor {
+                return ScanOutcome::Invalid("scan made no progress");
+            }
+            cursor = aligned;
+        }
+    }
+    match first_hit {
+        Some(hit) => ScanOutcome::Found(hit),
+        None => ScanOutcome::NotFound,
+    }
+}
+
+fn glass_rect_area(width: f32, height: f32) -> u64 {
+    if !(width > 0.0) || !(height > 0.0) || !width.is_finite() || !height.is_finite() {
+        return 0;
+    }
+    let area = (width as f64) * (height as f64);
+    if !area.is_finite() || area <= 0.0 || area >= (u64::MAX as f64) {
+        return 0;
+    }
+    area as u64
+}
+
+/// 仅当已有模板、当前面积非零且严格小于历史最大面积的 90% 时返回 true。
+fn glass_should_inject(current_area: u64, max_area: u64, template_present: bool) -> bool {
+    if !template_present || current_area == 0 || max_area == 0 {
+        return false;
+    }
+    (current_area as u128) * 10 < (max_area as u128) * 9
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GlassHookPrepare {
+    Ready,
+    Waiting,
+    Unsupported,
+    Failed,
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_DRAW_BACKUP: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_DRAW_TARGET: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_DRAW_HOOKED: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_FIND_BACKUP: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_FIND_TARGET: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_FIND_HOOKED: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_INJECT_ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_ENGINE_BASE: AtomicUsize = AtomicUsize::new(0);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_ENGINE_EXEC_START: AtomicUsize = AtomicUsize::new(0);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_ENGINE_EXEC_LEN: AtomicUsize = AtomicUsize::new(0);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_TEMPLATE_CAPTURE_STATE: AtomicUsize = AtomicUsize::new(0);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_TEMPLATE_PTR: AtomicUsize = AtomicUsize::new(0);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_MAX_AREA: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_WAITING_LOGGED: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_UNSUPPORTED_LOGGED: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_FAILED_LOGGED: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_TEMPLATE_LOGGED: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_CAPTURE_FAILED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+#[repr(C)]
+struct GlassSharedPtr {
+    obj: usize,
+    ctrl: usize,
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+struct GlassTemplateOwner(UnsafeCell<GlassSharedPtr>);
+
+// SAFETY: 仅由取得捕获权（状态 0 -> 1）的单个线程写入；读取方只读取 Release 发布的原子对象指针。
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe impl Sync for GlassTemplateOwner {}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_TEMPLATE_OWNER: GlassTemplateOwner =
+    GlassTemplateOwner(UnsafeCell::new(GlassSharedPtr { obj: 0, ctrl: 0 }));
+
+struct GlassAreaSlot {
+    owner: AtomicUsize,
+    area: core::sync::atomic::AtomicU64,
+}
+
+impl GlassAreaSlot {
+    const fn new() -> Self {
+        Self {
+            owner: AtomicUsize::new(0),
+            area: core::sync::atomic::AtomicU64::new(0),
+        }
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+const GLASS_AREA_SLOTS: usize = 8;
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_AREA_SLOTS_TABLE: [GlassAreaSlot; GLASS_AREA_SLOTS] =
+    [const { GlassAreaSlot::new() }; GLASS_AREA_SLOTS];
+
+/// 读取当前线程指针（TPIDR_EL0）作为无分配线程标识。
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_thread_token() -> usize {
+    let token: usize;
+    // SAFETY: TPIDR_EL0 是 AArch64 EL0 可读的线程指针寄存器，此处只读不写。
+    unsafe {
+        core::arch::asm!(
+            "mrs {}, tpidr_el0",
+            out(reg) token,
+            options(nomem, nostack, preserves_flags)
+        );
+    }
+    token
+}
+
+/// 无堆分配、无锁的线程局部面积槽位；槽位耗尽时返回 None（停止注入判定）。
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_area_slot() -> Option<&'static GlassAreaSlot> {
+    let token = glass_thread_token();
+    if token == 0 {
+        return None;
+    }
+    for slot in &GLASS_AREA_SLOTS_TABLE {
+        if slot.owner.load(Ordering::Relaxed) == token {
+            return Some(slot);
+        }
+    }
+    for slot in &GLASS_AREA_SLOTS_TABLE {
+        if slot.owner.load(Ordering::Relaxed) == 0
+            && slot
+                .owner
+                .compare_exchange(0, token, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+        {
+            return Some(slot);
+        }
+    }
+    None
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+#[unsafe(naked)]
+unsafe extern "C" fn glass_call_shared_method() {
+    // 调用方约定：x0 = shared() 函数地址，x1 = this，x2 = sret 缓冲区；C++ ABI 经 x8 返回。
+    core::arch::naked_asm!(
+        "sub sp, sp, #0x10",
+        "str x30, [sp]",
+        "mov x16, x0",
+        "mov x8, x2",
+        "mov x0, x1",
+        "blr x16",
+        "ldr x30, [sp]",
+        "add sp, sp, #0x10",
+        "ret",
+    );
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_engine_addr_valid(addr: usize) -> bool {
+    if addr == 0 || addr & 3 != 0 {
+        return false;
+    }
+    let start = GLASS_ENGINE_EXEC_START.load(Ordering::Acquire);
+    let len = GLASS_ENGINE_EXEC_LEN.load(Ordering::Acquire);
+    if start == 0 || len == 0 {
+        return false;
+    }
+    start
+        .checked_add(len)
+        .is_some_and(|end| addr >= start && addr < end)
+}
+
+/// 仅由取得捕获权的线程调用：通过对象虚表 `vptr+0x10` 调用 `DlGlassImageFilter::shared()`
+/// 复制并保留模板；失败时重置状态允许后续重试。一次性的模板复制由官方 `shared()`
+/// 分配对象并保留到进程结束，之后的绘制热路径不再分配或加锁。
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_capture_template(original: *mut c_void) {
+    if GLASS_TEMPLATE_PTR.load(Ordering::Acquire) != 0 {
+        return;
+    }
+    if GLASS_TEMPLATE_CAPTURE_STATE
+        .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let obj = original as usize;
+    let mut captured = false;
+    if obj != 0 && obj & 7 == 0 {
+        // SAFETY: original 为官方 FindGlassFilter 返回的非空对象且按字对齐；读取其虚表指针。
+        let vtable = unsafe { core::ptr::read_unaligned(original.cast::<usize>()) };
+        if vtable != 0 && vtable & 7 == 0 {
+            if let Some(slot) = vtable.checked_add(0x10) {
+                // SAFETY: 虚表来自官方 DlGlassImageFilter 对象；对象 vptr 指向首个虚函数槽，
+                // vptr+0x10 为 `shared() const` 槽位。
+                let shared_fn = unsafe { core::ptr::read_unaligned(slot as *const usize) };
+                if glass_engine_addr_valid(shared_fn) {
+                    let owner = GLASS_TEMPLATE_OWNER.0.get();
+                    let call: unsafe extern "C" fn(usize, *mut c_void, *mut GlassSharedPtr) =
+                        // SAFETY: 辅助函数按 AArch64 C ABI 将 x0=shared_fn、x1=this、x2=sret 转为虚调用。
+                        unsafe { core::mem::transmute(glass_call_shared_method as *const ()) };
+                    // SAFETY: shared_fn 落在已确认的引擎可执行映射内，owner 指向本模块静态存储。
+                    unsafe { call(shared_fn, original, owner) };
+                    // SAFETY: shared() 已写入返回的 shared_ptr；单写者由捕获状态保证。
+                    let obj_ptr = unsafe { core::ptr::read(owner.cast::<GlassSharedPtr>()) }.obj;
+                    if obj_ptr != 0 {
+                        GLASS_TEMPLATE_PTR.store(obj_ptr, Ordering::Release);
+                        captured = true;
+                    }
+                }
+            }
+        }
+    }
+    if !captured {
+        GLASS_CAPTURE_FAILED.store(true, Ordering::Release);
+    }
+    // 0=未抓取；1=抓取中；2=已发布模板；3=抓取失败（引擎映射变化时重置）。
+    GLASS_TEMPLATE_CAPTURE_STATE.store(if captured { 2 } else { 3 }, Ordering::Release);
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn glass_area_from_rect(rect: *const c_void) -> u64 {
+    if rect.is_null() {
+        return 0;
+    }
+    // SAFETY: 官方 TRect<float> 以 +0x8 为宽、+0xc 为高；调用方传入引擎提供的有效矩形指针。
+    let base = rect.cast::<u8>();
+    let width = unsafe { core::ptr::read_unaligned(base.add(8).cast::<f32>()) };
+    let height = unsafe { core::ptr::read_unaligned(base.add(12).cast::<f32>()) };
+    glass_rect_area(width, height)
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+type GlassDrawHyperMaterialFn = unsafe extern "C" fn(
+    *mut c_void,
+    *const c_void,
+    *const c_void,
+    *const c_void,
+    usize,
+    usize,
+    usize,
+    usize,
+    f32,
+) -> u32;
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe extern "C" fn glass_draw_hyper_material_replace(
+    x0: *mut c_void,
+    x1: *const c_void,
+    x2: *const c_void,
+    x3: *const c_void,
+    x4: usize,
+    x5: usize,
+    x6: usize,
+    x7: usize,
+    s0: f32,
+) -> u32 {
+    let backup = loop {
+        let ptr = GLASS_DRAW_BACKUP.load(Ordering::Acquire);
+        if !ptr.is_null() {
+            break ptr;
+        }
+        core::hint::spin_loop();
+    };
+    let area = unsafe { glass_area_from_rect(x2) };
+    let slot = glass_area_slot();
+    let previous = slot
+        .map(|slot| slot.area.swap(area, Ordering::Relaxed))
+        .unwrap_or(0);
+    if area != 0 {
+        GLASS_MAX_AREA.fetch_max(area, Ordering::Relaxed);
+    }
+    // SAFETY: backup 为框架 install_hook 返回的非空原入口 trampoline。
+    let original: GlassDrawHyperMaterialFn = unsafe { core::mem::transmute(backup) };
+    // SAFETY: 按目标函数 AArch64 C ABI 原样转发 x0..x7 与 s0。
+    let result = unsafe { original(x0, x1, x2, x3, x4, x5, x6, x7, s0) };
+    if let Some(slot) = slot {
+        slot.area.store(previous, Ordering::Relaxed);
+    }
+    result & 1
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+type GlassFindGlassFilterFn =
+    unsafe extern "C" fn(*const c_void, c_int) -> *mut c_void;
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe extern "C" fn glass_find_glass_filter_replace(
+    filter: *const c_void,
+    depth: c_int,
+) -> *mut c_void {
+    let backup = loop {
+        let ptr = GLASS_FIND_BACKUP.load(Ordering::Acquire);
+        if !ptr.is_null() {
+            break ptr;
+        }
+        core::hint::spin_loop();
+    };
+    // SAFETY: backup 为框架 install_hook 返回的非空原入口 trampoline。
+    let original_fn: GlassFindGlassFilterFn = unsafe { core::mem::transmute(backup) };
+    // SAFETY: 参数与 FindGlassFilter(DlImageFilter const*, int) 一致。
+    let original = unsafe { original_fn(filter, depth) };
+    let mut result = original;
+    if !original.is_null() {
+        glass_capture_template(original);
+    } else if GLASS_INJECT_ACTIVE.load(Ordering::Acquire) {
+        let template = GLASS_TEMPLATE_PTR.load(Ordering::Acquire);
+        if template != 0 {
+            let current = glass_area_slot()
+                .map(|slot| slot.area.load(Ordering::Relaxed))
+                .unwrap_or(0);
+            let max = GLASS_MAX_AREA.load(Ordering::Relaxed);
+            if glass_should_inject(current, max, true) {
+                result = template as *mut c_void;
+            }
+        }
+    }
+    result
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_wait_once(reason: &str) -> GlassHookPrepare {
+    if !GLASS_WAITING_LOGGED.swap(true, Ordering::AcqRel) {
+        log(&format!(
+            "home: glass engine hook waiting: {reason}; Dart menu patch withheld until ready"
+        ));
+    }
+    GlassHookPrepare::Waiting
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_unsupported_once(reason: &str) -> GlassHookPrepare {
+    if !GLASS_UNSUPPORTED_LOGGED.swap(true, Ordering::AcqRel) {
+        log(&format!(
+            "home: glass engine hook unsupported: {reason}; Dart menu patch withheld"
+        ));
+    }
+    GlassHookPrepare::Unsupported
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_fail_once(reason: &str) -> GlassHookPrepare {
+    if !GLASS_FAILED_LOGGED.swap(true, Ordering::AcqRel) {
+        log(&format!(
+            "home: glass engine hook unavailable: {reason}; Dart menu patch withheld"
+        ));
+    }
+    GlassHookPrepare::Failed
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_locate_signature(
+    sig: &EngineSignature,
+    base: usize,
+    exec: usize,
+    exec_len: usize,
+) -> Result<usize, GlassHookPrepare> {
+    match scan_engine_signature_with(sig, exec, exec_len, &RealBackend) {
+        ScanOutcome::Found(hit) => Ok(hit),
+        ScanOutcome::NotFound => Err(glass_unsupported_once(&format!(
+            "libhyper_os_flutter.so base=0x{base:x} exec_len=0x{exec_len:x} no supported signature for {}",
+            sig.name
+        ))),
+        ScanOutcome::Multiple { first, second } => Err(glass_unsupported_once(&format!(
+            "conflict for {} at 0x{first:x} and 0x{second:x} (base=0x{base:x}, exec_len=0x{exec_len:x}); all writes rejected",
+            sig.name
+        ))),
+        ScanOutcome::Invalid(reason) => Err(glass_fail_once(&format!(
+            "signature scan {} invalid ({reason}); base=0x{base:x} exec_len=0x{exec_len:x}",
+            sig.name
+        ))),
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_install_one(
+    target: usize,
+    replace: *mut c_void,
+    backup_slot: &AtomicPtr<c_void>,
+    target_slot: &AtomicPtr<c_void>,
+    hooked: &AtomicBool,
+) -> Result<(), c_int> {
+    if target == 0 || replace.is_null() {
+        return Err(-1);
+    }
+    backup_slot.store(core::ptr::null_mut(), Ordering::Release);
+    match install_hook(target as *mut c_void, replace) {
+        Ok(backup) if !backup.is_null() => {
+            target_slot.store(target as *mut c_void, Ordering::Release);
+            backup_slot.store(backup, Ordering::Release);
+            hooked.store(true, Ordering::Release);
+            Ok(())
+        }
+        Ok(_) => {
+            let raw_unhook = UNHOOK.load(Ordering::Acquire);
+            if !raw_unhook.is_null() {
+                // SAFETY: unhook 指针来自框架注入的 UnhookFunType，目标为本次 install_hook 地址。
+                let unhook_fn: UnhookFunType = unsafe { core::mem::transmute(raw_unhook) };
+                let _ = unsafe { unhook_fn(target as *mut c_void) };
+            }
+            Err(-2)
+        }
+        Err(code) => Err(code),
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_unhook_one(
+    target_slot: &AtomicPtr<c_void>,
+    hooked: &AtomicBool,
+    label: &str,
+) -> bool {
+    if !hooked.load(Ordering::Acquire) {
+        return true;
+    }
+    let target = target_slot.load(Ordering::Acquire);
+    let raw_unhook = UNHOOK.load(Ordering::Acquire);
+    if target.is_null() || raw_unhook.is_null() {
+        log(&format!(
+            "home: glass {label} hook release skipped (missing target/unhook); kept gated off"
+        ));
+        return false;
+    }
+    // SAFETY: unhook 指针来自框架注入的 UnhookFunType，目标为本模块安装 hook 的地址。
+    let unhook_fn: UnhookFunType = unsafe { core::mem::transmute(raw_unhook) };
+    let ret = unsafe { unhook_fn(target) };
+    if ret == 0 {
+        hooked.store(false, Ordering::Release);
+        log(&format!("home: glass {label} hook removed"));
+        true
+    } else {
+        log(&format!(
+            "home: glass {label} hook removal failed (code={ret}); kept gated off"
+        ));
+        false
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_reset_for_engine_change() {
+    GLASS_INJECT_ACTIVE.store(false, Ordering::Release);
+    GLASS_DRAW_HOOKED.store(false, Ordering::Release);
+    GLASS_FIND_HOOKED.store(false, Ordering::Release);
+    GLASS_DRAW_BACKUP.store(core::ptr::null_mut(), Ordering::Release);
+    GLASS_FIND_BACKUP.store(core::ptr::null_mut(), Ordering::Release);
+    GLASS_DRAW_TARGET.store(core::ptr::null_mut(), Ordering::Release);
+    GLASS_FIND_TARGET.store(core::ptr::null_mut(), Ordering::Release);
+    GLASS_TEMPLATE_PTR.store(0, Ordering::Release);
+    GLASS_TEMPLATE_CAPTURE_STATE.store(0, Ordering::Release);
+    GLASS_MAX_AREA.store(0, Ordering::Release);
+    GLASS_CAPTURE_FAILED.store(false, Ordering::Release);
+    GLASS_TEMPLATE_LOGGED.store(false, Ordering::Release);
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn release_glass_native_hook_locked() {
+    GLASS_INJECT_ACTIVE.store(false, Ordering::Release);
+    let _ = glass_unhook_one(&GLASS_DRAW_TARGET, &GLASS_DRAW_HOOKED, "DrawHyperMaterial");
+    let _ = glass_unhook_one(&GLASS_FIND_TARGET, &GLASS_FIND_HOOKED, "FindGlassFilter");
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_set_inject_active(active: bool) {
+    if active {
+        if GLASS_DRAW_HOOKED.load(Ordering::Acquire) && GLASS_FIND_HOOKED.load(Ordering::Acquire) {
+            GLASS_INJECT_ACTIVE.store(true, Ordering::Release);
+        }
+    } else {
+        GLASS_INJECT_ACTIVE.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_log_capture_once() {
+    if GLASS_TEMPLATE_PTR.load(Ordering::Acquire) != 0 {
+        if !GLASS_TEMPLATE_LOGGED.swap(true, Ordering::AcqRel) {
+            log(&format!(
+                "home: glass template captured at 0x{:x}",
+                GLASS_TEMPLATE_PTR.load(Ordering::Relaxed)
+            ));
+        }
+    } else if GLASS_CAPTURE_FAILED.swap(false, Ordering::AcqRel) {
+        log("home: glass template capture skipped (object/vtable validation failed)");
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn ensure_glass_native_hook_locked(scan: HomeScan) -> GlassHookPrepare {
+    let (base, exec, exec_len) = scan.engine_range;
+    if base == 0 || exec == 0 || exec_len == 0 {
+        if GLASS_DRAW_HOOKED.load(Ordering::Acquire) || GLASS_FIND_HOOKED.load(Ordering::Acquire) {
+            log("home: glass engine library disappeared; clearing stale hooks/template");
+            glass_reset_for_engine_change();
+        }
+        return glass_wait_once("libhyper_os_flutter.so not loaded yet");
+    }
+    if GLASS_DRAW_HOOKED.load(Ordering::Acquire) && GLASS_FIND_HOOKED.load(Ordering::Acquire) {
+        let same_engine = GLASS_ENGINE_BASE.load(Ordering::Acquire) == base
+            && GLASS_ENGINE_EXEC_START.load(Ordering::Acquire) == exec
+            && GLASS_ENGINE_EXEC_LEN.load(Ordering::Acquire) == exec_len;
+        if same_engine {
+            GLASS_WAITING_LOGGED.store(false, Ordering::Release);
+            GLASS_UNSUPPORTED_LOGGED.store(false, Ordering::Release);
+            GLASS_FAILED_LOGGED.store(false, Ordering::Release);
+            return GlassHookPrepare::Ready;
+        }
+        log("home: glass engine mapping changed; discarding stale hooks/template and rescanning");
+        glass_reset_for_engine_change();
+    }
+    let hook = HOOK.load(Ordering::Acquire);
+    let unhook = UNHOOK.load(Ordering::Acquire);
+    if hook.is_null() || unhook.is_null() {
+        return glass_fail_once("framework hook/unhook primitive missing");
+    }
+    GLASS_ENGINE_BASE.store(base, Ordering::Release);
+    GLASS_ENGINE_EXEC_START.store(exec, Ordering::Release);
+    GLASS_ENGINE_EXEC_LEN.store(exec_len, Ordering::Release);
+    let draw_hit = match glass_locate_signature(
+        &ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE,
+        base,
+        exec,
+        exec_len,
+    ) {
+        Ok(hit) => hit,
+        Err(prepare) => return prepare,
+    };
+    let find_hit =
+        match glass_locate_signature(&ENGINE_GLASS_FIND_FILTER_SIGNATURE, base, exec, exec_len) {
+            Ok(hit) => hit,
+            Err(prepare) => return prepare,
+        };
+    if draw_hit == find_hit {
+        return glass_unsupported_once("engine glass signatures resolved to the same address");
+    }
+    if !GLASS_DRAW_HOOKED.load(Ordering::Acquire) {
+        if let Err(code) = glass_install_one(
+            draw_hit,
+            glass_draw_hyper_material_replace as *const () as *mut c_void,
+            &GLASS_DRAW_BACKUP,
+            &GLASS_DRAW_TARGET,
+            &GLASS_DRAW_HOOKED,
+        ) {
+            log(&format!(
+                "home: glass DrawHyperMaterial hook install failed code={code}"
+            ));
+            release_glass_native_hook_locked();
+            return glass_fail_once("DrawHyperMaterial hook install failed");
+        }
+    }
+    if !GLASS_FIND_HOOKED.load(Ordering::Acquire) {
+        if let Err(code) = glass_install_one(
+            find_hit,
+            glass_find_glass_filter_replace as *const () as *mut c_void,
+            &GLASS_FIND_BACKUP,
+            &GLASS_FIND_TARGET,
+            &GLASS_FIND_HOOKED,
+        ) {
+            log(&format!(
+                "home: glass FindGlassFilter hook install failed code={code}"
+            ));
+            release_glass_native_hook_locked();
+            return glass_fail_once("FindGlassFilter hook install failed");
+        }
+    }
+    GLASS_WAITING_LOGGED.store(false, Ordering::Release);
+    GLASS_UNSUPPORTED_LOGGED.store(false, Ordering::Release);
+    GLASS_FAILED_LOGGED.store(false, Ordering::Release);
+    log(&format!(
+        "home: glass engine hooks installed (DrawHyperMaterial=0x{draw_hit:x} FindGlassFilter=0x{find_hit:x})"
+    ));
+    GlassHookPrepare::Ready
+}
+
+#[cfg(test)]
+fn ensure_glass_native_hook_locked(_scan: HomeScan) -> GlassHookPrepare {
+    GlassHookPrepare::Ready
+}
+
+#[cfg(test)]
+fn release_glass_native_hook_locked() {}
+
+#[cfg(test)]
+fn glass_set_inject_active(_active: bool) {}
+
+#[cfg(test)]
+fn glass_log_capture_once() {}
+
+#[cfg(all(not(test), not(target_arch = "aarch64")))]
+fn ensure_glass_native_hook_locked(_scan: HomeScan) -> GlassHookPrepare {
+    GlassHookPrepare::Failed
+}
+
+#[cfg(all(not(test), not(target_arch = "aarch64")))]
+fn release_glass_native_hook_locked() {}
+
+#[cfg(all(not(test), not(target_arch = "aarch64")))]
+fn glass_set_inject_active(_active: bool) {}
+
+#[cfg(all(not(test), not(target_arch = "aarch64")))]
+fn glass_log_capture_once() {}
+
+fn release_glass_hook_if_unapplied(feature: usize) {
+    if feature == HOME_FEATURE_SHORTCUT_GLASS && !is_feature_applied(&HOME_FEATURE_STATES[feature]) {
+        glass_set_inject_active(false);
+        release_glass_native_hook_locked();
+    }
+}
+
+fn release_feature_native_hooks_if_unapplied(feature: usize) {
+    release_share_hook_if_unapplied(feature);
+    release_glass_hook_if_unapplied(feature);
+}
+
+/// 桌面进程：只有开关开启时才应用对应功能的补丁。
+/// 返回 HOME_STATUS_*，明确区分等待模块、版本未适配、补丁失败与已生效。
+fn apply_home_feature(feature: usize, scan: HomeScan) -> i32 {
+    let _guard = lock_home_patch();
+    apply_home_feature_locked(feature, scan)
+}
+
+fn apply_home_feature_locked(feature: usize, scan: HomeScan) -> i32 {
     let Some(spec) = HOME_FEATURE_SPECS.get(feature) else {
         return HOME_STATUS_PATCH_FAILED;
     };
@@ -4298,7 +6473,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
             .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
         return HOME_STATUS_PATCH_FAILED;
     }
-    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+    let (base, exec, exec_len) = scan.range;
     if base == 0 || exec == 0 {
         clear_feature_unsupported(state);
         if is_feature_applied(state) {
@@ -4333,6 +6508,51 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
             "home: feature={} libapp.so mapping identity changed; clearing unsupported marker and rescanning",
             spec.name
         ));
+    }
+    if feature == HOME_FEATURE_SHARE {
+        match ensure_share_native_hook_locked(scan) {
+            ShareHookPrepare::Ready => {}
+            ShareHookPrepare::Waiting => {
+                state
+                    .status
+                    .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+                return HOME_STATUS_WAITING_MODULE;
+            }
+            ShareHookPrepare::Failed => {
+                state
+                    .status
+                    .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                return HOME_STATUS_PATCH_FAILED;
+            }
+        }
+    }
+    if feature == HOME_FEATURE_SHORTCUT_GLASS {
+        match ensure_glass_native_hook_locked(scan) {
+            GlassHookPrepare::Ready => {
+                if is_feature_applied(state) {
+                    glass_set_inject_active(true);
+                }
+            }
+            GlassHookPrepare::Waiting => {
+                state
+                    .status
+                    .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+                return HOME_STATUS_WAITING_MODULE;
+            }
+            GlassHookPrepare::Unsupported => {
+                set_feature_unsupported(state, base, exec, exec_len);
+                state
+                    .status
+                    .store(HOME_STATUS_UNSUPPORTED as usize, Ordering::Release);
+                return HOME_STATUS_UNSUPPORTED;
+            }
+            GlassHookPrepare::Failed => {
+                state
+                    .status
+                    .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                return HOME_STATUS_PATCH_FAILED;
+            }
+        }
     }
     if is_feature_applied(state) {
         let patches = snapshot_feature_patches(state);
@@ -4418,13 +6638,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                         return HOME_STATUS_PATCH_FAILED;
                     }
                     Err(err) => {
-                        let (now_base, now_exec, now_len) = find_module(HOME_APP_LIB);
-                        if now_base == 0
-                            || now_exec == 0
-                            || now_base != base
-                            || now_exec != exec
-                            || now_len != exec_len
-                        {
+                        if scan.reloaded() {
                             log(&format!(
                                 "home: feature={} libapp.so changed during patch validation; rescanning",
                                 spec.name
@@ -4455,11 +6669,8 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
             }
         }
     }
-    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
-    if base == 0 || exec == 0 {
-        state
-            .status
-            .store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
+    if scan.reloaded() {
+        state.status.store(HOME_STATUS_WAITING_MODULE as usize, Ordering::Release);
         return HOME_STATUS_WAITING_MODULE;
     }
     if !HOME_MODULE_LOGGED.swap(true, Ordering::AcqRel) {
@@ -4468,8 +6679,12 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
         ));
     }
     match select_unique_feature_sites(spec, AOT_SIGNATURES, exec, exec_len, &RealBackend) {
-        FeatureChoice::One { hits } => {
-            if hits.len() != spec.sites.len() {
+        FeatureChoice::One { sites, hits } => {
+            if sites.len() != spec.sites.len()
+                || hits.len() != sites.len()
+                || sites.is_empty()
+                || sites.len() > HOME_FEATURE_MAX_SITES
+            {
                 state
                     .status
                     .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
@@ -4477,13 +6692,14 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                     "home: feature={} selected sites invalid; no write attempted",
                     spec.name
                 ));
+                release_feature_native_hooks_if_unapplied(feature);
                 return HOME_STATUS_PATCH_FAILED;
             }
             let page = RealBackend.page_size();
             let mut resolved_count = 0usize;
             let mut fallback_used = false;
             let mut template_sites = Vec::with_capacity(hits.len());
-            for (&idx, &hit) in spec.sites.iter().zip(hits.iter()) {
+            for (&idx, &hit) in sites.iter().zip(hits.iter()) {
                 let Some(sig) = AOT_SIGNATURES.get(idx) else {
                     state
                         .status
@@ -4492,6 +6708,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                         "home: feature={} selected signature index {idx} invalid; no write attempted",
                         spec.name
                     ));
+                    release_feature_native_hooks_if_unapplied(feature);
                     return HOME_STATUS_PATCH_FAILED;
                 };
                 if hit == 0 {
@@ -4502,6 +6719,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                         "home: feature={} selected site {} has null match; no write attempted",
                         spec.name, sig.name
                     ));
+                    release_feature_native_hooks_if_unapplied(feature);
                     return HOME_STATUS_PATCH_FAILED;
                 }
                 let Some(plan) = select_signature_plan(sig, hit, page) else {
@@ -4512,6 +6730,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                         "home: feature={} signature matched {} at 0x{hit:x} but no single-page patch plan fits; no write attempted",
                         spec.name, sig.name
                     ));
+                    release_feature_native_hooks_if_unapplied(feature);
                     return HOME_STATUS_PATCH_FAILED;
                 };
                 let plan_note = if plan.fallback {
@@ -4543,6 +6762,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                     "home: feature={} patch failed (see AOT validation/mprotect logs), not marked applied",
                     spec.name
                 ));
+                release_feature_native_hooks_if_unapplied(feature);
                 return HOME_STATUS_PATCH_FAILED;
             };
             if record_feature_applied_locked(
@@ -4555,6 +6775,9 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
             ) {
                 refresh_home_protection_locked();
                 clear_feature_unsupported(state);
+                if feature == HOME_FEATURE_SHORTCUT_GLASS {
+                    glass_set_inject_active(true);
+                }
                 state
                     .status
                     .store(HOME_STATUS_APPLIED as usize, Ordering::Release);
@@ -4588,6 +6811,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                 state
                     .status
                     .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                release_feature_native_hooks_if_unapplied(feature);
             } else {
                 let detail = format!(
                     "feature={} sites={resolved_count} applied state record and rollback failed",
@@ -4606,6 +6830,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                 "home: feature={} signature conflict in libapp.so (base=0x{base:x}, exec_len=0x{exec_len:x}); all writes rejected, unsupported Home build",
                 spec.name
             ));
+            release_feature_native_hooks_if_unapplied(feature);
             HOME_STATUS_UNSUPPORTED
         }
         FeatureChoice::Invalid(reason) => {
@@ -4616,6 +6841,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                 "home: feature={} signature validation/scan failed ({reason}); no write attempted",
                 spec.name
             ));
+            release_feature_native_hooks_if_unapplied(feature);
             HOME_STATUS_PATCH_FAILED
         }
         FeatureChoice::None => {
@@ -4627,6 +6853,7 @@ fn apply_home_feature_locked(feature: usize) -> i32 {
                 "home: feature={} libapp.so loaded (base=0x{base:x}, exec_len=0x{exec_len:x}) but no supported template matched; unsupported Home build, skipped",
                 spec.name
             ));
+            release_feature_native_hooks_if_unapplied(feature);
             HOME_STATUS_UNSUPPORTED
         }
     }
@@ -4654,12 +6881,12 @@ fn restore_disposition(state: Option<PatchWordState>, module_changed: bool) -> R
 }
 
 /// 关闭开关时恢复原始指令（幂等）；成功/已关闭返回 DISABLED，恢复失败返回 PATCH_FAILED。
-fn restore_home_feature(feature: usize) -> i32 {
+fn restore_home_feature(feature: usize, scan: HomeScan) -> i32 {
     let _guard = lock_home_patch();
-    restore_home_feature_locked(feature)
+    restore_home_feature_locked(feature, scan)
 }
 
-fn restore_home_feature_locked(feature: usize) -> i32 {
+fn restore_home_feature_locked(feature: usize, scan: HomeScan) -> i32 {
     let Some(spec) = HOME_FEATURE_SPECS.get(feature) else {
         return HOME_STATUS_PATCH_FAILED;
     };
@@ -4674,6 +6901,7 @@ fn restore_home_feature_locked(feature: usize) -> i32 {
         state
             .status
             .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
+        release_feature_native_hooks_if_unapplied(feature);
         return HOME_STATUS_DISABLED;
     }
     let patches = snapshot_feature_patches(state);
@@ -4690,12 +6918,13 @@ fn restore_home_feature_locked(feature: usize) -> i32 {
         ));
         clear_feature_applied_locked(feature);
         refresh_home_protection_locked();
+        release_feature_native_hooks_if_unapplied(feature);
         state
             .status
             .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
         return HOME_STATUS_DISABLED;
     }
-    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+    let (base, exec, exec_len) = scan.range;
     let same_mapping = base != 0
         && exec != 0
         && base == state.applied_base.load(Ordering::Acquire)
@@ -4708,6 +6937,7 @@ fn restore_home_feature_locked(feature: usize) -> i32 {
         ));
         clear_feature_applied_locked(feature);
         refresh_home_protection_locked();
+        release_feature_native_hooks_if_unapplied(feature);
         state
             .status
             .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
@@ -4715,16 +6945,7 @@ fn restore_home_feature_locked(feature: usize) -> i32 {
     }
     let probed_outcome = probe_concrete_outcome(&patches, exec, exec_len, &RealBackend);
     let probed = probed_outcome.ok().map(ProbeOutcome::state);
-    let module_changed = if probed.is_some() {
-        false
-    } else {
-        let (now_base, now_exec, now_len) = find_module(HOME_APP_LIB);
-        now_base == 0
-            || now_exec == 0
-            || now_base != base
-            || now_exec != exec
-            || now_len != exec_len
-    };
+    let module_changed = probed.is_none() && scan.reloaded();
     match restore_disposition(probed, module_changed) {
         RestoreDisposition::Restore => {
             let ok = rewrite_concrete_patches(
@@ -4739,6 +6960,7 @@ fn restore_home_feature_locked(feature: usize) -> i32 {
             if ok {
                 clear_feature_applied_locked(feature);
                 refresh_home_protection_locked();
+                release_feature_native_hooks_if_unapplied(feature);
                 state
                     .status
                     .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
@@ -4772,6 +6994,7 @@ fn restore_home_feature_locked(feature: usize) -> i32 {
             }
             clear_feature_applied_locked(feature);
             refresh_home_protection_locked();
+            release_feature_native_hooks_if_unapplied(feature);
             state
                 .status
                 .store(HOME_STATUS_DISABLED as usize, Ordering::Release);
@@ -5124,7 +7347,7 @@ fn start_home_watchdog() {
 
 #[cfg(not(test))]
 fn run_home_watchdog() {
-    let mut budget = HomeRepairBudget::new();
+    let mut budgets = [HomeRepairBudget::new(); HOME_FEATURE_COUNT];
     let mut repair_pending = [false; HOME_FEATURE_COUNT];
     let mut budget_logged = [false; HOME_FEATURE_COUNT];
     loop {
@@ -5142,7 +7365,7 @@ fn run_home_watchdog() {
         if !monitor {
             repair_pending = [false; HOME_FEATURE_COUNT];
             budget_logged = [false; HOME_FEATURE_COUNT];
-            budget = HomeRepairBudget::new();
+            budgets = [HomeRepairBudget::new(); HOME_FEATURE_COUNT];
             wait_home_watchdog(generation, None);
             continue;
         }
@@ -5152,8 +7375,10 @@ fn run_home_watchdog() {
         ) {
             continue;
         }
-        budget.advance_tick();
-        let _sync = lock_home_sync();
+        for budget in &mut budgets {
+            budget.advance_tick();
+        }
+        let (_sync, scan) = scan_and_lock_home(false);
         if HOME_FAILED_CLOSED.load(Ordering::Acquire) {
             unlock_home_pages();
             log("home: watchdog exiting after fail-closed");
@@ -5174,23 +7399,12 @@ fn run_home_watchdog() {
             {
                 let _ = reload_home_native_config("on_module_loaded");
             }
-            budget = HomeRepairBudget::new();
+            budgets = [HomeRepairBudget::new(); HOME_FEATURE_COUNT];
             repair_pending = [false; HOME_FEATURE_COUNT];
             budget_logged = [false; HOME_FEATURE_COUNT];
-            let world_enabled = HOME_FEATURE_STATES[HOME_FEATURE_WORLD]
-                .enabled
-                .load(Ordering::Acquire);
-            let drawer_enabled = HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]
-                .enabled
-                .load(Ordering::Acquire);
-            let report_enabled = HOME_FEATURE_STATES[HOME_FEATURE_REPORT]
-                .enabled
-                .load(Ordering::Acquire);
             log(&format!(
-                "home: on_module_loaded library={HOME_APP_LIB}; config {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={} {HOME_CONFIG_REPORT_KEY}={}",
-                u8::from(world_enabled),
-                u8::from(drawer_enabled),
-                u8::from(report_enabled)
+                "home: on_module_loaded library={HOME_APP_LIB}/{HOME_ENGINE_LIB}; config {}",
+                home_config_keys_text(current_home_enabled_flags())
             ));
         }
         let _home = lock_home_patch();
@@ -5205,12 +7419,14 @@ fn run_home_watchdog() {
             if !home_watchdog_should_monitor(enabled, applied) {
                 repair_pending[feature] = false;
                 budget_logged[feature] = false;
+                budgets[feature] = HomeRepairBudget::new();
                 continue;
             }
+            let budget = &mut budgets[feature];
             if enabled {
                 if !applied {
                     if feature_status(feature) == HOME_STATUS_UNSUPPORTED {
-                        let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+                        let (base, exec, exec_len) = scan.range;
                         if base != 0
                             && exec != 0
                             && feature_unsupported_matches(state, base, exec, exec_len)
@@ -5236,7 +7452,7 @@ fn run_home_watchdog() {
                         }
                         continue;
                     }
-                    let status = apply_home_feature_locked(feature);
+                    let status = apply_home_feature_locked(feature, scan);
                     if status == HOME_STATUS_PATCH_FAILED {
                         budget.record_failure();
                         repair_pending[feature] = false;
@@ -5254,7 +7470,8 @@ fn run_home_watchdog() {
                 } else {
                     service_home_active_locked(
                         feature,
-                        &mut budget,
+                        scan,
+                        budget,
                         &mut repair_pending[feature],
                         &mut budget_logged[feature],
                     );
@@ -5271,7 +7488,7 @@ fn run_home_watchdog() {
                     }
                     continue;
                 }
-                let status = restore_home_feature_locked(feature);
+                let status = restore_home_feature_locked(feature, scan);
                 if status == HOME_STATUS_PATCH_FAILED {
                     budget.record_failure();
                     budget_logged[feature] = false;
@@ -5288,6 +7505,7 @@ fn run_home_watchdog() {
             } else {
                 repair_pending[feature] = false;
                 budget_logged[feature] = false;
+                budgets[feature] = HomeRepairBudget::new();
             }
         }
     }
@@ -5296,6 +7514,7 @@ fn run_home_watchdog() {
 #[cfg(not(test))]
 fn service_home_active_locked(
     feature: usize,
+    scan: HomeScan,
     budget: &mut HomeRepairBudget,
     repair_pending: &mut bool,
     budget_logged: &mut bool,
@@ -5330,7 +7549,7 @@ fn service_home_active_locked(
     let stored_base = state.applied_base.load(Ordering::Acquire);
     let stored_exec = state.applied_exec.load(Ordering::Acquire);
     let stored_len = state.applied_exec_len.load(Ordering::Acquire);
-    let (base, exec, exec_len) = find_module(HOME_APP_LIB);
+    let (base, exec, exec_len) = scan.range;
     if base == 0 || exec == 0 {
         log(&format!(
             "home: feature={} libapp.so unmapped while monitored; clearing cached patch state",
@@ -5368,7 +7587,7 @@ fn service_home_active_locked(
             }
             return;
         }
-        let status = apply_home_feature_locked(feature);
+        let status = apply_home_feature_locked(feature, scan);
         if status == HOME_STATUS_PATCH_FAILED {
             budget.record_failure();
             *budget_logged = false;
@@ -5382,6 +7601,40 @@ fn service_home_active_locked(
             persist_home_diagnostics("watchdog-remap-applied");
         }
         return;
+    }
+    if feature == HOME_FEATURE_SHARE
+        && ensure_share_native_hook_locked(scan) != ShareHookPrepare::Ready
+    {
+        log(&format!(
+            "home: feature={} share native hook unavailable while applied; restoring menu patch",
+            spec.name
+        ));
+        let status = restore_home_feature_locked(feature, scan);
+        if status == HOME_STATUS_PATCH_FAILED {
+            budget.record_failure();
+            *budget_logged = false;
+        }
+        persist_home_diagnostics("watchdog-share-hook-lost");
+        return;
+    }
+    if feature == HOME_FEATURE_SHORTCUT_GLASS {
+        if ensure_glass_native_hook_locked(scan) == GlassHookPrepare::Ready {
+            glass_set_inject_active(true);
+            glass_log_capture_once();
+        } else {
+            glass_set_inject_active(false);
+            log(&format!(
+                "home: feature={} glass engine hook unavailable while applied; restoring menu patch",
+                spec.name
+            ));
+            let status = restore_home_feature_locked(feature, scan);
+            if status == HOME_STATUS_PATCH_FAILED {
+                budget.record_failure();
+                *budget_logged = false;
+            }
+            persist_home_diagnostics("watchdog-glass-hook-lost");
+            return;
+        }
     }
     match probe_concrete_outcome(&patches, exec, exec_len, &RealBackend) {
         Ok(ProbeOutcome::Applied) => {
@@ -5472,13 +7725,7 @@ fn service_home_active_locked(
             mark_home_failed_closed("mixed/unknown target instruction", Some(&detail));
         }
         Err(err) => {
-            let (now_base, now_exec, now_len) = find_module(HOME_APP_LIB);
-            if now_base == 0
-                || now_exec == 0
-                || now_base != base
-                || now_exec != exec
-                || now_len != exec_len
-            {
+            if scan.reloaded() {
                 log(&format!(
                     "home: feature={} libapp.so changed during probe; clearing stale state",
                     spec.name
@@ -5508,7 +7755,7 @@ fn service_home_active_locked(
 ///
 /// 该回调在宿主 `dlopen` 期间同步执行，调用线程仍持有动态链接器锁；此处绝不能
 /// 等待 `HOME_SYNC_LOCK` 或执行需要链接器锁的定位/打补丁操作，否则与看护线程的
-/// `dl_iterate_phdr` 形成 ABBA 死锁。仅无分配地匹配库名并唤醒看护线程。
+/// 链接器调用形成 ABBA 死锁。仅匹配库名、更新加载代次并唤醒看护线程。
 unsafe extern "C" fn on_module_loaded(name: *const c_char, handle: *mut c_void) {
     if name.is_null() || handle.is_null() {
         return;
@@ -5518,9 +7765,12 @@ unsafe extern "C" fn on_module_loaded(name: *const c_char, handle: *mut c_void) 
     }
     // SAFETY: 调用方保证 `name` 为有效 NUL 结尾 C 字符串。
     let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
-    if !library_name_matches(bytes, HOME_APP_LIB.as_bytes()) {
+    if !library_name_matches(bytes, HOME_APP_LIB.as_bytes())
+        && !library_name_matches(bytes, HOME_ENGINE_LIB.as_bytes())
+    {
         return;
     }
+    HOME_MODULE_EPOCH.fetch_add(1, Ordering::Release);
     HOME_MODULE_LOADED_PENDING.store(true, Ordering::Release);
     notify_home_watchdog();
 }
@@ -5550,14 +7800,14 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         ));
         return status;
     }
-    let _guard = lock_home_sync();
+    let (_guard, scan) = scan_and_lock_home(false);
     state.from_jni.store(true, Ordering::Release);
     let desired = enabled != 0;
     state.enabled.store(desired, Ordering::Release);
     let status = if desired {
-        apply_home_feature(feature)
+        apply_home_feature(feature, scan)
     } else {
-        restore_home_feature(feature)
+        restore_home_feature(feature, scan)
     };
     log(&format!(
         "home: JNI setHideWorldCirculate={desired} feature={} -> status={} ({status})",
@@ -5604,14 +7854,14 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         ));
         return status;
     }
-    let _guard = lock_home_sync();
+    let (_guard, scan) = scan_and_lock_home(false);
     state.from_jni.store(true, Ordering::Release);
     let desired = enabled != 0;
     state.enabled.store(desired, Ordering::Release);
     let status = if desired {
-        apply_home_feature(feature)
+        apply_home_feature(feature, scan)
     } else {
-        restore_home_feature(feature)
+        restore_home_feature(feature, scan)
     };
     log(&format!(
         "home: JNI setShowDrawerTitlesInNoWord={desired} feature={} -> status={} ({status})",
@@ -5658,14 +7908,14 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         ));
         return status;
     }
-    let _guard = lock_home_sync();
+    let (_guard, scan) = scan_and_lock_home(false);
     state.from_jni.store(true, Ordering::Release);
     let desired = enabled != 0;
     state.enabled.store(desired, Ordering::Release);
     let status = if desired {
-        apply_home_feature(feature)
+        apply_home_feature(feature, scan)
     } else {
-        restore_home_feature(feature)
+        restore_home_feature(feature, scan)
     };
     log(&format!(
         "home: JNI setHideReportText={desired} feature={} -> status={} ({status})",
@@ -5687,6 +7937,124 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
         return HOME_STATUS_NOT_PROCESS;
     }
     feature_status(HOME_FEATURE_REPORT)
+}
+
+fn jni_set_home_feature(feature: usize, enabled: u8, label: &str) -> i32 {
+    if !is_process(HOME_PROCESS) {
+        log(&format!("home: {label} ignored (not com.miui.home)"));
+        return HOME_STATUS_NOT_PROCESS;
+    }
+    IS_HOME_PROCESS.store(true, Ordering::Release);
+    let spec = &HOME_FEATURE_SPECS[feature];
+    let state = &HOME_FEATURE_STATES[feature];
+    if enabled > 1 {
+        let status = feature_status(feature);
+        log(&format!(
+            "home: JNI {label} invalid value={enabled}; ignored, status={} ({status})",
+            home_status_name(status)
+        ));
+        return status;
+    }
+    let (_guard, scan) = scan_and_lock_home(feature == HOME_FEATURE_SHARE && enabled != 0);
+    state.from_jni.store(true, Ordering::Release);
+    let desired = enabled != 0;
+    state.enabled.store(desired, Ordering::Release);
+    let status = if desired {
+        apply_home_feature(feature, scan)
+    } else {
+        restore_home_feature(feature, scan)
+    };
+    log(&format!(
+        "home: JNI {label}={desired} feature={} -> status={} ({status})",
+        spec.name,
+        home_status_name(status)
+    ));
+    persist_home_diagnostics("jni");
+    notify_home_watchdog();
+    status
+}
+
+fn jni_get_home_feature_status(feature: usize) -> i32 {
+    if !is_process(HOME_PROCESS) {
+        return HOME_STATUS_NOT_PROCESS;
+    }
+    feature_status(feature)
+}
+
+/// JNI：长按菜单分享应用入口，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetShareApp(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(HOME_FEATURE_SHARE, enabled, "setShareApp")
+}
+
+/// JNI：查询长按菜单分享应用入口补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetShareAppStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_SHARE)
+}
+
+/// JNI：快捷菜单柔光玻璃背景，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetShortcutMenuSoftGlass(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(HOME_FEATURE_SHORTCUT_GLASS, enabled, "setShortcutMenuSoftGlass")
+}
+
+/// JNI：查询快捷菜单柔光玻璃背景补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetShortcutMenuSoftGlassStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_SHORTCUT_GLASS)
+}
+
+/// JNI：平板底栏固定应用数量上限，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetUnlockTabletDockApps(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(HOME_FEATURE_DOCK_FIXED, enabled, "setUnlockTabletDockApps")
+}
+
+/// JNI：查询平板底栏固定应用数量上限补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetUnlockTabletDockAppsStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_DOCK_FIXED)
+}
+
+/// JNI：平板底栏最近任务应用数量上限，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetUnlockTabletDockRecents(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(HOME_FEATURE_DOCK_RECENTS, enabled, "setUnlockTabletDockRecents")
+}
+
+/// JNI：查询平板底栏最近任务应用数量上限补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetUnlockTabletDockRecentsStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_DOCK_RECENTS)
 }
 
 /// 框架入口：与 libxposed 原生入口 `native_init` 一一对应（C ABI）。
@@ -5720,7 +8088,7 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
     // 纯原生桌面（无 classes.dex）不会运行 Java 入口：这里直接读取 App 写入的配置文件。
     // 有 Java 入口时之后仍可通过 JNI 显式覆盖并触发恢复。
     {
-        let _guard = lock_home_sync();
+        let config_guard = lock_home_sync();
         if (0..HOME_FEATURE_COUNT).any(|feature| {
             !HOME_FEATURE_STATES[feature]
                 .from_jni
@@ -5728,15 +8096,8 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
         }) {
             let _ = reload_home_native_config("native_init");
         }
-        let world_enabled = HOME_FEATURE_STATES[HOME_FEATURE_WORLD]
-            .enabled
-            .load(Ordering::Acquire);
-        let drawer_enabled = HOME_FEATURE_STATES[HOME_FEATURE_DRAWER]
-            .enabled
-            .load(Ordering::Acquire);
-        let report_enabled = HOME_FEATURE_STATES[HOME_FEATURE_REPORT]
-            .enabled
-            .load(Ordering::Acquire);
+        drop(config_guard);
+        let (_guard, scan) = scan_and_lock_home(false);
         let all_from_jni = HOME_FEATURE_STATES
             .iter()
             .all(|state| state.from_jni.load(Ordering::Acquire));
@@ -5751,10 +8112,8 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
             "native_config"
         };
         log(&format!(
-            "home: native_init config source={source} {HOME_CONFIG_KEY}={} {HOME_CONFIG_DRAWER_KEY}={} {HOME_CONFIG_REPORT_KEY}={}",
-            u8::from(world_enabled),
-            u8::from(drawer_enabled),
-            u8::from(report_enabled)
+            "home: native_init config source={source} {}",
+            home_config_keys_text(current_home_enabled_flags())
         ));
         let mut any_enabled_or_applied = false;
         for feature in 0..HOME_FEATURE_COUNT {
@@ -5762,7 +8121,7 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
             let state = &HOME_FEATURE_STATES[feature];
             if state.enabled.load(Ordering::Acquire) {
                 any_enabled_or_applied = true;
-                let status = apply_home_feature(feature);
+                let status = apply_home_feature(feature, scan);
                 log(&format!(
                     "home: native_init feature={} apply status={} ({status})",
                     spec.name,
@@ -5770,7 +8129,7 @@ pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<Native
                 ));
             } else if is_feature_applied(state) {
                 any_enabled_or_applied = true;
-                let status = restore_home_feature(feature);
+                let status = restore_home_feature(feature, scan);
                 log(&format!(
                     "home: native_init feature={} restore status={} ({status})",
                     spec.name,
@@ -5799,6 +8158,45 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::sync::{Arc, Barrier};
     use std::thread;
+
+    #[test]
+    fn reloaded_scan_is_discarded_before_use_and_retried_outside_sync() {
+        let mut calls = 0;
+        let (_guard, scan) = scan_and_lock_with(|| {
+            let _free = HOME_SYNC_LOCK.try_lock().expect("discovery must run outside sync");
+            calls += 1;
+            let epoch = HOME_MODULE_EPOCH.load(Ordering::Acquire);
+            HomeScan {
+                epoch: if calls == 1 { epoch.wrapping_sub(1) } else { epoch },
+                range: (calls, 2, 3),
+                engine_range: (0, 0, 0),
+            }
+        });
+        assert_eq!(calls, 2);
+        assert_eq!(scan.range, (2, 2, 3));
+    }
+
+    #[test]
+    fn interleaved_phdr_lookups_keep_their_own_results() {
+        let name = cstring(HOME_APP_LIB);
+        let mut first = PhdrSearch { target: name.as_ptr(), result: (0, 0, 0) };
+        let mut second = PhdrSearch { target: name.as_ptr(), result: (0, 0, 0) };
+        let ph = ElfPhdr {
+            p_type: PT_LOAD, p_flags: PF_X, p_offset: 0, p_vaddr: 0x1000,
+            p_paddr: 0, p_filesz: 128, p_memsz: 128, p_align: 4096,
+        };
+        for (search, base) in [(&mut first, 0x10000), (&mut second, 0x20000)] {
+            let mut info = DlPhdrInfo {
+                dlpi_addr: base, dlpi_name: name.as_ptr(), dlpi_phdr: &ph, dlpi_phnum: 1,
+                dlpi_adds: 0, dlpi_subs: 0, dlpi_tls_modid: 0, dlpi_tls_data: core::ptr::null_mut(),
+            };
+            // SAFETY: all callback inputs outlive this synchronous call.
+            let found = unsafe { phdr_cb(&mut info, 0, (search as *mut PhdrSearch).cast()) };
+            assert_eq!(found, 1);
+        }
+        assert_eq!(first.result, (0x10000, 0x11000, 128));
+        assert_eq!(second.result, (0x20000, 0x21000, 128));
+    }
 
     const RX: c_int = PROT_READ | PROT_EXEC;
     const PAGE: usize = 64;
@@ -7277,13 +9675,24 @@ mod tests {
 
     #[test]
     fn home_signatures_are_registered_as_templates() {
-        assert_eq!(AOT_SIGNATURES.len(), 6);
+        assert_eq!(AOT_SIGNATURES.len(), 17);
         assert_eq!(HOME_AOT_WORLD_TEMPLATE_INDEX, 0);
         assert_eq!(HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX, 1);
         assert_eq!(HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX, 2);
         assert_eq!(HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX, 3);
         assert_eq!(HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX, 4);
         assert_eq!(HOME_AOT_REPORT_TEMPLATE_INDEX, 5);
+        assert_eq!(HOME_AOT_SHARE_TEMPLATE_INDEX, 6);
+        assert_eq!(HOME_AOT_SHORTCUT_BG_TEMPLATE_INDEX, 7);
+        assert_eq!(HOME_AOT_DOCK_FIXED_NEW_TEMPLATE_INDEX, 8);
+        assert_eq!(HOME_AOT_DOCK_FIXED_OLD_TEMPLATE_INDEX, 9);
+        assert_eq!(HOME_AOT_DOCK_MIGRATE_TEMPLATE_INDEX, 10);
+        assert_eq!(HOME_AOT_DOCK_RECENT_NEW_TEMPLATE_INDEX, 11);
+        assert_eq!(HOME_AOT_DOCK_RECENT_OLD_TEMPLATE_INDEX, 12);
+        assert_eq!(HOME_AOT_SHARE_ONITEM_TEMPLATE_INDEX, 13);
+        assert_eq!(HOME_AOT_SHORTCUT_BACKDROP_TEMPLATE_INDEX, 14);
+        assert_eq!(HOME_AOT_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_INDEX, 15);
+        assert_eq!(HOME_AOT_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_INDEX, 16);
         for sig in AOT_SIGNATURES {
             assert_eq!(sig.module, HOME_APP_LIB);
             assert!(validate_signature(sig).is_ok());
@@ -7447,7 +9856,7 @@ mod tests {
         assert_eq!(report.mask[136..140], [0x00, 0x00, 0x00, 0xfc]);
 
         assert_eq!(HOME_FEATURE_SPECS.len(), HOME_FEATURE_COUNT);
-        assert_eq!(HOME_FEATURE_COUNT, 3);
+        assert_eq!(HOME_FEATURE_COUNT, 7);
         assert_eq!(HOME_FEATURE_SPECS[HOME_FEATURE_WORLD].name, "world_circulate");
         assert_eq!(
             HOME_FEATURE_SPECS[HOME_FEATURE_WORLD].config_key,
@@ -7492,6 +9901,64 @@ mod tests {
             HOME_FEATURE_SPECS[HOME_FEATURE_REPORT].sites,
             &[HOME_AOT_REPORT_TEMPLATE_INDEX]
         );
+        assert_eq!(HOME_FEATURE_SPECS[HOME_FEATURE_SHARE].name, "share_app");
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_SHARE].config_key,
+            HOME_CONFIG_SHARE_KEY
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_SHARE].sites,
+            &[
+                HOME_AOT_SHARE_TEMPLATE_INDEX,
+                HOME_AOT_SHARE_ONITEM_TEMPLATE_INDEX,
+            ]
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_SHORTCUT_GLASS].name,
+            "shortcut_glass"
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_SHORTCUT_GLASS].config_key,
+            HOME_CONFIG_SHORTCUT_GLASS_KEY
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_SHORTCUT_GLASS].sites,
+            &[
+                HOME_AOT_SHORTCUT_BG_TEMPLATE_INDEX,
+                HOME_AOT_SHORTCUT_BACKDROP_TEMPLATE_INDEX,
+                HOME_AOT_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_INDEX,
+                HOME_AOT_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_INDEX,
+            ]
+        );
+        assert_eq!(HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_FIXED].name, "dock_fixed_apps");
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_FIXED].config_key,
+            HOME_CONFIG_DOCK_FIXED_KEY
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_FIXED].sites,
+            &HOME_DOCK_FIXED_NEW_SITES
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_FIXED].alternatives,
+            &[HOME_DOCK_FIXED_OLD_SITES.as_slice()]
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_RECENTS].name,
+            "dock_recent_apps"
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_RECENTS].config_key,
+            HOME_CONFIG_DOCK_RECENTS_KEY
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_RECENTS].sites,
+            &HOME_DOCK_RECENT_NEW_SITES
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_RECENTS].alternatives,
+            &[HOME_DOCK_RECENT_OLD_SITES.as_slice()]
+        );
         for feature in &HOME_FEATURE_SPECS {
             assert!(!feature.sites.is_empty());
             assert!(feature.sites.len() <= HOME_FEATURE_MAX_SITES);
@@ -7499,6 +9966,15 @@ mod tests {
                 let sig = &AOT_SIGNATURES[idx];
                 assert_eq!(sig.module, HOME_APP_LIB);
                 assert!(validate_signature(sig).is_ok());
+            }
+            for alt in feature.alternatives {
+                assert_eq!(alt.len(), feature.sites.len());
+                assert!(!alt.is_empty());
+                for &idx in *alt {
+                    let sig = &AOT_SIGNATURES[idx];
+                    assert_eq!(sig.module, HOME_APP_LIB);
+                    assert!(validate_signature(sig).is_ok());
+                }
             }
         }
     }
@@ -7715,6 +10191,7 @@ mod tests {
                 show_drawer_titles: false,
                 hide_report: false,
                 updated_at: 42,
+                ..HomeNativeConfig::default()
             }))
         );
         assert_eq!(
@@ -7724,6 +10201,7 @@ mod tests {
                 show_drawer_titles: false,
                 hide_report: false,
                 updated_at: 0,
+                ..HomeNativeConfig::default()
             }))
         );
         assert_eq!(
@@ -7733,6 +10211,7 @@ mod tests {
                 show_drawer_titles: true,
                 hide_report: false,
                 updated_at: 0,
+                ..HomeNativeConfig::default()
             }))
         );
         assert_eq!(
@@ -7742,6 +10221,7 @@ mod tests {
                 show_drawer_titles: false,
                 hide_report: true,
                 updated_at: 0,
+                ..HomeNativeConfig::default()
             }))
         );
         assert_eq!(
@@ -7753,6 +10233,7 @@ mod tests {
                 show_drawer_titles: true,
                 hide_report: false,
                 updated_at: 7,
+                ..HomeNativeConfig::default()
             }))
         );
         assert_eq!(
@@ -8307,6 +10788,22 @@ mod tests {
         }
         assert_eq!(failures.failures(), 0);
         assert!(failures.allows_write());
+    }
+
+    #[test]
+    fn home_feature_repair_budgets_are_independent() {
+        let mut budgets = [HomeRepairBudget::new(); HOME_FEATURE_COUNT];
+        for budget in &mut budgets {
+            budget.advance_tick();
+        }
+        budgets[HOME_FEATURE_SHARE].record_failure();
+        assert!(!budgets[HOME_FEATURE_SHARE].allows_write());
+        assert!(budgets[HOME_FEATURE_SHORTCUT_GLASS].allows_write());
+        assert!(budgets[HOME_FEATURE_DOCK_FIXED].allows_write());
+
+        budgets[HOME_FEATURE_SHORTCUT_GLASS].record_repair();
+        assert!(!budgets[HOME_FEATURE_SHORTCUT_GLASS].allows_write());
+        assert!(budgets[HOME_FEATURE_DOCK_FIXED].allows_write());
     }
     static GLOBAL_STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
     static MADVISE_TEST_CALLS: AtomicUsize = AtomicUsize::new(0);
@@ -9127,7 +11624,7 @@ mod tests {
         assert!(ranges.is_empty());
         drop(ranges);
         assert_eq!(
-            restore_home_feature_locked(HOME_FEATURE_WORLD),
+            restore_home_feature_locked(HOME_FEATURE_WORLD, HomeScan::default()),
             HOME_STATUS_PATCH_FAILED
         );
         assert_eq!(feature_status(HOME_FEATURE_WORLD), HOME_STATUS_PATCH_FAILED);
@@ -9295,7 +11792,10 @@ mod tests {
             let backend = FakeBackend::new(4096, base, 8192, vec![]);
             assert_eq!(
                 select_unique_feature_sites(world, AOT_SIGNATURES, base, 8192, &backend),
-                FeatureChoice::One { hits: vec![hit] }
+                FeatureChoice::One {
+                    sites: world.sites.to_vec(),
+                    hits: vec![hit]
+                }
             );
         }
 
@@ -9356,6 +11856,7 @@ mod tests {
             assert_eq!(
                 select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
                 FeatureChoice::One {
+                    sites: drawer.sites.to_vec(),
                     hits: hits.to_vec()
                 }
             );
@@ -9370,7 +11871,10 @@ mod tests {
         let backend = FakeBackend::new(4096, base, 8192, vec![]);
         assert_eq!(
             select_unique_feature_sites(report, AOT_SIGNATURES, base, 8192, &backend),
-            FeatureChoice::One { hits: vec![hit] }
+            FeatureChoice::One {
+                sites: report.sites.to_vec(),
+                hits: vec![hit]
+            }
         );
 
         let mut unrecognized = WORLD_WORDS;
@@ -9464,6 +11968,7 @@ mod tests {
             name: "duplicate_site",
             config_key: "duplicate_site",
             sites: &DUPLICATE_SITES,
+            alternatives: &[],
         };
         let backend = FakeBackend::new(4096, base, 8192, vec![]);
         assert_eq!(
@@ -9481,6 +11986,7 @@ mod tests {
             name: "empty_site",
             config_key: "empty_site",
             sites: &EMPTY_SITES,
+            alternatives: &[],
         };
         assert_eq!(
             select_unique_feature_sites(&empty_spec, AOT_SIGNATURES, base, 8192, &backend),
@@ -10098,6 +12604,7 @@ mod tests {
                         show_drawer_titles: true,
                         hide_report: true,
                         updated_at: 100,
+                        ..HomeNativeConfig::default()
                     }
                 );
             }
@@ -10120,6 +12627,7 @@ mod tests {
                         show_drawer_titles: false,
                         hide_report: false,
                         updated_at: 200,
+                        ..HomeNativeConfig::default()
                     }
                 );
             }
@@ -10604,6 +13112,687 @@ mod tests {
     }
 
     #[test]
+    fn new_home_templates_define_exact_patch_contracts() {
+        let cases: [(usize, usize, &[(usize, u32, u32, u32)]); 7] = [
+            (
+                HOME_AOT_SHARE_TEMPLATE_INDEX,
+                168,
+                &[(160, 0x9100_c2c0, PATCH_MASK_EXACT, 0x9100_82c0)],
+            ),
+            (
+                HOME_AOT_SHORTCUT_BG_TEMPLATE_INDEX,
+                120,
+                &[(72, 0x9400_0000, A64_BL_STRUCT_MASK, 0x9100_c2c0)],
+            ),
+            (
+                HOME_AOT_DOCK_FIXED_NEW_TEMPLATE_INDEX,
+                88,
+                &[(52, 0x9400_0000, A64_BL_STRUCT_MASK, 0x9100_c2c0)],
+            ),
+            (
+                HOME_AOT_DOCK_FIXED_OLD_TEMPLATE_INDEX,
+                56,
+                &[(32, 0xd280_00a0, PATCH_MASK_EXACT, 0xd280_0120)],
+            ),
+            (
+                HOME_AOT_DOCK_MIGRATE_TEMPLATE_INDEX,
+                80,
+                &[
+                    (28, 0xf100_147f, PATCH_MASK_EXACT, 0xf100_247f),
+                    (56, 0xd280_00a2, PATCH_MASK_EXACT, 0xd280_0122),
+                ],
+            ),
+            (
+                HOME_AOT_DOCK_RECENT_NEW_TEMPLATE_INDEX,
+                80,
+                &[
+                    (56, 0x9400_0000, A64_BL_STRUCT_MASK, 0x9100_c2c0),
+                    (64, 0xd280_0060, PATCH_MASK_EXACT, 0xd280_00a0),
+                ],
+            ),
+            (
+                HOME_AOT_DOCK_RECENT_OLD_TEMPLATE_INDEX,
+                88,
+                &[
+                    (60, 0x9400_0000, A64_BL_STRUCT_MASK, 0x9100_c2c0),
+                    (68, 0xd280_0060, PATCH_MASK_EXACT, 0xd280_00a0),
+                ],
+            ),
+        ];
+        for (index, expected_len, expected_patches) in cases {
+            let sig = &AOT_SIGNATURES[index];
+            assert!(sig.name.contains("template"));
+            assert_eq!(sig.bytes.len(), expected_len);
+            assert_eq!(sig.mask.len(), expected_len);
+            assert_eq!(sig.patches.len(), expected_patches.len());
+            let template = words_of(sig.bytes);
+            for (patch, expected) in sig.patches.iter().zip(expected_patches.iter()) {
+                assert_eq!(patch.offset, expected.0);
+                assert_eq!(patch.expected, expected.1);
+                assert_eq!(patch.expected_mask, expected.2);
+                assert_eq!(patch.replacement, expected.3);
+                assert_eq!(patch.derive, PatchDerive::Fixed);
+                let word = template[patch.offset / 4];
+                assert!(patch_word_matches(patch, word));
+                assert_ne!(word, patch.replacement);
+            }
+            assert!(template_matches_words(sig, &template));
+        }
+    }
+
+    #[test]
+    fn new_home_templates_apply_and_restore_original_words() {
+        let cases = [
+            (
+                HOME_SHARE_SITES[0],
+                160usize,
+                0x9100_82c0,
+            ),
+            (
+                HOME_SHORTCUT_GLASS_SITES[0],
+                72usize,
+                0x9100_c2c0,
+            ),
+            (
+                HOME_AOT_DOCK_FIXED_NEW_TEMPLATE_INDEX,
+                52usize,
+                0x9100_c2c0,
+            ),
+            (
+                HOME_AOT_DOCK_FIXED_OLD_TEMPLATE_INDEX,
+                32usize,
+                0xd280_0120,
+            ),
+            (
+                HOME_AOT_DOCK_RECENT_NEW_TEMPLATE_INDEX,
+                56usize,
+                0x9100_c2c0,
+            ),
+            (
+                HOME_AOT_DOCK_RECENT_OLD_TEMPLATE_INDEX,
+                60usize,
+                0x9100_c2c0,
+            ),
+        ];
+        for (index, patch_offset, replacement) in cases {
+            let sig = &AOT_SIGNATURES[index];
+            let mem = PageAlignedMemory::new();
+            let base = mem.0.as_ptr() as usize;
+            let words = words_of(sig.bytes);
+            stamp_words(base + 0x100, &words);
+            let backend = FakeBackend::new(4096, base, 8192, vec![]);
+            let sites = vec![template_site(sig, base + 0x100)];
+            let patches = apply_template_sites(sig.name, &sites, base, 8192, &backend)
+                .expect("new template apply should succeed");
+            assert_eq!(read_word(base + 0x100 + patch_offset), replacement);
+            assert!(rewrite_concrete_patches(
+                sig.name,
+                &patches,
+                1,
+                base,
+                8192,
+                &backend,
+                false
+            ));
+            assert_eq!(
+                read_word(base + 0x100 + patch_offset),
+                words[patch_offset / 4]
+            );
+        }
+    }
+
+    #[test]
+    fn extended_home_templates_define_exact_patch_contracts() {
+        let onitem = &AOT_SIGNATURES[HOME_AOT_SHARE_ONITEM_TEMPLATE_INDEX];
+        assert_eq!(onitem.name, "home-share-onitem-template");
+        assert!(!onitem.validation_only);
+        assert_eq!(onitem.bytes.len(), 0xb8);
+        assert_eq!(onitem.mask.len(), 0xb8);
+        assert_eq!(onitem.mask[4..8], [0xff, 0x0f, 0xe0, 0xff]);
+        assert_eq!(onitem.mask[80..88], [0xff, 0x03, 0xc0, 0xff, 0xff, 0x03, 0xc0, 0xff]);
+        assert_eq!(onitem.patches.len(), 3);
+        assert_eq!(
+            onitem.patches[0],
+            AotPatch {
+                offset: 0x10,
+                expected: 0x3720_00a0,
+                expected_mask: PATCH_MASK_EXACT,
+                replacement: 0x1400_0000,
+                derive: PatchDerive::BranchToOffset { target_offset: 0x24 },
+            }
+        );
+        assert_eq!(
+            onitem.patches[1],
+            AotPatch {
+                offset: 0x48,
+                expected: 0x5400_0220,
+                expected_mask: PATCH_MASK_EXACT,
+                replacement: 0x1400_0000,
+                derive: PatchDerive::BranchToOffset { target_offset: 0x50 },
+            }
+        );
+        assert_eq!(
+            onitem.patches[2],
+            AotPatch {
+                offset: 0xb4,
+                expected: 0x3720_02a0,
+                expected_mask: PATCH_MASK_EXACT,
+                replacement: A64_NOP,
+                derive: PatchDerive::Fixed,
+            }
+        );
+        let onitem_words = words_of(onitem.bytes);
+        assert!(template_matches_words(onitem, &onitem_words));
+        assert_eq!(
+            patch_replacement_with_source(&onitem.patches[0], onitem_words[4], None),
+            Some(0x1400_0005)
+        );
+
+        let backdrop = &AOT_SIGNATURES[HOME_AOT_SHORTCUT_BACKDROP_TEMPLATE_INDEX];
+        assert_eq!(backdrop.name, "home-shortcut-backdrop-template");
+        assert!(!backdrop.validation_only);
+        assert_eq!(backdrop.bytes.len(), 100);
+        assert_eq!(backdrop.patches.len(), 1);
+        assert_eq!(backdrop.patches[0].offset, 20);
+        let mut words = words_of(backdrop.bytes);
+        assert_eq!(words[5], 0x9100_c2c0);
+        assert_eq!(words[6], 0xb804_f020);
+        assert_eq!(patch_replacement_with_source(&backdrop.patches[0], words[5], None),
+                   Some(0x9100_82c0));
+        assert!(template_matches_words(backdrop, &words));
+        words[15] ^= 0x400;
+        assert!(template_matches_words(backdrop, &words));
+        words[20] ^= 0x20;
+        assert!(!template_matches_words(backdrop, &words));
+
+        let backdrop_material = &AOT_SIGNATURES[HOME_AOT_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_INDEX];
+        assert_eq!(backdrop_material.name, "home-shortcut-backdrop-material-template");
+        assert!(!backdrop_material.validation_only);
+        assert_eq!(backdrop_material.bytes.len(), 68);
+        assert_eq!(backdrop_material.mask.len(), 68);
+        assert_eq!(backdrop_material.mask[52..56], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(backdrop_material.patches.len(), 1);
+        assert_eq!(
+            backdrop_material.patches[0],
+            AotPatch {
+                offset: 0x10,
+                expected: 0x3620_0080,
+                expected_mask: PATCH_MASK_EXACT,
+                replacement: 0x1400_0000,
+                derive: PatchDerive::BranchToOffset { target_offset: 0x20 },
+            }
+        );
+        let backdrop_material_words = words_of(backdrop_material.bytes);
+        assert!(template_matches_words(backdrop_material, &backdrop_material_words));
+        assert_eq!(
+            patch_replacement_with_source(
+                &backdrop_material.patches[0],
+                backdrop_material_words[4],
+                None,
+            ),
+            Some(0x1400_0004)
+        );
+
+        let material_effective =
+            &AOT_SIGNATURES[HOME_AOT_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_INDEX];
+        assert_eq!(material_effective.name, "home-shortcut-material-effective-template");
+        assert!(!material_effective.validation_only);
+        assert_eq!(material_effective.bytes.len(), 100);
+        assert_eq!(material_effective.mask.len(), 100);
+        assert_eq!(material_effective.mask[24..28], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(material_effective.mask[76..80], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(material_effective.patches.len(), 4);
+        assert_eq!(
+            material_effective.patches,
+            &[
+                AotPatch {
+                    offset: 0x40,
+                    expected: 0x3720_00a0,
+                    expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+                    replacement: A64_NOP,
+                    derive: PatchDerive::Fixed,
+                },
+                AotPatch {
+                    offset: 0x48,
+                    expected: 0x3720_0060,
+                    expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+                    replacement: A64_NOP,
+                    derive: PatchDerive::Fixed,
+                },
+                AotPatch {
+                    offset: 0x4c,
+                    expected: 0x9400_0000,
+                    expected_mask: A64_BL_STRUCT_MASK,
+                    replacement: 0x9100_82c0,
+                    derive: PatchDerive::Fixed,
+                },
+                AotPatch {
+                    offset: 0x54,
+                    expected: 0x9100_c2c0,
+                    expected_mask: PATCH_MASK_EXACT,
+                    replacement: 0x9100_82c0,
+                    derive: PatchDerive::Fixed,
+                },
+            ]
+        );
+        let material_effective_words = words_of(material_effective.bytes);
+        assert!(template_matches_words(material_effective, &material_effective_words));
+        assert_eq!(
+            patch_replacement_with_source(
+                &material_effective.patches[0],
+                material_effective_words[16],
+                None,
+            ),
+            Some(A64_NOP)
+        );
+        assert_eq!(
+            patch_replacement_with_source(
+                &material_effective.patches[2],
+                material_effective_words[19],
+                None,
+            ),
+            Some(0x9100_82c0)
+        );
+        let mut altered = material_effective_words.clone();
+        altered[19] = 0x9400_0004;
+        assert_eq!(
+            patch_replacement_with_source(&material_effective.patches[2], altered[19], None),
+            Some(0x9100_82c0)
+        );
+        altered[10] ^= 0x20;
+        assert!(!template_matches_words(material_effective, &altered));
+    }
+
+    #[test]
+    fn extended_home_templates_apply_and_restore_original_words() {
+        let cases: &[(usize, &[(usize, u32)])] = &[
+            (
+                HOME_AOT_SHARE_ONITEM_TEMPLATE_INDEX,
+                &[
+                    (0x10, 0x1400_0005),
+                    (0x48, 0x1400_0002),
+                    (0xb4, A64_NOP),
+                ],
+            ),
+            (
+                HOME_AOT_SHORTCUT_BACKDROP_TEMPLATE_INDEX,
+                &[(20, 0x9100_82c0)],
+            ),
+            (
+                HOME_AOT_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_INDEX,
+                &[(0x10, 0x1400_0004)],
+            ),
+            (
+                HOME_AOT_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_INDEX,
+                &[
+                    (0x40, A64_NOP),
+                    (0x48, A64_NOP),
+                    (0x4c, 0x9100_82c0),
+                    (0x54, 0x9100_82c0),
+                ],
+            ),
+        ];
+        for &(index, expected) in cases {
+            let sig = &AOT_SIGNATURES[index];
+            let mem = PageAlignedMemory::new();
+            let base = mem.0.as_ptr() as usize;
+            let words = words_of(sig.bytes);
+            stamp_words(base + 0x100, &words);
+            let backend = FakeBackend::new(4096, base, 8192, vec![]);
+            let sites = vec![template_site(sig, base + 0x100)];
+            let patches = apply_template_sites(sig.name, &sites, base, 8192, &backend)
+                .expect("extended template apply should succeed");
+            for &(offset, replacement) in expected {
+                assert_eq!(read_word(base + 0x100 + offset), replacement);
+            }
+            assert!(rewrite_concrete_patches(
+                sig.name,
+                &patches,
+                1,
+                base,
+                8192,
+                &backend,
+                false
+            ));
+            for &(offset, _) in expected {
+                assert_eq!(read_word(base + 0x100 + offset), words[offset / 4]);
+            }
+        }
+    }
+
+    #[test]
+    fn dock_variants_select_single_complete_layout_and_reject_ambiguity() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let new_hit = base + 0x100;
+        let old_hit = base + 0x500;
+        let migrate_hit = base + 0x900;
+        stamp_words(new_hit, &words_of(HOME_DOCK_FIXED_NEW_TEMPLATE_BYTES));
+        stamp_words(old_hit, &words_of(HOME_DOCK_FIXED_OLD_TEMPLATE_BYTES));
+        stamp_words(migrate_hit, &words_of(HOME_DOCK_MIGRATE_TEMPLATE_BYTES));
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        let fixed = &HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_FIXED];
+        let clear = |hit: usize, index: usize| {
+            let count = AOT_SIGNATURES[index].bytes.len() / 4;
+            for word in 0..count {
+                write_word(hit + word * 4, 0);
+            }
+        };
+
+        // 新版布局：主布局完整命中、旧版布局部分命中（共享迁移站点），选择主布局。
+        clear(old_hit, HOME_AOT_DOCK_FIXED_OLD_TEMPLATE_INDEX);
+        let choice = select_unique_feature_sites(fixed, AOT_SIGNATURES, base, 8192, &backend);
+        match choice {
+            FeatureChoice::One { sites, hits } => {
+                assert_eq!(sites, HOME_DOCK_FIXED_NEW_SITES.to_vec());
+                assert_eq!(hits, vec![new_hit, migrate_hit]);
+            }
+            other => panic!("expected new layout selection, got {other:?}"),
+        }
+
+        // 新版与旧版布局同时完整命中：跨布局歧义必须拒绝。
+        stamp_words(old_hit, &words_of(HOME_DOCK_FIXED_OLD_TEMPLATE_BYTES));
+        assert_eq!(
+            select_unique_feature_sites(fixed, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+
+        // 移除新版布局后只命中旧版完整布局（共同迁移站点导致主布局部分命中）。
+        clear(new_hit, HOME_AOT_DOCK_FIXED_NEW_TEMPLATE_INDEX);
+        match select_unique_feature_sites(fixed, AOT_SIGNATURES, base, 8192, &backend) {
+            FeatureChoice::One { sites, hits } => {
+                assert_eq!(sites, HOME_DOCK_FIXED_OLD_SITES.to_vec());
+                assert_eq!(hits, vec![old_hit, migrate_hit]);
+            }
+            other => panic!("expected old layout selection, got {other:?}"),
+        }
+
+        // 仅共享迁移站点命中：两个布局都只有部分站点，必须拒绝。
+        clear(old_hit, HOME_AOT_DOCK_FIXED_OLD_TEMPLATE_INDEX);
+        assert_eq!(
+            select_unique_feature_sites(fixed, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+
+        // 全部模板都不存在：版本不支持，不写入。
+        clear(migrate_hit, HOME_AOT_DOCK_MIGRATE_TEMPLATE_INDEX);
+        assert_eq!(
+            select_unique_feature_sites(fixed, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::None
+        );
+
+        let recent = &HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_RECENTS];
+        stamp_words(new_hit, &words_of(HOME_DOCK_RECENT_NEW_TEMPLATE_BYTES));
+        stamp_words(old_hit, &words_of(HOME_DOCK_RECENT_OLD_TEMPLATE_BYTES));
+        assert_eq!(
+            select_unique_feature_sites(recent, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+        clear(old_hit, HOME_AOT_DOCK_RECENT_OLD_TEMPLATE_INDEX);
+        match select_unique_feature_sites(recent, AOT_SIGNATURES, base, 8192, &backend) {
+            FeatureChoice::One { sites, hits } => {
+                assert_eq!(sites, HOME_DOCK_RECENT_NEW_SITES.to_vec());
+                assert_eq!(hits, vec![new_hit]);
+            }
+            other => panic!("expected new recent layout selection, got {other:?}"),
+        }
+        clear(new_hit, HOME_AOT_DOCK_RECENT_NEW_TEMPLATE_INDEX);
+        stamp_words(old_hit, &words_of(HOME_DOCK_RECENT_OLD_TEMPLATE_BYTES));
+        match select_unique_feature_sites(recent, AOT_SIGNATURES, base, 8192, &backend) {
+            FeatureChoice::One { sites, hits } => {
+                assert_eq!(sites, HOME_DOCK_RECENT_OLD_SITES.to_vec());
+                assert_eq!(hits, vec![old_hit]);
+            }
+            other => panic!("expected old recent layout selection, got {other:?}"),
+        }
+        clear(old_hit, HOME_AOT_DOCK_RECENT_OLD_TEMPLATE_INDEX);
+        assert_eq!(
+            select_unique_feature_sites(recent, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::None
+        );
+    }
+
+    #[test]
+    fn dock_fixed_variant_applies_limit_and_migration_patches_together() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let fixed_hit = base + 0x100;
+        let migrate_hit = base + 0x600;
+        stamp_words(fixed_hit, &words_of(HOME_DOCK_FIXED_NEW_TEMPLATE_BYTES));
+        stamp_words(migrate_hit, &words_of(HOME_DOCK_MIGRATE_TEMPLATE_BYTES));
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        let spec = &HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_FIXED];
+        let FeatureChoice::One { sites, hits } =
+            select_unique_feature_sites(spec, AOT_SIGNATURES, base, 8192, &backend)
+        else {
+            panic!("expected dock fixed layout");
+        };
+        let template_sites: Vec<TemplateSite> = sites
+            .iter()
+            .zip(hits.iter())
+            .map(|(&index, &hit)| template_site(&AOT_SIGNATURES[index], hit))
+            .collect();
+        let patches =
+            apply_template_sites(spec.name, &template_sites, base, 8192, &backend).expect("apply");
+        assert_eq!(patches.len(), 3);
+        assert_eq!(read_word(fixed_hit + 52), 0x9100_c2c0);
+        assert_eq!(read_word(migrate_hit + 28), 0xf100_247f);
+        assert_eq!(read_word(migrate_hit + 56), 0xd280_0122);
+        assert!(rewrite_concrete_patches(
+            spec.name,
+            &patches,
+            sites.len(),
+            base,
+            8192,
+            &backend,
+            false
+        ));
+        assert_eq!(
+            read_word(fixed_hit + 52),
+            words_of(HOME_DOCK_FIXED_NEW_TEMPLATE_BYTES)[13]
+        );
+        assert_eq!(
+            read_word(migrate_hit + 28),
+            words_of(HOME_DOCK_MIGRATE_TEMPLATE_BYTES)[7]
+        );
+        assert_eq!(
+            read_word(migrate_hit + 56),
+            words_of(HOME_DOCK_MIGRATE_TEMPLATE_BYTES)[14]
+        );
+    }
+
+    #[test]
+    fn dock_fixed_and_recent_apply_together_and_restore_independently() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let fixed_hit = base + 0x100;
+        let migrate_hit = base + 0x500;
+        let recent_hit = base + 0x900;
+        stamp_words(fixed_hit, &words_of(HOME_DOCK_FIXED_NEW_TEMPLATE_BYTES));
+        stamp_words(migrate_hit, &words_of(HOME_DOCK_MIGRATE_TEMPLATE_BYTES));
+        stamp_words(recent_hit, &words_of(HOME_DOCK_RECENT_NEW_TEMPLATE_BYTES));
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        let fixed_spec = &HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_FIXED];
+        let recent_spec = &HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_RECENTS];
+        let FeatureChoice::One {
+            sites: fixed_sites,
+            hits: fixed_hits,
+        } = select_unique_feature_sites(fixed_spec, AOT_SIGNATURES, base, 8192, &backend)
+        else {
+            panic!("expected fixed layout");
+        };
+        let FeatureChoice::One {
+            sites: recent_sites,
+            hits: recent_hits,
+        } = select_unique_feature_sites(recent_spec, AOT_SIGNATURES, base, 8192, &backend)
+        else {
+            panic!("expected recent layout");
+        };
+        let fixed_templates: Vec<TemplateSite> = fixed_sites
+            .iter()
+            .zip(fixed_hits.iter())
+            .map(|(&index, &hit)| template_site(&AOT_SIGNATURES[index], hit))
+            .collect();
+        let recent_templates: Vec<TemplateSite> = recent_sites
+            .iter()
+            .zip(recent_hits.iter())
+            .map(|(&index, &hit)| template_site(&AOT_SIGNATURES[index], hit))
+            .collect();
+        let fixed_patches = apply_template_sites(
+            fixed_spec.name,
+            &fixed_templates,
+            base,
+            8192,
+            &backend,
+        )
+        .expect("fixed apply");
+        let recent_patches = apply_template_sites(
+            recent_spec.name,
+            &recent_templates,
+            base,
+            8192,
+            &backend,
+        )
+        .expect("recent apply");
+        assert_eq!(fixed_patches.len(), 3);
+        assert_eq!(recent_patches.len(), 2);
+        assert_eq!(read_word(fixed_hit + 52), 0x9100_c2c0);
+        assert_eq!(read_word(migrate_hit + 28), 0xf100_247f);
+        assert_eq!(read_word(migrate_hit + 56), 0xd280_0122);
+        assert_eq!(read_word(recent_hit + 56), 0x9100_c2c0);
+        assert_eq!(read_word(recent_hit + 64), 0xd280_00a0);
+
+        assert!(rewrite_concrete_patches(
+            fixed_spec.name,
+            &fixed_patches,
+            fixed_sites.len(),
+            base,
+            8192,
+            &backend,
+            false
+        ));
+        assert_eq!(
+            read_word(fixed_hit + 52),
+            words_of(HOME_DOCK_FIXED_NEW_TEMPLATE_BYTES)[13]
+        );
+        assert_eq!(
+            read_word(migrate_hit + 28),
+            words_of(HOME_DOCK_MIGRATE_TEMPLATE_BYTES)[7]
+        );
+        assert_eq!(read_word(recent_hit + 56), 0x9100_c2c0);
+        assert_eq!(read_word(recent_hit + 64), 0xd280_00a0);
+
+        assert!(rewrite_concrete_patches(
+            recent_spec.name,
+            &recent_patches,
+            recent_sites.len(),
+            base,
+            8192,
+            &backend,
+            false
+        ));
+        assert_eq!(
+            read_word(recent_hit + 56),
+            words_of(HOME_DOCK_RECENT_NEW_TEMPLATE_BYTES)[14]
+        );
+        assert_eq!(
+            read_word(recent_hit + 64),
+            words_of(HOME_DOCK_RECENT_NEW_TEMPLATE_BYTES)[16]
+        );
+    }
+
+    #[test]
+    fn home_native_config_parses_seven_feature_keys_and_rejects_bad_entries() {
+        let all_keys = [
+            HOME_CONFIG_KEY,
+            HOME_CONFIG_DRAWER_KEY,
+            HOME_CONFIG_REPORT_KEY,
+            HOME_CONFIG_SHARE_KEY,
+            HOME_CONFIG_SHORTCUT_GLASS_KEY,
+            HOME_CONFIG_DOCK_FIXED_KEY,
+            HOME_CONFIG_DOCK_RECENTS_KEY,
+        ];
+        let mut content = String::from("version=1\nupdated_at=99\n");
+        for key in all_keys {
+            content.push_str(key);
+            content.push_str("=1\n");
+        }
+        let parsed = parse_home_native_config_entry(&content)
+            .expect("valid seven-key config")
+            .expect("some config");
+        assert_eq!(
+            parsed,
+            HomeNativeConfig {
+                enabled: true,
+                show_drawer_titles: true,
+                hide_report: true,
+                share_app: true,
+                shortcut_glass: true,
+                dock_fixed_apps: true,
+                dock_recent_apps: true,
+                updated_at: 99,
+            }
+        );
+        let flags = home_native_config_flags(&parsed);
+        assert_eq!(flags, [true; HOME_FEATURE_COUNT]);
+        let rendered = home_config_keys_text(flags);
+        for key in all_keys {
+            assert!(rendered.contains(&format!("{key}=1")));
+        }
+
+        // 仅含新键也构成有效配置，其他未写键默认关闭。
+        let partial = parse_home_native_config_entry(
+            "home_long_press_share_app=on\nhome_tablet_dock_unlock_recents=true\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert!(partial.share_app);
+        assert!(partial.dock_recent_apps);
+        assert!(!partial.enabled);
+        assert!(!partial.show_drawer_titles);
+        assert!(!partial.hide_report);
+        assert!(!partial.shortcut_glass);
+        assert!(!partial.dock_fixed_apps);
+        assert_eq!(partial.updated_at, 0);
+
+        for (key, field) in [
+            (HOME_CONFIG_SHARE_KEY, 0usize),
+            (HOME_CONFIG_SHORTCUT_GLASS_KEY, 1usize),
+            (HOME_CONFIG_DOCK_FIXED_KEY, 2usize),
+            (HOME_CONFIG_DOCK_RECENTS_KEY, 3usize),
+        ] {
+            assert_eq!(
+                parse_home_native_config_entry(&format!("{key}=1\n{key}=off\n")),
+                Err("duplicate key")
+            );
+            assert_eq!(
+                parse_home_native_config_entry(&format!("{key}=maybe\n")),
+                Err("invalid boolean value")
+            );
+            let entry = parse_home_native_config_entry(&format!("{key}=0\n"))
+                .unwrap()
+                .unwrap();
+            let values = [
+                entry.share_app,
+                entry.shortcut_glass,
+                entry.dock_fixed_apps,
+                entry.dock_recent_apps,
+            ];
+            assert!(!values[field]);
+            assert_eq!(
+                parse_home_native_config_entry(&format!("{key}=off\n"))
+                    .unwrap()
+                    .unwrap(),
+                entry
+            );
+        }
+        assert_eq!(
+            parse_home_native_config_entry("version=1\nupdated_at=5\nother_key=1\n"),
+            Ok(None)
+        );
+    }
+
+    #[test]
     fn apply_logs_verified_patch_layout_for_crash_correlation() {
         let mem = PageAlignedMemory::new();
         let base = mem.0.as_ptr() as usize;
@@ -10636,5 +13825,254 @@ mod tests {
                 ))
             }));
         });
+    }
+
+    #[test]
+    fn share_native_abi_layout_matches_confirmed_prefix() {
+        assert_eq!(core::mem::size_of::<ShareMaybeString>(), 72);
+        assert_eq!(core::mem::offset_of!(ShareMaybeString, tag), 0);
+        assert_eq!(core::mem::offset_of!(ShareMaybeString, ptr), 8);
+        assert_eq!(core::mem::offset_of!(ShareMaybeString, len), 16);
+        assert_eq!(core::mem::size_of::<ShareMaybeComponent>(), 16);
+        assert_eq!(core::mem::offset_of!(ShareMaybeComponent, tag), 0);
+        assert_eq!(core::mem::offset_of!(ShareMaybeComponent, ptr), 8);
+        assert_eq!(SHARE_ACTION_SEND.len(), 26);
+        assert_eq!(SHARE_APK_MIME.len(), 39);
+        assert_eq!(
+            SHARE_COMPONENT_NAME,
+            b"cn.ianzb.hyperrefine/cn.ianzb.hyperrefine.share.ShareApkActivity"
+        );
+    }
+
+    #[test]
+    fn share_hook_shape_accepts_only_official_send_apk_intent() {
+        let action = Some(SHARE_ACTION_SEND);
+        let mime = Some(SHARE_APK_MIME);
+        assert!(share_intent_shape_matches(
+            action, mime, 1, false, false, true
+        ));
+        assert!(!share_intent_shape_matches(
+            None, mime, 1, false, false, true
+        ));
+        assert!(!share_intent_shape_matches(
+            Some(b"android.intent.action.VIEW"),
+            mime,
+            1,
+            false,
+            false,
+            true
+        ));
+        assert!(!share_intent_shape_matches(
+            action,
+            None,
+            1,
+            false,
+            false,
+            true
+        ));
+        assert!(!share_intent_shape_matches(
+            action,
+            Some(b"application/pdf"),
+            1,
+            false,
+            false,
+            true
+        ));
+        assert!(!share_intent_shape_matches(
+            action, mime, 0, false, false, true
+        ));
+        assert!(!share_intent_shape_matches(
+            action, mime, 3, false, false, true
+        ));
+        assert!(!share_intent_shape_matches(
+            action, mime, 1, true, false, true
+        ));
+        assert!(!share_intent_shape_matches(
+            action, mime, 1, false, true, true
+        ));
+        assert!(!share_intent_shape_matches(
+            action, mime, 1, false, false, false
+        ));
+    }
+
+    #[test]
+    fn share_hook_gating_requires_enabled_applied_and_applied_status() {
+        assert!(share_feature_intercepts(
+            true,
+            true,
+            HOME_STATUS_APPLIED
+        ));
+        assert!(!share_feature_intercepts(
+            false,
+            true,
+            HOME_STATUS_APPLIED
+        ));
+        assert!(!share_feature_intercepts(
+            true,
+            false,
+            HOME_STATUS_APPLIED
+        ));
+        assert!(!share_feature_intercepts(
+            true,
+            true,
+            HOME_STATUS_WAITING_MODULE
+        ));
+        assert!(!share_feature_intercepts(
+            true,
+            true,
+            HOME_STATUS_PATCH_FAILED
+        ));
+        assert!(!share_feature_intercepts(
+            true,
+            true,
+            HOME_STATUS_UNSUPPORTED
+        ));
+    }
+
+    #[test]
+    fn engine_glass_signatures_keep_expected_shape_and_masks() {
+        assert_eq!(
+            validate_engine_signature(&ENGINE_GLASS_FIND_FILTER_SIGNATURE),
+            Ok(())
+        );
+        assert_eq!(
+            validate_engine_signature(&ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE),
+            Ok(())
+        );
+        assert_eq!(ENGINE_GLASS_FIND_FILTER_SIGNATURE.words.len(), 40);
+        assert_eq!(
+            ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE.words.len(),
+            22
+        );
+        assert_eq!(ENGINE_GLASS_FIND_FILTER_SIGNATURE.masks[0], 0xffffffff);
+        assert_eq!(ENGINE_GLASS_FIND_FILTER_SIGNATURE.masks[29], 0xfc000000);
+        assert_eq!(ENGINE_GLASS_FIND_FILTER_SIGNATURE.masks[36], 0xfc000000);
+        assert_eq!(
+            ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE.masks[10],
+            0xffc003ff
+        );
+        assert_eq!(
+            ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE.masks[11],
+            0xffffffe0
+        );
+        assert_eq!(
+            ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE.masks[12],
+            0xffffffe0
+        );
+        assert_eq!(
+            ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE.masks[13],
+            0xffe0ffe0
+        );
+        assert_eq!(
+            ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE.masks[14],
+            0xffffffff
+        );
+        assert_eq!(
+            ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE.masks[20],
+            0xffc003ff
+        );
+        assert_eq!(
+            ENGINE_GLASS_DRAW_HYPER_MATERIAL_SIGNATURE.masks[21],
+            0xffe0ffe0
+        );
+        assert!(library_path_matches(
+            "/system/lib64/libhyper_os_flutter.so",
+            HOME_ENGINE_LIB
+        ));
+        assert!(!library_name_matches(
+            b"libhyper_os_flutter.so.bak",
+            HOME_ENGINE_LIB.as_bytes()
+        ));
+    }
+
+    #[test]
+    fn engine_signature_scanner_enforces_word_masks_uniqueness_and_validation() {
+        let mem = AlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let backend = FakeBackend::new(PAGE, base, 128, vec![]);
+        static WORDS: [u32; 2] = [0x1122_3344, 0x5566_7788];
+        static MASKS: [u32; 2] = [0xffff_ffff, 0xff00_001f];
+        let sig = EngineSignature {
+            name: "test-engine",
+            words: &WORDS,
+            masks: &MASKS,
+        };
+        assert_eq!(
+            scan_engine_signature_with(&sig, base, 128, &backend),
+            ScanOutcome::NotFound
+        );
+        write_word(base, 0x1122_3344);
+        // word 1 易变字段不同但掩码期望位一致。
+        write_word(base + 4, 0x55ab_cde8);
+        assert_eq!(
+            scan_engine_signature_with(&sig, base, 128, &backend),
+            ScanOutcome::Found(base)
+        );
+        write_word(base + 8, 0x1122_3344);
+        write_word(base + 12, 0x5566_7788);
+        assert_eq!(
+            scan_engine_signature_with(&sig, base, 128, &backend),
+            ScanOutcome::Multiple {
+                first: base,
+                second: base + 8
+            }
+        );
+        let empty = EngineSignature {
+            name: "empty",
+            words: &[],
+            masks: &[],
+        };
+        assert_eq!(
+            scan_engine_signature_with(&empty, base, 128, &backend),
+            ScanOutcome::Invalid("empty engine signature")
+        );
+        let mismatch = EngineSignature {
+            name: "mismatch",
+            words: &WORDS,
+            masks: &MASKS[..1],
+        };
+        assert_eq!(
+            scan_engine_signature_with(&mismatch, base, 128, &backend),
+            ScanOutcome::Invalid("engine signature mask length mismatch")
+        );
+        let zero_mask = EngineSignature {
+            name: "zero-mask",
+            words: &WORDS,
+            masks: &[0xffff_ffff, 0],
+        };
+        assert_eq!(
+            scan_engine_signature_with(&zero_mask, base, 128, &backend),
+            ScanOutcome::Invalid("engine signature has empty word mask")
+        );
+        assert_eq!(
+            scan_engine_signature_with(&sig, base, 0, &backend),
+            ScanOutcome::Invalid("empty exec segment")
+        );
+        assert_eq!(
+            scan_engine_signature_with(&sig, base + 1, 128, &backend),
+            ScanOutcome::Invalid("unaligned exec segment")
+        );
+    }
+
+    #[test]
+    fn glass_rect_area_and_injection_threshold_match_engine_rules() {
+        assert_eq!(glass_rect_area(100.0, 50.0), 5000);
+        assert_eq!(glass_rect_area(0.0, 50.0), 0);
+        assert_eq!(glass_rect_area(100.0, 0.0), 0);
+        assert_eq!(glass_rect_area(-1.0, 50.0), 0);
+        assert_eq!(glass_rect_area(f32::NAN, 50.0), 0);
+        assert_eq!(glass_rect_area(50.0, f32::NAN), 0);
+        assert_eq!(glass_rect_area(f32::INFINITY, 50.0), 0);
+        assert_eq!(glass_rect_area(1e20, 1e20), 0);
+
+        assert!(glass_should_inject(89, 100, true));
+        assert!(!glass_should_inject(90, 100, true));
+        assert!(!glass_should_inject(100, 100, true));
+        assert!(!glass_should_inject(89, 100, false));
+        assert!(!glass_should_inject(0, 100, true));
+        assert!(!glass_should_inject(100, 0, true));
+        let max = u64::MAX / 10;
+        assert!(glass_should_inject(max, max * 10, true));
+        assert!(!glass_should_inject(u64::MAX, u64::MAX, true));
     }
 }

@@ -9,4 +9,17 @@
     <string name="hme_ext_home_appearance_summary">Sets a separate light or dark theme for Home; colors of some Home elements may not follow.</string>
     <string name="hme_ext_home_rotation">Home rotation</string>
     <string name="hme_ext_home_rotation_summary">Lets Home rotate with system orientation; some devices or landscape layouts may not adapt well.</string>
+    <string name="home_section_long_press_menu">Long-press menu</string>
+    <string name="home_section_tablet_dock">Tablet dock</string>
+    <string name="home_long_press_share_app">Share app</string>
+    <string name="home_long_press_share_app_summary">Adds a Share app entry to the app long-press menu and sends the APK through the system share sheet; split apps share the base APK only.</string>
+    <string name="home_shortcut_menu_soft_glass">Soft glass shortcut menu</string>
+    <string name="home_shortcut_menu_soft_glass_summary">Uses the desktop soft-glass background for app shortcut menus; keeps the stock look when unsupported or blur is off.</string>
+    <string name="home_tablet_dock_unlock_apps">Unlock dock app limit</string>
+    <string name="home_tablet_dock_unlock_apps_summary">Allows up to 9 pinned apps in the tablet dock while keeping the stock icon size and spacing.</string>
+    <string name="home_tablet_dock_unlock_recents">Unlock dock recent app limit</string>
+    <string name="home_tablet_dock_unlock_recents_summary">Shows up to 5 recent apps in the tablet dock while keeping the stock ordering, deduplication, and icon updates.</string>
+    <string name="home_share_app_chooser_title">Share app</string>
+    <string name="home_share_app_missing">App not found or its APK cannot be read</string>
+    <string name="home_share_app_unavailable">Unable to open system share</string>
 </resources>

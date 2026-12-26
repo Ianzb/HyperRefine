@@ -73,7 +73,7 @@
 - 必须对 `name` 与 `handle` 判空，再解析 `CStr`。
 - 必须按库名精确后缀匹配目标库，不匹配立即返回。
 - 必须按进程类型分派，不同目标库互不干扰。
-- 回调内触发应用/恢复前必须获取同步锁，并遵守 JNI 显式配置优先于磁盘配置的规则（见 §7.1）。
+- 桌面加载回调可能持有链接器锁，只推进加载代次、标记待处理并通知看护线程，禁止获取同步锁或补丁锁。看护线程遵守 JNI 显式配置优先规则（见 §7.1）。
 - 若目标库先于模块加载，入口阶段的首次尝试必须能独立完成应用；回调只作为加速与补漏，不得成为唯一生效路径。
 
 ### 2.4 常驻线程规范
@@ -357,7 +357,8 @@
 ### 6.5 锁与并发顺序规范
 
 - 必须固定加锁顺序：**同步锁（`sync`）→ 补丁锁（`patch`）**；任何路径不得反向获取。
-- 配置读取、reconcile、JNI 显式启停、模块加载回调、看护线程都必须先持有同步锁；实际的应用/恢复/探测在同步锁内再取得补丁锁执行。
+- 桌面模块枚举与分享符号解析须在两把锁外完成，结果按调用隔离。获得同步锁后若加载代次改变，释放锁后重新扫描。
+- 配置读取、reconcile、JNI 显式启停和看护线程更新状态时必须持有同步锁；实际的应用/恢复/探测在同步锁内再取得补丁锁执行。
 - 锁中毒（poison）必须通过 `into_inner` 等方式恢复使用，禁止 `unwrap` 导致 panic。
 - 状态标志必须使用原子类型（`AtomicBool` / `AtomicUsize`）并配以 Acquire/Release 语义；跨线程共享的“应用索引、命中地址、模块身份、状态码”必须成套更新与清理。
 - 不得持锁休眠或读取 inotify；热路径 hook 函数不得获取上述长锁（使用原子量或独立且极短的专用锁，并证明无递归死锁）。
@@ -518,6 +519,7 @@
 | 看护 / 预算 / 页锁 / 终态 | `HomeRepairBudget`、`run_home_watchdog`、`service_home_active_locked`、`lock_home_pages`、`unlock_home_pages`、`mark_home_failed_closed` |
 | 恢复状态机 | `restore_disposition`、`restore_home_feature_locked` |
 | 页回收拦截 | `hook_madvise`、`install_madvise_hook`、`build_concrete_protected_ranges`、`clear_protected_ranges` |
+| 系统库内联 hook（分享 / 玻璃引擎） | `ensure_share_native_hook_locked`、`share_scene_start_activity_replace`、`ensure_glass_native_hook_locked`、`scan_engine_signature_with`、`glass_draw_hyper_material_replace`、`glass_find_glass_filter_replace`、`glass_capture_template`、`glass_area_slot`、`glass_should_inject` |
 | 配置解析与监听 | `parse_home_native_config_entry`、`read_bounded_config_text`、`reload_home_native_config`、`home_watch::run`（inotify + 低频轮询兜底）、`HomeNativeConfigMirror.kt` |
 | Kotlin 包装 | `NativeHookApi.kt`、`BaseNativeHook.kt`、`NativeHomeBridge.kt` |
 

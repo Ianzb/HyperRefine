@@ -51,9 +51,9 @@ class HomeDiagnosticsTest {
             pid = 1,
             nativeLoaded = false,
             module = "m".repeat(400),
-            features = listOf(
-                HomeFeatureDiagnostic("n".repeat(400), "k".repeat(400), true, 1, "APPLIED".repeat(50)),
-            ),
+            features = List(6) {
+                HomeFeatureDiagnostic("n".repeat(400), "k".repeat(400), true, 1, "APPLIED".repeat(300))
+            },
         )
         assertTrue(huge.length <= HomeDiagnosticFormatter.MAX_LENGTH)
         assertTrue(huge.endsWith("..."))
@@ -69,5 +69,34 @@ class HomeDiagnosticsTest {
             features = emptyList(),
         )
         assertTrue(line.endsWith("module=unknown"))
+    }
+
+    @Test
+    fun formatsSevenHomeFeaturesWithinRaisedBound() {
+        val features = listOf(
+            HomeFeatureDiagnostic("world_circulate", HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE, false, 5, "DISABLED"),
+            HomeFeatureDiagnostic("drawer_titles", HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD, false, 5, "DISABLED"),
+            HomeFeatureDiagnostic("hide_report", HomeKeys.HIDE_REPORT_TEXT, false, 5, "DISABLED"),
+            HomeFeatureDiagnostic("share_app", HomeKeys.LONG_PRESS_SHARE_APP, true, 1, "APPLIED"),
+            HomeFeatureDiagnostic("shortcut_glass", HomeKeys.SHORTCUT_MENU_SOFT_GLASS, true, 2, "WAITING_LIBAPP"),
+            HomeFeatureDiagnostic("dock_fixed_apps", HomeKeys.TABLET_DOCK_UNLOCK_APPS, true, 3, "UNSUPPORTED_HOME_BUILD"),
+            HomeFeatureDiagnostic("dock_recent_apps", HomeKeys.TABLET_DOCK_UNLOCK_RECENTS, true, 4, "PATCH_FAILED"),
+        )
+        val line = HomeDiagnosticFormatter.format(
+            version = "8.01.03.1383 (801031383)",
+            pid = 4321,
+            nativeLoaded = true,
+            module = "base.apk:12345:1700000000000",
+            features = features,
+        )
+        assertTrue(line.length <= HomeDiagnosticFormatter.MAX_LENGTH)
+        assertFalse(line.endsWith("..."))
+        for (feature in features) {
+            assertTrue(
+                line,
+                line.contains("feature=${feature.name} key=${feature.key}"),
+            )
+        }
+        assertTrue(HomeDiagnosticFormatter.MAX_LENGTH > 480)
     }
 }

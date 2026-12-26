@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import cn.ianzb.hyperrefine.hook.base.BaseLoad
 import cn.ianzb.hyperrefine.hook.base.PackageTarget
+import cn.ianzb.hyperrefine.hook.device.DeviceContext
 import cn.ianzb.hyperrefine.hook.nativehook.BaseNativeHook
 import cn.ianzb.hyperrefine.hook.nativehook.NativeHomeBridge
 import cn.ianzb.hyperrefine.hook.nativehook.NativeHookHelper
@@ -21,6 +22,10 @@ class HomeLoad : BaseLoad() {
         HomeWorldCirculateRuntime.onPackageLoaded(target)
         HomeDrawerTitlesRuntime.onPackageLoaded(target)
         HomeHideReportTextRuntime.onPackageLoaded(target)
+        HomeShareAppRuntime.onPackageLoaded(target)
+        HomeShortcutGlassRuntime.onPackageLoaded(target)
+        HomeTabletDockAppsRuntime.onPackageLoaded(target)
+        HomeTabletDockRecentsRuntime.onPackageLoaded(target)
         HomeDiagnostics.logPackageReady(target)
     }
 
@@ -68,6 +73,50 @@ private object HomeHideReportTextRuntime {
     fun onPackageLoaded(target: PackageTarget) = runtime.onPackageLoaded(target)
 }
 
+/** 长按菜单显示「分享应用」的运行期控制。 */
+private object HomeShareAppRuntime {
+    private val runtime = HomeNativeFeatureRuntime(
+        tag = "HomeShareApp",
+        hook = HomeShareAppHook(),
+        setNative = NativeHomeBridge::setShareApp,
+    )
+
+    fun onPackageLoaded(target: PackageTarget) = runtime.onPackageLoaded(target)
+}
+
+/** 快捷菜单柔光玻璃背景的运行期控制。 */
+private object HomeShortcutGlassRuntime {
+    private val runtime = HomeNativeFeatureRuntime(
+        tag = "HomeShortcutGlass",
+        hook = HomeShortcutMenuSoftGlassHook(),
+        setNative = NativeHomeBridge::setShortcutMenuSoftGlass,
+    )
+
+    fun onPackageLoaded(target: PackageTarget) = runtime.onPackageLoaded(target)
+}
+
+/** 平板底栏固定应用数量上限的运行期控制。 */
+private object HomeTabletDockAppsRuntime {
+    private val runtime = HomeNativeFeatureRuntime(
+        tag = "HomeTabletDockApps",
+        hook = HomeTabletDockAppsHook(),
+        setNative = NativeHomeBridge::setUnlockTabletDockApps,
+    )
+
+    fun onPackageLoaded(target: PackageTarget) = runtime.onPackageLoaded(target)
+}
+
+/** 平板底栏最近任务应用数量上限的运行期控制。 */
+private object HomeTabletDockRecentsRuntime {
+    private val runtime = HomeNativeFeatureRuntime(
+        tag = "HomeTabletDockRecents",
+        hook = HomeTabletDockRecentsHook(),
+        setNative = NativeHomeBridge::setUnlockTabletDockRecents,
+    )
+
+    fun onPackageLoaded(target: PackageTarget) = runtime.onPackageLoaded(target)
+}
+
 /**
  * 桌面原生功能的运行期控制。
  *
@@ -89,9 +138,16 @@ private class HomeNativeFeatureRuntime(
     private var sourcePackage = HomeKeys.TARGET_PACKAGE
     private var sourceProcess = HomeKeys.TARGET_PACKAGE
     private var desired = false
+    private var deviceAllowed = true
+    private var active = false
     private var retryAttempt = 0
     private var lastStatus: Int? = null
     private var lastPublishedInstalled: Boolean? = null
+
+    private fun isDeviceAllowed(): Boolean {
+        val scope = hook.deviceScope
+        return scope.isNullOrEmpty() || DeviceContext.current.type in scope
+    }
 
     @Synchronized
     fun onPackageLoaded(target: PackageTarget) {
@@ -105,8 +161,14 @@ private class HomeNativeFeatureRuntime(
             HookPrefs.registerListener { onPreferencesChanged() }
         }
         desired = enabled
-        if (enabled) {
+        deviceAllowed = isDeviceAllowed()
+        active = desired && deviceAllowed
+        if (active) {
             applyEnabled("startup")
+        } else if (enabled) {
+            HookStatusReporter.markEvaluated(key)
+            logBlocked("startup")
+            publish(false)
         } else {
             HookHelper.log("$tag: disabled at startup; no patch requested")
         }
@@ -115,10 +177,30 @@ private class HomeNativeFeatureRuntime(
     @Synchronized
     private fun onPreferencesChanged() {
         val enabled = HookPrefs.getBoolean(key, false)
-        if (enabled == desired) return
+        val nextDeviceAllowed = isDeviceAllowed()
+        if (enabled == desired && nextDeviceAllowed == deviceAllowed) {
+            return
+        }
+        val wasActive = active
         desired = enabled
-        if (enabled) applyEnabled("pref-change") else applyDisabled()
+        deviceAllowed = nextDeviceAllowed
+        active = enabled && deviceAllowed
+        if (active && !wasActive) {
+            applyEnabled("pref-change")
+        } else if (!active) {
+            if (wasActive) {
+                applyDisabled()
+            } else if (enabled) {
+                HookStatusReporter.markEvaluated(key)
+                logBlocked("pref-change")
+                publish(false)
+            }
+        }
         HomeDiagnostics.logSnapshot("pref-change")
+    }
+
+    private fun logBlocked(trigger: String) {
+        HookHelper.log("$tag: skipped ($trigger); device type ${DeviceContext.current.type} not allowed")
     }
 
     @Synchronized
@@ -127,6 +209,13 @@ private class HomeNativeFeatureRuntime(
         retryAttempt = 0
         lastStatus = null
         HookStatusReporter.markEvaluated(key)
+        if (!deviceAllowed) {
+            active = false
+            deviceAllowed = isDeviceAllowed()
+            logBlocked("apply")
+            publish(false)
+            return
+        }
         HookHelper.log("$tag: apply requested trigger=$trigger")
         if (!NativeHookHelper.load(hook.spec())) {
             HookHelper.log("$tag: native library failed to load ($trigger)")
@@ -155,7 +244,14 @@ private class HomeNativeFeatureRuntime(
 
     @Synchronized
     private fun retryTick() {
-        if (!desired) return
+        if (!active) return
+        if (!isDeviceAllowed()) {
+            active = false
+            deviceAllowed = isDeviceAllowed()
+            logBlocked("retry")
+            publish(false)
+            return
+        }
         retryAttempt++
         if (retryAttempt % RETRY_PROGRESS_STEP == 0) {
             HookHelper.log(
@@ -167,7 +263,7 @@ private class HomeNativeFeatureRuntime(
     }
 
     private fun handleStatus(status: Int) {
-        if (!desired) {
+        if (!active) {
             if (status == NativeHomeBridge.STATUS_APPLIED) {
                 restoreNative()
                 HookHelper.log("$tag: preference turned off while patching; restored")

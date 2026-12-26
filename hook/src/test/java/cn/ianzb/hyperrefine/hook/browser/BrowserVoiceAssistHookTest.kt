@@ -8,6 +8,27 @@ import org.junit.Test
 class BrowserVoiceAssistHookTest {
 
     @Test
+    fun removesGrantFlagsButKeepsTaskFlags() {
+        val grants = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        val tasks = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        assertEquals(tasks, BrowserDefaultResolver.webLaunchFlags(tasks or grants))
+    }
+
+    @Test
+    fun redirectsOnlyWebLinksWithAHost() {
+        assertEquals(true, BrowserDefaultResolver.isWebTarget("HTTPS", "example.org"))
+        assertEquals(false, BrowserDefaultResolver.isWebTarget("https", ""))
+        assertEquals(false, BrowserDefaultResolver.isWebTarget("intent", "example.org"))
+        assertEquals(false, BrowserDefaultResolver.isWebTarget("content", "example.org"))
+    }
+
+    @Test
+    fun rejectsAmbiguousAvailabilityFallback() {
+        assertEquals(null, BrowserVoiceAssistHook.findAvailabilityMethod(AmbiguousUtils::class.java))
+    }
+
+    @Test
     fun findsModernAvailabilityAndBrowserIntentMethods() {
         val availability = BrowserVoiceAssistHook.findAvailabilityMethod(FakeModernIntentUtils::class.java)
         assertEquals("q", availability?.name)
@@ -22,6 +43,12 @@ class BrowserVoiceAssistHookTest {
         val browser = BrowserVoiceAssistHook.findBrowserIntentMethod(FakeLegacyIntentUtils::class.java)
         assertEquals("openInBrowser", browser?.name)
     }
+}
+
+@Suppress("unused", "UNUSED_PARAMETER")
+private class AmbiguousUtils {
+    fun a(intent: Intent, context: Context) = true
+    fun b(intent: Intent, context: Context) = false
 }
 
 private class FakeModernIntentUtils {

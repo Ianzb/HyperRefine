@@ -32,8 +32,16 @@ internal class FloatState(
     sinkHeight: Int,
     val displaySize: Point,
 ) {
+    private val reapplyRadius = Runnable { if (root.isAttachedToWindow) applyWindowRadius(false) }
+
+    fun scheduleWindowRadius() {
+        applyWindowRadius()
+        root.removeCallbacks(reapplyRadius)
+        for (delay in RADIUS_REAPPLY_DELAYS) root.postDelayed(reapplyRadius, delay)
+    }
 
     companion object {
+        private val RADIUS_REAPPLY_DELAYS = longArrayOf(0, 150, 400, 900, 1600)
         private const val PREFS = "hyperrefine_mirror"
         private const val KEY_X = "floating_x"
         private const val KEY_Y = "floating_y"
@@ -238,7 +246,7 @@ internal class FloatState(
     fun applyWindowRadius(log: Boolean = true) {
         val radiusDp = MirrorConfig.floatingRadius()
         val radiusPx = effectiveRadiusPx()
-        val summary = applyRadius(radiusPx)
+        val summary = applyRadius(radiusPx, log)
         bubble.background = buildBubbleBackground(BUBBLE_RADIUS_DP)
         if (log) {
             HookHelper.log(
@@ -259,11 +267,22 @@ internal class FloatState(
         applyRadius(effectiveRadiusPx())
     }
 
+    // 按窗口缓存资源编号。每次仍按编号查找视图，兼容宿主重建遮罩。
+    private fun mirrorId(name: String) = view.resources.getIdentifier(name, "id", "com.xiaomi.mirror")
+    private val radiusContainerId by lazy { mirrorId("container") }
+    private val radiusPoleId by lazy { root.resources.getIdentifier("pole_view_root", "id", "com.xiaomi.mirror") }
+    private val radiusMaskIds by lazy {
+        intArrayOf(
+            mirrorId("surfaceview_mask"), mirrorId("mask_view"), mirrorId("mask_view_root"),
+            mirrorId("window_loading_view"), mirrorId("sink_loading_abort_layout"),
+        )
+    }
+
     /** 按给定半径设置窗口本体 / 画面 / 遮罩 / 阴影框，返回用于日志的摘要。 */
-    private fun applyRadius(radiusPx: Float): String {
+    private fun applyRadius(radiusPx: Float, report: Boolean = false): String {
         val sinkOk = runCatching { Reflect.callMethod(view, "setRadius", radiusPx) }.isSuccess
         var containerOk = false
-        val containerId = view.resources.getIdentifier("container", "id", "com.xiaomi.mirror")
+        val containerId = radiusContainerId
         if (containerId != 0) {
             val container: View? = view.findViewById(containerId)
             if (container != null) {
@@ -293,11 +312,7 @@ internal class FloatState(
         // 注意：不再对窗口内容里的任意子视图（连接提示文本、输入框等）逐一设圆角，
         // 否则会错误裁剪这些局部组件自身的圆角 / 文本。
         var masks = 0
-        for (idName in arrayOf(
-            "surfaceview_mask", "mask_view", "mask_view_root",
-            "window_loading_view", "sink_loading_abort_layout",
-        )) {
-            val id = view.resources.getIdentifier(idName, "id", "com.xiaomi.mirror")
+        for (id in radiusMaskIds) {
             if (id != 0) view.findViewById<View>(id)?.let {
                 MirrorCompat.applyRoundedOutline(it, radiusPx)
                 masks++
@@ -305,12 +320,13 @@ internal class FloatState(
         }
         // 左侧竖条（侧边关闭条）：与 SinkWindow 同级，挂在窗口根布局下，从 root 查找。
         if (MirrorConfig.hidePole()) {
-            val poleId = root.resources.getIdentifier("pole_view_root", "id", "com.xiaomi.mirror")
+            val poleId = radiusPoleId
             if (poleId != 0) {
-                (root.findViewById<View>(poleId) ?: view.findViewById(poleId))?.visibility = View.GONE
+                (root.findViewById<View>(poleId) ?: view.findViewById<View>(poleId))?.visibility = View.GONE
             }
         }
         refreshHintColors()
+        if (!report) return ""
         return "sink=$sinkOk container=$containerOk video=$videoOk masks=$masks shadow=$shadowOk"
     }
 

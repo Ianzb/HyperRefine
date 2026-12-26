@@ -294,8 +294,7 @@ class MirrorFloatingWindowHook : BaseHook() {
             if (existing != null) {
                 existing.reconcile(args)
                 existing.applyLayout(existing.lp)
-                existing.applyWindowRadius()
-                for (delay in RADIUS_REAPPLY_DELAYS) content.postDelayed({ existing.applyWindowRadius(false) }, delay)
+                existing.scheduleWindowRadius()
                 MirrorCompat.installSurfaceRateCallbacks(content)
                 MirrorCompat.scheduleSurfaceConfiguration(content)
                 return
@@ -368,8 +367,7 @@ class MirrorFloatingWindowHook : BaseHook() {
             }
 
             hover.visibility = View.GONE
-            state.applyWindowRadius()
-            for (delay in RADIUS_REAPPLY_DELAYS) content.postDelayed({ state.applyWindowRadius(false) }, delay)
+            state.scheduleWindowRadius()
             state.dragHandle.setOnTouchListener { _, event -> state.handleTouch(event) }
 
             findNativeBubbleController(sink)?.let { controller ->
@@ -504,9 +502,6 @@ class MirrorFloatingWindowHook : BaseHook() {
         const val SINK_VIEW = "com.xiaomi.mirror.sink.SinkView"
         const val SINK_TRUST_AUTH_VIEW = "com.xiaomi.mirror.trust.widget.SinkTrustAuthView"
         const val MIRROR_CONTROL_SINK = "com.xiaomi.mirrorcontrol.MirrorControlSink"
-
-        /** 圆角在布局 / 原生重算后再补几次，避免被覆盖。 */
-        val RADIUS_REAPPLY_DELAYS = longArrayOf(0, 150, 400, 900, 1600)
 
         const val NATIVE_RESIZE_GUARD_MS = 800L
     }

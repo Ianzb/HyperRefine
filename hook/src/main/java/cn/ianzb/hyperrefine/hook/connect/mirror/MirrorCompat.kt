@@ -11,6 +11,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
 
@@ -112,7 +114,6 @@ internal object MirrorCompat {
         if (surface == null || !surface.isValid) return
         runCatching {
             surface.setFrameRate(fps.toFloat(), 0)
-            HookHelper.log("MirrorCompat: surface frame rate = $fps")
         }.onFailure { HookHelper.log("MirrorCompat: surface frame rate request failed", it) }
     }
 
@@ -129,12 +130,26 @@ internal object MirrorCompat {
         }
     }
 
+    private val surfaceTasks = WeakHashMap<View, Runnable>()
+    private val surfaceDelays = longArrayOf(16, 50, 100, 250, 500, 1000, 2000, 4000)
+
     /** 在随后的若干时间点反复请求帧率，覆盖 Surface 重建 / 首帧未就绪。 */
     fun scheduleSurfaceConfiguration(view: View?) {
         if (view == null || !MirrorConfig.refreshRateEnabled()) return
-        val runnable = Runnable { requestSurfaceFrameRate(view, MirrorConfig.fps()) }
+        val runnable = synchronized(surfaceTasks) {
+            surfaceTasks.getOrPut(view) {
+                val target = WeakReference(view)
+                Runnable {
+                    val root = target.get() ?: return@Runnable
+                    if (root.isAttachedToWindow && MirrorConfig.refreshRateEnabled()) {
+                        requestSurfaceFrameRate(root, MirrorConfig.fps())
+                    }
+                }
+            }
+        }
+        view.removeCallbacks(runnable)
         view.post(runnable)
-        for (delay in longArrayOf(16, 50, 100, 250, 500, 1000, 2000, 4000)) {
+        for (delay in surfaceDelays) {
             view.postDelayed(runnable, delay)
         }
     }

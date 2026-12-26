@@ -19,6 +19,23 @@ object BrowserDefaultResolver {
         val isDefault: Boolean,
     )
 
+    internal fun webLaunchFlags(flags: Int): Int = flags and (
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+        ).inv()
+
+    internal fun isWebTarget(scheme: String?, host: String?): Boolean =
+        (scheme.equals("https", true) || scheme.equals("http", true)) && !host.isNullOrBlank()
+
+    // 重新构造跨应用请求，避免原始 extras 覆盖选择器的 EXTRA_INTENT 或带出私有信息。
+    internal fun redirectIntent(data: Uri, browser: BrowserInfo, flags: Int): Intent {
+        val web = buildWebIntent(data, browser.packageName.takeIf { browser.isDefault })
+        web.flags = webLaunchFlags(flags)
+        return if (browser.isDefault) web else Intent.createChooser(web, null).apply {
+            addFlags(web.flags)
+        }
+    }
+
     private fun probeIntent(): Intent =
         buildWebIntent(Uri.parse("https://www.example.com"), null)
 

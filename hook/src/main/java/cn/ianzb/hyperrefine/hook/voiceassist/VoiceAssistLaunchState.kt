@@ -3,6 +3,7 @@ package cn.ianzb.hyperrefine.hook.voiceassist
 import android.os.SystemClock
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 
 /**
@@ -22,13 +23,7 @@ object VoiceAssistLaunchState {
         private set
 
     @Volatile
-    private var voiceService: Any? = null
-
-    @Volatile
-    private var powerWakeImpl: Any? = null
-
-    @Volatile
-    private var powerWakeStart: Method? = null
+    private var voiceService = WeakReference<Any>(null)
 
     fun record(value: String?) {
         if (value.isNullOrBlank()) return
@@ -37,7 +32,7 @@ object VoiceAssistLaunchState {
     }
 
     fun attachService(service: Any?) {
-        if (service != null) voiceService = service
+        if (voiceService.get() !== service) voiceService = WeakReference(service)
     }
 
     /** 当前记录的启动来源是否仍在有效时间窗内（优先于应用侧兜底读取）。 */
@@ -55,13 +50,7 @@ object VoiceAssistLaunchState {
      * - 旧实现 `ns1.r` 使用 `g()`。
      */
     fun startPowerWake(): Boolean {
-        val cached = powerWakeStart
-        val impl = powerWakeImpl
-        if (cached != null && impl != null) {
-            return invoke(cached, impl)
-        }
-
-        val service = voiceService ?: return false
+        val service = voiceService.get() ?: return false
         val managerClass = Reflect.findClassIfExists(POWER_MANAGER_CLASS, service.javaClass.classLoader)
             ?: return false
         var manager = runCatching { Reflect.findField(managerClass, "c").get(null) }.getOrNull()
@@ -100,8 +89,6 @@ object VoiceAssistLaunchState {
             return false
         }
 
-        powerWakeImpl = target
-        powerWakeStart = start
         return invoke(start, target)
     }
 

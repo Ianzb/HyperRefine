@@ -50,7 +50,7 @@ internal object SystemUiIntentBallBridgeRuntime {
         HookStatusReporter.markInstalled(key)
         if (!initialized) {
             initialized = true
-            HookPrefs.registerListener {
+            HookPrefs.registerForKeys(setOf(key)) {
                 mainHandler.post { syncPreference("listener") }
             }
         }
@@ -132,7 +132,7 @@ internal object SystemUiIntentBallBridgeRuntime {
         } catch (t: Throwable) {
             starting = false
             if (monitor === created) monitor = null
-            runCatching { created.stop("start-failed") }
+            runCatching { created.stop("start-failed") }.onFailure { if (it !== t) t.addSuppressed(it) }
             HookHelper.log("$TAG: start monitor failed", t)
             publish(false)
         }

@@ -178,6 +178,33 @@ class StatusBarExtraPolicyTest {
     }
 
     @Test
+    fun captureRestoresOnFailureAndPreservesOriginalError() {
+        val events = mutableListOf<String>()
+        val failure = IllegalStateException()
+        val result = runCatching {
+            ScreenshotHideStatusBarPolicy.captureWithRestore(
+                send = { events.add("finished=$it") },
+                settle = { events.add("settle") },
+                capture = { events.add("capture"); throw failure },
+            )
+        }
+        assertTrue(result.exceptionOrNull() === failure)
+        assertEquals(listOf("finished=false", "settle", "capture", "finished=true"), events)
+    }
+
+    @Test
+    fun failedHideDoesNotDelayOrRepeatCapture() {
+        val events = mutableListOf<String>()
+        val result = ScreenshotHideStatusBarPolicy.captureWithRestore(
+            send = { events.add("finished=$it"); false },
+            settle = { events.add("settle") },
+            capture = { events.add("capture"); 17 },
+        )
+        assertEquals(17, result)
+        assertEquals(listOf("finished=false", "capture"), events)
+    }
+
+    @Test
     fun screenshotSenderPolicy_onlyOverridesTouchAssistantWhenEnabled() {
         assertTrue(
             ScreenshotHideStatusBarPolicy.shouldOverrideTouchAssistant(

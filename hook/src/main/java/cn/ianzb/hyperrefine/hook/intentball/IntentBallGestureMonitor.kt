@@ -51,7 +51,6 @@ internal class IntentBallGestureMonitor(
     private var inputMonitor: Any? = null
     private var receiver: Any? = null
     private var initError: String? = null
-    private var firstTouchLogged = false
 
     @Volatile
     private var started = false
@@ -275,28 +274,12 @@ internal class IntentBallGestureMonitor(
             downTime = sample.downTime,
             eventTime = sample.eventTime,
         )
-        if (!firstTouchLogged) {
-            firstTouchLogged = true
-            HookHelper.log(
-                "$TAG: first touch source=0x${sample.source.toString(16)} action=${sample.action} " +
-                    "x=${sample.x.toInt()} y=${sample.y.toInt()}",
-            )
-        }
         when {
             pointerCount > 1 -> {
-                if (tracker.isCandidate()) {
-                    HookHelper.log("$TAG: candidate cancelled secondary pointer count=$pointerCount")
-                }
                 applyCommands(tracker.onSecondaryPointer(point))
             }
             sample.action == MotionEvent.ACTION_DOWN -> {
                 val gate = coordinator.evaluateDown(sample.x, sample.y)
-                if (gate.allowed) {
-                    HookHelper.log(
-                        "$TAG: gesture-bar candidate x=${sample.x.toInt()} y=${sample.y.toInt()} " +
-                            "delay=${gate.delayMs}ms",
-                    )
-                }
                 val candidateId = candidateCounter++
                 applyCommands(
                     tracker.onDown(
@@ -313,26 +296,12 @@ internal class IntentBallGestureMonitor(
                 } else {
                     true
                 }
-                if (!withinBand) {
-                    HookHelper.log(
-                        "$TAG: candidate cancelled move outside bottom band " +
-                            "x=${sample.x.toInt()} y=${sample.y.toInt()}",
-                    )
-                }
                 applyCommands(tracker.onMove(sample.pointerId, point, withinCandidateBand = withinBand))
             }
             sample.action == MotionEvent.ACTION_UP -> {
-                if (tracker.isCandidate()) {
-                    HookHelper.log(
-                        "$TAG: candidate cancelled up x=${sample.x.toInt()} y=${sample.y.toInt()}",
-                    )
-                }
                 applyCommands(tracker.onUp(sample.pointerId, point))
             }
             sample.action == MotionEvent.ACTION_CANCEL -> {
-                if (tracker.isCandidate()) {
-                    HookHelper.log("$TAG: candidate cancelled cancel action")
-                }
                 applyCommands(tracker.onCancel(point))
             }
         }
@@ -340,7 +309,6 @@ internal class IntentBallGestureMonitor(
     }
 
     private data class TouchSample(
-        val source: Int,
         val action: Int,
         val pointerCount: Int,
         val pointerId: Int,
@@ -369,7 +337,6 @@ internal class IntentBallGestureMonitor(
                 val y = event.getRawY(index)
                 if (!x.isFinite() || !y.isFinite()) return null
                 return TouchSample(
-                    source = event.source,
                     action = action,
                     pointerCount = pointerCount,
                     pointerId = event.getPointerId(index),
@@ -550,10 +517,6 @@ private class TouchBridgeCoordinator(
             HookHelper.log("$TAG: replacing previous session")
             releaseSessionNow(previous, notifyRelease = true, reason = "replaced")
         }
-        HookHelper.log(
-            "$TAG: session start x=${point.x.toInt()} y=${point.y.toInt()} " +
-                "pointer=${point.pointerId} tokenLen=${token.length}",
-        )
         scheduleSessionTimers(session)
         val intent = Intent().apply {
             component = ComponentName(

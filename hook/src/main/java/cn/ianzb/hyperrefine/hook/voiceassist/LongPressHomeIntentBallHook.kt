@@ -59,7 +59,7 @@ class LongPressHomeIntentBallHook : BaseHook() {
 
         installServiceTransportHooks(service)
         installWindowBridgeHook(loader)
-        HookPrefs.registerListener {
+        HookPrefs.registerForKeys(setOf(key)) {
             bridge.onPreferenceChanged(HookPrefs.getBoolean(key, false))
         }
 
@@ -301,17 +301,17 @@ class LongPressHomeIntentBallHook : BaseHook() {
         syntheticBallSession = session
         syntheticBallAt = android.os.SystemClock.uptimeMillis()
         syntheticBallPending = true
-        runCatching {
+        try {
             if (operate != null) {
                 operate.invoke(target, FUNCTION_KEY, session)
             } else {
                 Reflect.callMethod(target, LEGACY_BALL_OPERATE, FUNCTION_KEY, session)
             }
-        }.getOrElse {
+        } catch (error: Throwable) {
             syntheticBallPending = false
             syntheticBallSession = null
             bridge.onBallStartFailed(session)
-            HookHelper.log("$tag: IntentionalBallManager.operate failed", it)
+            HookHelper.log("$tag: IntentionalBallManager.operate failed", error)
             return false
         }
         return true

@@ -222,6 +222,13 @@ class ConfigBackupValidatorTest {
     }
 
     @Test
+    fun packageListsKeepComponentOrderAndDeduplicateAcrossItems() {
+        val raw = listOf("com.one/.Main，com.two", "com.two;com.three")
+        val result = ConfigBackupValidator.validate(versioned(features = mapOf("packages_key" to raw)), specs)
+        assertEquals("com.one/.Main\ncom.two\ncom.three", result.features["packages_key"])
+    }
+
+    @Test
     fun invalidValuesRejectWholeBackup() {
         val badFeatures = listOf<Map<String, Any?>>(
             mapOf("switch_key" to "true"),
@@ -232,6 +239,9 @@ class ConfigBackupValidatorTest {
             mapOf("text_key" to "this text is too long"),
             mapOf("packages_key" to "com.example.app;rm -rf /"),
             mapOf("packages_key" to listOf("ok.package", 3)),
+            mapOf("packages_key" to "a.".repeat(20_000) + "b"),
+            mapOf("packages_key" to "com.one/.Main/other"),
+            mapOf("packages_key" to (0..ConfigBackupValidator.MAX_LIST_ITEMS).joinToString(",") { "com.app$it" }),
             mapOf("runtime_tile" to "ignored-no-more"),
             mapOf("prefs_key_switch_key" to true),
             mapOf("bad key" to true),

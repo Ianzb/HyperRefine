@@ -49,23 +49,16 @@ object BrowserIntentInterceptor {
 
     private fun redirect(original: Intent, context: Context, options: Bundle?): Boolean {
         val cleaned = clean(original)
-        val browser = BrowserDefaultResolver.resolve(context) ?: return false
-
         val data = cleaned.data ?: return false
         if (isXiaomiScheme(data)) {
             // 无法恢复真实 URL：仅当它是浏览器下载页时取消，否则保留原 Intent。
             return isBrowserDownloadUri(original.data)
         }
 
-        val replacement = if (browser.isDefault) {
-            BrowserDefaultResolver.buildWebIntent(data, browser.packageName)
-        } else {
-            Intent.createChooser(BrowserDefaultResolver.buildWebIntent(data, null), "Open with")
-        }.apply {
-            flags = cleaned.flags
-            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            putExtras(cleaned)
-        }
+        if (!BrowserDefaultResolver.isWebTarget(data.scheme, data.host)) return false
+        val browser = BrowserDefaultResolver.resolve(context) ?: return false
+        val replacement = BrowserDefaultResolver.redirectIntent(data, browser, cleaned.flags)
+        if (context !is Activity) replacement.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         return runCatching { context.startActivity(replacement, options); true }.getOrDefault(false)
     }

@@ -15,6 +15,8 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
+import cn.ianzb.hyperrefine.hook.systemui.SystemUiLoad
+import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.ScreenshotHidePolicy
@@ -22,7 +24,6 @@ import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
 import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
-import cn.ianzb.hyperrefine.hook.xposed.safeAfter
 import cn.ianzb.hyperrefine.hook.xposed.safeBefore
 import java.lang.reflect.Modifier
 
@@ -38,17 +39,30 @@ internal object ScreenshotHideStatusBarPolicy {
 
     fun shouldSendStart(enabled: Boolean, hasContext: Boolean): Boolean = enabled && hasContext
 
+    inline fun <T> captureWithRestore(send: (Boolean) -> Boolean, settle: () -> Unit, capture: () -> T): T {
+        if (!send(false)) return capture()
+        return try {
+            settle()
+            capture()
+        } finally {
+            @Suppress("RETURN_VALUE_NOT_USED")
+            send(true)
+        }
+    }
+
     fun buildStateIntent(finished: Boolean): Intent =
         Intent(ScreenshotHidePolicy.SCREENSHOT_ACTION).apply {
+            setPackage(SystemUiLoad.TARGET_PACKAGE)
             putExtra(ScreenshotHidePolicy.EXTRA_IS_FINISHED, finished)
             addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
         }
 
-    fun sendState(context: Context, finished: Boolean) {
+    fun sendState(context: Context, finished: Boolean): Boolean {
         try {
             context.sendBroadcast(buildStateIntent(finished))
+            return true
         } catch (_: Throwable) {
-            // 广播发送失败时保留截图原流程。
+            return false
         }
     }
 }
@@ -80,9 +94,8 @@ class ScreenshotHideStatusBarHook : BaseHook() {
         ) { "Settings.System.getInt signature mismatch" }
 
         safeBefore(getInt, label = "screenshot_status_bar_touch_assistant") { param ->
-            if (!isEnabled()) return@safeBefore
             val name = param.args.getOrNull(1) as? String
-            if (ScreenshotHideStatusBarPolicy.shouldOverrideTouchAssistant(name, true)) {
+            if (ScreenshotHideStatusBarPolicy.shouldOverrideTouchAssistant(name, true) && isEnabled()) {
                 param.setResultValue(1)
             }
         }
@@ -104,22 +117,16 @@ class ScreenshotHideStatusBarHook : BaseHook() {
             "DisplayCapture.captureDisplay(Context, int, Rect, String[]) not found",
         )
 
-        safeBefore(captureDisplay, label = "screenshot_status_bar_capture_start") { param ->
-            val context = param.args.getOrNull(0) as? Context
-            if (!ScreenshotHideStatusBarPolicy.shouldSendStart(isEnabled(), context != null)) {
-                return@safeBefore
+        HookHelper.intercept(captureDisplay) { chain ->
+            val context = chain.args.getOrNull(0) as? Context
+            if (!ScreenshotHideStatusBarPolicy.shouldSendStart(isEnabled(), context != null) || context == null) {
+                return@intercept chain.proceed()
             }
-            ScreenshotHideStatusBarPolicy.sendState(context!!, false)
-            try {
-                SystemClock.sleep(ScreenshotHideStatusBarPolicy.SETTLE_DELAY_MS)
-            } catch (_: Throwable) {
-                // 忽略休眠中断。
-            }
-        }
-        safeAfter(captureDisplay, label = "screenshot_status_bar_capture_end") { param ->
-            if (!isEnabled()) return@safeAfter
-            val context = param.args.getOrNull(0) as? Context ?: return@safeAfter
-            ScreenshotHideStatusBarPolicy.sendState(context, true)
+            ScreenshotHideStatusBarPolicy.captureWithRestore(
+                send = { finished -> ScreenshotHideStatusBarPolicy.sendState(context, finished) },
+                settle = { SystemClock.sleep(ScreenshotHideStatusBarPolicy.SETTLE_DELAY_MS) },
+                capture = { chain.proceed() },
+            )
         }
     }
 

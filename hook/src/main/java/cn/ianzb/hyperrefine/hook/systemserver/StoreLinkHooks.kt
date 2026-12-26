@@ -33,6 +33,9 @@ internal object StoreLinkPolicy {
     private const val ACTION_VIEW_DOWNLOADS = "android.intent.action.VIEW_DOWNLOADS"
     const val FLAG_ACTIVITY_RESET_TASK_IF_NEEDED: Int = 0x00200000
 
+    fun isStoreView(action: String?, scheme: String?): Boolean =
+        action == ACTION_VIEW && (scheme == "market" || scheme == "mimarket")
+
     private fun isMarketDetailsHost(scheme: String?, host: String?): Boolean =
         scheme == "market" && host == "details"
 
@@ -59,7 +62,7 @@ internal object StoreLinkPolicy {
         enabledMini: Boolean,
     ): StoreLinkDecision? {
         if (!enabledBypass && !enabledMini) return null
-        if (action != ACTION_VIEW) return null
+        if (!isStoreView(action, scheme)) return null
 
         val newScheme = if (scheme == "mimarket") "market" else scheme
         val marketHost = isMarketDetailsHost(newScheme, host)
@@ -125,7 +128,7 @@ private fun applyStoreLinkDecision(
         scheme = scheme,
         host = data?.host,
         path = path,
-        hasIdParam = data?.getQueryParameter("id") != null,
+        hasIdParam = data?.isHierarchical == true && data.getQueryParameter("id") != null,
         hasPackage = intent.`package` != null,
         hasResetFlag = (intent.flags and StoreLinkPolicy.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) != 0,
         enabledBypass = enabledBypass,
@@ -173,6 +176,7 @@ class StoreLinkHook(
         for ((method, intentIndex) in targets) {
             safeBefore(method, label = "store_link_startActivity") { param ->
                 val intent = param.args.getOrNull(intentIndex) as? Intent ?: return@safeBefore
+                if (!StoreLinkPolicy.isStoreView(intent.action, intent.scheme)) return@safeBefore
                 val enabledBypass = HookPrefs.getBoolean(
                     SystemServerExtraKeys.FORCE_MI_STORE_BYPASS,
                     false,

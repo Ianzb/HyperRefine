@@ -52,19 +52,9 @@ class BrowserVoiceAssistHook : BaseHook() {
         if (!targetsBrowser) return false
 
         val recovered = BrowserUrlRecovery.recoverForRedirect(intent) ?: return false
-        if ((!recovered.scheme.equals("https", ignoreCase = true) &&
-                !recovered.scheme.equals("http", ignoreCase = true)) || recovered.host.isNullOrBlank()
-        ) return false
+        if (!BrowserDefaultResolver.isWebTarget(recovered.scheme, recovered.host)) return false
         val browser = BrowserDefaultResolver.resolve(context) ?: return false
-        val web = Intent(intent).apply {
-            data = recovered
-            component = null
-            selector = null
-            setPackage(browser.packageName.takeIf { browser.isDefault })
-            addCategory(Intent.CATEGORY_BROWSABLE)
-            addCategory(Intent.CATEGORY_DEFAULT)
-        }
-        val replacement = if (browser.isDefault) web else Intent.createChooser(web, null)
+        val replacement = BrowserDefaultResolver.redirectIntent(recovered, browser, intent.flags)
         intent.action = replacement.action
         intent.setDataAndType(replacement.data, replacement.type)
         intent.component = null
@@ -73,8 +63,9 @@ class BrowserVoiceAssistHook : BaseHook() {
         intent.categories?.toList()?.forEach(intent::removeCategory)
         replacement.categories?.forEach(intent::addCategory)
         intent.replaceExtras(replacement)
-        // 选择器自身需要启动标志，网页 Intent 仍保留原始标志和附加数据。
-        intent.flags = replacement.flags or web.flags
+        intent.clipData = null
+        intent.identifier = null
+        intent.flags = replacement.flags
         return true
     }
 
@@ -82,7 +73,8 @@ class BrowserVoiceAssistHook : BaseHook() {
         /** 8.4.30 的 `IntentUtils.q(Intent, Context)` 承接旧版可用性检查。 */
         fun findAvailabilityMethod(cls: Class<*>): Method? =
             Reflect.findMethodIfExists(cls, "isIntentAvailable", Intent::class.java, Context::class.java)
-                ?: cls.declaredMethods.firstOrNull {
+                ?.takeIf { it.returnType == java.lang.Boolean.TYPE }
+                ?: cls.declaredMethods.singleOrNull {
                     it.returnType == java.lang.Boolean.TYPE &&
                         it.parameterTypes.contentEquals(arrayOf(Intent::class.java, Context::class.java))
                 }

@@ -100,7 +100,7 @@ class SogouImeGlassHook : BaseHook() {
 
         installCornerMonitor()
         installPhrasePopupMonitor()
-        HookPrefs.registerListener {
+        HookPrefs.registerForKeys(setOf(key, SogouImeKeys.BLUR_RADIUS, SogouImeKeys.CORNER_RADIUS)) {
             main.post {
                 val updated = readOptions()
                 if (options != updated) {

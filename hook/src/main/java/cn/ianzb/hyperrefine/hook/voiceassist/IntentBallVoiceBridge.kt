@@ -21,7 +21,9 @@ import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
 import java.lang.reflect.Method
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -181,7 +183,7 @@ internal class IntentBallVoiceBridge(
         }
         if (!shouldClaim) return
         val binding = claimPendingForWindow() ?: run {
-            HookHelper.log("$logTag: no fresh bridge for session=${session.take(8)}")
+            HookHelper.log("$logTag: no fresh bridge for current session")
             return
         }
         val callback = TouchCallbackBinder(binding.token, uid, logTag)
@@ -234,7 +236,7 @@ internal class IntentBallVoiceBridge(
         }
         driver.startDeadline = startDeadline
         mainHandler.postDelayed(startDeadline, IntentBallBridgeProtocol.DRIVER_START_DEADLINE_MS)
-        HookHelper.log("$logTag: bridge registered for session=${session.take(8)} seq=${snapshot.seq}")
+        HookHelper.log("$logTag: bridge registered seq=${snapshot.seq}")
     }
 
     fun onWindowAfterNotify(window: Any) {
@@ -372,10 +374,17 @@ internal class IntentBallVoiceBridge(
             })
             try {
                 future.get(IntentBallBridgeProtocol.REGISTRATION_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                future.cancel(true)
+                Thread.currentThread().interrupt()
+                null
             } catch (_: TimeoutException) {
                 future.cancel(true)
                 null
             }
+        } catch (_: RejectedExecutionException) {
+            // 上一次同步 Binder 调用仍未返回时，本次手势保留原生处理。
+            null
         } catch (t: Throwable) {
             HookHelper.log("$logTag: bridge register task failed", t)
             null
@@ -766,8 +775,10 @@ internal class IntentBallVoiceBridge(
     }
 
     private companion object {
-        val registerExecutor = Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "HyperRefineIntentBallBridge").apply { isDaemon = true }
-        }
+        // Binder 可能忽略中断，禁止排队持有已过期的窗口和回调。
+        val registerExecutor = ThreadPoolExecutor(
+            0, 1, 30L, TimeUnit.SECONDS, SynchronousQueue(),
+            { runnable -> Thread(runnable, "HyperRefineIntentBallBridge").apply { isDaemon = true } },
+        )
     }
 }

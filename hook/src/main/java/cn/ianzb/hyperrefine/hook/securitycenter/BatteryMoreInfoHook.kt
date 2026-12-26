@@ -327,8 +327,8 @@ class BatteryMoreInfoHook : BaseHook() {
         val context = getContextMethod.invoke(category) as? Context ?: return
 
         ensureRows(category, context, fragment)
-        val now = System.currentTimeMillis()
-        if (!force && now - lastComputeAt in 0 until MIN_REFRESH_INTERVAL_MS) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && lastComputeAt > 0L && now - lastComputeAt in 0 until MIN_REFRESH_INTERVAL_MS) {
             applyValuesMap(lastValues)
             return
         }
@@ -339,7 +339,7 @@ class BatteryMoreInfoHook : BaseHook() {
                 try {
                     val values = computeValues(context.applicationContext ?: context)
                     lastValues = values
-                    lastComputeAt = System.currentTimeMillis()
+                    lastComputeAt = android.os.SystemClock.elapsedRealtime()
                     val handler = mainHandler
                     if (handler != null) {
                         val posted = handler.post {

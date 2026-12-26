@@ -32,8 +32,7 @@ object ConfigBackupValidator {
     private const val MAX_KEY_LENGTH = 160
     private val KEY_REGEX = Regex("[A-Za-z0-9_.-]+")
     private val PACKAGE_REGEX = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
-    private val PACKAGE_TOKEN_REGEX =
-        Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+(/[A-Za-z0-9_.$]+)?")
+    private val COMPONENT_REGEX = Regex("[A-Za-z0-9_.$]+")
     private val PACKAGE_SPLIT_REGEX = Regex("[,\\s;，；]+")
     private val CHOICE_VALUE_REGEX = Regex("[A-Za-z0-9_.#:/+\\-]{0,128}")
 
@@ -105,7 +104,7 @@ object ConfigBackupValidator {
         )
     }
 
-    fun isValidPackageName(value: String): Boolean = PACKAGE_REGEX.matches(value)
+    fun isValidPackageName(value: String): Boolean = value.length <= 255 && PACKAGE_REGEX.matches(value)
 
     /** 解析前扫描嵌套深度，避免恶意深层 JSON 触发解析器递归溢出。 */
     fun exceedsNestingDepth(json: String, maxDepth: Int = MAX_JSON_NESTING_DEPTH): Boolean {
@@ -296,45 +295,43 @@ object ConfigBackupValidator {
     }
 
     private fun validatePackageList(key: String, value: Any?, spec: OptionSpec): String {
-        val candidates: List<String> = when (value) {
+        val packages = linkedSetOf<String>()
+        var length = 0
+        fun append(raw: String) {
+            for (part in PACKAGE_SPLIT_REGEX.splitToSequence(raw)) {
+                val token = part.trim()
+                if (token.isEmpty() || token in packages) continue
+                require(packages.size < MAX_LIST_ITEMS) { "package list too large for $key" }
+                length += token.length + if (packages.isEmpty()) 0 else 1
+                require(length <= MAX_PACKAGE_LIST_CHARS) { "package list too long for $key" }
+                val pkg = token.substringBefore('/')
+                require(isValidPackageName(pkg)) { "invalid package name for $key" }
+                if (pkg.length != token.length) {
+                    require(COMPONENT_REGEX.matches(token.substring(pkg.length + 1))) {
+                        "invalid package component for $key"
+                    }
+                }
+                packages.add(token)
+            }
+        }
+        when (value) {
             is String -> {
                 require(value.length <= MAX_PACKAGE_LIST_CHARS) { "package list too long for $key" }
-                splitPackages(value)
+                append(value)
             }
-            is List<*> -> {
-                require(value.size <= MAX_LIST_ITEMS) { "package list too large for $key" }
-                value.map { item ->
-                    val text = item as? String ?: fail("expected string package for $key")
-                    validateString(text)
-                }
-            }
-            is Set<*> -> {
-                require(value.size <= MAX_LIST_ITEMS) { "package list too large for $key" }
-                value.map { item ->
-                    val text = item as? String ?: fail("expected string package for $key")
-                    validateString(text)
-                }
+            is List<*>, is Set<*> -> {
+                val items = value
+                require(items.size <= MAX_LIST_ITEMS) { "package list too large for $key" }
+                for (item in items) append(validateString(item as? String ?: fail("expected string package for $key")))
             }
             else -> fail("expected package list for $key")
         }
-        val packages = candidates.flatMap { splitPackages(it) }
-            .distinct()
-        require(packages.size <= MAX_LIST_ITEMS) { "package list too large for $key" }
         val normalized = packages.joinToString("\n")
-        require(normalized.length <= MAX_PACKAGE_LIST_CHARS) { "package list too long for $key" }
-        packages.forEach { pkg ->
-            require(PACKAGE_TOKEN_REGEX.matches(pkg)) { "invalid package name for $key" }
-        }
         if (spec.textValidator != null) {
             require(spec.textValidator.invoke(normalized)) { "package list validator rejected $key" }
         }
         return normalized
     }
-
-    private fun splitPackages(raw: String): List<String> =
-        raw.split(PACKAGE_SPLIT_REGEX)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
 
     private fun validateUnknownValue(key: String, value: Any?): Any? = when (value) {
         null -> null

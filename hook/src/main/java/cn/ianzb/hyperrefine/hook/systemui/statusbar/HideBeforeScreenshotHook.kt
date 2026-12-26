@@ -159,7 +159,7 @@ class HideBeforeScreenshotHook : BaseHook() {
             }
         }
         if (needPrefListener) {
-            HookPrefs.registerListener {
+            HookPrefs.registerForKeys(setOf(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT)) {
                 if (!HookPrefs.getBoolean(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT, false)) {
                     mainHandler.post { restoreAllHidden() }
                 }

@@ -61,6 +61,7 @@ internal fun applicationPages(f: CatalogSectionFactory): List<CatalogPage> = wit
                 keySection(
                     R.string.phrase_reorder_section,
                     ImeExtraKeys.SOGOU_CLIPBOARD_LIMIT,
+                    KEY_SOGOU_IME_PHRASE_POPUP_OFFSET,
                     KEY_PHRASE_REORDER,
                     KEY_PHRASE_UNLOCK_LIMIT,
                 ),

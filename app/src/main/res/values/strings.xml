@@ -392,6 +392,8 @@
  <string name="sogou_ime_blur_radius_summary">键盘背景的模糊强度，0 为关闭模糊</string>
  <string name="sogou_ime_corner_radius">圆角半径</string>
  <string name="sogou_ime_corner_radius_summary">工具栏上方两角的圆角大小，0 为保持原样</string>
+ <string name="sogou_ime_phrase_popup_offset">修复剪贴板面板偏移</string>
+ <string name="sogou_ime_phrase_popup_offset_summary">修复平板上剪贴板与常用语面板整体上移一个手势条高度的问题</string>
  <string name="feature_assistant">负一屏</string>
  <string name="assistant_section_anim">过渡动画</string>
  <string name="assistant_section_server">系统服务</string>

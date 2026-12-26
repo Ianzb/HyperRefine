@@ -392,6 +392,8 @@
  <string name="sogou_ime_blur_radius_summary">Keyboard background blur strength; 0 disables blur.</string>
  <string name="sogou_ime_corner_radius">Corner radius</string>
  <string name="sogou_ime_corner_radius_summary">Corner radius of toolbar top corners; 0 keeps original shape.</string>
+ <string name="sogou_ime_phrase_popup_offset">Fix clipboard panel offset</string>
+ <string name="sogou_ime_phrase_popup_offset_summary">Fixes the tablet clipboard and phrase panel being shifted up by the height of the gesture bar.</string>
  <string name="feature_assistant">App vault</string>
  <string name="assistant_section_anim">Transitions</string>
  <string name="assistant_section_server">System service</string>

@@ -100,6 +100,7 @@ class SogouImeGlassHook : BaseHook() {
 
         installCornerMonitor()
         installPhrasePopupMonitor()
+        SogouPhrasePopupPlugin.install(target.classLoader)
         HookPrefs.registerForKeys(setOf(key, SogouImeKeys.BLUR_RADIUS, SogouImeKeys.CORNER_RADIUS)) {
             main.post {
                 val updated = readOptions()
@@ -433,22 +434,91 @@ class SogouImeGlassHook : BaseHook() {
         }
     }
 
-    // 系统常用语插件使用独立类加载器，按弹窗实际类型和布局资源双重限定。
+    // 系统常用语插件使用独立类加载器与独立弹窗，按弹窗内容定位，兼容平板布局。
     private fun installPhrasePopupMonitor() {
         runCatching {
-            val show = PopupWindow::class.java.getDeclaredMethod(
-                "showAtLocation", View::class.java, Integer.TYPE, Integer.TYPE, Integer.TYPE,
+            val showMethods = listOfNotNull(
+                runCatching {
+                    PopupWindow::class.java.getDeclaredMethod(
+                        "showAtLocation", View::class.java, Integer.TYPE, Integer.TYPE, Integer.TYPE,
+                    )
+                }.getOrNull(),
+                runCatching {
+                    PopupWindow::class.java.getDeclaredMethod(
+                        "showAtLocation", android.os.IBinder::class.java, Integer.TYPE, Integer.TYPE, Integer.TYPE,
+                    )
+                }.getOrNull(),
             )
-            HookHelper.hookAfter(show) { param ->
-                val popup = param.thisObject as? PopupWindow ?: return@hookAfter
-                if (popup.javaClass.name != PHRASE_POPUP || !popup.isShowing) return@hookAfter
-                val content = popup.contentView ?: return@hookAfter
-                val id = content.resources.getIdentifier("inside_view", "id", "com.miui.phrase")
-                if (id == 0) return@hookAfter
-                val inside = content.findViewById<ViewGroup>(id) ?: return@hookAfter
-                panel?.observePhrasePopup(inside, popup.width)
+            if (showMethods.isEmpty()) throw IllegalStateException("PopupWindow.showAtLocation unavailable")
+            val deoptimized = showMethods.map { HookHelper.deoptimize(it) }
+            showMethods.forEach { show ->
+                HookHelper.hookAfter(show) { param ->
+                    handlePhraseShowAfter(param.thisObject as? PopupWindow)
+                }
             }
+            val invokePopup = runCatching {
+                PopupWindow::class.java.getDeclaredMethod(
+                    "invokePopup", WindowManager.LayoutParams::class.java,
+                ).apply { isAccessible = true }
+            }.getOrNull()
+            var invokeDeopt = false
+            if (invokePopup != null) {
+                invokeDeopt = HookHelper.deoptimize(invokePopup)
+                HookHelper.hookAfter(invokePopup) { param ->
+                    handlePhraseShowAfter(param.thisObject as? PopupWindow)
+                }
+            }
+            HookHelper.log(
+                "$tag: phrase popup monitor installed targets=" +
+                    showMethods.indices.joinToString(",") { index ->
+                        "${showMethods[index].parameterTypes.firstOrNull()?.simpleName}=${deoptimized[index]}"
+                    } +
+                    " invokePopup=$invokeDeopt",
+            )
         }.onFailure { HookHelper.log("$tag: phrase popup unavailable", it) }
+    }
+
+    private fun handlePhraseShowAfter(popup: PopupWindow?) {
+        if (popup == null || !popup.isShowing) return
+        val content = popup.contentView ?: return
+        if (!popup.javaClass.name.contains(PHRASE_POPUP_MARKER) &&
+            content.context.packageName != PHRASE_PACKAGE
+        ) return
+        val inside = resolvePhraseInside(popup, content)
+        if (inside == null) {
+            if (popup.javaClass.name.contains(PHRASE_POPUP_MARKER)) {
+                logPhraseDiag(
+                    "unresolved:${popup.javaClass.name}",
+                    "$tag: phrase popup content unresolved class=${popup.javaClass.name}",
+                )
+            }
+            return
+        }
+        val current = panel
+        if (current == null) {
+            logPhraseDiag(
+                "panel:${inside.javaClass.name}",
+                "$tag: phrase popup observed without active panel",
+            )
+            return
+        }
+        current.observePhrasePopup(inside, popup.width)
+    }
+
+    private fun resolvePhraseInside(popup: PopupWindow, content: View): View? {
+        fieldInHierarchy(popup.javaClass, "insideView")?.let { field ->
+            runCatching { field.get(popup) as? View }.getOrNull()?.let { return it }
+        }
+        val packages = listOf(PHRASE_PACKAGE, content.context.packageName).distinct()
+        for (pkg in packages) {
+            val id = runCatching {
+                content.resources.getIdentifier("inside_view", "id", pkg)
+            }.getOrDefault(0)
+            if (id != 0) {
+                content.findViewById<View>(id)?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun installWindow(): Boolean {
@@ -632,41 +702,237 @@ class SogouImeGlassHook : BaseHook() {
         private val panelRect = Rect()
         private var phraseView: View? = null
         private val phraseBackground = OwnedBackground()
+        private val phraseHiddenAlphas = ArrayList<Pair<View, Float>>()
+        private var phraseObserved: View? = null
+        private var phrasePreDrawVto: ViewTreeObserver? = null
+        private var pendingPhrase: View? = null
+        private var pendingPhraseWidth = 0
         private val phraseListener = object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewAttachedToWindow(v: View) {
+                if (phraseObserved !== v) return
+                registerPhrasePreDraw(v)
+                runPhraseUpdate()
+            }
             override fun onViewDetachedFromWindow(v: View) {
-                if (phraseView === v) releasePhrasePopup()
+                if (phraseView === v) {
+                    releasePhrasePopup()
+                } else if (pendingPhrase === v) {
+                    pendingPhrase = null
+                    pendingPhraseWidth = 0
+                    if (phraseObserved === v) unwatchPhrase()
+                }
+            }
+        }
+        private val phrasePreDraw = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                runPhraseUpdate()
+                return true
             }
         }
 
-        fun observePhrasePopup(inside: ViewGroup, width: Int) {
-            // 系统弹窗会在首帧后重新对齐底栏，内部布局的首轮高度并非最终高度。
-            // 只接管全宽弹窗，在首次绘制前隐藏按键，保留输入区测量与根窗口模糊。
-            if (!blurActive || !root.isAttachedToWindow || input === root ||
-                bottom?.let { isAncestorOrSelf(input, it) } == true ||
-                (width != ViewGroup.LayoutParams.MATCH_PARENT && width != panelRect.width())
-            ) return
-            val background = inside.background ?: return
-            if (phraseView === inside || !shouldNeutralize(background)) return
-            releasePhrasePopup()
-            if (input.alpha != 1f) return
-            phraseView = inside
-            inside.addOnAttachStateChangeListener(phraseListener)
+        fun observePhrasePopup(inside: View, width: Int) {
+            if (phraseObserved !== inside) {
+                if (phraseView != null) releasePhrasePopup()
+                pendingPhrase = inside
+                pendingPhraseWidth = width
+                watchPhrase(inside)
+            } else {
+                pendingPhraseWidth = width
+                if (phraseView == null && pendingPhrase == null) pendingPhrase = inside
+            }
+            runPhraseUpdate()
+        }
+
+        private fun runPhraseUpdate() {
             try {
-                phraseBackground.apply(inside, TransparentBackground(background))
-                input.alpha = 0f
+                tryApplyPhrasePopup()
+            } catch (t: Throwable) {
+                releasePhrasePopup()
+                logDiagnostic("phrase_update_error", "phrase popup update failed: ${t.javaClass.name}")
+            }
+        }
+
+        private fun registerPhrasePreDraw(view: View) {
+            val vto = view.viewTreeObserver
+            phrasePreDrawVto?.let { old ->
+                if (old === vto) return
+                try {
+                    old.removeOnPreDrawListener(phrasePreDraw)
+                } catch (_: Throwable) {
+                }
+            }
+            phrasePreDrawVto = vto
+            try {
+                vto.addOnPreDrawListener(phrasePreDraw)
+            } catch (_: Throwable) {
+            }
+        }
+
+        private fun unregisterPhrasePreDraw() {
+            phrasePreDrawVto?.let { vto ->
+                try {
+                    vto.removeOnPreDrawListener(phrasePreDraw)
+                } catch (_: Throwable) {
+                }
+            }
+            phrasePreDrawVto = null
+        }
+
+        private fun watchPhrase(view: View) {
+            if (phraseObserved === view) return
+            unwatchPhrase()
+            phraseObserved = view
+            try {
+                view.addOnAttachStateChangeListener(phraseListener)
+            } catch (_: Throwable) {
+            }
+            if (view.isAttachedToWindow) registerPhrasePreDraw(view)
+        }
+
+        private fun unwatchPhrase() {
+            val view = phraseObserved ?: return
+            phraseObserved = null
+            try {
+                view.removeOnAttachStateChangeListener(phraseListener)
+            } catch (_: Throwable) {
+            }
+            unregisterPhrasePreDraw()
+        }
+
+        private fun tryApplyPhrasePopup() {
+            val active = phraseView
+            if (active != null) {
+                if (!blurActive || !root.isAttachedToWindow || !active.isAttachedToWindow) {
+                    releasePhrasePopup()
+                    return
+                }
+                reassertPhrasePopup(active)
+                return
+            }
+            val view = pendingPhrase ?: return
+            if (!isFullWidthPhrasePopup(pendingPhraseWidth, view)) {
+                logDiagnostic(
+                    "phrase_width:${pendingPhraseWidth}:${view.width}:${panelRect.width()}",
+                    "phrase popup skipped width=${pendingPhraseWidth} insideWidth=${view.width} panel=${panelRect.width()}",
+                )
+                return
+            }
+            if (!blurActive || !root.isAttachedToWindow) {
+                logDiagnostic(
+                    "phrase_waiting:${pendingPhraseWidth}",
+                    "phrase popup waiting blur=$blurActive rootAttached=${root.isAttachedToWindow} " +
+                        "attached=${view.isAttachedToWindow} width=$pendingPhraseWidth",
+                )
+                return
+            }
+            if (!view.isAttachedToWindow) return
+            val background = view.background
+            if (background == null || !shouldNeutralize(background)) {
+                logDiagnostic(
+                    "phrase_background:${background?.javaClass?.name}",
+                    "phrase popup skipped background=${background?.javaClass?.name}",
+                )
+                return
+            }
+            phraseView = view
+            pendingPhrase = null
+            pendingPhraseWidth = 0
+            try {
+                phraseBackground.apply(view, TransparentBackground(background))
+                ensurePhraseContentHidden()
+                logDiagnostic(
+                    "phrase_glass_applied", "phrase popup glass applied width=${view.width} panel=${panelRect.width()} " +
+                        "hidden=${phraseHiddenAlphas.size} insideClass=${view.javaClass.name}",
+                )
             } catch (error: Throwable) {
                 releasePhrasePopup()
                 HookHelper.log("$tag: phrase popup skipped", error)
             }
         }
 
+        private fun reassertPhrasePopup(view: View) {
+            if (!phraseBackground.isOwnedBy(view)) {
+                val background = view.background
+                if (background != null && shouldNeutralize(background)) {
+                    phraseBackground.apply(view, TransparentBackground(background))
+                    logDiagnostic("phrase_background_reapplied", "phrase popup background reapplied after host reset")
+                }
+            }
+            ensurePhraseContentHidden()
+        }
+
+        private fun isFullWidthPhrasePopup(width: Int, view: View): Boolean {
+            if (width == ViewGroup.LayoutParams.MATCH_PARENT) return true
+            val panelWidth = panelRect.width()
+            if (panelWidth <= 0) return false
+            val tolerance = (root.resources.displayMetrics.density * 2f).roundToInt().coerceAtLeast(2)
+            val minFullWidth = (panelWidth * 0.9f).toInt().coerceAtLeast(1)
+            fun matches(measured: Int): Boolean =
+                measured == ViewGroup.LayoutParams.MATCH_PARENT ||
+                    (measured > 0 && (kotlin.math.abs(measured - panelWidth) <= tolerance || measured >= minFullWidth))
+            return matches(width) || matches(view.width)
+        }
+
+        private fun collectPhraseHideTargets(): List<View> {
+            val targets = LinkedHashSet<View>()
+            fun addIfSafe(view: View?) {
+                if (view == null || view === root) return
+                // 不能隐藏承载模糊背景的 root 或其祖先。
+                if (isAncestorOrSelf(view, root)) return
+                if (view.alpha != 0f) targets.add(view)
+            }
+            val inputSafe = input !== root && !isAncestorOrSelf(input, root)
+            if (inputSafe) {
+                addIfSafe(input)
+                lastTarget?.imeRoot?.let { ime ->
+                    if (!isAncestorOrSelf(input, ime) && !isAncestorOrSelf(ime, input)) addIfSafe(ime)
+                }
+                bottom?.let { area ->
+                    if (!isAncestorOrSelf(input, area) && !isAncestorOrSelf(area, input)) addIfSafe(area)
+                }
+            } else {
+                for (index in 0 until root.childCount) {
+                    root.getChildAt(index)?.let(::addIfSafe)
+                }
+                if (targets.isEmpty()) {
+                    lastTarget?.imeRoot?.let(::addIfSafe)
+                    addIfSafe(bottom)
+                }
+            }
+            return targets.toList()
+        }
+
+        private fun ensurePhraseContentHidden() {
+            if (phraseHiddenAlphas.isNotEmpty()) {
+                for (index in phraseHiddenAlphas.indices) {
+                    val view = phraseHiddenAlphas[index].first
+                    if (view.alpha != 0f) view.alpha = 0f
+                }
+                return
+            }
+            for (target in collectPhraseHideTargets()) {
+                val previous = target.alpha
+                if (previous == 0f) continue
+                target.alpha = 0f
+                phraseHiddenAlphas.add(target to previous)
+            }
+        }
+
+        private fun restorePhraseContent() {
+            for ((view, previous) in phraseHiddenAlphas) {
+                if (view.alpha == 0f) view.alpha = previous
+            }
+            phraseHiddenAlphas.clear()
+        }
+
         private fun releasePhrasePopup() {
-            val view = phraseView ?: return
+            val view = phraseView
             phraseView = null
-            view.removeOnAttachStateChangeListener(phraseListener)
-            if (input.alpha == 0f) input.alpha = 1f
-            phraseBackground.release(view)
+            pendingPhrase = null
+            pendingPhraseWidth = 0
+            restorePhraseContent()
+            if (view != null) phraseBackground.release(view)
+            unwatchPhrase()
         }
 
         private var imeRoot: View? = null
@@ -940,6 +1206,9 @@ class SogouImeGlassHook : BaseHook() {
             }
             blurActive = activeBlur
             cornerActive = newCorner > 0f
+            if (activeBlur) {
+                runPhraseUpdate()
+            }
             updateRuntime(target, activeBlur, newCorner)
             logState(
                 "active blur=$activeBlur corner=${newCorner > 0f} type=${signals.inputViewType} " +
@@ -1448,7 +1717,8 @@ class SogouImeGlassHook : BaseHook() {
         const val SYSTEM_BLUR = "background_blur_enable"
         const val TOOLBAR_CLASS = "com.sohu.inputmethod.main.view.IMEInputCandidateViewContainer"
         const val SWITCH_VIEW_CLASS = "com.sohu.inputmethod.ui.KeyboardSwitchView"
-        const val PHRASE_POPUP = "com.miui.inputmethod.InputMethodClipboardPhrasePopupView"
+        const val PHRASE_PACKAGE = "com.miui.phrase"
+        const val PHRASE_POPUP_MARKER = "ClipboardPhrase"
         const val FUNCTION_VIEW_CLASS = "com.sohu.inputmethod.sogou.NewIMEFunctionCandidateView"
         const val CANDIDATE_BACKGROUND_CLASS = "com.sohu.inputmethod.sogou.o2"
         const val FLOAT_BG_CLASS = "com.sohu.inputmethod.sogou.floatmode.a"
@@ -1467,6 +1737,11 @@ class SogouImeGlassHook : BaseHook() {
         const val SUPPRESSION_SKIP_LOG_INTERVAL_MS = 3000L
         val CONTENT_INDICES = intArrayOf(2, 3, 6, 7, 8, 15, 16)
         private val suppressionSkipTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        private val phraseDiagKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+        private fun logPhraseDiag(key: String, message: String) {
+            if (phraseDiagKeys.add(key)) HookHelper.log(message)
+        }
 
         @Volatile private var activeBlur = false
         @Volatile private var activeCorner = 0f

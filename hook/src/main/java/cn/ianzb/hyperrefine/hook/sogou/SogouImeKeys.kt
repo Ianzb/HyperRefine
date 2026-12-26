@@ -15,6 +15,9 @@ object SogouImeKeys {
     /** 键盘面板圆角半径（dp）。 */
     const val CORNER_RADIUS = "sogou_ime_corner_radius"
 
+    /** 修复平板剪贴板与常用语面板整体上移一个手势条高度。 */
+    const val PHRASE_POPUP_OFFSET_FIX = "sogou_ime_phrase_popup_offset_fix"
+
     const val DEFAULT_BLUR_RADIUS = 32f
     const val DEFAULT_CORNER_RADIUS = 24f
 }

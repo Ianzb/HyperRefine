@@ -97,6 +97,7 @@ const val KEY_VOICE_ASSIST_IME_MATERIAL_OPACITY = VoiceAssistImeKeys.MATERIAL_OP
 const val KEY_SOGOU_IME_GLASS = SogouImeKeys.GLASS
 const val KEY_SOGOU_IME_BLUR_RADIUS = SogouImeKeys.BLUR_RADIUS
 const val KEY_SOGOU_IME_CORNER_RADIUS = SogouImeKeys.CORNER_RADIUS
+const val KEY_SOGOU_IME_PHRASE_POPUP_OFFSET = SogouImeKeys.PHRASE_POPUP_OFFSET_FIX
 const val KEY_PHRASE_REORDER = PhraseReorderKeys.ENABLED
 const val KEY_PHRASE_UNLOCK_LIMIT = PhraseLimitKeys.UNLOCK_LIMIT
 const val KEY_VOICE_ASSIST = "feature_voice_assist"
@@ -819,6 +820,16 @@ private fun buildFeatureSpecs(): List<OptionSpec> {
             sliderDecimals = 0,
             targetPackages = listOf(SogouImeKeys.PKG_SOGOU_IME),
             dependsOn = KEY_SOGOU_IME_GLASS,
+        ),
+        OptionSpec(
+            key = KEY_SOGOU_IME_PHRASE_POPUP_OFFSET,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sogou_ime_phrase_popup_offset,
+            summaryRes = R.string.sogou_ime_phrase_popup_offset_summary,
+            defaultBoolean = false,
+            targetPackages = listOf(SogouImeKeys.PKG_SOGOU_IME),
+            deviceScope = setOf(DeviceType.PAD),
+            showStatus = true,
         ),
         OptionSpec(
             key = KEY_PHRASE_REORDER,

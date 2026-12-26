@@ -3438,6 +3438,13 @@ fn apply_template_sites<B: PatchBackend>(
     Some(concrete)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConcreteRewriteMode {
+    Apply,
+    Restore,
+    Repair,
+}
+
 /// 事务化改写具体补丁对（应用=original→replacement，恢复=replacement→original）。
 /// 先完成范围、对齐、重叠、映射、权限与当前指令字全部只读校验，再临时加写；写入后回读，
 /// 失败回滚，原权限恢复成功才算成功。
@@ -3450,7 +3457,58 @@ fn rewrite_concrete_patches<B: PatchBackend>(
     backend: &B,
     forward: bool,
 ) -> bool {
-    let op = if forward { "apply" } else { "restore" };
+    let mode = if forward {
+        ConcreteRewriteMode::Apply
+    } else {
+        ConcreteRewriteMode::Restore
+    };
+    rewrite_concrete_patches_mode(
+        feature_label,
+        patches,
+        site_count,
+        exec,
+        exec_len,
+        backend,
+        mode,
+    )
+}
+
+/// 将已知 partial 状态（每个指令字均为 original 或 replacement）事务补齐为完整 replacement。
+/// 不猜测未知值；写入前逐字校验，失败按修复前实际值回滚。
+fn repair_mixed_concrete_patches<B: PatchBackend>(
+    feature_label: &str,
+    patches: &[ConcretePatch],
+    site_count: usize,
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+) -> bool {
+    rewrite_concrete_patches_mode(
+        feature_label,
+        patches,
+        site_count,
+        exec,
+        exec_len,
+        backend,
+        ConcreteRewriteMode::Repair,
+    )
+}
+
+fn rewrite_concrete_patches_mode<B: PatchBackend>(
+    feature_label: &str,
+    patches: &[ConcretePatch],
+    site_count: usize,
+    exec: usize,
+    exec_len: usize,
+    backend: &B,
+    mode: ConcreteRewriteMode,
+) -> bool {
+    let op = match mode {
+        ConcreteRewriteMode::Apply => "apply",
+        ConcreteRewriteMode::Restore => "restore",
+        ConcreteRewriteMode::Repair => "repair",
+    };
+    let repair = mode == ConcreteRewriteMode::Repair;
     if patches.is_empty() {
         backend.log(&format!(
             "AOT: {feature_label} [{op}] validation failed: empty feature patches"
@@ -3528,8 +3586,16 @@ fn rewrite_concrete_patches<B: PatchBackend>(
         }
         planned.push(PlannedPatch {
             addr,
-            expected: if forward { patch.original } else { patch.replacement },
-            replacement: if forward { patch.replacement } else { patch.original },
+            expected: if mode == ConcreteRewriteMode::Restore {
+                patch.replacement
+            } else {
+                patch.original
+            },
+            replacement: if mode == ConcreteRewriteMode::Restore {
+                patch.original
+            } else {
+                patch.replacement
+            },
         });
     }
 
@@ -3589,8 +3655,9 @@ fn rewrite_concrete_patches<B: PatchBackend>(
         });
     }
 
-    // 只读阶段：全部补丁的当前指令必须与期望值一致；失败不写任何字节。
-    for pp in &planned {
+    // 只读阶段：全部补丁的当前指令必须可信；失败不写任何字节。
+    // Repair 模式只接受 original 或 replacement，并记录实际值用于失败回滚。
+    for (index, pp) in planned.iter_mut().enumerate() {
         let Some(cur) = backend.read_u32(pp.addr) else {
             backend.log(&format!(
                 "AOT: {feature_label} [{op}] validation failed at 0x{:x}: target unreadable",
@@ -3598,7 +3665,17 @@ fn rewrite_concrete_patches<B: PatchBackend>(
             ));
             return false;
         };
-        if cur != pp.expected {
+        if repair {
+            let patch = &patches[index];
+            if cur != patch.original && cur != patch.replacement {
+                backend.log(&format!(
+                    "AOT: {feature_label} [{op}] validation failed at 0x{}: expected original 0x{:08x} or replacement 0x{:08x}, got 0x{cur:08x}",
+                    pp.addr, patch.original, patch.replacement
+                ));
+                return false;
+            }
+            pp.expected = cur;
+        } else if cur != pp.expected {
             backend.log(&format!(
                 "AOT: {feature_label} [{op}] validation failed at 0x{:x}: expected 0x{:08x}, got 0x{cur:08x}",
                 pp.addr, pp.expected
@@ -3648,7 +3725,7 @@ fn rewrite_concrete_patches<B: PatchBackend>(
                 backend.flush_icache(rp.addr, rp.addr + 4);
             }
             backend.log(&format!(
-                "AOT: {feature_label} [{op}] rollback wrote original value to {}/{} feature patch(es)",
+                "AOT: {feature_label} [{op}] rollback wrote pre-operation value to {}/{} feature patch(es)",
                 planned.len(),
                 planned.len()
             ));
@@ -3672,14 +3749,18 @@ fn rewrite_concrete_patches<B: PatchBackend>(
         }
     }
     if all_restored {
-        let verb = if forward { "patched" } else { "restored" };
+        let verb = match mode {
+            ConcreteRewriteMode::Apply => "patched",
+            ConcreteRewriteMode::Restore => "restored",
+            ConcreteRewriteMode::Repair => "repaired",
+        };
         backend.log(&format!(
             "AOT: {feature_label} [{op}] {verb} & verified {}/{} feature patch(es) across {site_count} site(s) on {} page(s)",
             planned.len(),
             planned.len(),
             pages.len()
         ));
-        if forward {
+        if mode == ConcreteRewriteMode::Apply {
             for (index, pp) in planned.iter().enumerate() {
                 backend.log(&format!(
                     "AOT: {feature_label} [apply] verified patch {}/{} addr=0x{:x} original=0x{:08x} replacement=0x{:08x}",
@@ -3689,6 +3770,20 @@ fn rewrite_concrete_patches<B: PatchBackend>(
                     pp.expected,
                     pp.replacement
                 ));
+            }
+        } else if repair {
+            for (index, pp) in planned.iter().enumerate() {
+                let patch = &patches[index];
+                if pp.expected == patch.original {
+                    backend.log(&format!(
+                        "AOT: {feature_label} [repair] completed reverted patch {}/{} addr=0x{:x} original=0x{:08x} replacement=0x{:08x}",
+                        index + 1,
+                        planned.len(),
+                        pp.addr,
+                        pp.expected,
+                        pp.replacement
+                    ));
+                }
             }
         }
         return true;
@@ -3737,7 +3832,7 @@ fn rewrite_concrete_patches<B: PatchBackend>(
         backend.flush_icache(rp.addr, rp.addr + 4);
     }
     backend.log(&format!(
-        "AOT: {feature_label} [{op}] rollback wrote original value to {}/{} feature patch(es)",
+        "AOT: {feature_label} [{op}] rollback wrote pre-operation value to {}/{} feature patch(es)",
         planned.len(),
         planned.len()
     ));
@@ -5679,7 +5774,8 @@ fn release_share_hook_if_unapplied(feature: usize) {
 // Dart 侧材质闸门放行后，官方 `DrawHyperMaterial` 只在滤镜链含玻璃滤镜时
 // 走玻璃路径。此处按运行期指令签名定位引擎库的 `Canvas::DrawHyperMaterial`
 // 与 `Canvas::FindGlassFilter`：绘制入口记录本次矩形面积与历史最大面积；
-// 首个真实玻璃滤镜出现时经其虚表 `shared()` 复制并保留一份模板；缺少玻璃
+// 首个真实玻璃滤镜出现时经其虚表 `shared()` 复制并保留一份模板；真实玻璃滤镜
+// 语义参数变化且连续两次观测一致时刷新模板，跟踪主题/壁纸切换后的色调；缺少玻璃
 // 滤镜且当前面积小于历史最大面积 90% 时注入模板，由官方引擎完成玻璃渲染。
 // 引擎未加载时等待；签名非唯一命中、hook 失败或模板校验失败时停写 Dart
 // 模板（fail-closed）。热路径无日志、无分配、无阻塞。
@@ -5894,6 +5990,17 @@ static GLASS_FAILED_LOGGED: AtomicBool = AtomicBool::new(false);
 static GLASS_TEMPLATE_LOGGED: AtomicBool = AtomicBool::new(false);
 #[cfg(all(not(test), target_arch = "aarch64"))]
 static GLASS_CAPTURE_FAILED: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_TEMPLATE_HASH: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_REFRESH_CANDIDATE: core::sync::atomic::AtomicU64 =
+    core::sync::atomic::AtomicU64::new(0);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_REFRESH_ATTEMPTS: AtomicU32 = AtomicU32::new(0);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+static GLASS_TEMPLATE_REFRESHED: AtomicBool = AtomicBool::new(false);
+#[cfg(all(not(test), target_arch = "aarch64"))]
+const GLASS_MAX_TEMPLATE_REFRESH: u32 = 32;
 
 #[cfg(all(not(test), target_arch = "aarch64"))]
 #[repr(C)]
@@ -6005,9 +6112,112 @@ fn glass_engine_addr_valid(addr: usize) -> bool {
         .is_some_and(|end| addr >= start && addr < end)
 }
 
+/// 仅由取得捕获/刷新权的线程调用：通过对象虚表 `vptr+0x10` 调用 `DlGlassImageFilter::shared()`
+/// 复制一份模板对象。旧模板对象同样保留到进程结束，保证并发绘制期间指针始终有效。
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn glass_clone_shared(original: *mut c_void) -> usize {
+    let obj = original as usize;
+    if obj == 0 || obj & 7 != 0 {
+        return 0;
+    }
+    // SAFETY: original 为官方 FindGlassFilter 返回的非空对象且按字对齐；读取其虚表指针。
+    let vtable = unsafe { core::ptr::read_unaligned(original.cast::<usize>()) };
+    if vtable == 0 || vtable & 7 != 0 {
+        return 0;
+    }
+    let Some(slot) = vtable.checked_add(0x10) else {
+        return 0;
+    };
+    // SAFETY: 虚表来自官方 DlGlassImageFilter 对象；对象 vptr 指向首个虚函数槽，
+    // vptr+0x10 为 `shared() const` 槽位。
+    let shared_fn = unsafe { core::ptr::read_unaligned(slot as *const usize) };
+    if !glass_engine_addr_valid(shared_fn) {
+        return 0;
+    }
+    let owner = GLASS_TEMPLATE_OWNER.0.get();
+    let call: unsafe extern "C" fn(usize, *mut c_void, *mut GlassSharedPtr) =
+        // SAFETY: 辅助函数按 AArch64 C ABI 将 x0=shared_fn、x1=this、x2=sret 转为虚调用。
+        unsafe { core::mem::transmute(glass_call_shared_method as *const ()) };
+    // SAFETY: shared_fn 落在已确认的引擎可执行映射内，owner 指向本模块静态存储。
+    unsafe { call(shared_fn, original, owner) };
+    // SAFETY: shared() 已写入返回的 shared_ptr；单写者由捕获/刷新状态保证。
+    unsafe { core::ptr::read(owner.cast::<GlassSharedPtr>()) }.obj
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn glass_hash_bytes(hash: &mut u64, bytes: &[u8]) {
+    for &byte in bytes {
+        *hash ^= byte as u64;
+        *hash = hash.wrapping_mul(0x100000001b3);
+    }
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn glass_hash_range(hash: &mut u64, base: *const u8, offset: usize, len: usize) {
+    // SAFETY: 调用方传入有效玻璃滤镜对象且范围位于对象大小 0x140 内。
+    let bytes = unsafe { core::slice::from_raw_parts(base.add(offset), len) };
+    unsafe { glass_hash_bytes(hash, bytes) };
+}
+
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn glass_hash_vector(hash: &mut u64, base: *const u8, offset: usize) -> bool {
+    // SAFETY: 向量头位于有效玻璃滤镜对象 +0x50..+0xe0 的三个指针槽。
+    let begin = unsafe { core::ptr::read_unaligned(base.add(offset).cast::<usize>()) };
+    let end = unsafe { core::ptr::read_unaligned(base.add(offset + 8).cast::<usize>()) };
+    let capacity_end = unsafe { core::ptr::read_unaligned(base.add(offset + 16).cast::<usize>()) };
+    if end > capacity_end || (begin == 0 && capacity_end != 0) {
+        return false;
+    }
+    if begin == 0 && end == 0 {
+        unsafe { glass_hash_bytes(hash, &0u32.to_le_bytes()) };
+        return true;
+    }
+    let Some(len) = end.checked_sub(begin) else {
+        return false;
+    };
+    if len > 0x400 || (len != 0 && (begin == 0 || begin & 3 != 0)) {
+        return false;
+    }
+    unsafe { glass_hash_bytes(hash, &(len as u32).to_le_bytes()) };
+    if len != 0 {
+        // SAFETY: begin/end 来自有效对象内 std::vector 的连续存储区间，长度已做上限校验。
+        let bytes = unsafe { core::slice::from_raw_parts(begin as *const u8, len) };
+        unsafe { glass_hash_bytes(hash, bytes) };
+    }
+    true
+}
+
+/// 计算玻璃滤镜语义字段（标量与四个向量内容）的 64 位哈希；忽略基类元数据与向量指针地址。
+#[cfg(all(not(test), target_arch = "aarch64"))]
+unsafe fn glass_template_semantic_hash(filter: *const c_void) -> Option<u64> {
+    let ptr = filter as *const u8;
+    if ptr.is_null() || (ptr as usize) & 7 != 0 {
+        return None;
+    }
+    let mut hash = 0xcbf29ce484222325u64;
+    unsafe {
+        glass_hash_range(&mut hash, ptr, 0x28, 16);
+        let flag = core::ptr::read_unaligned(ptr.add(0x38));
+        glass_hash_bytes(&mut hash, &[flag]);
+        glass_hash_range(&mut hash, ptr, 0x3c, 16);
+        if !glass_hash_vector(&mut hash, ptr, 0x50)
+            || !glass_hash_vector(&mut hash, ptr, 0x78)
+            || !glass_hash_vector(&mut hash, ptr, 0xa8)
+            || !glass_hash_vector(&mut hash, ptr, 0xc8)
+        {
+            return None;
+        }
+        glass_hash_range(&mut hash, ptr, 0x68, 16);
+        glass_hash_range(&mut hash, ptr, 0x90, 24);
+        glass_hash_range(&mut hash, ptr, 0xc0, 8);
+        glass_hash_range(&mut hash, ptr, 0xe0, 0x26);
+        glass_hash_range(&mut hash, ptr, 0x108, 0x38);
+    }
+    Some(hash)
+}
+
 /// 仅由取得捕获权的线程调用：通过对象虚表 `vptr+0x10` 调用 `DlGlassImageFilter::shared()`
-/// 复制并保留模板；失败时重置状态允许后续重试。一次性的模板复制由官方 `shared()`
-/// 分配对象并保留到进程结束，之后的绘制热路径不再分配或加锁。
+/// 复制并保留模板；失败时置失败标记，引擎映射变化时重置。
 #[cfg(all(not(test), target_arch = "aarch64"))]
 fn glass_capture_template(original: *mut c_void) {
     if GLASS_TEMPLATE_PTR.load(Ordering::Acquire) != 0 {
@@ -6019,38 +6229,83 @@ fn glass_capture_template(original: *mut c_void) {
     {
         return;
     }
-    let obj = original as usize;
-    let mut captured = false;
-    if obj != 0 && obj & 7 == 0 {
-        // SAFETY: original 为官方 FindGlassFilter 返回的非空对象且按字对齐；读取其虚表指针。
-        let vtable = unsafe { core::ptr::read_unaligned(original.cast::<usize>()) };
-        if vtable != 0 && vtable & 7 == 0 {
-            if let Some(slot) = vtable.checked_add(0x10) {
-                // SAFETY: 虚表来自官方 DlGlassImageFilter 对象；对象 vptr 指向首个虚函数槽，
-                // vptr+0x10 为 `shared() const` 槽位。
-                let shared_fn = unsafe { core::ptr::read_unaligned(slot as *const usize) };
-                if glass_engine_addr_valid(shared_fn) {
-                    let owner = GLASS_TEMPLATE_OWNER.0.get();
-                    let call: unsafe extern "C" fn(usize, *mut c_void, *mut GlassSharedPtr) =
-                        // SAFETY: 辅助函数按 AArch64 C ABI 将 x0=shared_fn、x1=this、x2=sret 转为虚调用。
-                        unsafe { core::mem::transmute(glass_call_shared_method as *const ()) };
-                    // SAFETY: shared_fn 落在已确认的引擎可执行映射内，owner 指向本模块静态存储。
-                    unsafe { call(shared_fn, original, owner) };
-                    // SAFETY: shared() 已写入返回的 shared_ptr；单写者由捕获状态保证。
-                    let obj_ptr = unsafe { core::ptr::read(owner.cast::<GlassSharedPtr>()) }.obj;
-                    if obj_ptr != 0 {
-                        GLASS_TEMPLATE_PTR.store(obj_ptr, Ordering::Release);
-                        captured = true;
-                    }
+    let obj_ptr = unsafe { glass_clone_shared(original) };
+    let captured = obj_ptr != 0;
+    if captured {
+        let hash = unsafe { glass_template_semantic_hash(obj_ptr as *const c_void) }.unwrap_or(0);
+        GLASS_TEMPLATE_HASH.store(hash, Ordering::Release);
+        GLASS_REFRESH_CANDIDATE.store(0, Ordering::Relaxed);
+        GLASS_REFRESH_ATTEMPTS.store(0, Ordering::Relaxed);
+        GLASS_TEMPLATE_REFRESHED.store(false, Ordering::Release);
+        GLASS_TEMPLATE_PTR.store(obj_ptr, Ordering::Release);
+    } else {
+        GLASS_CAPTURE_FAILED.store(true, Ordering::Release);
+    }
+    // 0=未抓取；1=抓取/刷新中；2=已发布模板；3=抓取失败（引擎映射变化时重置）。
+    GLASS_TEMPLATE_CAPTURE_STATE.store(if captured { 2 } else { 3 }, Ordering::Release);
+}
+
+/// 官方玻璃滤镜语义字段变化且连续两次观测一致时刷新模板，跟踪主题/壁纸切换后的玻璃色调。
+#[cfg(all(not(test), target_arch = "aarch64"))]
+fn glass_refresh_template(original: *mut c_void) {
+    if GLASS_TEMPLATE_CAPTURE_STATE.load(Ordering::Acquire) != 2 {
+        return;
+    }
+    let template = GLASS_TEMPLATE_PTR.load(Ordering::Acquire);
+    if template == 0 || template == original as usize {
+        return;
+    }
+    if GLASS_REFRESH_ATTEMPTS.load(Ordering::Relaxed) >= GLASS_MAX_TEMPLATE_REFRESH {
+        return;
+    }
+    let template_hash = GLASS_TEMPLATE_HASH.load(Ordering::Acquire);
+    if template_hash == 0 {
+        return;
+    }
+    let Some(observed) = (unsafe { glass_template_semantic_hash(original as *const c_void) }) else {
+        return;
+    };
+    if observed == template_hash {
+        GLASS_REFRESH_CANDIDATE.store(0, Ordering::Relaxed);
+        return;
+    }
+    if GLASS_REFRESH_CANDIDATE.load(Ordering::Relaxed) != observed {
+        GLASS_REFRESH_CANDIDATE.store(observed, Ordering::Relaxed);
+        return;
+    }
+    if GLASS_TEMPLATE_CAPTURE_STATE
+        .compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let mut refreshed_obj = 0usize;
+    let mut refreshed_hash = 0u64;
+    if GLASS_TEMPLATE_PTR.load(Ordering::Acquire) != 0
+        && GLASS_TEMPLATE_HASH.load(Ordering::Acquire) != observed
+        && GLASS_REFRESH_ATTEMPTS.load(Ordering::Relaxed) < GLASS_MAX_TEMPLATE_REFRESH
+    {
+        // 在独占捕获权内复核预算。即使克隆后校验失败，持有的对象仍占用内存。
+        GLASS_REFRESH_ATTEMPTS.fetch_add(1, Ordering::Relaxed);
+        let candidate = unsafe { glass_clone_shared(original) };
+        if candidate != 0 {
+            if let Some(hash) =
+                unsafe { glass_template_semantic_hash(candidate as *const c_void) }
+            {
+                if hash == observed {
+                    refreshed_obj = candidate;
+                    refreshed_hash = hash;
                 }
             }
         }
     }
-    if !captured {
-        GLASS_CAPTURE_FAILED.store(true, Ordering::Release);
+    if refreshed_obj != 0 {
+        GLASS_TEMPLATE_HASH.store(refreshed_hash, Ordering::Release);
+        GLASS_TEMPLATE_PTR.store(refreshed_obj, Ordering::Release);
+        GLASS_REFRESH_CANDIDATE.store(observed, Ordering::Relaxed);
+        GLASS_TEMPLATE_REFRESHED.store(true, Ordering::Release);
     }
-    // 0=未抓取；1=抓取中；2=已发布模板；3=抓取失败（引擎映射变化时重置）。
-    GLASS_TEMPLATE_CAPTURE_STATE.store(if captured { 2 } else { 3 }, Ordering::Release);
+    GLASS_TEMPLATE_CAPTURE_STATE.store(2, Ordering::Release);
 }
 
 #[cfg(all(not(test), target_arch = "aarch64"))]
@@ -6137,7 +6392,11 @@ unsafe extern "C" fn glass_find_glass_filter_replace(
     let original = unsafe { original_fn(filter, depth) };
     let mut result = original;
     if !original.is_null() {
-        glass_capture_template(original);
+        if GLASS_TEMPLATE_PTR.load(Ordering::Acquire) == 0 {
+            glass_capture_template(original);
+        } else if GLASS_INJECT_ACTIVE.load(Ordering::Acquire) {
+            glass_refresh_template(original);
+        }
     } else if GLASS_INJECT_ACTIVE.load(Ordering::Acquire) {
         let template = GLASS_TEMPLATE_PTR.load(Ordering::Acquire);
         if template != 0 {
@@ -6282,6 +6541,10 @@ fn glass_reset_for_engine_change() {
     GLASS_FIND_TARGET.store(core::ptr::null_mut(), Ordering::Release);
     GLASS_TEMPLATE_PTR.store(0, Ordering::Release);
     GLASS_TEMPLATE_CAPTURE_STATE.store(0, Ordering::Release);
+    GLASS_TEMPLATE_HASH.store(0, Ordering::Release);
+    GLASS_REFRESH_CANDIDATE.store(0, Ordering::Relaxed);
+    GLASS_REFRESH_ATTEMPTS.store(0, Ordering::Relaxed);
+    GLASS_TEMPLATE_REFRESHED.store(false, Ordering::Release);
     GLASS_MAX_AREA.store(0, Ordering::Release);
     GLASS_CAPTURE_FAILED.store(false, Ordering::Release);
     GLASS_TEMPLATE_LOGGED.store(false, Ordering::Release);
@@ -6312,6 +6575,13 @@ fn glass_log_capture_once() {
             log(&format!(
                 "home: glass template captured at 0x{:x}",
                 GLASS_TEMPLATE_PTR.load(Ordering::Relaxed)
+            ));
+        }
+        if GLASS_TEMPLATE_REFRESHED.swap(false, Ordering::AcqRel) {
+            log(&format!(
+                "home: glass template refreshed at 0x{:x} attempts={}",
+                GLASS_TEMPLATE_PTR.load(Ordering::Relaxed),
+                GLASS_REFRESH_ATTEMPTS.load(Ordering::Relaxed)
             ));
         }
     } else if GLASS_CAPTURE_FAILED.swap(false, Ordering::AcqRel) {
@@ -6628,13 +6898,68 @@ fn apply_home_feature_locked(feature: usize, scan: HomeScan) -> i32 {
                         }
                         return HOME_STATUS_PATCH_FAILED;
                     }
+                    Ok(ProbeOutcome::Mixed {
+                        expected,
+                        replaced,
+                        total,
+                    }) => {
+                        log(&format!(
+                            "home: feature={} target instruction partially reverted ({expected} original / {replaced} replacement of {total}); repairing known words across {site_count} site(s)",
+                            spec.name
+                        ));
+                        let ok = repair_mixed_concrete_patches(
+                            spec.name,
+                            &patches,
+                            site_count,
+                            exec,
+                            exec_len,
+                            &RealBackend,
+                        );
+                        if ok {
+                            refresh_home_protection_locked();
+                            clear_feature_unsupported(state);
+                            state
+                                .status
+                                .store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+                            log(&format!(
+                                "home: feature={} partial patch repair completed & verified across {site_count} site(s)",
+                                spec.name
+                            ));
+                            return HOME_STATUS_APPLIED;
+                        }
+                        let after_state = probe_concrete_outcome(&patches, exec, exec_len, &RealBackend)
+                            .ok()
+                            .map(ProbeOutcome::state);
+                        state
+                            .status
+                            .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                        if matches!(
+                            after_state,
+                            Some(PatchWordState::Reverted) | Some(PatchWordState::Mixed)
+                        ) {
+                            log(&format!(
+                                "home: feature={} partial patch repair failed; keeping applied state for watchdog retry",
+                                spec.name
+                            ));
+                        } else {
+                            let detail = format!(
+                                "feature={} sites={site_count} target state after failed mixed repair is uncertain",
+                                spec.name
+                            );
+                            mark_home_failed_closed(
+                                "mixed repair failed with uncertain target instruction",
+                                Some(&detail),
+                            );
+                        }
+                        return HOME_STATUS_PATCH_FAILED;
+                    }
                     Ok(outcome) => {
                         let detail = format!(
                             "feature={} sites={site_count} {}",
                             spec.name,
                             outcome.describe()
                         );
-                        mark_home_failed_closed("mixed/unknown target instruction", Some(&detail));
+                        mark_home_failed_closed("unreadable target instruction", Some(&detail));
                         return HOME_STATUS_PATCH_FAILED;
                     }
                     Err(err) => {
@@ -7716,13 +8041,93 @@ fn service_home_active_locked(
                 }
             }
         }
+        Ok(ProbeOutcome::Mixed {
+            expected,
+            replaced,
+            total,
+        }) => {
+            state
+                .status
+                .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+            if !*repair_pending {
+                *repair_pending = true;
+                log(&format!(
+                    "home: feature={} target instruction partially reverted ({expected} original / {replaced} replacement of {total}); repairing known words across {site_count} site(s)",
+                    spec.name
+                ));
+            }
+            if !budget.allows_write() {
+                if !*budget_logged {
+                    *budget_logged = true;
+                    log(&format!(
+                        "home: feature={} repair budget cooling down for {} tick(s)",
+                        spec.name,
+                        budget.wait_ticks()
+                    ));
+                }
+                return;
+            }
+            let ok = repair_mixed_concrete_patches(
+                spec.name,
+                &patches,
+                site_count,
+                exec,
+                exec_len,
+                &RealBackend,
+            );
+            if ok {
+                refresh_home_protection_locked();
+                clear_feature_unsupported(state);
+                state
+                    .status
+                    .store(HOME_STATUS_APPLIED as usize, Ordering::Release);
+                budget.record_repair();
+                *repair_pending = false;
+                *budget_logged = false;
+                log(&format!(
+                    "home: feature={} partial patch repair completed & verified across {site_count} site(s)",
+                    spec.name
+                ));
+                persist_home_diagnostics("watchdog-repair-mixed");
+            } else {
+                let after_state = probe_concrete_outcome(&patches, exec, exec_len, &RealBackend)
+                    .ok()
+                    .map(ProbeOutcome::state);
+                budget.record_failure();
+                *repair_pending = false;
+                *budget_logged = false;
+                if matches!(
+                    after_state,
+                    Some(PatchWordState::Reverted) | Some(PatchWordState::Mixed)
+                ) {
+                    state
+                        .status
+                        .store(HOME_STATUS_PATCH_FAILED as usize, Ordering::Release);
+                    log(&format!(
+                        "home: feature={} partial patch repair failed; retry in {} tick(s)",
+                        spec.name,
+                        budget.wait_ticks()
+                    ));
+                    persist_home_diagnostics("watchdog-repair-mixed-failed");
+                } else {
+                    let detail = format!(
+                        "feature={} sites={site_count} target state after failed mixed repair is uncertain",
+                        spec.name
+                    );
+                    mark_home_failed_closed(
+                        "mixed repair failed with uncertain target instruction",
+                        Some(&detail),
+                    );
+                }
+            }
+        }
         Ok(outcome) => {
             let detail = format!(
                 "feature={} sites={site_count} {}",
                 spec.name,
                 outcome.describe()
             );
-            mark_home_failed_closed("mixed/unknown target instruction", Some(&detail));
+            mark_home_failed_closed("unreadable target instruction", Some(&detail));
         }
         Err(err) => {
             if scan.reloaded() {
@@ -13824,6 +14229,123 @@ mod tests {
                     patches[1].replacement
                 ))
             }));
+        });
+    }
+
+    #[test]
+    fn mixed_known_patches_repair_transactionally_to_complete_replacement() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let patches = vec![
+            ConcretePatch {
+                addr: base + 0x104,
+                original: 0x3720_00a1,
+                replacement: 0x1400_0005,
+            },
+            ConcretePatch {
+                addr: base + 0x1100,
+                original: 0x3620_0141,
+                replacement: A64_NOP,
+            },
+        ];
+        write_word(patches[0].addr, patches[0].original);
+        write_word(patches[1].addr, patches[1].replacement);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            probe_concrete_outcome(&patches, base, 8192, &backend),
+            Ok(ProbeOutcome::Mixed {
+                expected: 1,
+                replaced: 1,
+                total: 2,
+            })
+        );
+        assert!(repair_mixed_concrete_patches(
+            "share_app",
+            &patches,
+            2,
+            base,
+            8192,
+            &backend
+        ));
+        assert_eq!(read_word(patches[0].addr), patches[0].replacement);
+        assert_eq!(read_word(patches[1].addr), patches[1].replacement);
+        assert_eq!(
+            probe_concrete_outcome(&patches, base, 8192, &backend),
+            Ok(ProbeOutcome::Applied)
+        );
+        backend.with_state(|st| {
+            assert!(st.logs.iter().any(|l| {
+                l.contains("repaired & verified 2/2")
+                    && l.contains("across 2 site(s) on 2 page(s)")
+            }));
+            assert!(st.logs.iter().any(|l| {
+                l.contains("[repair] completed reverted patch 1/2")
+                    && l.contains(&format!("addr=0x{:x}", patches[0].addr))
+            }));
+            assert!(!st.logs.iter().any(|l| {
+                l.contains("[repair] completed reverted patch 2/2")
+            }));
+        });
+    }
+
+    #[test]
+    fn mixed_repair_rejects_unknown_word_without_write_and_rolls_back_to_observed_state() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let patches = vec![
+            ConcretePatch {
+                addr: base + 0x104,
+                original: 0x3720_00a1,
+                replacement: 0x1400_0005,
+            },
+            ConcretePatch {
+                addr: base + 0x1100,
+                original: 0x3620_0141,
+                replacement: A64_NOP,
+            },
+        ];
+        write_word(patches[0].addr, patches[0].original);
+        write_word(patches[1].addr, patches[1].replacement);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        write_word(patches[1].addr, 0x1234_5678);
+        assert!(!repair_mixed_concrete_patches(
+            "share_app",
+            &patches,
+            2,
+            base,
+            8192,
+            &backend
+        ));
+        assert_eq!(read_word(patches[0].addr), patches[0].original);
+        assert_eq!(read_word(patches[1].addr), 0x1234_5678);
+        backend.with_state(|st| {
+            assert!(st.write_calls.is_empty());
+            assert!(st.mprotect_calls.is_empty());
+            assert!(st
+                .logs
+                .iter()
+                .any(|l| l.contains("expected original") && l.contains("or replacement")));
+        });
+
+        // 页面权限恢复失败时，回滚到修复前观测值（混合态），而不是统一写原值。
+        write_word(patches[1].addr, patches[1].replacement);
+        let rollback_backend =
+            FakeBackend::new(4096, base, 8192, vec![0, 0, 0, -1, -1, 0, 0, 0, 0]);
+        assert!(!repair_mixed_concrete_patches(
+            "share_app",
+            &patches,
+            2,
+            base,
+            8192,
+            &rollback_backend
+        ));
+        assert_eq!(read_word(patches[0].addr), patches[0].original);
+        assert_eq!(read_word(patches[1].addr), patches[1].replacement);
+        rollback_backend.with_state(|st| {
+            assert!(st
+                .logs
+                .iter()
+                .any(|l| l.contains("rollback wrote pre-operation value to 2/2")));
         });
     }
 

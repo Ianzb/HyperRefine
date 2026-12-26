@@ -14,5 +14,6 @@ class SogouImeLoad : BaseLoad() {
 
     override fun onPackageLoaded(target: PackageTarget) {
         initHook(SogouImeGlassHook(), true)
+        initHook(SogouPhrasePopupOffsetHook(), true)
     }
 }

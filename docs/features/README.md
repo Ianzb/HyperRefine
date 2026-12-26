@@ -14,7 +14,7 @@
 | 负一屏出行助手卡片玻璃 | [`ASSISTANT_TRAVEL_GLASS.md`](ASSISTANT_TRAVEL_GLASS.md) | 改出行 / 授权卡片玻璃、能力判定或深浅色重应用 |
 | 桌面原生功能（隐藏妙享中心按钮 / 抽屉标题 / 隐藏举报入口 / 分享应用 / 快捷菜单柔光玻璃 / 平板底栏数量） | [`HOME_DRAWER_TITLES.md`](HOME_DRAWER_TITLES.md) | 改桌面模板适配、多版本兼容、多站点事务、分享原生拦截、配置镜像或核对行为 |
 | HyperLight 柔光玻璃 | [`HYPERLIGHT_SFG.md`](HYPERLIGHT_SFG.md) | 核对场景映射、兼容与验证范围 |
-| 搜狗输入法玻璃材质 | [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md) | 改键盘背景模糊与圆角，或核对输入法分组选项 |
+| 搜狗输入法玻璃材质与剪贴板面板偏移修复 | [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md) | 改键盘背景模糊与圆角、剪贴板 / 常用语弹窗接管或平板偏移修复，或核对输入法分组选项 |
 | 应用包管理组件 | [`PACKAGE_INSTALLER.md`](PACKAGE_INSTALLER.md) | 改安装器应用的推广、风险检测、云配置、安全守护提示、频繁安装检查、安装信息上传与安装界面提示开关 |
 | 包管理服务 | [`PACKAGE_MANAGER_SERVICE.md`](PACKAGE_MANAGER_SERVICE.md) | 改系统框架 `system_server` 的包管理签名验证、降级安装、共享用户、分包签名、低 API / 持久性 / 隔离检查、验证代理或指纹重置保护开关 |
 | 系统应用与系统功能 | [`SYSTEM_APPS.md`](SYSTEM_APPS.md) | 改系统应用行、系统功能扩展或核对行为边界、风险提示与验证范围 |

@@ -749,6 +749,7 @@ class FeatureCatalogTest {
             KEY_SOGOU_IME_GLASS,
             KEY_SOGOU_IME_BLUR_RADIUS,
             KEY_SOGOU_IME_CORNER_RADIUS,
+            KEY_SOGOU_IME_PHRASE_POPUP_OFFSET,
             ImeExtraKeys.MIUI_BOTTOM_STYLE,
             FullImeListKeys.MASTER,
             FullImeListKeys.SYSTEM_SIDE,
@@ -762,6 +763,10 @@ class FeatureCatalogTest {
                 FeatureCatalog.availabilityPackages(key),
             )
         }
+        assertEquals(
+            setOf(DeviceType.PAD),
+            specsByKey[KEY_SOGOU_IME_PHRASE_POPUP_OFFSET]?.deviceScope,
+        )
         assertEquals(
             listOf(VoiceAssistImeKeys.PKG_VOICE_ASSIST_IME),
             FeatureCatalog.availabilityPackages(KEY_VOICE_ASSIST_IME_GLOBAL_MATERIAL),

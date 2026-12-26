@@ -224,5 +224,5 @@
     <string name="search_kw_222">天气显示地区 天气显示城市 地区名称 城市名称 Show city weather</string>
     <string name="search_kw_223">打开方式隐藏应用包名列表 打开方式清理包名 Packages to hide from Open with dialog</string>
     <string name="search_kw_224">文本处理菜单隐藏应用包名列表 文本处理菜单清理包名 Packages to hide from text menu</string>
-    <string name="search_kw_225">状态栏图标 隐藏图标 图标排序 静音 振动 铃声模式 静音振动 通话静音 麦克风 外接麦克风 麦克风使用中 定位 位置信息 GPS 第二空间 分身空间 手机分身 音箱组合 全屋播放 音箱屏幕 有屏音箱 相机 米家摄像头 摄像头互联 耳机 蓝牙耳机 无线耳机 隐身 勿扰 DND 工作资料 无 SIM 飞行模式 HD 高清通话 VoLTE 米键 隐私模式 访客模式 投屏 未接来电 未接电话 分布式计算 算力共享</string>
+    <string name="search_kw_225">状态栏图标 隐藏图标 图标排序 静音 振动 铃声模式 静音振动 通话静音 麦克风 外接麦克风 麦克风使用中 定位 位置信息 GPS 第二空间 分身空间 手机分身 音箱组合 全屋播放 音箱屏幕 有屏音箱 相机 米家摄像头 摄像头互联 耳机 蓝牙耳机 无线耳机 隐身 勿扰 DND 工作资料 无 SIM 飞行模式 米键 隐私模式 访客模式 投屏 分布式计算 算力共享 定位服务 正在定位 有线耳机 音箱立体声 隐私指示 隐私使用提示 车机 汽车互联 电脑互联 平板互联 手机互联 电视互联 移动网络信号 个人热点</string>
 </resources>

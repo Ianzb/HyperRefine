@@ -113,7 +113,6 @@ object StatusBarIconRegistry {
     const val CAST = "cast"
     const val IME = "ime"
     const val MANAGED_PROFILE = "managed_profile"
-    const val MISSED_CALL = "missed_call"
     const val MICPHONE = "micphone"
     const val MIKEY = "mikey"
     const val PRIVACY_MODE = "privacy_mode"
@@ -137,7 +136,6 @@ object StatusBarIconRegistry {
     const val PAD = "pad"
     const val PHONE = "phone"
     const val NO_SIM = "no_sim"
-    const val HD = "hd"
 
     val components: List<StatusBarIconComponent> = listOf(
         // 左侧：phone_status_bar_left_container 内是 operator、clock 与通知图标区。
@@ -149,7 +147,7 @@ object StatusBarIconRegistry {
         // 右侧：statusIcons 的 slot 图标和电池；privacy_area 是根布局上 END 对齐的
         // 独立覆盖层，位于最右侧。
         //
-        // 顺序必须与 SystemUI 的 config_statusBarIcons 完全一致。该数组同时决定
+        // 保留 config_statusBarIcons 的相对顺序。hd 是移动信号子视图，missed_call 是通知标签，不作为独立图标。该数组同时决定
         // StatusBarIconList.mViewOnlySlots 的初始顺序；设置页若使用另一套顺序，
         // 用户只移动一个图标时其余图标会被强制重排，看起来就像“顺序对不上”。
         StatusBarIconComponent(
@@ -164,7 +162,6 @@ object StatusBarIconRegistry {
         StatusBarIconComponent(PRIVACY_MODE, "privacy_mode", StatusBarIconSide.RIGHT, StatusBarIconGroup.PRIVACY_PROMPT, reorderable = true),
         StatusBarIconComponent(NFC, "nfc", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
         StatusBarIconComponent(GPS, "gps", StatusBarIconSide.RIGHT, StatusBarIconGroup.PRIVACY_PROMPT, reorderable = true),
-        StatusBarIconComponent(MISSED_CALL, "missed_call", StatusBarIconSide.RIGHT, StatusBarIconGroup.PRIVACY_PROMPT, reorderable = true),
         StatusBarIconComponent(MANAGED_PROFILE, "managed_profile", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
         StatusBarIconComponent(SECOND_SPACE, "second_space", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
         StatusBarIconComponent(CAST, "cast", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
@@ -209,7 +206,6 @@ object StatusBarIconRegistry {
         StatusBarIconComponent(PC, "pc", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
         StatusBarIconComponent(PAD, "pad", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
         StatusBarIconComponent(PHONE, "phone", StatusBarIconSide.RIGHT, StatusBarIconGroup.SYSTEM_STATUS, reorderable = true),
-        StatusBarIconComponent(HD, "hd", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
         StatusBarIconComponent(AIRPLANE, "airplane", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY, reorderable = true),
         StatusBarIconComponent(
             MOBILE, "mobile", StatusBarIconSide.RIGHT, StatusBarIconGroup.NETWORK_CONNECTIVITY,

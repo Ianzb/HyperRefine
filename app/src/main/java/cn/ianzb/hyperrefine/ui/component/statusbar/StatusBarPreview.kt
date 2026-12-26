@@ -11,8 +11,10 @@ import android.view.View
 import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -419,8 +421,8 @@ private fun RightPreviewGroup(
         return
     }
     val scroll = rememberScrollState()
-    LaunchedEffect(scroll.maxValue, items.size, direction) {
-        if (scroll.maxValue > 0) scroll.scrollTo(scroll.maxValue)
+    LaunchedEffect(scroll.maxValue, items.size, direction, focusId) {
+        if (focusId == null && scroll.maxValue > 0) scroll.scrollTo(scroll.maxValue)
     }
     BoxWithConstraints(
         modifier = modifier.clipToBounds(),
@@ -459,8 +461,8 @@ private fun PreviewBarItem(
 ) {
     val highlighted = focusId != null && item.component.id == focusId
     val requester = remember { BringIntoViewRequester() }
-    val focusIndex = focusItems.indexOfFirst { it.component.id == item.component.id }
     if (highlighted) {
+        val focusIndex = focusItems.indexOfFirst { it.component.id == item.component.id }
         LaunchedEffect(focusIndex) {
             requester.bringIntoView()
         }
@@ -484,10 +486,7 @@ private fun PreviewBarItem(
                     Modifier
                 },
             )
-            .padding(
-                horizontal = if (highlighted) 3.dp else 0.dp,
-                vertical = 2.dp,
-            ),
+            .padding(vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         StatusBarIconPreview(
@@ -513,28 +512,38 @@ internal fun StatusBarPreviewControls(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        val themeDark = isInDarkTheme()
+        val colors = MiuixTheme.colorScheme
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceContainer)
+                .padding(3.dp)
+                .selectableGroup(),
         ) {
-            PreviewChip(
-                text = stringResource(R.string.sb_icon_preview_light),
-                selected = !state.darkBackground,
-                onClick = {
-                    state.customizedAppearance = true
-                    state.darkBackground = false
-                },
-            )
-            PreviewChip(
-                text = stringResource(R.string.sb_icon_preview_dark),
-                selected = state.darkBackground,
-                onClick = {
-                    state.customizedAppearance = true
-                    state.darkBackground = true
-                },
-            )
+            val labels = listOf(R.string.sb_icon_preview_auto, R.string.sb_icon_preview_light, R.string.sb_icon_preview_dark)
+            labels.forEachIndexed { index, label ->
+                val chosen = if (!state.customizedAppearance) index == 0 else index == if (state.darkBackground) 2 else 1
+                Box(
+                    modifier = Modifier.weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (chosen) colors.surface else androidx.compose.ui.graphics.Color.Transparent)
+                        .selectable(chosen, role = Role.RadioButton) {
+                            state.customizedAppearance = index != 0
+                            state.darkBackground = if (index == 0) themeDark else index == 2
+                        }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        stringResource(label),
+                        style = MiuixTheme.textStyles.footnote1.copy(
+                            color = if (chosen) colors.onSurface else colors.onSurfaceVariantSummary,
+                        ),
+                    )
+                }
+            }
         }
         Row(
             modifier = Modifier
@@ -598,13 +607,8 @@ private fun PreviewChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(shape)
-            .background(if (selected) colors.onSurface else colors.surfaceContainer)
-            .border(
-                width = 1.dp,
-                color = if (selected) colors.onSurface else colors.outline.copy(alpha = 0.35f),
-                shape = shape,
-            )
-            .clickable(onClick = onClick)
+            .background(if (selected) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainer)
+            .toggleable(selected, role = Role.Checkbox) { onClick() }
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         BasicText(
@@ -612,7 +616,7 @@ private fun PreviewChip(text: String, selected: Boolean, onClick: () -> Unit) {
             maxLines = 1,
             softWrap = false,
             style = MiuixTheme.textStyles.footnote1.copy(
-                color = if (selected) colors.surface else colors.onSurfaceVariantSummary,
+                color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
             ),
         )
     }

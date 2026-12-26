@@ -248,7 +248,6 @@ class StatusBarPreviewModelTest {
             StatusBarIconRegistry.MIKEY,
             StatusBarIconRegistry.PRIVACY_MODE,
             StatusBarIconRegistry.GPS,
-            StatusBarIconRegistry.MISSED_CALL,
             StatusBarIconRegistry.CAST,
             StatusBarIconRegistry.BLUETOOTH_BATTERY,
             StatusBarIconRegistry.ETHERNET,

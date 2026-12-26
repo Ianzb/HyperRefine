@@ -4,17 +4,17 @@
 
 ## 1. 组件与分组
 
-组件注册表包含 48 个组件，按用途分为 5 组：`时间与文字`、`网络与连接`、`电量与充电`、`系统状态`、`隐私与提示`；用途分组仅用于摘要与详情检索，不限制排序范围。左侧宿主包含运营商、时间、平板日期与通知图标 4 个固定位置，不提供拖拽；其他组件位于右侧 `statusIcons` 宿主，全部可重排组件共享同一份全局顺序，可跨用途分组任意拖动排序，电池与隐私指示等系统固定位置项保持在列表首尾。`mobile_type` 是由模块注入的合成组件，不依赖宿主 slot 配置，位置与显隐均与 `mobile` 完全独立。主页面与详情页均按组件实际宿主能力展示选项。
+组件注册表包含 46 个组件，按用途分为 5 组：`时间与文字`、`网络与连接`、`电量与充电`、`系统状态`、`隐私与提示`；用途分组仅用于摘要与详情检索，不限制排序范围。左侧宿主包含运营商、时间、平板日期与通知图标 4 个固定位置，不提供拖拽；其他组件位于右侧 `statusIcons` 宿主，全部可重排组件共享同一份全局顺序，可跨用途分组任意拖动排序，电池与隐私指示等系统固定位置项保持在列表首尾。`mobile_type` 是由模块注入的合成组件，不依赖宿主 slot 配置，位置与显隐均与 `mobile` 完全独立。主页面与详情页均按组件实际宿主能力展示选项。
 
 | 分组 | 组件 ID |
 |---|---|
 | 时间与文字 | `operator`、`clock`、`pad_clock`、`network_speed` |
-| 网络与连接 | `nfc`、`cast`、`vpn`、`ethernet`、`bluetooth`、`wifi`、`hotspot`、`hd`、`airplane`、`mobile`、`mobile_type`、`no_sim` |
+| 网络与连接 | `nfc`、`cast`、`vpn`、`ethernet`、`bluetooth`、`wifi`、`hotspot`、`airplane`、`mobile`、`mobile_type`、`no_sim` |
 | 电量与充电 | `bluetooth_handsfree_battery`、`battery` |
 | 系统状态 | `mute`、`headset`、`mikey`、`managed_profile`、`second_space`、`stealth`、`tty`、`alarm`、`sound_box_group`、`stereo`、`sound_box_screen`、`sound_box`、`wireless_headset`、`zen`、`volume`、`dist_compute`、`glasses`、`car`、`tv`、`pc`、`pad`、`phone` |
-| 隐私与提示 | `notifications`、`micphone`、`privacy_mode`、`gps`、`missed_call`、`location`、`camera`、`privacy` |
+| 隐私与提示 | `notifications`、`micphone`、`privacy_mode`、`gps`、`location`、`camera`、`privacy` |
 
-左侧宿主为 `phone_status_bar_left_container`（运营商、时间、平板日期、通知图标），右侧宿主为 `statusIcons`（其余 44 个组件；电池位于右侧末尾，隐私指示为根布局最右的覆盖层）。只有右侧 slot 组件带排序手柄；平板日期仅在平板设备显示入口。
+左侧宿主为 `phone_status_bar_left_container`（运营商、时间、平板日期、通知图标），右侧宿主为 `statusIcons`（其余 42 个组件；电池位于右侧末尾，隐私指示为根布局最右的覆盖层）。只有右侧 slot 组件带排序手柄；平板日期仅在平板设备显示入口。
 
 ## 2. 显示条件与模式
 
@@ -88,7 +88,8 @@
 ### 主页面 `NetworkIconsActivity`
 
 1. 总开关卡片：副标题说明统一管理显示、状态条件与布局，拖动图标左侧手柄排序；首次启用和排序需重启系统界面，其余设置即时生效。页面不显示搜索栏，避免与拖拽手势冲突。
-2. 实时预览：状态栏样式预览条使用与 HyperOS 4 原生状态栏资源一致的圆角条，尺寸与边距按设备形态与屏幕宽度档位计算（手机默认 24dp 高、13dp 图标、4dp 左右边距；平板与折叠屏在 600dp 起采用 6dp/8dp 边距，1500dp 起 36dp 高、22.5dp 图标，1900dp 起 48dp 高、30dp 图标）。预览读取窗口 `WindowManager.currentWindowMetrics` 的实际顶部挖孔几何（相对宽度比例与 dp 高度），多个顶部挖孔分别保留 `DisplayCutout.cutoutPath` 原始矢量轮廓绘制，横纵使用预览宽度与窗口宽度计算出的同一缩放比例以保持原始宽高比，不合并为单个区域，也不统一套用底部圆角；路径不可用时按各矩形区域分别遮罩并按同一比例缩放。图标避让按每个挖孔独立计算可用区间，仅重叠或首尾相接的禁区合并，不相邻挖孔之间的空隙可供图标使用，不再把首尾之间整体视为禁区；左侧图标在可用区间之间依次避让，右侧图标组位于末尾可用区间，仅剩一个可用区间时左右图标在该区间内共用；无顶部挖孔时左右两侧直接分区。外观默认跟随应用深色主题，也可通过浅色/深色按钮独立切换并保持用户选择；背景渐变、图标与高亮色、图标灰度重着色同步变化。预览条下方提供浅色/深色与 8 项条件按钮（已连接、网络开启、移动数据、充电中、网络活动、隐私使用中、有通知、有闹钟），按当前显示条件、慢速隐藏阈值与条件结果实时筛选左侧固定图标与右侧图标，并更新电池充电标记、网速零值样例与图标显隐；`mobile_type` 仅在开启独立显示且显示条件允许时纳入预览；预览遵循原生默认可见性，运营商在系统默认模式下保持隐藏，系统默认屏蔽的右侧图标在系统默认与仅控制中心隐藏下按原生保持隐藏，两者显式设为始终显示或条件满足时才纳入预览，网速仅在系统开启显示网速时纳入预览，隐私指示在系统默认模式下仅在开启「隐私使用中」时纳入预览，平板日期仅在平板与折叠设备纳入预览。右侧可横向滑动并初始靠右对齐；缩放、透明度、上下偏移、左右间距、字号字重、5GA 副标排版、时钟格式与网速样式均实时反映。拖动排序时当前图标高亮并自动滚入可视区域；全部隐藏时显示空态文案。
+2. 图标来源：列表与预览条共享 `SystemPreviewGlyph.kt`。按资源名只读加载本机 SystemUI 图标，优先选择可着色版本，按固有宽高比绘制。配置变化时更新资源，后台串行解码并使用 4 MiB 缓存。缺失或加载失败时回退内置图标、自绘或文字。电池使用成对的外框和进度资源，充电外框自带闪电。移动网络活动箭头在左，Wi-Fi 在右，均受活动状态和隐藏开关控制。双排“始终”复用实际绘制器；“自动”以单卡为样例，不读取 SIM 信息。
+   实时预览：状态栏样式预览条使用与 HyperOS 4 原生状态栏资源一致的圆角条，尺寸与边距按设备形态与屏幕宽度档位计算（手机默认 24dp 高、13dp 图标、4dp 左右边距；平板与折叠屏在 600dp 起采用 6dp/8dp 边距，1500dp 起 36dp 高、22.5dp 图标，1900dp 起 48dp 高、30dp 图标）。预览读取窗口 `WindowManager.currentWindowMetrics` 的实际顶部挖孔几何（相对宽度比例与 dp 高度），多个顶部挖孔分别保留 `DisplayCutout.cutoutPath` 原始矢量轮廓绘制，横纵使用预览宽度与窗口宽度计算出的同一缩放比例以保持原始宽高比，不合并为单个区域，也不统一套用底部圆角；路径不可用时按各矩形区域分别遮罩并按同一比例缩放。图标避让按每个挖孔独立计算可用区间，仅重叠或首尾相接的禁区合并，不相邻挖孔之间的空隙可供图标使用，不再把首尾之间整体视为禁区；左侧图标在可用区间之间依次避让，右侧图标组位于末尾可用区间，仅剩一个可用区间时左右图标在该区间内共用；无顶部挖孔时左右两侧直接分区。外观默认跟随应用深色主题，也可通过浅色/深色按钮独立切换并保持用户选择；背景渐变、图标与高亮色、图标灰度重着色同步变化。预览条下方提供跟随应用/浅色/深色与 8 项条件按钮（已连接、网络开启、移动数据、充电中、网络活动、隐私使用中、有通知、有闹钟），按当前显示条件、慢速隐藏阈值与条件结果实时筛选左侧固定图标与右侧图标，并更新电池充电标记、网速零值样例与图标显隐；`mobile_type` 仅在开启独立显示且显示条件允许时纳入预览；预览遵循原生默认可见性，运营商在系统默认模式下保持隐藏，系统默认屏蔽的右侧图标在系统默认与仅控制中心隐藏下按原生保持隐藏，两者显式设为始终显示或条件满足时才纳入预览，网速仅在系统开启显示网速时纳入预览，隐私指示在系统默认模式下仅在开启「隐私使用中」时纳入预览，平板日期仅在平板与折叠设备纳入预览。右侧可横向滑动并初始靠右对齐；缩放、透明度、上下偏移、左右间距、字号字重、5GA 副标排版、时钟格式与网速样式均实时反映。拖动排序时当前图标高亮并自动滚入可视区域；全部隐藏时显示空态文案。
 3. 左右分区卡片：顶部为左侧固定卡片，列出运营商、时间、平板日期（平板/折叠设备）与通知图标，无拖拽手柄；其下为右侧单一列表卡片，依次为固定前置项、全部可重排图标、固定尾部项（电池、隐私指示）与启用时的恢复默认顺序项。可重排图标每行左侧带手柄，拖动使用根视图坐标计算位移并在接近列表上下边缘时按帧自动滚动，可在整个右侧列表内跨用途分组调整全局顺序（`moveStatusBarOrder`），不按用途拆成多张卡片。
 4. 恢复默认顺序：写入空 `statusbar_icon_order`，运行时回到捕获的宿主原生顺序；重启系统界面后由宿主按原生顺序加载。
 5. 行内容使用 Miuix `BasicComponent` + `HookSectionCard`，包含抓手、图标预览、标题、用途分组与显示状态摘要、箭头；移动网络类型未开启独立显示时，状态摘要显示“未启用”。
@@ -117,7 +118,7 @@
 
 ## 6. 实现落点
 
-1. **注册键与组件模型**：`StatusBarIconKeys`、`StatusBarIconRegistry`、`StatusBarIconConfig`、`StatusBarIconArtwork` 与 `MobileTypePolicy` 定义 48 个组件（含合成 `mobile_type`）、五组归类、统一显示条件、兼容迁移键与本地图标引用规则。
+1. **注册键与组件模型**：`StatusBarIconKeys`、`StatusBarIconRegistry`、`StatusBarIconConfig`、`StatusBarIconArtwork` 与 `MobileTypePolicy` 定义 46 个组件（含合成 `mobile_type`）、五组归类、统一显示条件、兼容迁移键与本地图标引用规则。
 2. **运行时宿主**：`StatusBarIconHook` 挂在 `MiuiPhoneStatusBarView.onFinishInflate/onAttachedToWindow/updateCutoutLocation/setNotificationIconAreaInnner`、`StatusBarIconControllerImpl.addIconGroup`、`IconManager.onSetIcon/onRemoveIcon`、`DarkIconManager.onIconAdded`、`NetworkSpeedView.setNetworkSpeed/updateNetworkSpeed$1`、`StatusBarIconView.onDraw/getIcon`、`MiuiBatteryMeterView.onFinishInflate`、`Clock.getSmallTime`、`MiuiClock.updateTime`，以及可选 `Handler.sendEmptyMessageDelayed` 调整网速采样间隔。
 3. **排序**：首次 `addIconGroup` 前按 `mViewOnlySlots.mName` 重排并同步重排 `mSlots`；`StatusBarIconControllerImpl` 构造器捕获 controller，兼容模块晚于图标组加载的情况。启用总开关时先注入合成 `mobile_type` slot，再纳入同一份完整 slot 顺序；未保存自定义顺序时在原生顺序中紧跟 `mobile`，已保存顺序缺少 `mobile_type` 时在加载阶段插入到 `mobile` 之后。配置变化后 120ms 合并一次，先校验两个 slot 列表，再对每个 `IconManager` 走官方 `removeIconGroup` + `addIconGroup` 重建子 View，不直接搬动子 View。组件 ID 先映射为真实 slot（如 `alarm` → `alarm_clock`），在右侧可重排 slot 集合内按全局顺序重排，未暴露的 slot 保持原位。
 4. **显示与控制中心**：系统 slot 通过 `MiuiStatusIconContainer.setIgnoredSlots` + `requestLayout` + 子 View 显隐控制；`always`/`cc_only_show`/`cc_only_hide` 额外强制 `VISIBLE` 并解除 `blocked`。`hidden`、状态栏条件与 `cc_only_*` 会按宿主计算每个图标组的 `ignoredHide`，由 `StatusBarIconVisibilityPolicy` 管理 `ignoredSlots` 的模块归属：隐藏 WiFi、移动网络等现代图标时同步进入状态栏、正常控制中心头部与 `ControlCenterFakeStatusIcons` 临时组各自的 `ignoredSlots`，释放时只撤销模块添加的 slot，保留原生黑名单。控制中心过渡使用的 `ControlCenterFakeStatusIcons` 是独立临时组件，沿用 `RIGHT_BLOCK_LIST`；蓝牙设备电量在该 `IconManager` 的 block list 里，运行时通过过滤 `setBlockList` 与重新下发生效。时钟、平板日期、电池、通知、隐私、运营商是独立宿主，直接控制各自 View/容器；隐私指示的控制中心宿主从每个 `iconGroups` 的 `rootView` 额外发现并在原生更新后重新套用。状态栏与「控制中心顶部假图标组」是两个独立容器，隐藏/仅控制中心模式同步 `StatusBarIconControllerImpl.mIconHideList` 并 `refreshIconGroups`，同时处理 `ModernStatusBarWifiView` 等将 `setBlocked` 实现为空的图标。控制中心展开状态优先读 `NotificationIconContainerInject.controlCenterPanelExpanded`，回退 `notificationPanelExpanded`，再回退 `animatorController.controlPanelExpand`。
@@ -143,14 +144,23 @@
 10. **本地图标资源不随备份同步**：`runtime_sb_icon_artwork_<id>` 属于本机文件引用，恢复配置或换机后需要重新导入；导入与恢复系统图标均需重启系统界面。
 11. **独立网络类型依赖宿主蜂窝模型**：`mobile_type` 的文本来自当前活动蜂窝模型的 `showName`，仅在蜂窝激活、根视图可见且非卫星模式下显示；其显隐不跟随移动网络组件的显示开关或原生类型角标。宿主 `MiuiCellularIconVM` 字段或 Flow 结构不匹配时整体失败关闭，不创建合成 slot、不改写原生类型 Flow。
 12. **图标名称语义与证据**：
-    - 已按本机证据修正：`volume` 对应原生铃声模式，称“静音/振动”；`mute` 对应通话中麦克风静音，称“通话麦克风静音”；`micphone` 对应 `AUDIO_MIC_PLUG_STATE` 外接麦克风插拔，称“外接麦克风”；`location` 采用原生无障碍文案“定位服务”；`second_space` 采用原生无障碍文案“分身空间”；`stealth` 采用原生无障碍文案“隐身模式”；`sound_box_group`、`sound_box_screen`、`camera` 分别采用原生“全屋播放”“有屏音箱”“米家摄像头”；`cast` 采用原生投屏文案“投屏”；`hd` 采用原生 `control_center_carrier_hd` 文案“高清通话”；`missed_call` 采用原生 `missed_call` 简体中文文案“未接电话”；`mikey` 采用设置资源中的“米键”。
+
+    - 手机与平板 SystemUI 17.03.260226.r 样本中，config_statusBarIcons 仍含 hd 和 missed_call。MiuiMobileIconBinder 把 stat_sys_speech_hd 交给移动信号组的 speechHd 子视图，MiuiBaseNotifUtil 按电话服务的通知标签 missed_call 判断未接来电。未找到两者独立槽位的实际写入，故不再提供独立控制，也不把旧设置映射到整个移动信号组或通知区。旧配置不删除，读取排序时跳过这两个 ID。该结论不代表其他固件永久弃用。
+    - 范围为注册表 46 项。单独声明但未注册的 IME 不属于列表。按宿主、写入路径与资源分层核查，资源存在不能证明该版本一定展示对应图标。
+    - 独立宿主与组合视图：运营商名称、时间、平板日期与星期、通知图标分别由 operator_name、clock、pad_clock、notification_icon_area 等承载；电池包括电量指示条。网速为速率文字，移动网络信号与独立的网络类型标签分开控制。
+    - 隐私使用提示覆盖 privacy_area、home_privacy_container 及控制中心宿主。MiuiPrivacyFlaresDotController 使用 system_animation_ongoing_dot，样本直径 6.545 dp；MiuiPrivacyControllerImpl 允许提示方传入颜色与 RemoteViews。预览使用收起态原色圆点，不固定模拟某两种权限同时使用。
+    - MiuiPhoneStatusBarPolicy 通过 HEADSET_PLUG 区分有线耳机，通过 onLocationActiveChanged 读取活动定位请求。蓝牙连接与蓝牙设备电量走独立回调。勿扰模式使用 quiet_mode，飞行模式使用 signal_flightmode。其余网络和系统状态项包括 Wi-Fi、个人热点、以太网、VPN、NFC、无 SIM 卡、闹钟、工作资料、TTY 模式，保留各自含义。
+    - MiLinkPrivacyObserver 初始化手机、平板、电脑、电视、汽车和米家摄像头的互联状态，以及全屋播放、有屏音箱、音箱立体声、音箱和眼镜。connected_with_* 和 using_* 文案区分连接和使用状态。无线耳机另有 using_wireless_headset 文案，未在该初始化列表中发现，不推断为同一调用链。
+    - 仅有槽位或相关资源的项目（如 GPS、米键、访客模式、算力共享）保留既有名称，未确认当前固件各自的全部触发条件。
+
+    - 已按本机证据修正：`volume` 对应原生铃声模式，称“静音/振动”；`mute` 对应通话中麦克风静音，称“通话麦克风静音”；`micphone` 对应 `AUDIO_MIC_PLUG_STATE` 外接麦克风插拔，称“外接麦克风”；`location` 对应活动定位请求，称“正在定位”；`second_space` 采用原生无障碍文案“分身空间”；`stealth` 采用原生无障碍文案“隐身模式”；`sound_box_group`、`sound_box_screen`、`camera` 分别采用原生“全屋播放”“有屏音箱”“米家摄像头互联”；`cast` 采用原生投屏文案“投屏”；`mikey` 采用设置资源中的“米键”。
     - `privacy_mode` 对应访客模式：本机设置资源 `privacy_mode_enable_title` / `privacy_mode_dialog_title` 的简体中文为“访客模式”、英文为“Guest mode”，SystemUI 插件 `ExtraSettings.Secure.PRIVACY_MODE_ENABLED = "privacy_mode_enabled"` 与 `config_statusBarIcons` 中的槽位一致，因此采用“访客模式 / Guest mode”，搜索保留旧称“隐私模式”。
     - `dist_compute` 对应算力共享：本机设置资源 `compute_power_sharing` 的简体中文为“算力共享”、英文为“Computing support”，说明为借助手机算力支持平板实现 AI 功能；设置代码同时存在 `dist_compute_power_share` 与 `dist_compute_support` 键，槽位与 `stat_sys_dist_compute` 资源对应，因此采用“算力共享 / Computing support”，搜索保留旧称“分布式计算”。
     - `gps` 名称“GPS”与槽位、`stat_sys_gps_on` 资源名一致。
 
 ## 8. 验证状态
 
-- 单元测试覆盖 `StatusBarIconRegistryTest` 与 `StatusBarIconSlotMappingTest`（48 个组件 ID/slot 唯一、slot 与 hideSlot 映射、五分组完整性、左侧固定顺序、排序去重与旧顺序迁移、合成组件元数据、枚举回退）、`StatusBarIconVisibilityPolicyTest`（隐藏图标在各图标组的 ignoredSlots 决策、仅控制中心模式按宿主区分、合成组件规则与原生 ignored 归属保护）、`StatusBarIconConfigTest`（默认值、范围 clamp、旧键迁移、网速样式与字号兼容、顺序解析与按偏好代号刷新缓存、读取缓存只在本功能前缀变化或偏好重绑时失效）、`StatusBarIconDisplayPolicyTest`（统一显示条件优先级、左侧控制中心模式归一、旧版逻辑标志与有效显示一致、原生默认屏蔽 slot 判定、条件求值与隐藏判定）、`StatusBarIconFormatPolicyTest`（时钟格式规范化、样例格式化、网速活动/零值单位精度与箭头装饰）、`StatusBarHostLifecycleTest`（禁用单次恢复、启用单次监听、销毁重挂载与重复刷新幂等）、`HookPrefsFilterTest`（前缀/按键监听过滤、代号推进、多个监听共用单次版本推进、独立作用域在无关配置与宽监听下不失效、远程偏好重绑与迁移失败时保留监听并在后续绑定或注册时恢复）、`ReflectTest`（字段/方法/构造器缓存正确性、跨 ClassLoader 同名参数不错误命中、`ClassValue` 缓存绑定与线程弱引用生命周期）、`MobileTypePolicyTest`（GA 判定、下标切分与样式范围 clamp）、`StatusBarIconOrderingTest`（全局顺序加载、非法项过滤、旧顺序补齐、跨用途分组移动与首尾边界、移动网络与类型互不联动、持久化与恢复默认往返）、`StatusBarPreviewModelTest`（预览显示筛选、运营商系统默认隐藏与显式显示、系统默认屏蔽图标门控、网速系统开关门控、隐私使用中模拟门控、独立类型开启门控、平板日期设备门控、左侧控制中心模式归一、时钟样例格式、字号推导、网速样式行与慢速隐藏、8 项条件组合、深浅色配色与图标着色、多个顶部挖孔分别转换与不合并、挖孔路径横纵统一缩放比例、多挖孔独立可用区间与间隙图标位置分配、手机/平板/折叠尺寸档位、间距偏移、固定电池样电与预览/运行显示策略一致性）、`StatusBarPreviewStateTest`（主页面与详情页共享预览条件与外观状态）、`StatusBarResourceCoverageTest`（全部组件中英文标题资源、改名同步含高清通话、未接电话、访客模式与算力共享、左侧手柄文案与旧称搜索别名）以及搜索/路由归属测试。
+- 单元测试覆盖 `StatusBarIconRegistryTest` 与 `StatusBarIconSlotMappingTest`（46 个组件 ID/slot 唯一、slot 与 hideSlot 映射、五分组完整性、左侧固定顺序、排序去重与旧顺序迁移、合成组件元数据、枚举回退）、`StatusBarIconVisibilityPolicyTest`（隐藏图标在各图标组的 ignoredSlots 决策、仅控制中心模式按宿主区分、合成组件规则与原生 ignored 归属保护）、`StatusBarIconConfigTest`（默认值、范围 clamp、旧键迁移、网速样式与字号兼容、顺序解析与按偏好代号刷新缓存、读取缓存只在本功能前缀变化或偏好重绑时失效）、`StatusBarIconDisplayPolicyTest`（统一显示条件优先级、左侧控制中心模式归一、旧版逻辑标志与有效显示一致、原生默认屏蔽 slot 判定、条件求值与隐藏判定）、`StatusBarIconFormatPolicyTest`（时钟格式规范化、样例格式化、网速活动/零值单位精度与箭头装饰）、`StatusBarHostLifecycleTest`（禁用单次恢复、启用单次监听、销毁重挂载与重复刷新幂等）、`HookPrefsFilterTest`（前缀/按键监听过滤、代号推进、多个监听共用单次版本推进、独立作用域在无关配置与宽监听下不失效、远程偏好重绑与迁移失败时保留监听并在后续绑定或注册时恢复）、`ReflectTest`（字段/方法/构造器缓存正确性、跨 ClassLoader 同名参数不错误命中、`ClassValue` 缓存绑定与线程弱引用生命周期）、`MobileTypePolicyTest`（GA 判定、下标切分与样式范围 clamp）、`StatusBarIconOrderingTest`（全局顺序加载、非法项过滤、旧顺序补齐、跨用途分组移动与首尾边界、移动网络与类型互不联动、持久化与恢复默认往返）、`StatusBarPreviewModelTest`（预览显示筛选、运营商系统默认隐藏与显式显示、系统默认屏蔽图标门控、网速系统开关门控、隐私使用中模拟门控、独立类型开启门控、平板日期设备门控、左侧控制中心模式归一、时钟样例格式、字号推导、网速样式行与慢速隐藏、8 项条件组合、深浅色配色与图标着色、多个顶部挖孔分别转换与不合并、挖孔路径横纵统一缩放比例、多挖孔独立可用区间与间隙图标位置分配、手机/平板/折叠尺寸档位、间距偏移、固定电池样电与预览/运行显示策略一致性）、`StatusBarPreviewStateTest`（主页面与详情页共享预览条件与外观状态）、`StatusBarResourceCoverageTest`（全部组件中英文标题资源、改名同步含高清通话、未接电话、访客模式与算力共享、左侧手柄文案与旧称搜索别名）以及搜索/路由归属测试。
 - 图标详情页使用独立中性页面类，避免窗口被控制中心 PassBlur 按类名误判为系统状态栏；页面内容、配置读写与窗口结构与其他二级页一致。
 - 主页面实时预览、详情页预览、移动网络类型独立显示与右侧全局拖拽顺序需在真机上逐项确认；实际挖孔位置与尺寸、深浅色外观、条件组合以及手机/平板原生状态栏截图对照仍需真机验证；排序与独立显示在重启系统界面后的运行时生效，构建与单测通过不代表具体 ROM 的运行时行为已验证。
 - 静态核对基于目标 HyperOS 4 设备的 SystemUI 私有成员与 View 结构；其他 ROM 的私有接口兼容性不做推断，失败时保持原生表现。

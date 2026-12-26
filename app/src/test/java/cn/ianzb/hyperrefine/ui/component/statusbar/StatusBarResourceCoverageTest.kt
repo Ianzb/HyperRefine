@@ -88,15 +88,21 @@ class StatusBarResourceCoverageTest {
         val chinese = chineseStrings()
         val english = englishStrings()
         val expected = mapOf(
-            StatusBarIconRegistry.VOLUME to ("静音/振动" to "Ringer mode"),
+            StatusBarIconRegistry.VOLUME to ("静音/振动" to "Silent / vibrate"),
             StatusBarIconRegistry.MICPHONE to ("外接麦克风" to "External microphone"),
-            StatusBarIconRegistry.LOCATION to ("定位服务" to "Location services"),
+            StatusBarIconRegistry.LOCATION to ("正在定位" to "Location in use"),
             StatusBarIconRegistry.SECOND_SPACE to ("分身空间" to "Second space"),
             StatusBarIconRegistry.SOUND_BOX_GROUP to ("全屋播放" to "Whole-house playback"),
             StatusBarIconRegistry.SOUND_BOX_SCREEN to ("有屏音箱" to "Speaker with screen"),
-            StatusBarIconRegistry.CAMERA to ("米家摄像头" to "Xiaomi Home camera"),
-            StatusBarIconRegistry.HD to ("高清通话" to "HD voice"),
-            StatusBarIconRegistry.MISSED_CALL to ("未接电话" to "Missed call"),
+            StatusBarIconRegistry.CAMERA to ("米家摄像头互联" to "Xiaomi Home camera link"),
+            StatusBarIconRegistry.HEADSET to ("有线耳机" to "Wired headset"),
+            StatusBarIconRegistry.STEREO to ("音箱立体声" to "Stereo speakers"),
+            StatusBarIconRegistry.PRIVACY to ("隐私使用提示" to "Privacy indicator"),
+            StatusBarIconRegistry.PHONE to ("手机互联" to "Phone link"),
+            StatusBarIconRegistry.PAD to ("平板互联" to "Tablet link"),
+            StatusBarIconRegistry.PC to ("电脑互联" to "PC link"),
+            StatusBarIconRegistry.CAR to ("汽车互联" to "Car link"),
+            StatusBarIconRegistry.TV to ("电视互联" to "TV link"),
             StatusBarIconRegistry.PRIVACY_MODE to ("访客模式" to "Guest mode"),
             StatusBarIconRegistry.DIST_COMPUTE to ("算力共享" to "Computing support"),
         )
@@ -128,7 +134,7 @@ class StatusBarResourceCoverageTest {
         listOf(
             "静音", "振动", "麦克风使用中", "外接麦克风", "定位", "GPS",
             "第二空间", "分身空间", "音箱组合", "全屋播放", "音箱屏幕", "有屏音箱",
-            "相机", "米家摄像头", "通话静音", "无线耳机", "勿扰", "工作资料", "未接来电", "未接电话",
+            "相机", "米家摄像头", "通话静音", "无线耳机", "勿扰", "工作资料", "音箱立体声", "有线耳机",
             "访客模式", "隐私模式", "算力共享", "分布式计算",
         ).forEach { keyword ->
             assertTrue("Missing Chinese search keyword: $keyword", chinese.contains(keyword, ignoreCase = true))

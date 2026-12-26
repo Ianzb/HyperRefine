@@ -9,7 +9,7 @@ import android.graphics.drawable.Drawable
 import kotlin.math.roundToInt
 
 /** Four independently drawn cells per SIM; SystemUI supplies the current light/dark tint. */
-internal class StackedSignalDrawable(
+class StackedSignalDrawable(
     private val density: Float,
     private var topLevel: Int,
     private var bottomLevel: Int,

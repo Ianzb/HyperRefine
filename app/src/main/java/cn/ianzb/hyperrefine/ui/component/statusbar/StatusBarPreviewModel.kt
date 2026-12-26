@@ -86,7 +86,7 @@ internal fun isStatusBarPreviewVisible(
     ) {
         return false
     }
-    // 隐私指示仅在相机/麦克风使用中由原生显示，系统默认模式下按模拟的隐私使用状态决定。
+    // 隐私提示由系统根据相机、麦克风、定位等使用状态提供，系统默认模式下按模拟的隐私使用状态决定。
     if (component.id == StatusBarIconRegistry.PRIVACY &&
         display == StatusBarIconMode.SYSTEM.value &&
         !conditions.privacyActive

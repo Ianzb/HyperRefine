@@ -27,6 +27,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StackedSignalDrawable
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,7 +95,6 @@ fun componentTitleRes(id: String): Int = when (id) {
     StatusBarIconRegistry.CAST -> R.string.sb_icon_cast
     StatusBarIconRegistry.IME -> R.string.sb_icon_ime
     StatusBarIconRegistry.MANAGED_PROFILE -> R.string.sb_icon_managed_profile
-    StatusBarIconRegistry.MISSED_CALL -> R.string.sb_icon_missed_call
     StatusBarIconRegistry.MICPHONE -> R.string.sb_icon_micphone
     StatusBarIconRegistry.MIKEY -> R.string.sb_icon_mikey
     StatusBarIconRegistry.PRIVACY_MODE -> R.string.sb_icon_privacy_mode
@@ -115,7 +118,6 @@ fun componentTitleRes(id: String): Int = when (id) {
     StatusBarIconRegistry.PAD -> R.string.sb_icon_pad
     StatusBarIconRegistry.PHONE -> R.string.sb_icon_phone
     StatusBarIconRegistry.NO_SIM -> R.string.sb_icon_no_sim
-    StatusBarIconRegistry.HD -> R.string.sb_icon_hd
     else -> R.string.sb_icon_title
 }
 
@@ -224,15 +226,16 @@ internal fun StatusBarIconPreview(
     recolorContent: Boolean = false,
     darkBackground: Boolean = false,
 ) {
-    val context = LocalContext.current
     val resolved = config ?: currentComponentConfig(component.id)
     val color = contentColor ?: MiuixTheme.colorScheme.onSurface
     val scale = if (applyConfig) resolved.scale.coerceIn(0.3f, 3f) else 1f
     val alpha = if (applyConfig) resolved.alpha.coerceIn(0f, 1f) else 1f
     val offsetY = if (applyConfig) resolved.offsetY.coerceIn(-24f, 24f) else 0f
+    val glyphHeight = if (applyConfig) baseSize * (20f / 13f) else baseSize
+    val nativeName = systemPreviewIcon(component.id, conditions)
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = baseSize + 4.dp, minHeight = baseSize + 4.dp)
+            .then(if (applyConfig) Modifier else Modifier.defaultMinSize(minWidth = 36.dp, minHeight = 28.dp))
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -281,7 +284,7 @@ internal fun StatusBarIconPreview(
             )
 
             StatusBarIconRegistry.OPERATOR -> PreviewText(
-                text = "5G",
+                text = stringResource(R.string.sb_icon_carrier_sample),
                 componentId = component.id,
                 config = resolved,
                 applyConfig = applyConfig,
@@ -294,39 +297,83 @@ internal fun StatusBarIconPreview(
                 color = color,
             )
 
-            StatusBarIconRegistry.BATTERY -> BatteryPreview(
-                color = color,
-                modifier = Modifier.size(baseSize),
-                charging = conditions.charging,
-            )
+            StatusBarIconRegistry.BATTERY -> SystemPreviewGlyph(
+                if (conditions.charging) "charging" else "battery", glyphHeight, color,
+                stringResource(componentTitleRes(component.id)),
+            ) {
+                BatteryPreview(color, Modifier.size(glyphHeight * 1.4f, glyphHeight), conditions.charging)
+            }
 
-            StatusBarIconRegistry.PRIVACY -> PrivacyPreview(Modifier.size(baseSize))
+            StatusBarIconRegistry.PRIVACY -> PrivacyPreview(glyphHeight)
 
             else -> {
-                val iconRes = remember(component.id) { xiaomiIconRes(component.id) }
-                val contentArgb = color.toArgb()
-                val bitmap = remember(iconRes, contentArgb, recolorContent, darkBackground, context) {
-                    iconRes?.let { res ->
-                        val source = loadLocalBitmap(context, res) ?: return@remember null
-                        if (recolorContent) {
-                            loadPreviewBitmap(source, res, contentArgb, darkBackground)
-                        } else {
-                            source
-                        }
-                    }
+                val mobile = component.id == StatusBarIconRegistry.MOBILE
+                val hideActivity = when (component.id) {
+                    StatusBarIconRegistry.MOBILE -> ConfigState.bool(StatusBarExtraKeys.MOBILE_ACTIVITY, false)
+                    StatusBarIconRegistry.WIFI -> ConfigState.bool(StatusBarKeys.WIFI_ACTIVITY, false)
+                    else -> true
                 }
-                if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = stringResource(componentTitleRes(component.id)),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(baseSize),
-                    )
-                } else {
-                    MonogramIcon(component.id, baseSize, color)
+                val activity = if (applyConfig && !hideActivity) previewActivity(component.id, conditions) else null
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (mobile && activity != null) SystemPreviewGlyph(activity, glyphHeight, color, null) {}
+                    if (mobile && ConfigState.string(StatusBarKeys.DUAL_MODE, StatusBarKeys.DUAL_HIDDEN) == StatusBarKeys.DUAL_ALWAYS) {
+                        StackedPreview(glyphHeight, color, applyConfig, conditions.enabled)
+                    } else if (nativeName != null) {
+                        SystemPreviewGlyph(nativeName, glyphHeight, color, stringResource(componentTitleRes(component.id))) {
+                            FallbackPreview(component, baseSize, color, recolorContent, darkBackground)
+                        }
+                    } else {
+                        FallbackPreview(component, baseSize, color, recolorContent, darkBackground)
+                    }
+                    if (!mobile && activity != null) SystemPreviewGlyph(activity, glyphHeight, color, null) {}
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StackedPreview(height: Dp, color: Color, applyConfig: Boolean, enabled: Boolean) {
+    val density = LocalDensity.current.density
+    val argb = color.toArgb()
+    val level = if (enabled) 4 else 0
+    val signal = remember(density, argb, level) { StackedSignalDrawable(density, level, level, argb) }
+    val scale = if (applyConfig) ConfigState.float(StatusBarKeys.DUAL_SCALE, 1f).coerceIn(0.5f, 2f) else 1f
+    val start = if (applyConfig) ConfigState.float(StatusBarKeys.DUAL_LEFT_GAP, 0f).coerceIn(0f, 8f) else 0f
+    val end = if (applyConfig) ConfigState.float(StatusBarKeys.DUAL_RIGHT_GAP, 0f).coerceIn(0f, 8f) else 0f
+    Canvas(Modifier.padding(start = start.dp, end = end.dp).size(height * 0.8f, height)) {
+        signal.setBounds(0, 0, size.width.toInt(), size.height.toInt())
+        signal.update(level, level, argb, scale, 0f)
+        signal.draw(drawContext.canvas.nativeCanvas)
+    }
+}
+
+@Composable
+private fun FallbackPreview(
+    component: StatusBarIconComponent, baseSize: Dp, color: Color, recolorContent: Boolean, darkBackground: Boolean,
+) {
+    val context = LocalContext.current
+    val iconRes = remember(component.id) { xiaomiIconRes(component.id) }
+    val contentArgb = color.toArgb()
+    val bitmap = remember(iconRes, contentArgb, recolorContent, darkBackground, context) {
+        iconRes?.let { res ->
+            val source = loadLocalBitmap(context, res) ?: return@remember null
+            if (recolorContent) {
+                loadPreviewBitmap(source, res, contentArgb, darkBackground)
+            } else {
+                source
+            }
+        }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = stringResource(componentTitleRes(component.id)),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(baseSize),
+        )
+    } else {
+        MonogramIcon(component.id, baseSize, color)
     }
 }
 
@@ -589,53 +636,19 @@ private fun BatteryPreview(
     }
 }
 
-/** 隐私指示是相机/麦克风组合自绘预览，颜色取原生浅色状态栏值。 */
+/** 持续使用时显示系统隐私点。展开提示由系统动态提供，不假设相机与麦克风同时启用。 */
 @Composable
-private fun PrivacyPreview(modifier: Modifier = Modifier.size(24.dp)) {
-    val green = Color(0xFF1DCD3A)
-    Canvas(modifier) {
-        val s = size.minDimension / 24f
-        val cameraLeft = 1.5f * s
-        val cameraTop = 7f * s
-        val cameraWidth = 10f * s
-        val cameraHeight = 8f * s
-        drawRoundRect(
-            color = green,
-            topLeft = Offset(cameraLeft, cameraTop),
-            size = Size(cameraWidth, cameraHeight),
-            cornerRadius = CornerRadius(2f * s),
-        )
-        drawRoundRect(
-            color = green,
-            topLeft = Offset(cameraLeft + 2f * s, cameraTop - 2f * s),
-            size = Size(4f * s, 2.5f * s),
-            cornerRadius = CornerRadius(1f * s),
-        )
-        drawCircle(
-            color = Color.White,
-            radius = 2.1f * s,
-            center = Offset(cameraLeft + cameraWidth / 2f, cameraTop + cameraHeight / 2f),
-        )
-        val micLeft = 14f * s
-        val micTop = 4.5f * s
-        drawRoundRect(
-            color = green,
-            topLeft = Offset(micLeft, micTop),
-            size = Size(5f * s, 9f * s),
-            cornerRadius = CornerRadius(2.5f * s),
-        )
-        drawRoundRect(
-            color = green,
-            topLeft = Offset(micLeft - s, 15f * s),
-            size = Size(7f * s, 1.5f * s),
-            cornerRadius = CornerRadius(0.75f * s),
-        )
-        drawRoundRect(
-            color = green,
-            topLeft = Offset(micLeft + 2f * s, 14f * s),
-            size = Size(1.5f * s, 3f * s),
-            cornerRadius = CornerRadius(0.75f * s),
-        )
+private fun PrivacyPreview(height: Dp) {
+    val dotSize = height * (6.545f / 20f)
+    Box(
+        modifier = Modifier.padding(start = height * 0.15f),
+        contentAlignment = Alignment.Center,
+    ) {
+        SystemPreviewGlyph(
+            PRIVACY_DOT, dotSize, null, stringResource(R.string.sb_icon_privacy),
+        ) {
+            Canvas(Modifier.size(dotSize)) { drawCircle(Color(0xFF3DDC84)) }
+        }
     }
 }
 
@@ -743,7 +756,6 @@ private fun xiaomiIconRes(id: String): Int? = when (id) {
     StatusBarIconRegistry.HOTSPOT -> R.drawable.ic_stat_sys_hotspot
     StatusBarIconRegistry.NFC -> R.drawable.ic_stat_sys_nfc
     StatusBarIconRegistry.PRIVACY_MODE -> R.drawable.ic_stat_sys_privacy_notice
-    StatusBarIconRegistry.HD -> R.drawable.ic_stat_sys_speech_hd
     StatusBarIconRegistry.MICPHONE -> R.drawable.ic_stat_sys_micphone
     StatusBarIconRegistry.SECOND_SPACE -> R.drawable.ic_stat_sys_second_space
     StatusBarIconRegistry.STEALTH -> R.drawable.ic_stat_sys_stealth

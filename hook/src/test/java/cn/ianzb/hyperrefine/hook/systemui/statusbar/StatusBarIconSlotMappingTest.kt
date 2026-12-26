@@ -14,7 +14,7 @@ class StatusBarIconSlotMappingTest {
             component.slot?.let { it to component }
         }.toMap()
         assertEquals(expected, StatusBarIconRegistry.bySlot)
-        assertEquals(42, StatusBarIconRegistry.bySlot.size)
+        assertEquals(40, StatusBarIconRegistry.bySlot.size)
         assertEquals(StatusBarIconRegistry.WIFI, StatusBarIconRegistry.bySlot["wifi"]?.id)
         assertEquals(StatusBarIconRegistry.MOBILE_TYPE, StatusBarIconRegistry.bySlot["mobile_type"]?.id)
         assertEquals(StatusBarIconRegistry.ALARM, StatusBarIconRegistry.bySlot["alarm_clock"]?.id)
@@ -24,7 +24,7 @@ class StatusBarIconSlotMappingTest {
 
     @Test
     fun byHideSlotUsesNativeHideNamesAndFallsBackToSlot() {
-        assertEquals(43, StatusBarIconRegistry.byHideSlot.size)
+        assertEquals(41, StatusBarIconRegistry.byHideSlot.size)
         assertEquals(StatusBarIconRegistry.BATTERY, StatusBarIconRegistry.byHideSlot["handle_battery"]?.id)
         assertEquals(StatusBarIconRegistry.WIFI, StatusBarIconRegistry.byHideSlot["wifi"]?.id)
         assertEquals(StatusBarIconRegistry.MOBILE, StatusBarIconRegistry.byHideSlot["mobile"]?.id)

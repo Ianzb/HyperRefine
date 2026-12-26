@@ -8,7 +8,7 @@ class StatusBarIconRegistryTest {
 
     @Test
     fun componentsHaveUniqueIdsAndSlots() {
-        assertEquals(48, StatusBarIconRegistry.components.size)
+        assertEquals(46, StatusBarIconRegistry.components.size)
         val ids = StatusBarIconRegistry.components.map { it.id }
         assertEquals(StatusBarIconRegistry.components.size, ids.size)
         assertEquals(ids.size, ids.toSet().size)
@@ -34,7 +34,7 @@ class StatusBarIconRegistryTest {
             ),
             StatusBarIconGroup.NETWORK_CONNECTIVITY to listOf(
                 "nfc", "cast", "vpn", "ethernet", "bluetooth", "hotspot",
-                "hd", "airplane", "mobile", "mobile_type", "no_sim", "wifi",
+                "airplane", "mobile", "mobile_type", "no_sim", "wifi",
             ),
             StatusBarIconGroup.BATTERY_CHARGING to listOf(
                 "bluetooth_handsfree_battery", "battery",
@@ -47,7 +47,7 @@ class StatusBarIconRegistryTest {
             ),
             StatusBarIconGroup.PRIVACY_PROMPT to listOf(
                 "notifications", "micphone", "privacy_mode", "gps",
-                "missed_call", "location", "camera", "privacy",
+                "location", "camera", "privacy",
             ),
         )
         expectedByGroup.forEach { (group, expectedIds) ->
@@ -92,7 +92,7 @@ class StatusBarIconRegistryTest {
             StatusBarIconRegistry.left.map { it.id },
         )
         val right = StatusBarIconRegistry.right.map { it.id }
-        assertEquals(44, right.size)
+        assertEquals(42, right.size)
         assertEquals("network_speed", right.first())
         assertEquals(
             listOf(
@@ -104,7 +104,6 @@ class StatusBarIconRegistryTest {
                 "privacy_mode",
                 "nfc",
                 "gps",
-                "missed_call",
                 "managed_profile",
                 "second_space",
                 "cast",
@@ -116,7 +115,7 @@ class StatusBarIconRegistryTest {
                 "ethernet",
                 "bluetooth",
             ),
-            right.take(19),
+            right.take(18),
         )
         assertEquals("wifi", right[right.lastIndex - 2])
         assertEquals("battery", right[right.lastIndex - 1])
@@ -124,7 +123,7 @@ class StatusBarIconRegistryTest {
     }
 
     @Test
-    fun everyNativeConfigSlotIsRepresentedOnce() {
+    fun independentNativeSlotsKeepOrderAndRetiredSlotsAreIgnored() {
         // config_statusBarIcons 中除 handle/handle_battery 与 demo 槽外的可见图标。
         val nativeSlots = listOf(
             "network_speed", "mute", "micphone", "headset", "mikey", "privacy_mode",
@@ -136,9 +135,13 @@ class StatusBarIconRegistryTest {
             "phone", "hd", "airplane", "mobile", "no_sim", "wifi",
         )
         assertEquals(
-            nativeSlots,
+            nativeSlots.filterNot { it == "hd" || it == "missed_call" },
             StatusBarIconRegistry.right.filterNot { it.synthetic }.mapNotNull { it.slot },
         )
+        for (legacy in listOf("hd", "missed_call")) {
+            assertEquals(null, StatusBarIconRegistry.byId(legacy))
+            assertEquals(null, StatusBarIconRegistry.bySlot[legacy])
+        }
         val synthetic = StatusBarIconRegistry.right.single { it.synthetic }
         assertEquals(StatusBarIconRegistry.MOBILE_TYPE, synthetic.id)
         assertEquals("mobile_type", synthetic.slot)

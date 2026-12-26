@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class StatusBarIconOrderingTest {
+    @Test
+    fun oldOrderSkipsRetiredSlotsWithoutMovingOtherIcons() {
+        val ids = listOf("wifi", "mobile", "mobile_type", "bluetooth")
+        assertEquals(listOf("bluetooth", "mobile", "mobile_type", "wifi"),
+            loadStatusBarOrder("hd,bluetooth,mobile,missed_call,wifi", ids))
+        assertEquals(ids, loadStatusBarOrder("hd,missed_call", ids))
+    }
+
 
     @Test
     fun loadKeepsSavedOrderDropsUnknownAndAppendsMissing() {

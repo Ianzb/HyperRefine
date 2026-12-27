@@ -220,7 +220,7 @@ private val licenseSections: List<LicenseSection> = listOf(
             LibraryInfo(
                 "XiaomiHelper / HyperHelper",
                 "-",
-                "GPL-3.0，状态栏图标视觉资源（ic_stat_sys_*）、手机管家与权限管理净化、音乐、浏览器、应用商店、安装器及系统应用增强等部分功能逻辑适配；资源与适用文件保留原始版权与许可声明",
+                "GPL-3.0，状态栏图标视觉资源（ic_stat_sys_*）、手机管家与权限管理净化、音乐、浏览器、应用商店、安装器、系统应用增强、分享面板、状态栏动作、通知增强、锁屏与运营商标签、融合设备中心及超级岛等部分功能逻辑适配；资源与适用文件保留原始版权与许可声明",
                 "https://github.com/HowieHChen/XiaomiHelper",
             ),
             LibraryInfo(

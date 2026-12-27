@@ -1257,18 +1257,17 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
 - `imePadding` 跟随键盘；点击空白只收起键盘，`返回键` / 取消按钮才退出；
 - 结果由 `content` 槽提供，本项目使用 `AppSearchResults`。
 
-层级：宽屏搜索与页面一起录入导航栏的玻璃采样层。搜索浮层在主界面只有一个常驻组合位置，不随二级页面入栈出栈而销毁重组：
+层级：宽屏搜索与页面一起录入导航栏的玻璃采样层。搜索浮层常驻组合在主路由 `AppPageRoute.Main` 条目内（`Scaffold` 之后的同级 `Box` 子节点），不随二级页面入栈出栈而销毁重组：
 
-- `AppSearchOverlay` 位于 `Scaffold`（`zIndex(1f)`、`containerColor = Color.Transparent`）之后的同级层。根页面无二级页时浮层 `zIndex(2f)`，覆盖主页与底栏；从搜索结果进入二级页后（`searchSessionBelowPages = searchState.expanded && (isSubPage || presentedSubPageCount > 0)`），浮层切到 `zIndex(0f)` 置于二级页下方，正文容器背景同步切为透明，`AppPageRoute.Main` 以 `graphicsLayer { alpha = 0f }` 隐藏并拦截底层误触。搜索会话置于二级页下方期间，`NavDisplayEffects.dimAmount` 设为 `0f`，避免转场暗幕压暗底层搜索页。
-- `presentedSubPageCount` 由各已组合二级页的 `DisposableEffect` 增减：退场二级页完全滑出（离开组合窗口）后才归零，浮层在页面已不透明覆盖或已完全离屏的时机切回 `zIndex(2f)`，切换前后都是不透明 `surface` 底色，不会闪出底层搜索列表。
+- `AppSearchOverlay` 位于 `AppPageRoute.Main` 条目内的 `Box` 中、`Scaffold`（`containerColor = Color.Transparent`）之后的同级子节点，跟随 `Main` 条目一起参与 `NavDisplay` 的标准转场（`NavTransitions.MiuixDefault` + `NavDisplayEffects`）：从搜索结果进入二级页时，浮层与主页一样作为下层页面向后平移并叠加暗幕，二级页从右侧滑入；返回时反向还原并露出原搜索页。根页面无二级页时浮层覆盖主页与底栏。
 - 点击导航项（底栏 / 侧栏）调用 `onItemSelected`：执行 `searchState.close()` 与 `applyAppSubPages(backStack, emptyList())` 清空二级页栈，再切换 Pager 标签；宽屏侧栏从二级页切回主标签时使用 `skipRouteTransition` 即时退出二级路由。
 
 **返回事件隔离**
 
-`GlassSearchOverlay` 内部通过 `NavigationEventHandler` 拦截返回键关闭搜索。`MainActivity` 用 `SearchBackScope` 包裹搜索浮层，为其提供子 `NavigationEventDispatcher`（父级为 `LocalNavigationEventDispatcherOwner`），仅当 `searchState.expanded && !isSubPage && presentedSubPageCount == 0` 时启用：
+`GlassSearchOverlay` 内部通过 `NavigationEventHandler` 拦截返回键关闭搜索。`MainActivity` 用 `SearchBackScope` 包裹搜索浮层，为其提供子 `NavigationEventDispatcher`（父分发器为 Activity 的宿主分发器 `LocalNavigationEventDispatcherOwner`，而不是 `Main` 条目的分发器，保证二级页退场动画期间仍能接管返回），仅当 `searchState.expanded && !isSubPage` 时启用：
 
 - 根页面打开搜索时，返回手势 / 返回键交给搜索浮层执行 `onDismissRequest`（`searchState.close()`）；
-- 进入二级页后及二级页退场滑出期间子分发器停用，返回手势 / 返回键由 `NavDisplay` 的预测返回处理，保证跟手滑动返回且不会误关底层搜索会话。
+- 进入二级页后交回 `NavDisplay` 的预测返回，保证跟手滑动返回且不会误关底层搜索会话；二级页退场动画期间页面已出栈，此时再次返回直接交给搜索浮层关闭搜索，而不是落到 Activity 默认返回退出应用。
 
 **结果与跳转**
 
@@ -1276,7 +1275,7 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
 - 多选组合定位：搜索结果可带组合键或其子配置键作为 `searchTarget`；`SearchLanding.sectionMatchesSearchTarget` 递归匹配组合下的子键，点击任一子项结果都会定位并高亮所在分区。
 - 结果摘要：`AppSearchIndex`（`TemplateApp` 写入 `FeatureCatalog.searchLabels`，路径与导航标题链一致，同时记录目标是否为子页面供 `opensSubPage` 查询；动态状态栏图标项由 `IconSettingsActivity` 补充登记）。构建搜索候选时 `buildSearchSnapshot` 用 `breadcrumbWithoutTrailingTitle` 省略路径 / 面包屑末尾与结果标题相同的段落，保留上级分组与页面层级。
 - 匹配与隐藏关键词：`AppSearchRanking` 对功能候选依次匹配标题精确 / 前缀 / 包含 → 路径包含 → 摘要（`summaryRes` 文本）包含 → 隐藏关键词（`FeatureSearchCandidate.keywords`，由 `FeatureSearchKeywords.textFor(context, spec.summaryRes)` 提供）包含。隐藏关键词优先级最低，仅用于承接精简文案前的旧标题与专有名词，不写入 `RankedSearchItem.summary`（未命中摘要时结果摘要只显示面包屑路径）。
-- 点击结果：`AppSearchResults` 回调完整 `CatalogDestination`（含 `pageId`、`searchTarget`、`argument`），`MainActivity` 直接调用 `openSubPage` 压入 `AppPageRoute.SubPage`（`searchTarget` 经 `normalizeSearchTarget` 规范化），同时清除输入焦点并收起键盘。**不关闭搜索会话、不清空关键词、不切换 Pager 标签**：搜索浮层（`rememberTextFieldState` 与共享 `searchListState`）在二级页下方保持展开，返回时原样恢复关键词、结果列表与滚动位置。系统应用结果与普通页面结果 `searchTarget == null`，具体配置项结果带 `searchTarget` 用于定位并闪烁一次。
+- 点击结果：`AppSearchResults` 回调完整 `CatalogDestination`（含 `pageId`、`searchTarget`、`argument`），`MainActivity` 直接调用 `openSubPage` 压入 `AppPageRoute.SubPage`（`searchTarget` 经 `normalizeSearchTarget` 规范化），同时清除输入焦点并收起键盘。**不关闭搜索会话、不清空关键词、不切换 Pager 标签**：搜索页随 `Main` 条目作为下层页面参与标准页面转场，保留关键词、结果和列表滚动位置，返回时原样露出；再次返回才关闭搜索。系统应用结果与普通页面结果 `searchTarget == null`，具体配置项结果带 `searchTarget` 用于定位并闪烁一次。
 - 目录搜索、可用性与重启约定（`FeatureCatalogTest` / `SearchRankingTest` 覆盖；目录规范见 [`STRUCTURE.md`](STRUCTURE.md) §6.6）：
   - 每个非 `ARROW` 配置项在目录分区中只归属一次；`MULTI_SELECT` 组合键与其 `groupSpecs` 子配置键同属一个分区，组合键不落盘，子键按独立配置项参与计数、搜索定位、作用域申请与重启目标；搜索路径由 `pageTitlePath`（`parentId` 页面标题链，不含首页分组标题）加非零分区标题（`labelsFor` 在 `path.size < 4` 时追加）构成，最多 4 级，与目录导航标题链一致；
   - 应用条目来自 `FeatureCatalog.appSearchEntries`：由 `homeGroups` 全部入口行与 `extraCatalogAppRows()` 派生，按目标 `pageId` 去重。`iconPackage` 仅用于图标来源；`packageNames` 与 `availabilityPackages` 取统一页面模型 `pageScopeModelById` 的 `availabilityPackages`（有自身直接非 `ARROW` 叶子或 `appPackages` 的页取 `pageScopePackages`，纯导航页沿 `parentId` 子树汇总子页可用性目标）；`gateAvailabilityPackages` 为入口门控包（等于 `FeatureCatalog.pageAvailabilityPackages(pageId)`）；`scopePackages` 等于 `FeatureCatalog.requiredScopePackages(pageId)`（单一必要作用域，规则见下）；`summaryRes` 为入口自定义副标题（0 表示无）；几者不混用；

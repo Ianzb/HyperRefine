@@ -164,6 +164,8 @@ internal fun CatalogPageContent(
         CatalogPageKind.PERCENT_CC_VOLUME -> PercentStyleContent(PercentLocation.CC_VOLUME, contentPadding)
         CatalogPageKind.PERCENT_CC_BRIGHTNESS -> PercentStyleContent(PercentLocation.CC_BRIGHTNESS, contentPadding)
         CatalogPageKind.PERCENT_SIDE_VOLUME -> PercentStyleContent(PercentLocation.SIDE_VOLUME, contentPadding)
+        CatalogPageKind.SHARE_TARGET_RULES -> ShareTargetRulesContent(contentPadding)
+        CatalogPageKind.PINNED_NOTIFICATION_RULES -> PinnedNotificationRulesContent(contentPadding)
     }
 }
 

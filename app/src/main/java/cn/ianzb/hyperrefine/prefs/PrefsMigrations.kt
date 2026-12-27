@@ -2,6 +2,8 @@ package cn.ianzb.hyperrefine.prefs
 
 import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
 import cn.ianzb.hyperrefine.hook.market.MarketKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarTapActionMigration
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleBarKeys
@@ -35,6 +37,7 @@ object PrefsMigrations {
     private const val MARKER_PERCENT_FONT_WEIGHT = "migration_percent_font_weight_numeric"
     private const val MARKER_SIDE_VOLUME_MODE = "migration_side_volume_mode"
     private const val MARKER_CAPSULE_INNER_GAP = "migration_capsule_inner_gap_default"
+    private const val MARKER_STATUS_BAR_TAP_ACTION = "migration_status_bar_tap_action"
 
     /** 执行所有迁移。 */
     fun run() {
@@ -49,6 +52,7 @@ object PrefsMigrations {
         migratePercentFontWeight()
         migrateSideVolumeMode()
         migrateCapsuleInnerGapDefault()
+        migrateStatusBarTapAction()
         migrateMarketUpdatePush()
     }
 
@@ -254,6 +258,25 @@ object PrefsMigrations {
             )
         }
         PrefsStore.put(MARKER_SIDE_VOLUME_MODE, true)
+    }
+
+    /**
+     * 状态栏空白区域双击由固定锁屏开关改为通用动作下拉。
+     * 旧开关开启且尚未设置新动作时，把双击动作迁移为锁屏，随后删除旧键。
+     */
+    private fun migrateStatusBarTapAction() {
+        if (PrefsStore.getBoolean(MARKER_STATUS_BAR_TAP_ACTION, false)) return
+        val all = PrefsStore.getAll()
+        val plan = StatusBarTapActionMigration.plan(
+            hasLegacy = all.containsKey(StatusBarExtraKeys.LEGACY_DOUBLE_TAP_SLEEP),
+            legacyEnabled = PrefsStore.getBoolean(StatusBarExtraKeys.LEGACY_DOUBLE_TAP_SLEEP, false),
+            hasDoubleTapAction = all.containsKey(StatusBarExtraKeys.DOUBLE_TAP_ACTION),
+        )
+        plan.doubleTapAction?.let { PrefsStore.put(StatusBarExtraKeys.DOUBLE_TAP_ACTION, it) }
+        if (plan.removeLegacy) {
+            PrefsStore.remove(StatusBarExtraKeys.LEGACY_DOUBLE_TAP_SLEEP)
+        }
+        PrefsStore.put(MARKER_STATUS_BAR_TAP_ACTION, true)
     }
 
     /**

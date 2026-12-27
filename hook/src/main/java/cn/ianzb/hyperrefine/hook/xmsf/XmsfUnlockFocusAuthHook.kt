@@ -9,7 +9,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 /**
- * 解锁焦点通知签名白名单。
+ * 解锁超级岛签名白名单。
  *
  * 小米服务框架把应用认证失败封装为 `AuthError` 后交给
  * `AuthSession.a(AuthError): Bundle` 生成结果并回调调用方。开启后在该方法返回前

@@ -52,6 +52,10 @@ class SystemUiLoad : BaseLoad() {
         initHook(SideVolumeLongPressHook(), SideVolumeLongPressHook.isEnabled())
         initHook(DeviceCenterMoreHook(), HookPrefs.getBoolean(DeviceCenterMoreHook.KEY, false))
         initHook(
+            DeviceCenterOneRowHook(),
+            HookPrefs.getBoolean(DeviceCenterOneRowHook.KEY, false),
+        )
+        initHook(
             DeviceCenterFastLoadHook(),
             HookPrefs.getBoolean(DeviceCenterFastLoadHook.KEY, false),
         )

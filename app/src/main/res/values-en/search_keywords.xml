@@ -55,7 +55,7 @@
     <string name="search_kw_53">Build.VERSION.INCREMENTAL OS3.0.300.0.WPMCNXM</string>
     <string name="search_kw_54">移除开启自动更新弹窗 Remove auto-update prompt</string>
     <string name="search_kw_55">XMS persist.sys.xms.version</string>
-    <string name="search_kw_56">解锁焦点通知签名白名单 Unlock focus notification signature allowlist com.xiaomi.xmsf xiaomi</string>
+    <string name="search_kw_56">解锁超级岛认证白名单 超级岛 焦点通知 认证 白名单 com.xiaomi.xmsf xiaomi Unlock Super Island auth allowlist focus notification</string>
     <string name="search_kw_57">SIM</string>
     <string name="search_kw_58">HD</string>
     <string name="search_kw_59">隐藏开屏广告 Disable splash ads</string>
@@ -137,7 +137,7 @@
     <string name="search_kw_135">悬浮窗权限请求直达开关页 Direct overlay permission page</string>
     <string name="search_kw_136">已保存 Wi-Fi 查看密码入口 Read-only Wi-Fi password viewer WLAN Wi-Fi</string>
     <string name="search_kw_137">隐藏百分号符号 Hide percent sign</string>
-    <string name="search_kw_138">双击状态栏息屏 Double-tap status bar to sleep</string>
+    <string name="search_kw_138">status bar blank area single tap double tap custom action lock screen disabled notifications quick settings screenshot back home recents screen recognition xiaoai floating window scroll to top Tap Double-tap status bar blank area</string>
     <string name="search_kw_139">截屏前隐藏状态栏 Hide status bar before screenshots</string>
     <string name="search_kw_140">放宽外部存储目录不可选限制 Relax blocked storage folder selection</string>
     <string name="search_kw_141">AOD</string>
@@ -227,4 +227,21 @@
     <string name="search_kw_225">status bar icons icon visibility icon order ringer mode silent vibrate mute ring mode call mute microphone microphone in use external microphone mic in use location location services GPS second space phone clone whole-house playback speaker group speaker with screen speaker screen camera mijia camera xiaomi home camera earbuds wireless earbuds stealth do not disturb DND work profile no sim airplane mode mi key privacy mode guest mode cast distributed computing computing support location services location in use wired headset stereo speakers privacy indicator car link PC link tablet link phone link TV link mobile signal personal hotspot</string>
     <string name="search_kw_226">禁用多余的功能并移除相关界面 Disable extra features and remove UI</string>
     <string name="search_kw_227">阻止系统根据白名单修改电池策略 Prevent policy changes from whitelist</string>
+    <string name="search_kw_228">share panel style stock Android AOSP MIUI appearance</string>
+    <string name="search_kw_229">share panel custom order target rerank hide apps XiaoAi rear display</string>
+    <string name="search_kw_230">share target order rules hide app position</string>
+    <string name="search_kw_231">share panel absolute positions order gaps</string>
+    <string name="search_kw_232">notification auto expand ungrouped first notification</string>
+    <string name="search_kw_233">auto expand ignore Super Island focus notification first</string>
+    <string name="search_kw_234">pin app notifications notification order priority</string>
+    <string name="search_kw_235">notification allowlist remove limits lock screen lag</string>
+    <string name="search_kw_236">Super Island focus notification allowlist remove limits</string>
+    <string name="search_kw_237">Super Island media mini window allowlist remove limits</string>
+    <string name="search_kw_238">lock screen status bar start container carrier name keep visible</string>
+    <string name="search_kw_239">lock screen SIM 1 carrier label hide</string>
+    <string name="search_kw_240">lock screen SIM 2 carrier label hide</string>
+    <string name="search_kw_241">Control Center SIM 1 carrier label hide</string>
+    <string name="search_kw_242">Control Center SIM 2 carrier label hide</string>
+    <string name="search_kw_243">Control Center HD calling badge icon hide</string>
+    <string name="search_kw_244">Xiaomi Smart Hub one row three devices ellipsis Device Center</string>
 </resources>

@@ -14,4 +14,7 @@ object ControlCenterExtraKeys {
     const val EXTRA_DIM_ICON_FIX = "cc_extra_dim_icon_fix"
     const val SHOW_WEATHER = "cc_show_weather"
     const val SHOW_WEATHER_CITY = "cc_show_weather_city"
+    const val HIDE_CARRIER_SIM1 = "controlcenter_hide_carrier_sim1"
+    const val HIDE_CARRIER_SIM2 = "controlcenter_hide_carrier_sim2"
+    const val HIDE_CARRIER_HD = "controlcenter_hide_carrier_hd"
 }

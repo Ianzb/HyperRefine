@@ -10,6 +10,7 @@ import cn.ianzb.hyperrefine.hook.systemui.SplitScreenKeys
 import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiKeys
 import cn.ianzb.hyperrefine.hook.home.HomeExtraKeys
 import cn.ianzb.hyperrefine.hook.home.HomeKeys
+import cn.ianzb.hyperrefine.hook.intentresolver.IntentResolverKeys
 import cn.ianzb.hyperrefine.hook.mishare.MiShareKeys
 import cn.ianzb.hyperrefine.hook.misettings.MiSettingsExtraKeys
 import cn.ianzb.hyperrefine.hook.market.MarketKeys
@@ -30,6 +31,8 @@ import cn.ianzb.hyperrefine.hook.systemui.controlcenter.ControlCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
 import cn.ianzb.hyperrefine.hook.systemui.lockscreen.LockScreenExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.notification.NotificationExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.plugin.SuperIslandKeys
+import cn.ianzb.hyperrefine.hook.xmsf.XmsfKeys
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.volume.MediaVolumeStepsKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeKeys
@@ -1180,6 +1183,7 @@ class FeatureCatalogTest {
                 R.string.section_cc_tile_extensions,
                 R.string.section_cc_tile_effects,
                 R.string.section_cc_media,
+                R.string.cc_ext_section_carrier,
                 R.string.cc_section_sliders,
                 R.string.section_related_settings,
             ),
@@ -1352,7 +1356,7 @@ class FeatureCatalogTest {
 
         assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), FeatureCatalog[KEY_APPEARANCE]!!.sections.single().specs.map { it.key })
         assertFalse(FeatureCatalog[KEY_APPEARANCE]!!.sections.single().isRelatedJump)
-        assertEquals(16, FeatureCatalog.CATALOG_VERSION)
+        assertEquals(17, FeatureCatalog.CATALOG_VERSION)
     }
 
     private fun sideVolumeKey(): String = PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)
@@ -2003,6 +2007,126 @@ class FeatureCatalogTest {
             R.string.option_unavailable_device_other,
             deviceScopeUnavailableReasonRes(setOf(DeviceType.PHONE, DeviceType.PAD), DeviceType.FOLD),
         )
+    }
+
+    @Test
+    fun statusBarNotificationShareAndDeviceCenterFeaturePagesAreWired() {
+        assertEquals(
+            listOf(
+                0,
+                R.string.ext_sec_sb_behavior,
+            ),
+            FeatureCatalog[KEY_STATUS_BAR_ROOT]!!.sections.map { it.titleRes },
+        )
+        assertEquals(
+            listOf(
+                StatusBarExtraKeys.SINGLE_TAP_ACTION,
+                StatusBarExtraKeys.DOUBLE_TAP_ACTION,
+                StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT,
+            ),
+            sectionOf(KEY_STATUS_BAR_ROOT, StatusBarExtraKeys.SINGLE_TAP_ACTION).specs.map { it.key },
+        )
+
+        val notification = FeatureCatalog[KEY_NOTIFICATION_CENTER]!!
+        assertEquals(
+            listOf(
+                R.string.notification_section_display,
+                R.string.notification_section_lockscreen,
+                R.string.notification_section_lockscreen_status_bar,
+                R.string.ext_sec_notif_expand,
+                R.string.notification_section_ranking,
+                R.string.notification_section_heads_up,
+                R.string.notification_section_permissions,
+                R.string.ext_sec_notif_remind,
+                R.string.section_notification_focus_barrage,
+            ),
+            notification.sections.map { it.titleRes },
+        )
+        assertEquals(
+            listOf(
+                LockScreenExtraKeys.KEEP_START_CONTAINER,
+                LockScreenExtraKeys.HIDE_CARRIER_SIM1,
+                LockScreenExtraKeys.HIDE_CARRIER_SIM2,
+            ),
+            sectionOf(KEY_NOTIFICATION_CENTER, LockScreenExtraKeys.KEEP_START_CONTAINER).specs.map { it.key },
+        )
+        assertEquals(
+            listOf(
+                NotificationExtraKeys.DEFAULT_EXPAND,
+                NotificationExtraKeys.DEFAULT_EXPAND_PACKAGES,
+                NotificationExtraKeys.AUTO_EXPAND,
+                NotificationExtraKeys.AUTO_EXPAND_IGNORE_FOCUS,
+            ),
+            sectionOf(KEY_NOTIFICATION_CENTER, NotificationExtraKeys.AUTO_EXPAND).specs.map { it.key },
+        )
+        assertEquals(
+            listOf(KEY_PINNED_NOTIFICATION_RULES),
+            sectionOf(KEY_NOTIFICATION_CENTER, KEY_PINNED_NOTIFICATION_RULES).specs.map { it.key },
+        )
+        assertEquals(
+            listOf(
+                NotificationKeys.ALLOW_FLOAT,
+                NotificationKeys.ALLOW_EDIT,
+                NotificationKeys.IMPORTANCE,
+                SettingsExtraKeys.MORE_NOTIFICATION_PREFS,
+                NotificationExtraKeys.CHANNEL_MENU_REDIRECT,
+                NotificationExtraKeys.DISABLE_WHITELIST,
+            ),
+            sectionOf(KEY_NOTIFICATION_CENTER, NotificationExtraKeys.DISABLE_WHITELIST).specs.map { it.key },
+        )
+        assertEquals(
+            listOf(
+                XmsfKeys.UNLOCK_FOCUS_AUTH_WHITELIST,
+                SuperIslandKeys.NOTIFICATION_WHITELIST,
+                SuperIslandKeys.MEDIA_WHITELIST,
+                KEY_BARRAGE,
+            ),
+            sectionOf(KEY_NOTIFICATION_CENTER, SuperIslandKeys.NOTIFICATION_WHITELIST).specs.map { it.key },
+        )
+
+        val pinnedPage = FeatureCatalog[KEY_PINNED_NOTIFICATION_RULES]!!
+        assertEquals(KEY_NOTIFICATION_CENTER, pinnedPage.parentId)
+        assertEquals(CatalogPageKind.PINNED_NOTIFICATION_RULES, pinnedPage.kind)
+        assertEquals(
+            listOf(
+                NotificationExtraKeys.PINNED_APPS_ENABLED,
+                NotificationExtraKeys.PINNED_APPS_RULES,
+            ),
+            pinnedPage.sections.single().specs.map { it.key },
+        )
+
+        val systemMenu = FeatureCatalog["feature_system_menu"]!!
+        assertEquals(
+            listOf(
+                IntentResolverKeys.SHARE_PANEL_STYLE,
+                IntentResolverKeys.RERANK_TARGETS,
+                IntentResolverKeys.RERANK_STRICT,
+                KEY_SHARE_TARGET_RULES,
+            ),
+            sectionOf("feature_system_menu", IntentResolverKeys.SHARE_PANEL_STYLE).specs.map { it.key },
+        )
+        val sharePage = FeatureCatalog[KEY_SHARE_TARGET_RULES]!!
+        assertEquals("feature_system_menu", sharePage.parentId)
+        assertEquals(CatalogPageKind.SHARE_TARGET_RULES, sharePage.kind)
+        assertEquals(
+            listOf(IntentResolverKeys.RERANK_MAP),
+            sharePage.sections.single().specs.map { it.key },
+        )
+        assertTrue(systemMenu.sections.any { it.titleRes == R.string.share_panel_section })
+
+        val deviceCenter = FeatureCatalog[KEY_DEVICE_CENTER]!!
+        assertEquals(
+            listOf(
+                KEY_DEVICE_CENTER_HIDE_MORE,
+                KEY_DEVICE_CENTER_ONE_ROW,
+                KEY_DEVICE_CENTER_LANDSCAPE_RIGHT,
+                KEY_DEVICE_CENTER_SHRINK_HIT_AREA,
+            ),
+            sectionOf(KEY_DEVICE_CENTER, KEY_DEVICE_CENTER_ONE_ROW).specs.map { it.key },
+        )
+        assertEquals(KEY_DEVICE_CENTER, FeatureCatalog.ownerOf(KEY_DEVICE_CENTER_ONE_ROW)?.id)
+        assertEquals(KEY_DEVICE_CENTER, FeatureCatalog.ownerOf(KEY_DEVICE_CENTER_HIDE_MORE)?.id)
+        assertEquals(3, deviceCenter.sections.size)
     }
 
     @Test

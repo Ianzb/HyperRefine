@@ -2,6 +2,7 @@ package cn.ianzb.hyperrefine.ui.screen.features.catalog
 
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.browser.BrowserKeys
+import cn.ianzb.hyperrefine.hook.intentresolver.IntentResolverKeys
 import cn.ianzb.hyperrefine.hook.sogou.FullImeListKeys
 import cn.ianzb.hyperrefine.hook.sogou.ImeExtraKeys
 import cn.ianzb.hyperrefine.hook.sogou.SogouImeKeys
@@ -127,6 +128,25 @@ internal fun applicationPages(f: CatalogSectionFactory): List<CatalogPage> = wit
                     SystemServerExtraKeys.CLEAN_OPEN_MENU_PACKAGES,
                     SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU,
                     SystemServerExtraKeys.CLEAN_PROCESS_TEXT_MENU_PACKAGES,
+                ),
+                keySection(
+                    R.string.share_panel_section,
+                    IntentResolverKeys.SHARE_PANEL_STYLE,
+                    IntentResolverKeys.RERANK_TARGETS,
+                    IntentResolverKeys.RERANK_STRICT,
+                    KEY_SHARE_TARGET_RULES,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_SHARE_TARGET_RULES,
+            titleRes = R.string.share_target_rerank_rules,
+            kind = CatalogPageKind.SHARE_TARGET_RULES,
+            parentId = "feature_system_menu",
+            sections = listOf(
+                keySection(
+                    R.string.share_rule_apps,
+                    IntentResolverKeys.RERANK_MAP,
                 ),
             ),
         ),

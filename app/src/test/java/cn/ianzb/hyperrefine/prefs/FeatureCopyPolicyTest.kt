@@ -65,7 +65,7 @@ class FeatureCopyPolicyTest {
             R.string.cc_ext_cc_bri_auto to "亮度图标切换自动亮度",
             R.string.cc_ext_cc_auto_collapse to "磁贴自动收起",
             R.string.cc_ext_cc_hide_edit to "隐藏编辑按钮",
-            R.string.sb_ext_sb_double_tap to "双击状态栏锁屏",
+            R.string.sb_ext_sb_double_tap to "双击状态栏空白区域",
             R.string.sb_ext_sb_hide_shot to "截屏时隐藏状态栏",
             R.string.sc_ext_sc_bgm_target to "自定义识曲应用",
             R.string.vol_ext_vol_steps_master to "媒体音量阶数",
@@ -87,7 +87,7 @@ class FeatureCopyPolicyTest {
         assertEquals("点击亮度条图标切换自动亮度，不影响拖动", textOf(R.string.cc_ext_cc_bri_auto_summary))
         assertEquals("点击磁贴后自动收起控制中心", textOf(R.string.cc_ext_cc_auto_collapse_summary))
         assertEquals("隐藏控制中心的磁贴编辑入口", textOf(R.string.cc_ext_cc_hide_edit_summary))
-        assertEquals("双击状态栏空白区域即可锁屏，不影响下拉手势", textOf(R.string.sb_ext_sb_double_tap_summary))
+        assertEquals("双击状态栏空白区域触发指定动作，默认保持系统行为", textOf(R.string.sb_ext_sb_double_tap_summary))
         assertEquals("截屏时自动隐藏状态栏，截屏完成后自动恢复显示", textOf(R.string.sb_ext_sb_hide_shot_summary))
         assertEquals("自定义媒体音量调节级数，可能导致音量条卡顿或蓝牙音量异常", textOf(R.string.vol_ext_vol_steps_master_summary))
         assertEquals("将新截图保存至 Pictures/Screenshots，可能影响相册分组与同步", textOf(R.string.app_screenshot_save_to_pictures_summary))

@@ -374,6 +374,7 @@ internal fun systemFeaturesPages(f: CatalogSectionFactory): List<CatalogPage> = 
                 keySection(
                     R.string.device_center_section_layout,
                     KEY_DEVICE_CENTER_HIDE_MORE,
+                    KEY_DEVICE_CENTER_ONE_ROW,
                     KEY_DEVICE_CENTER_LANDSCAPE_RIGHT,
                     KEY_DEVICE_CENTER_SHRINK_HIT_AREA,
                 ),

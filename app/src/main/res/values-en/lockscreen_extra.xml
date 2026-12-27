@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ls_ext_keep_start_container">Always show status bar start</string>
+    <string name="ls_ext_keep_start_container_summary">Keeps the start of the lock screen status bar visible, usually showing the carrier name.</string>
+    <string name="ls_ext_hide_carrier_sim1">Hide carrier label for SIM 1</string>
+    <string name="ls_ext_hide_carrier_sim1_summary">Hides the SIM 1 carrier name on the lock screen.</string>
+    <string name="ls_ext_hide_carrier_sim2">Hide carrier label for SIM 2</string>
+    <string name="ls_ext_hide_carrier_sim2_summary">Hides the SIM 2 carrier name on the lock screen.</string>
+</resources>

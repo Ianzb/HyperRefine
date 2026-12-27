@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ntf_ext_super_island_notification_whitelist">解除超级岛应用限制</string>
+    <string name="ntf_ext_super_island_notification_whitelist_summary">允许任意应用在超级岛显示通知，无需官方白名单授权</string>
+    <string name="ntf_ext_super_island_media_whitelist">解除超级岛媒体小窗限制</string>
+    <string name="ntf_ext_super_island_media_whitelist_summary">允许任意媒体应用从超级岛下拉打开小窗</string>
+</resources>

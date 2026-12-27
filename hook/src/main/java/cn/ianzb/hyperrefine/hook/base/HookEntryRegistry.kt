@@ -19,6 +19,7 @@ import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiLoad
 import cn.ianzb.hyperrefine.hook.fileexplorer.FileExplorerLoad
 import cn.ianzb.hyperrefine.hook.fido.FidoLoad
 import cn.ianzb.hyperrefine.hook.home.HomeLoad
+import cn.ianzb.hyperrefine.hook.intentresolver.IntentResolverLoad
 import cn.ianzb.hyperrefine.hook.incallui.InCallLoad
 import cn.ianzb.hyperrefine.hook.misound.MiSoundLoad
 import cn.ianzb.hyperrefine.hook.miuix.MiuixAppLoad
@@ -122,6 +123,7 @@ object HookEntryRegistry {
         AssistantLoad(),
         AssistantWidgetLoad(),
         HomeLoad(),
+        IntentResolverLoad(),
         SystemUiLoad(),
         BluetoothAudioLoad(),
         SystemServerLoad(),

@@ -23,6 +23,8 @@ internal enum class CatalogPageKind {
     PERCENT_CC_VOLUME,
     PERCENT_CC_BRIGHTNESS,
     PERCENT_SIDE_VOLUME,
+    SHARE_TARGET_RULES,
+    PINNED_NOTIFICATION_RULES,
 }
 
 internal data class CatalogSection(
@@ -454,7 +456,7 @@ private data class PageScopeModel(
 
 internal object FeatureCatalog {
     const val SB_ICON_DETAIL_ID = CATALOG_SB_ICON_DETAIL_ID
-    const val CATALOG_VERSION = 16
+    const val CATALOG_VERSION = 17
 
     private val data = FeatureCatalogData()
 

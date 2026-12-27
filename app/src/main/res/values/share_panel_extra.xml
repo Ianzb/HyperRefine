@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_panel_section">分享面板</string>
+    <string name="share_panel_style">分享面板样式</string>
+    <string name="share_panel_style_summary">切换系统分享面板的外观样式，修改后重新打开分享面板即可看到变化</string>
+    <string name="share_panel_style_default">跟随系统</string>
+    <string name="share_panel_style_aosp">原生 Android 样式</string>
+    <string name="share_panel_style_miui">MIUI 样式</string>
+    <string name="share_target_rerank">自定义分享目标排序</string>
+    <string name="share_target_rerank_summary">调整分享面板下方应用顺序，可隐藏指定应用；增强模式阻止系统将「问小爱」和「贴背屏」移动到固定位置</string>
+    <string name="share_target_rerank_disabled">关闭</string>
+    <string name="share_target_rerank_simple">常规排序</string>
+    <string name="share_target_rerank_enhanced">增强排序</string>
+    <string name="share_target_rerank_rules">分享目标排序规则</string>
+    <string name="share_target_rerank_rules_summary">按应用指定位置或隐藏应用，位置 -1 表示隐藏</string>
+    <string name="share_target_rerank_strict">绝对位置</string>
+    <string name="share_target_rerank_strict_summary">关闭时优先排列指定应用；开启时尽量放到指定位置，空出的位置由其他应用补齐</string>
+    <string name="share_rule_add">添加应用</string>
+    <string name="share_rule_apps">已添加的应用</string>
+    <string name="share_rule_dialog_title">设置分享目标规则</string>
+    <string name="share_rule_index">位置序号</string>
+    <string name="share_rule_index_hint">-1 表示隐藏，0 到 100 表示排序位置；除 -1 外不能重复</string>
+    <string name="share_rule_hidden">隐藏</string>
+    <string name="share_rule_not_installed">未安装的应用 · %1$s</string>
+    <string name="share_rule_empty">暂未添加规则，选择要调整的应用</string>
+    <string name="share_rule_full">规则数量已达上限，删除部分规则后可继续添加</string>
+    <string name="share_rule_delete_title">删除规则</string>
+    <string name="share_rule_delete_message">确定删除 %1$s 的规则吗？</string>
+    <string name="share_rule_delete_action">删除</string>
+    <string name="share_rule_error_empty_pkg">请选择一个应用</string>
+    <string name="share_rule_error_invalid_pkg">应用包名无效</string>
+    <string name="share_rule_error_invalid_index">位置序号需为 -1 到 100 之间的整数</string>
+    <string name="share_rule_error_index_occupied">位置 %1$d 已被 %2$s 占用</string>
+    <string name="share_rule_error_package_exists">该应用已添加规则</string>
+    <string name="share_rule_position_value">位置 %1$d</string>
+    <string name="share_rule_error_too_many">规则数量已达上限</string>
+    <string name="share_rule_map_title">应用排序规则</string>
+    <string name="share_rule_map_summary">按应用分别设置排序位置或隐藏，留空表示不应用这些规则</string>
+</resources>

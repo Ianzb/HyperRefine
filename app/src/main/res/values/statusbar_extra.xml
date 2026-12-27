@@ -14,8 +14,23 @@
     <string name="sb_ext_mobile_hide_activity_summary">隐藏移动网络信号旁的上下行活动箭头，不影响信号格与网络类型文字</string>
     <string name="sb_ext_mobile_type_text">自定义移动网络类型文字</string>
     <string name="sb_ext_mobile_type_text_summary">非空时将所有网络类型文字替换为输入内容（不仅 5G），留空恢复默认</string>
-    <string name="sb_ext_sb_double_tap">双击状态栏锁屏</string>
-    <string name="sb_ext_sb_double_tap_summary">双击状态栏空白区域即可锁屏，不影响下拉手势</string>
+    <string name="sb_ext_sb_double_tap">双击状态栏空白区域</string>
+    <string name="sb_ext_sb_double_tap_summary">双击状态栏空白区域触发指定动作，默认保持系统行为</string>
+    <string name="sb_ext_sb_single_tap">单击状态栏空白区域</string>
+    <string name="sb_ext_sb_single_tap_summary">单击状态栏空白区域触发指定动作，默认保持系统行为</string>
+    <string name="sb_ext_action_default">默认</string>
+    <string name="sb_ext_action_disabled">停用</string>
+    <string name="sb_ext_action_notifications">通知栏</string>
+    <string name="sb_ext_action_quick_settings">控制中心</string>
+    <string name="sb_ext_action_lock_screen">锁屏</string>
+    <string name="sb_ext_action_screenshot">截屏</string>
+    <string name="sb_ext_action_back">返回</string>
+    <string name="sb_ext_action_home">回到桌面</string>
+    <string name="sb_ext_action_recents">最近任务</string>
+    <string name="sb_ext_action_screen_recognition">屏幕识别</string>
+    <string name="sb_ext_action_xiaoai">小爱</string>
+    <string name="sb_ext_action_floating_window">小窗</string>
+    <string name="sb_ext_action_scroll_to_top">回到顶部</string>
     <string name="sb_ext_sb_hide_shot">截屏时隐藏状态栏</string>
     <string name="sb_ext_sb_hide_shot_summary">截屏时自动隐藏状态栏，截屏完成后自动恢复显示</string>
 </resources>

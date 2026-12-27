@@ -9,15 +9,42 @@ import cn.ianzb.hyperrefine.prefs.OptionType
 /** statusbar 领域扩展配置项声明（key 与 Hook 侧 Keys 常量一致）。 */
 internal object StatusBarExtraSpecs {
 
+    private val actionEntryResIds: List<Int> = listOf(
+        R.string.sb_ext_action_default,
+        R.string.sb_ext_action_disabled,
+        R.string.sb_ext_action_notifications,
+        R.string.sb_ext_action_quick_settings,
+        R.string.sb_ext_action_lock_screen,
+        R.string.sb_ext_action_screenshot,
+        R.string.sb_ext_action_back,
+        R.string.sb_ext_action_home,
+        R.string.sb_ext_action_recents,
+        R.string.sb_ext_action_screen_recognition,
+        R.string.sb_ext_action_xiaoai,
+        R.string.sb_ext_action_floating_window,
+        R.string.sb_ext_action_scroll_to_top,
+    )
+
     fun all(): List<OptionSpec> = listOf(
         OptionSpec(
-            key = StatusBarExtraKeys.DOUBLE_TAP_SLEEP,
-            type = OptionType.SWITCH,
+            key = StatusBarExtraKeys.SINGLE_TAP_ACTION,
+            type = OptionType.DROPDOWN,
+            titleRes = R.string.sb_ext_sb_single_tap,
+            summaryRes = R.string.sb_ext_sb_single_tap_summary,
+            defaultString = StatusBarExtraKeys.ACTION_DEFAULT,
+            entryResIds = actionEntryResIds,
+            entryValues = StatusBarExtraKeys.ACTION_VALUES,
+            targetPackages = listOf(StatusBarExtraKeys.TARGET),
+        ),
+        OptionSpec(
+            key = StatusBarExtraKeys.DOUBLE_TAP_ACTION,
+            type = OptionType.DROPDOWN,
             titleRes = R.string.sb_ext_sb_double_tap,
             summaryRes = R.string.sb_ext_sb_double_tap_summary,
-            defaultBoolean = false,
-            showStatus = true,
-            targetPackages = listOf("com.android.systemui"),
+            defaultString = StatusBarExtraKeys.ACTION_DEFAULT,
+            entryResIds = actionEntryResIds,
+            entryValues = StatusBarExtraKeys.ACTION_VALUES,
+            targetPackages = listOf(StatusBarExtraKeys.TARGET),
         ),
         OptionSpec(
             key = StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT,
@@ -89,6 +116,33 @@ internal object StatusBarExtraSpecs {
             defaultBoolean = false,
             showStatus = true,
             targetPackages = listOf("com.android.systemui"),
+        ),
+        OptionSpec(
+            key = LockScreenExtraKeys.KEEP_START_CONTAINER,
+            type = OptionType.SWITCH,
+            titleRes = R.string.ls_ext_keep_start_container,
+            summaryRes = R.string.ls_ext_keep_start_container_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf(LockScreenExtraKeys.TARGET),
+        ),
+        OptionSpec(
+            key = LockScreenExtraKeys.HIDE_CARRIER_SIM1,
+            type = OptionType.SWITCH,
+            titleRes = R.string.ls_ext_hide_carrier_sim1,
+            summaryRes = R.string.ls_ext_hide_carrier_sim1_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf(LockScreenExtraKeys.TARGET),
+        ),
+        OptionSpec(
+            key = LockScreenExtraKeys.HIDE_CARRIER_SIM2,
+            type = OptionType.SWITCH,
+            titleRes = R.string.ls_ext_hide_carrier_sim2,
+            summaryRes = R.string.ls_ext_hide_carrier_sim2_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf(LockScreenExtraKeys.TARGET),
         ),
     )
 }

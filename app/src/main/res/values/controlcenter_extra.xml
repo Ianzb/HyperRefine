@@ -18,4 +18,11 @@
     <string name="cc_ext_cc_show_weather_summary">在控制中心顶部显示天气信息，点击可打开天气应用</string>
     <string name="cc_ext_cc_show_weather_city">显示地区</string>
     <string name="cc_ext_cc_show_weather_city_summary">在天气信息中显示所在地区名称</string>
+    <string name="cc_ext_section_carrier">运营商标签</string>
+    <string name="cc_ext_hide_carrier_sim1">隐藏 SIM 1 运营商名称</string>
+    <string name="cc_ext_hide_carrier_sim1_summary">控制中心状态栏不再显示 SIM 1 的运营商名称</string>
+    <string name="cc_ext_hide_carrier_sim2">隐藏 SIM 2 运营商名称</string>
+    <string name="cc_ext_hide_carrier_sim2_summary">控制中心状态栏不再显示 SIM 2 的运营商名称</string>
+    <string name="cc_ext_hide_carrier_hd">隐藏 HD 图标</string>
+    <string name="cc_ext_hide_carrier_hd_summary">锁屏状态栏与控制中心不再显示高清通话标志</string>
 </resources>

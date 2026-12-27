@@ -293,9 +293,9 @@
     <string name="app_section_fido">通行密钥校验</string>
     <string name="app_fido_unlock_passkeys">解锁通行密钥</string>
     <string name="app_fido_unlock_passkeys_summary">允许第三方应用创建和使用通行密钥</string>
-    <string name="app_section_xmsf">焦点通知认证</string>
-    <string name="app_xmsf_unlock_focus_auth_whitelist">解锁焦点通知白名单</string>
-    <string name="app_xmsf_unlock_focus_auth_whitelist_summary">绕过官方签名与白名单鉴权，允许未授权应用发送焦点通知，请谨慎开启</string>
+    <string name="app_section_xmsf">超级岛认证</string>
+    <string name="app_xmsf_unlock_focus_auth_whitelist">解锁超级岛认证白名单</string>
+    <string name="app_xmsf_unlock_focus_auth_whitelist_summary">绕过官方签名与白名单鉴权，允许未授权应用发送超级岛通知，请谨慎开启</string>
     <string name="app_section_trustservice">信任服务</string>
     <string name="app_trustservice_disable_mrm">禁用风险检测</string>
     <string name="app_trustservice_disable_mrm_summary">跳过风险状态查询，会降低安全检测能力</string>

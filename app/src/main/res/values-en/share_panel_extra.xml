@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_panel_section">Share panel</string>
+    <string name="share_panel_style">Share panel style</string>
+    <string name="share_panel_style_summary">Switches the appearance of the system share panel; reopen the share panel after changing.</string>
+    <string name="share_panel_style_default">System default</string>
+    <string name="share_panel_style_aosp">Stock Android style</string>
+    <string name="share_panel_style_miui">MIUI style</string>
+    <string name="share_target_rerank">Custom share target order</string>
+    <string name="share_target_rerank_summary">Changes the app order at the bottom of the share panel and can hide selected apps. Enhanced mode stops the system from moving \"Ask XiaoAi\" and \"Send to rear screen\" to fixed positions.</string>
+    <string name="share_target_rerank_disabled">Off</string>
+    <string name="share_target_rerank_simple">Standard order</string>
+    <string name="share_target_rerank_enhanced">Enhanced order</string>
+    <string name="share_target_rerank_rules">Share target order rules</string>
+    <string name="share_target_rerank_rules_summary">Sets a position or hides each app; position -1 hides the app.</string>
+    <string name="share_target_rerank_strict">Absolute positions</string>
+    <string name="share_target_rerank_strict_summary">When off, configured apps are placed first. When on, each app is placed as close as possible to its position and gaps are filled by other apps.</string>
+    <string name="share_rule_add">Add app</string>
+    <string name="share_rule_apps">Added apps</string>
+    <string name="share_rule_dialog_title">Share target rule</string>
+    <string name="share_rule_index">Position</string>
+    <string name="share_rule_index_hint">-1 hides the app; 0 to 100 sets the order. All values except -1 must be unique.</string>
+    <string name="share_rule_hidden">Hidden</string>
+    <string name="share_rule_not_installed">Not installed · %1$s</string>
+    <string name="share_rule_empty">No rules yet. Choose an app to adjust.</string>
+    <string name="share_rule_full">Maximum number of rules reached. Delete some rules to add more.</string>
+    <string name="share_rule_delete_title">Delete rule</string>
+    <string name="share_rule_delete_message">Delete the rule for %1$s?</string>
+    <string name="share_rule_delete_action">Delete</string>
+    <string name="share_rule_error_empty_pkg">Select an app.</string>
+    <string name="share_rule_error_invalid_pkg">Invalid package name.</string>
+    <string name="share_rule_error_invalid_index">Position must be an integer from -1 to 100.</string>
+    <string name="share_rule_error_index_occupied">Position %1$d is already used by %2$s.</string>
+    <string name="share_rule_error_package_exists">This app already has a rule.</string>
+    <string name="share_rule_position_value">Position %1$d</string>
+    <string name="share_rule_error_too_many">The maximum number of rules has been reached.</string>
+    <string name="share_rule_map_title">App order rules</string>
+    <string name="share_rule_map_summary">Sets each app\'s position or hides it; leave blank to apply no rules.</string>
+</resources>

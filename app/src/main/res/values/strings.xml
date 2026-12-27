@@ -342,6 +342,8 @@
     <string name="device_center_landscape_right_summary">横屏时将融合设备中心移到控制中心右侧</string>
     <string name="device_center_shrink_hit_area">缩小设备点击范围</string>
     <string name="device_center_shrink_hit_area_summary">点图标才控制设备，点卡片其他区域打开融合设备中心</string>
+    <string name="device_center_one_row">单行显示设备</string>
+    <string name="device_center_one_row_summary">融合设备中心最多显示 3 个设备图标</string>
     <string name="device_center_card_glass">流转卡片玻璃</string>
     <string name="device_center_card_glass_summary">为流转提示卡片背景添加柔光玻璃，卡片内控件由展开卡片玻璃控制</string>
     <string name="network_section">网络</string>
@@ -1207,6 +1209,8 @@
     <string name="notification_center_title">通知中心</string>
     <string name="notification_section_display">通知显示</string>
     <string name="notification_section_lockscreen">锁屏通知</string>
+    <string name="notification_section_lockscreen_status_bar">锁屏状态栏</string>
+    <string name="notification_section_ranking">通知排序</string>
     <string name="notification_section_permissions">通知权限与设置</string>
     <string name="passkey_section_basic">基础设置</string>
     <string name="passkey_section_compat">兼容性</string>
@@ -1270,7 +1274,7 @@
     <string name="section_cc_tile_extensions">磁贴功能</string>
     <string name="section_cc_tile_effects">磁贴交互与动画</string>
     <string name="section_cc_media">媒体控制</string>
-    <string name="section_notification_focus_barrage">焦点与弹幕</string>
+    <string name="section_notification_focus_barrage">超级岛与弹幕</string>
     <string name="section_system_entries">功能入口</string>
     <string name="notification_section_heads_up">横幅行为</string>
     <string name="lockscreen_section_features">锁屏功能</string>

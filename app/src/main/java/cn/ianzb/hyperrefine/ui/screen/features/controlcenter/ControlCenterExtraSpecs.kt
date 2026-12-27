@@ -80,5 +80,32 @@ internal object ControlCenterExtraSpecs {
             showStatus = true,
             targetPackages = listOf("com.android.systemui"),
         ),
+        OptionSpec(
+            key = ControlCenterExtraKeys.HIDE_CARRIER_SIM1,
+            type = OptionType.SWITCH,
+            titleRes = R.string.cc_ext_hide_carrier_sim1,
+            summaryRes = R.string.cc_ext_hide_carrier_sim1_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf(ControlCenterExtraKeys.TARGET),
+        ),
+        OptionSpec(
+            key = ControlCenterExtraKeys.HIDE_CARRIER_SIM2,
+            type = OptionType.SWITCH,
+            titleRes = R.string.cc_ext_hide_carrier_sim2,
+            summaryRes = R.string.cc_ext_hide_carrier_sim2_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf(ControlCenterExtraKeys.TARGET),
+        ),
+        OptionSpec(
+            key = ControlCenterExtraKeys.HIDE_CARRIER_HD,
+            type = OptionType.SWITCH,
+            titleRes = R.string.cc_ext_hide_carrier_hd,
+            summaryRes = R.string.cc_ext_hide_carrier_hd_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf(ControlCenterExtraKeys.TARGET),
+        ),
     )
 }

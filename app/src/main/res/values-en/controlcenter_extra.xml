@@ -18,4 +18,11 @@
     <string name="cc_ext_cc_show_weather_summary">Shows weather information at the top of Control Center; tap to open the Weather app.</string>
     <string name="cc_ext_cc_show_weather_city">Show city</string>
     <string name="cc_ext_cc_show_weather_city_summary">Shows the city name in the weather information.</string>
+    <string name="cc_ext_section_carrier">Carrier labels</string>
+    <string name="cc_ext_hide_carrier_sim1">Hide carrier label for SIM 1</string>
+    <string name="cc_ext_hide_carrier_sim1_summary">Hides the SIM 1 carrier name in the Control Center status bar.</string>
+    <string name="cc_ext_hide_carrier_sim2">Hide carrier label for SIM 2</string>
+    <string name="cc_ext_hide_carrier_sim2_summary">Hides the SIM 2 carrier name in the Control Center status bar.</string>
+    <string name="cc_ext_hide_carrier_hd">Hide HD icon</string>
+    <string name="cc_ext_hide_carrier_hd_summary">Hides the HD calling badge in the lock screen status bar and Control Center.</string>
 </resources>

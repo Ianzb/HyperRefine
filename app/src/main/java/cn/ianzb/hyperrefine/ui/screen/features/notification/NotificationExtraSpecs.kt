@@ -3,6 +3,8 @@ package cn.ianzb.hyperrefine.ui.screen.features.notification
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.notification.NotificationExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.notification.PinnedNotificationRuleCodec
+import cn.ianzb.hyperrefine.hook.systemui.plugin.SuperIslandKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
 
@@ -73,6 +75,49 @@ internal object NotificationExtraSpecs {
             dependsOn = NotificationExtraKeys.DEFAULT_EXPAND,
         ),
         OptionSpec(
+            key = NotificationExtraKeys.AUTO_EXPAND,
+            type = OptionType.DROPDOWN,
+            titleRes = R.string.ntf_ext_notif_auto_expand,
+            summaryRes = R.string.ntf_ext_notif_auto_expand_summary,
+            defaultString = NotificationExtraKeys.AUTO_EXPAND_DEFAULT,
+            entryResIds = listOf(
+                R.string.ntf_ext_notif_auto_expand_default,
+                R.string.ntf_ext_notif_auto_expand_first,
+                R.string.ntf_ext_notif_auto_expand_ungrouped,
+            ),
+            entryValues = NotificationExtraKeys.AUTO_EXPAND_VALUES,
+            targetPackages = listOf("com.android.systemui"),
+        ),
+        OptionSpec(
+            key = NotificationExtraKeys.AUTO_EXPAND_IGNORE_FOCUS,
+            type = OptionType.SWITCH,
+            titleRes = R.string.ntf_ext_notif_auto_expand_ignore_focus,
+            summaryRes = R.string.ntf_ext_notif_auto_expand_ignore_focus_summary,
+            defaultBoolean = false,
+            targetPackages = listOf("com.android.systemui"),
+            dependsOn = NotificationExtraKeys.AUTO_EXPAND,
+            dependsOnValues = setOf(NotificationExtraKeys.AUTO_EXPAND_FIRST),
+        ),
+        OptionSpec(
+            key = NotificationExtraKeys.PINNED_APPS_ENABLED,
+            type = OptionType.SWITCH,
+            titleRes = R.string.ntf_ext_pinned_enable,
+            summaryRes = R.string.ntf_ext_pinned_enable_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.android.systemui"),
+        ),
+        OptionSpec(
+            key = NotificationExtraKeys.PINNED_APPS_RULES,
+            type = OptionType.TEXT,
+            titleRes = R.string.ntf_ext_pinned_rules_map_title,
+            summaryRes = R.string.ntf_ext_pinned_rules_map_summary,
+            defaultString = "",
+            targetPackages = listOf("com.android.systemui"),
+            dependsOn = NotificationExtraKeys.PINNED_APPS_ENABLED,
+            textValidator = { raw -> PinnedNotificationRuleCodec.isValidEncoded(raw) },
+        ),
+        OptionSpec(
             key = NotificationExtraKeys.HEADS_UP_AUTO_COLLAPSE,
             type = OptionType.SWITCH,
             titleRes = R.string.ntf_ext_notif_hud_collapse,
@@ -95,6 +140,31 @@ internal object NotificationExtraSpecs {
             sliderValueLabelRes = R.string.ntf_ext_notif_hud_delay,
             targetPackages = listOf("com.android.systemui"),
             dependsOn = NotificationExtraKeys.HEADS_UP_AUTO_COLLAPSE,
+        ),
+        OptionSpec(
+            key = NotificationExtraKeys.DISABLE_WHITELIST,
+            type = OptionType.SWITCH,
+            titleRes = R.string.ntf_ext_notif_disable_whitelist,
+            summaryRes = R.string.ntf_ext_notif_disable_whitelist_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.android.systemui"),
+        ),
+        OptionSpec(
+            key = SuperIslandKeys.NOTIFICATION_WHITELIST,
+            type = OptionType.SWITCH,
+            titleRes = R.string.ntf_ext_super_island_notification_whitelist,
+            summaryRes = R.string.ntf_ext_super_island_notification_whitelist_summary,
+            defaultBoolean = false,
+            targetPackages = listOf(SuperIslandKeys.TARGET_PACKAGE),
+        ),
+        OptionSpec(
+            key = SuperIslandKeys.MEDIA_WHITELIST,
+            type = OptionType.SWITCH,
+            titleRes = R.string.ntf_ext_super_island_media_whitelist,
+            summaryRes = R.string.ntf_ext_super_island_media_whitelist_summary,
+            defaultBoolean = false,
+            targetPackages = listOf(SuperIslandKeys.TARGET_PACKAGE),
         ),
         OptionSpec(
             key = SystemServerExtraKeys.OVERLAY_NOTIFICATION_BLOCK,

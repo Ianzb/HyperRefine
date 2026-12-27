@@ -7,6 +7,9 @@ import cn.ianzb.hyperrefine.hook.assistant.AssistantKeys
 import cn.ianzb.hyperrefine.hook.browser.BrowserEnhancementKeys
 import cn.ianzb.hyperrefine.hook.browser.BrowserKeys
 import cn.ianzb.hyperrefine.hook.home.HomeKeys
+import cn.ianzb.hyperrefine.hook.intentresolver.IntentResolverKeys
+import cn.ianzb.hyperrefine.hook.systemui.DeviceCenterOneRowHook
+import cn.ianzb.hyperrefine.hook.systemui.notification.NotificationExtraKeys
 import cn.ianzb.hyperrefine.hook.connect.BluetoothHighestSampleRateHook
 import cn.ianzb.hyperrefine.hook.connect.BluetoothAudioLoad
 import cn.ianzb.hyperrefine.hook.connect.ConnectKeys
@@ -73,6 +76,9 @@ const val KEY_DEVICE_CENTER_FAST_LOAD = "device_center_fast_load"
 const val KEY_DEVICE_CENTER_LANDSCAPE_RIGHT = "device_center_landscape_right"
 const val KEY_DEVICE_CENTER_SHRINK_HIT_AREA = "device_center_shrink_hit_area"
 const val KEY_DEVICE_CENTER_CARD_GLASS = "device_center_card_glass"
+const val KEY_DEVICE_CENTER_ONE_ROW = DeviceCenterOneRowHook.KEY
+const val KEY_SHARE_TARGET_RULES = "feature_share_target_rules"
+const val KEY_PINNED_NOTIFICATION_RULES = "feature_pinned_notification_rules"
 const val KEY_SECURITY_CENTER = "feature_security_center"
 const val KEY_DEVICE_CONNECT = "feature_device_connect"
 const val KEY_PASSKEY = "feature_passkey"
@@ -329,6 +335,23 @@ private fun buildFeatureSpecs(): List<OptionSpec> {
             key = KEY_BARRAGE,
             type = OptionType.ARROW,
             titleRes = R.string.extra_barrage_title,
+        ),
+        OptionSpec(
+            key = KEY_SHARE_TARGET_RULES,
+            type = OptionType.ARROW,
+            titleRes = R.string.share_target_rerank_rules,
+            summaryRes = R.string.share_target_rerank_rules_summary,
+            dependsOn = IntentResolverKeys.RERANK_TARGETS,
+            dependsOnValues = setOf(
+                IntentResolverKeys.RERANK_SIMPLE,
+                IntentResolverKeys.RERANK_ENHANCED,
+            ),
+        ),
+        OptionSpec(
+            key = KEY_PINNED_NOTIFICATION_RULES,
+            type = OptionType.ARROW,
+            titleRes = R.string.ntf_ext_notif_pinned_apps,
+            summaryRes = R.string.ntf_ext_notif_pinned_apps_summary,
         ),
         OptionSpec(
             key = KEY_VOICE_ASSIST_PAGE,
@@ -591,6 +614,15 @@ private fun buildFeatureSpecs(): List<OptionSpec> {
             type = OptionType.SWITCH,
             titleRes = R.string.device_center_shrink_hit_area,
             summaryRes = R.string.device_center_shrink_hit_area_summary,
+            defaultBoolean = false,
+            targetPackages = systemUi,
+            showStatus = true,
+        ),
+        OptionSpec(
+            key = KEY_DEVICE_CENTER_ONE_ROW,
+            type = OptionType.SWITCH,
+            titleRes = R.string.device_center_one_row,
+            summaryRes = R.string.device_center_one_row_summary,
             defaultBoolean = false,
             targetPackages = systemUi,
             showStatus = true,

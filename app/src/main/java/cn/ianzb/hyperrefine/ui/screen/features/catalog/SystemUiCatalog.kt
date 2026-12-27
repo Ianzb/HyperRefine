@@ -13,6 +13,7 @@ import cn.ianzb.hyperrefine.hook.systemui.controlcenter.ControlCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
 import cn.ianzb.hyperrefine.hook.systemui.lockscreen.LockScreenExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.notification.NotificationExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.plugin.SuperIslandKeys
 import cn.ianzb.hyperrefine.hook.systemui.radius.CcRadiusKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
@@ -46,7 +47,8 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                 keySection(0, KEY_STATUS_BAR, KEY_STATUS_BAR_CAPSULE),
                 keySection(
                     R.string.ext_sec_sb_behavior,
-                    StatusBarExtraKeys.DOUBLE_TAP_SLEEP,
+                    StatusBarExtraKeys.SINGLE_TAP_ACTION,
+                    StatusBarExtraKeys.DOUBLE_TAP_ACTION,
                     StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT,
                 ),
             ),
@@ -80,6 +82,12 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     NotificationExtraKeys.MEDIA_CUSTOM_ACTIONS_UNLOCK,
                 ),
                 keySection(
+                    R.string.cc_ext_section_carrier,
+                    ControlCenterExtraKeys.HIDE_CARRIER_SIM1,
+                    ControlCenterExtraKeys.HIDE_CARRIER_SIM2,
+                    ControlCenterExtraKeys.HIDE_CARRIER_HD,
+                ),
+                keySection(
                     R.string.cc_section_sliders,
                     ccBrightnessArrow,
                     ccVolumeArrow,
@@ -110,9 +118,21 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     LockScreenExtraKeys.BLE_UNLOCK_TOAST_HIDE,
                 ),
                 keySection(
+                    R.string.notification_section_lockscreen_status_bar,
+                    LockScreenExtraKeys.KEEP_START_CONTAINER,
+                    LockScreenExtraKeys.HIDE_CARRIER_SIM1,
+                    LockScreenExtraKeys.HIDE_CARRIER_SIM2,
+                ),
+                keySection(
                     R.string.ext_sec_notif_expand,
                     NotificationExtraKeys.DEFAULT_EXPAND,
                     NotificationExtraKeys.DEFAULT_EXPAND_PACKAGES,
+                    NotificationExtraKeys.AUTO_EXPAND,
+                    NotificationExtraKeys.AUTO_EXPAND_IGNORE_FOCUS,
+                ),
+                keySection(
+                    R.string.notification_section_ranking,
+                    KEY_PINNED_NOTIFICATION_RULES,
                 ),
                 keySection(
                     R.string.notification_section_heads_up,
@@ -126,6 +146,7 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     NotificationKeys.IMPORTANCE,
                     SettingsExtraKeys.MORE_NOTIFICATION_PREFS,
                     NotificationExtraKeys.CHANNEL_MENU_REDIRECT,
+                    NotificationExtraKeys.DISABLE_WHITELIST,
                 ),
                 keySection(
                     R.string.ext_sec_notif_remind,
@@ -136,6 +157,8 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                 keySection(
                     R.string.section_notification_focus_barrage,
                     XmsfKeys.UNLOCK_FOCUS_AUTH_WHITELIST,
+                    SuperIslandKeys.NOTIFICATION_WHITELIST,
+                    SuperIslandKeys.MEDIA_WHITELIST,
                     KEY_BARRAGE,
                 ),
             ),
@@ -463,6 +486,19 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
             titleRes = R.string.extra_barrage_title,
             parentId = KEY_NOTIFICATION_CENTER,
             sections = listOf(specSection(0, AppExtrasSpecs.barrageSpecs())),
+        ),
+        CatalogPage(
+            id = KEY_PINNED_NOTIFICATION_RULES,
+            titleRes = R.string.ntf_ext_notif_pinned_apps,
+            kind = CatalogPageKind.PINNED_NOTIFICATION_RULES,
+            parentId = KEY_NOTIFICATION_CENTER,
+            sections = listOf(
+                keySection(
+                    R.string.ntf_ext_pinned_list,
+                    NotificationExtraKeys.PINNED_APPS_ENABLED,
+                    NotificationExtraKeys.PINNED_APPS_RULES,
+                ),
+            ),
         )
     )
 }

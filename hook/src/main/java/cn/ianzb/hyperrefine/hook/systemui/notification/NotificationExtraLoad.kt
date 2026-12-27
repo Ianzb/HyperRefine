@@ -34,5 +34,23 @@ class NotificationExtraLoad : BaseLoad() {
             MediaCustomActionsUnlockHook(),
             HookPrefs.getBoolean(NotificationExtraKeys.MEDIA_CUSTOM_ACTIONS_UNLOCK, false),
         )
+
+        // AUTO_EXPAND_IGNORE_FOCUS 为 AUTO_EXPAND 首条模式的子值，不单独挂载。
+        initHook(
+            AutoExpandNotificationHook(),
+            HookPrefs.getString(NotificationExtraKeys.AUTO_EXPAND, NotificationExtraKeys.AUTO_EXPAND_DEFAULT) !=
+                NotificationExtraKeys.AUTO_EXPAND_DEFAULT,
+        )
+        initHook(
+            PinAppNotificationsHook(),
+            HookPrefs.getBoolean(NotificationExtraKeys.PINNED_APPS_ENABLED, false),
+        )
+        val whitelistEnabled = HookPrefs.getBoolean(NotificationExtraKeys.DISABLE_WHITELIST, false)
+        initHook(
+            NotificationWhitelistHook(),
+            NotificationWhitelistPolicy.shouldMount(whitelistEnabled) {
+                isInternationalBuild(target.classLoader)
+            },
+        )
     }
 }

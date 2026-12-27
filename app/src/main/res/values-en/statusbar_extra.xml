@@ -14,8 +14,23 @@
     <string name="sb_ext_mobile_hide_activity_summary">Hides the upload and download activity arrows next to the mobile signal icon; signal bars and network type labels are unaffected.</string>
     <string name="sb_ext_mobile_type_text">Custom mobile network type text</string>
     <string name="sb_ext_mobile_type_text_summary">Replaces all network type labels with your text when non-empty (not just 5G); leave blank to restore default.</string>
-    <string name="sb_ext_sb_double_tap">Double-tap status bar to lock</string>
-    <string name="sb_ext_sb_double_tap_summary">Double-tap an empty area of the status bar to lock the screen; swipe gestures are unaffected.</string>
+    <string name="sb_ext_sb_double_tap">Double-tap status bar blank area</string>
+    <string name="sb_ext_sb_double_tap_summary">Double-tap an empty area of the status bar to run the selected action; system default is kept by default.</string>
+    <string name="sb_ext_sb_single_tap">Tap status bar blank area</string>
+    <string name="sb_ext_sb_single_tap_summary">Tap an empty area of the status bar to run the selected action; system default is kept by default.</string>
+    <string name="sb_ext_action_default">Default</string>
+    <string name="sb_ext_action_disabled">Disabled</string>
+    <string name="sb_ext_action_notifications">Notification shade</string>
+    <string name="sb_ext_action_quick_settings">Control Center</string>
+    <string name="sb_ext_action_lock_screen">Lock screen</string>
+    <string name="sb_ext_action_screenshot">Screenshot</string>
+    <string name="sb_ext_action_back">Back</string>
+    <string name="sb_ext_action_home">Home</string>
+    <string name="sb_ext_action_recents">Recent apps</string>
+    <string name="sb_ext_action_screen_recognition">Screen recognition</string>
+    <string name="sb_ext_action_xiaoai">XiaoAi</string>
+    <string name="sb_ext_action_floating_window">Floating window</string>
+    <string name="sb_ext_action_scroll_to_top">Scroll to top</string>
     <string name="sb_ext_sb_hide_shot">Hide status bar when taking screenshots</string>
     <string name="sb_ext_sb_hide_shot_summary">Hides the status bar during screenshots and restores it afterward.</string>
 </resources>

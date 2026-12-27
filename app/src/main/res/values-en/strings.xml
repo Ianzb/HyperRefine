@@ -342,6 +342,8 @@
     <string name="device_center_landscape_right_summary">Moves Device Center to the right side of Control Center in landscape.</string>
     <string name="device_center_shrink_hit_area">Shrink device tap area</string>
     <string name="device_center_shrink_hit_area_summary">Only tapping the icon controls the device; tapping elsewhere on the card opens Device Center.</string>
+    <string name="device_center_one_row">Single-row devices</string>
+    <string name="device_center_one_row_summary">Shows up to three device icons in Xiaomi Smart Hub.</string>
     <string name="device_center_card_glass">Continuity card glass</string>
     <string name="device_center_card_glass_summary">Adds glass to continuity card backgrounds; inner controls follow expanded card glass settings.</string>
     <string name="network_section">Network</string>
@@ -1207,6 +1209,8 @@
     <string name="notification_center_title">Notification center</string>
     <string name="notification_section_display">Notification display</string>
     <string name="notification_section_lockscreen">Lock screen notifications</string>
+    <string name="notification_section_lockscreen_status_bar">Lock screen status bar</string>
+    <string name="notification_section_ranking">Notification order</string>
     <string name="notification_section_permissions">Permissions &amp; settings</string>
     <string name="passkey_section_basic">Basic settings</string>
     <string name="passkey_section_compat">Compatibility</string>
@@ -1270,7 +1274,7 @@
     <string name="section_cc_tile_extensions">Tile features</string>
     <string name="section_cc_tile_effects">Tile interaction &amp; animation</string>
     <string name="section_cc_media">Media controls</string>
-    <string name="section_notification_focus_barrage">Focus &amp; barrage</string>
+    <string name="section_notification_focus_barrage">Super Island &amp; barrage</string>
     <string name="section_system_entries">Feature shortcuts</string>
     <string name="notification_section_heads_up">Heads-up banners</string>
     <string name="lockscreen_section_features">Lock screen features</string>

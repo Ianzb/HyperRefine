@@ -293,9 +293,9 @@
     <string name="app_section_fido">Passkey verification</string>
     <string name="app_fido_unlock_passkeys">Unlock passkeys</string>
     <string name="app_fido_unlock_passkeys_summary">Allows third-party apps to create and use passkeys.</string>
-    <string name="app_section_xmsf">Focus notification auth</string>
-    <string name="app_xmsf_unlock_focus_auth_whitelist">Unlock focus notification allowlist</string>
-    <string name="app_xmsf_unlock_focus_auth_whitelist_summary">Bypasses official signature and allowlist checks so unauthorized apps can send focus notifications. Use with caution.</string>
+    <string name="app_section_xmsf">Super Island auth</string>
+    <string name="app_xmsf_unlock_focus_auth_whitelist">Unlock Super Island auth allowlist</string>
+    <string name="app_xmsf_unlock_focus_auth_whitelist_summary">Bypasses official signature and allowlist checks so unauthorized apps can send Super Island notifications. Use with caution.</string>
     <string name="app_section_trustservice">Trust service</string>
     <string name="app_trustservice_disable_mrm">Disable risk detection</string>
     <string name="app_trustservice_disable_mrm_summary">Skips risk status checks, reducing security detection coverage.</string>

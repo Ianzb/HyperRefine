@@ -124,7 +124,7 @@
 | `app/src/main/res/values-en/strings.xml` | 英文文案；新增中文键必须同步 |
 | `hook/src/main/resources/META-INF/xposed/java_init.list` | Java 入口，当前为 `cn.ianzb.hyperrefine.hook.xposed.XposedEntry` |
 | `hook/src/main/resources/META-INF/xposed/module.prop` | `minApiVersion=102`、`targetApiVersion=102`、`staticScope=false` |
-| `hook/src/main/resources/META-INF/xposed/scope.list` | 允许的作用域包（当前 77 个），新增目标包必须同步 |
+| `hook/src/main/resources/META-INF/xposed/scope.list` | 允许的作用域包（当前 81 个），新增目标包必须同步 |
 | `hook/src/main/resources/META-INF/xposed/native_init.list` | 原生库名，当前 `libnativehook.so` |
 | `hook/src/main/jniLibs/arm64-v8a/` | 预编译原生库 |
 | `hook/src/main/rust/nativehook/` | Rust 源码与 `Cargo.toml` |

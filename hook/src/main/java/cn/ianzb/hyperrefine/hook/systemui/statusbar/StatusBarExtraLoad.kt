@@ -19,7 +19,12 @@ class StatusBarExtraLoad : BaseLoad() {
     override fun onPackageLoaded(target: PackageTarget) {
         if (target.packageName != StatusBarExtraKeys.TARGET) return
 
-        initHook(DoubleTapSleepHook(), HookPrefs.getBoolean(StatusBarExtraKeys.DOUBLE_TAP_SLEEP, false))
+        val singleTap = HookPrefs.getString(StatusBarExtraKeys.SINGLE_TAP_ACTION, StatusBarExtraKeys.ACTION_DEFAULT)
+        val doubleTap = HookPrefs.getString(StatusBarExtraKeys.DOUBLE_TAP_ACTION, StatusBarExtraKeys.ACTION_DEFAULT)
+        initHook(
+            StatusBarTapActionHook(),
+            singleTap != StatusBarExtraKeys.ACTION_DEFAULT || doubleTap != StatusBarExtraKeys.ACTION_DEFAULT,
+        )
         initHook(HideBeforeScreenshotHook(), HookPrefs.getBoolean(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT, false))
 
         val batteryDetailKeys = BatteryDetailPolicy.keys.filter { HookPrefs.getBoolean(it, false) }

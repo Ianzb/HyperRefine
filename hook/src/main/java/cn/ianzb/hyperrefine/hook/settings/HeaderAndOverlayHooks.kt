@@ -2,6 +2,10 @@
  * Adapted from HyperCeiler (https://github.com/ReChronoRain/HyperCeiler)
  * Copyright (C) 2023-2026 HyperCeiler Contributions
  *
+ * Unknown-sources permission redirection is adapted from XiaomiHelper
+ * (https://github.com/HowieHChen/XiaomiHelper), Copyright (C) HowieHChen,
+ * licensed under GPL-3.0-or-later.
+ *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as
  * published by the Free Software Foundation, either version 3 of the
@@ -12,7 +16,6 @@ package cn.ianzb.hyperrefine.hook.settings
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import android.provider.Settings
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.xposed.fieldOrNull
 import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
@@ -143,30 +146,49 @@ class GoogleHeaderShowHook : BaseHook() {
 
 internal object OverlayDirectPolicy {
     const val OVERLAY_ACTION: String = "android.settings.action.MANAGE_OVERLAY_PERMISSION"
+    const val UNKNOWN_SOURCES_ACTION: String = "android.settings.MANAGE_UNKNOWN_APP_SOURCES"
     const val DRAW_OVERLAY_FRAGMENT: String = "com.android.settings.applications.appinfo.DrawOverlayDetails"
+    const val EXTERNAL_SOURCES_FRAGMENT: String = "com.android.settings.applications.appinfo.ExternalSourcesDetails"
     const val PACKAGE_EXTRA: String = "package"
     val FRAGMENT_ARGS_KEYS: List<String> = listOf(":android:show_fragment_args", ":settings:show_fragment_args")
 
-    /** 仅拦截悬浮窗权限管理 Intent 且 data 为带非空包名的 package: scheme。 */
+    /** 仅拦截权限管理 Intent 且 data 为带非空包名的 package: scheme。 */
+    fun shouldRedirectPermission(
+        action: String?,
+        scheme: String?,
+        schemeSpecificPart: String?,
+        expectedAction: String,
+    ): Boolean =
+        action == expectedAction && scheme == "package" && !schemeSpecificPart.isNullOrBlank()
+
     fun shouldRedirectOverlay(
         action: String?,
         scheme: String?,
         schemeSpecificPart: String?,
         expectedAction: String = OVERLAY_ACTION,
-    ): Boolean =
-        action == expectedAction && scheme == "package" && !schemeSpecificPart.isNullOrBlank()
+    ): Boolean = shouldRedirectPermission(action, scheme, schemeSpecificPart, expectedAction)
+
+    fun shouldRedirectUnknownSources(
+        action: String?,
+        scheme: String?,
+        schemeSpecificPart: String?,
+        expectedAction: String = UNKNOWN_SOURCES_ACTION,
+    ): Boolean = shouldRedirectPermission(action, scheme, schemeSpecificPart, expectedAction)
 }
 
-/** 相关功能：第三方悬浮窗权限页直达，保留原 Intent data 并补齐包名参数。 */
-class OverlayPermissionDirectHook : BaseHook() {
-    override val key: String = SettingsExtraKeys.OVERLAY_PERMISSION_DIRECT
+/** 权限管理页直达：保留原 Intent data，并把目标 Fragment 与包名参数补齐到 Intent 中。 */
+abstract class PackagePermissionDirectHook(
+    override val key: String,
+    private val targetFragment: String,
+    private val policy: (String?, String?, String?) -> Boolean,
+) : BaseHook() {
 
     override fun init() {
         val loader = target.classLoader
         val cls = findClassOrNull("com.android.settings.SettingsActivity", loader)
             ?: throw ClassNotFoundException("com.android.settings.SettingsActivity")
-        findClassOrNull(OverlayDirectPolicy.DRAW_OVERLAY_FRAGMENT, loader)
-            ?: throw ClassNotFoundException(OverlayDirectPolicy.DRAW_OVERLAY_FRAGMENT)
+        findClassOrNull(targetFragment, loader)
+            ?: throw ClassNotFoundException(targetFragment)
 
         val redirectMethod = cls.methodOrNull("redirectTabletActivity", Bundle::class.java)
             ?: throw NoSuchMethodException("redirectTabletActivity(Bundle)")
@@ -188,17 +210,11 @@ class OverlayPermissionDirectHook : BaseHook() {
             val activity = param.thisObject as? Activity ?: return@safeBefore
             val intent = activity.intent ?: return@safeBefore
             val data = intent.data
-            if (!OverlayDirectPolicy.shouldRedirectOverlay(
-                    action = intent.action,
-                    scheme = data?.scheme,
-                    schemeSpecificPart = data?.schemeSpecificPart,
-                    expectedAction = Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                )
-            ) {
+            if (!policy(intent.action, data?.scheme, data?.schemeSpecificPart)) {
                 return@safeBefore
             }
             val packageName = data?.schemeSpecificPart ?: return@safeBefore
-            fragmentField.set(activity, OverlayDirectPolicy.DRAW_OVERLAY_FRAGMENT)
+            fragmentField.set(activity, targetFragment)
             intent.putExtra(OverlayDirectPolicy.PACKAGE_EXTRA, packageName)
             for (argKey in OverlayDirectPolicy.FRAGMENT_ARGS_KEYS) {
                 val existingArgs = intent.getBundleExtra(argKey) ?: continue
@@ -209,3 +225,21 @@ class OverlayPermissionDirectHook : BaseHook() {
         }
     }
 }
+
+/** 相关功能：第三方悬浮窗权限页直达，保留原 Intent data 并补齐包名参数。 */
+class OverlayPermissionDirectHook : PackagePermissionDirectHook(
+    SettingsExtraKeys.OVERLAY_PERMISSION_DIRECT,
+    OverlayDirectPolicy.DRAW_OVERLAY_FRAGMENT,
+    { action, scheme, schemeSpecificPart ->
+        OverlayDirectPolicy.shouldRedirectOverlay(action, scheme, schemeSpecificPart)
+    },
+)
+
+/** 相关功能：第三方安装未知应用权限页直达，保留原 Intent data 并补齐包名参数。 */
+class UnknownSourcesPermissionDirectHook : PackagePermissionDirectHook(
+    SettingsExtraKeys.UNKNOWN_SOURCES_PERMISSION_DIRECT,
+    OverlayDirectPolicy.EXTERNAL_SOURCES_FRAGMENT,
+    { action, scheme, schemeSpecificPart ->
+        OverlayDirectPolicy.shouldRedirectUnknownSources(action, scheme, schemeSpecificPart)
+    },
+)

@@ -25,5 +25,9 @@ class ThemeManagerLoad : BaseLoad() {
             ForceVideoWallpaperLoopHook(),
             HookPrefs.getBoolean(ThemeManagerKeys.FORCE_VIDEO_WALLPAPER_LOOP, false),
         )
+        initHook(
+            SkipSplashHook(),
+            HookPrefs.getBoolean(ThemeManagerKeys.SKIP_SPLASH, false),
+        )
     }
 }

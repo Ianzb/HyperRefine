@@ -1,13 +1,30 @@
+/*
+ * Adapted from XiaomiHelper (https://github.com/HowieHChen/XiaomiHelper)
+ * Copyright (C) 2026 HowieHChen
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
 package cn.ianzb.hyperrefine.hook.powerkeeper
 
+import android.content.Context
+import android.os.Bundle
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import cn.ianzb.hyperrefine.hook.xposed.fieldOrNull
+import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
+import cn.ianzb.hyperrefine.hook.xposed.methodOrNull
+import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 /**
  * 禁止恢复电池优化白名单：批量添加白名单时跳过写入，单项添加保持原行为。
  */
+@Suppress("UNCHECKED_CAST")
 class PreventBatteryWhitelistHook : BaseHook() {
 
     override val key: String = PowerKeeperKeys.PREVENT_BATTERY_WHITELIST
@@ -58,5 +75,129 @@ class PreventBatteryWhitelistHook : BaseHook() {
                 HookHelper.log("$tag: add whitelist failed", t)
             }
         }
+        runCatching { installAlwaysWhiteAppsHook() }
+            .onFailure { HookHelper.log("$tag: optional initAlwaysWhiteApps hook failed", it) }
+        runCatching { installDozeWhitelistHook() }
+            .onFailure { HookHelper.log("$tag: optional doze whitelist hook failed", it) }
+        runCatching { installRemoveWhitelistHook() }
+            .onFailure { HookHelper.log("$tag: optional remove whitelist hook failed", it) }
+    }
+
+    private fun installAlwaysWhiteAppsHook() {
+        val loader = target.classLoader
+        val controllerClass = findClassOrNull(DEVICE_IDLE_CONTROLLER_CLASS, loader)
+            ?: throw IllegalStateException("$tag: $DEVICE_IDLE_CONTROLLER_CLASS not found")
+        val alwaysWhiteAppsField = controllerClass.fieldOrNull("sAlwaysWhiteApps")
+            ?: throw NoSuchFieldException("$tag: DeviceIdleController.sAlwaysWhiteApps not found")
+        val powerSaveAlwaysWhiteAppsField = controllerClass.fieldOrNull("sPowerSaveModeAlwaysWhiteApps")
+            ?: throw NoSuchFieldException("$tag: DeviceIdleController.sPowerSaveModeAlwaysWhiteApps not found")
+        listOf(alwaysWhiteAppsField, powerSaveAlwaysWhiteAppsField).forEach { field ->
+            check(Modifier.isStatic(field.modifiers) && Set::class.java.isAssignableFrom(field.type)) {
+                "$tag: unexpected field ${field.name} type=${field.type.name}"
+            }
+            field.isAccessible = true
+        }
+        val initMethod = controllerClass.methodsNamed("initAlwaysWhiteApps").firstOrNull()
+            ?: throw NoSuchMethodException("$tag: DeviceIdleController.initAlwaysWhiteApps not found")
+        check(!Modifier.isAbstract(initMethod.modifiers) && !Modifier.isNative(initMethod.modifiers)) {
+            "$tag: initAlwaysWhiteApps not hookable"
+        }
+        initMethod.isAccessible = true
+        HookHelper.hookBefore(initMethod) { param ->
+            try {
+                val alwaysWhiteApps = alwaysWhiteAppsField.get(null) as? MutableSet<Any?>
+                if (alwaysWhiteApps != null) {
+                    alwaysWhiteApps.clear()
+                    alwaysWhiteApps.add(DESKCLOCK_PACKAGE)
+                }
+                val powerSaveAlwaysWhiteApps =
+                    powerSaveAlwaysWhiteAppsField.get(null) as? MutableSet<Any?>
+                powerSaveAlwaysWhiteApps?.clear()
+                param.setResultValue(null)
+            } catch (t: Throwable) {
+                HookHelper.log("$tag: initAlwaysWhiteApps failed", t)
+            }
+        }
+    }
+
+    private fun installDozeWhitelistHook() {
+        val loader = target.classLoader
+        val helperClass = findClassOrNull(GLOBAL_FEATURE_HELPER_CLASS, loader)
+            ?: throw IllegalStateException("$tag: $GLOBAL_FEATURE_HELPER_CLASS not found")
+        val method = helperClass.methodOrNull("getDozeWhiteListApps", Bundle::class.java)
+            ?: throw NoSuchMethodException("$tag: getDozeWhiteListApps(Bundle) not found")
+        check(
+            Modifier.isStatic(method.modifiers) &&
+                !Modifier.isAbstract(method.modifiers) &&
+                !Modifier.isNative(method.modifiers) &&
+                List::class.java.isAssignableFrom(method.returnType)
+        ) { "$tag: unexpected getDozeWhiteListApps(Bundle) signature" }
+        method.isAccessible = true
+        HookHelper.hookBefore(method) { param ->
+            param.setResultValue(ArrayList<Any?>())
+        }
+    }
+
+    private fun installRemoveWhitelistHook() {
+        val loader = target.classLoader
+        val idleControllerClass = findClassOrNull(IDEVICE_IDLE_CONTROLLER_CLASS, loader)
+            ?: throw IllegalStateException("$tag: $IDEVICE_IDLE_CONTROLLER_CLASS not found")
+        val removeMethod = idleControllerClass.methodOrNull("removePowerSaveWhitelistApp", String::class.java)
+            ?: throw NoSuchMethodException("$tag: IDeviceIdleController.removePowerSaveWhitelistApp not found")
+        check(
+            !Modifier.isStatic(removeMethod.modifiers) &&
+                removeMethod.returnType == Void.TYPE &&
+                removeMethod.parameterCount == 1
+        ) { "$tag: unexpected removePowerSaveWhitelistApp signature" }
+        removeMethod.isAccessible = true
+        val adapterClass = findClassOrNull(COMMON_ADAPTER_CLASS, loader)
+            ?: throw IllegalStateException("$tag: $COMMON_ADAPTER_CLASS not found")
+        val method = adapterClass.methodsNamed("removePowerSaveWhitelistApps").firstOrNull { candidate ->
+            candidate.parameterCount == 2 &&
+                candidate.parameterTypes[0] == idleControllerClass &&
+                candidate.parameterTypes[1] == Array<String>::class.java &&
+                candidate.returnType == Void.TYPE
+        } ?: throw NoSuchMethodException("$tag: CommonAdapter.removePowerSaveWhitelistApps not found")
+        check(!Modifier.isAbstract(method.modifiers) && !Modifier.isNative(method.modifiers)) {
+            "$tag: removePowerSaveWhitelistApps not hookable"
+        }
+        method.isAccessible = true
+        HookHelper.hookBefore(method) { param ->
+            try {
+                val controller = param.args.getOrNull(0)
+                val packages = (param.args.getOrNull(1) as? Array<*>)?.filterIsInstance<String>()
+                if (controller == null || !idleControllerClass.isInstance(controller) || packages == null) {
+                    return@hookBefore
+                }
+                var failure: Throwable? = null
+                for (pkg in packages) {
+                    try {
+                        removeMethod.invoke(controller, pkg)
+                    } catch (t: Throwable) {
+                        val cause = if (t is InvocationTargetException) t.cause ?: t else t
+                        val existing = failure
+                        if (existing == null) {
+                            failure = cause
+                        } else {
+                            existing.addSuppressed(cause)
+                        }
+                    }
+                }
+                failure?.let { HookHelper.log("$tag: removePowerSaveWhitelistApps failed", it) }
+                param.setResultValue(null)
+            } catch (t: Throwable) {
+                HookHelper.log("$tag: removePowerSaveWhitelistApps hook failed", t)
+            }
+        }
+    }
+
+    private companion object {
+        const val DEVICE_IDLE_CONTROLLER_CLASS =
+            "com.miui.powerkeeper.controller.DeviceIdleController"
+        const val GLOBAL_FEATURE_HELPER_CLASS =
+            "com.miui.powerkeeper.provider.GlobalFeatureConfigureHelper"
+        const val COMMON_ADAPTER_CLASS = "com.miui.powerkeeper.utils.CommonAdapter"
+        const val IDEVICE_IDLE_CONTROLLER_CLASS = "android.os.IDeviceIdleController"
+        const val DESKCLOCK_PACKAGE = "com.android.deskclock"
     }
 }

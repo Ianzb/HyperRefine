@@ -10,6 +10,8 @@ import cn.ianzb.hyperrefine.hook.downloads.DownloadsKeys
 import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiKeys
 import cn.ianzb.hyperrefine.hook.fileexplorer.FileExplorerKeys
 import cn.ianzb.hyperrefine.hook.incallui.InCallKeys
+import cn.ianzb.hyperrefine.hook.mms.MmsKeys
+import cn.ianzb.hyperrefine.hook.music.MusicKeys
 import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerAdditionalKeys
 import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerKeys
 import cn.ianzb.hyperrefine.hook.quicksearch.QuickSearchKeys
@@ -73,6 +75,20 @@ internal object AppExtrasSpecs {
     fun downloadsSpecs(): List<OptionSpec> = listOf(
         switchSpec(DownloadsKeys.BLOCK_XL_DOWNLOAD, R.string.downloads_block_xldownload, R.string.downloads_block_xldownload_summary, DownloadsKeys.TARGET_PACKAGE),
         switchSpec(DownloadsUiKeys.SHOW_FULL_LINK, R.string.downloads_show_full_link, R.string.downloads_show_full_link_summary, DownloadsUiKeys.TARGET_PACKAGE),
+        switchSpec(DownloadsUiKeys.HIDE_XL, R.string.downloads_hide_xl, R.string.downloads_hide_xl_summary, DownloadsUiKeys.TARGET_PACKAGE),
+    )
+
+    fun musicSpecs(): List<OptionSpec> = listOf(
+        switchSpec(MusicKeys.AD_BLOCKER, R.string.app_music_disable_ads, R.string.app_music_disable_ads_summary, MusicKeys.TARGET_PACKAGE),
+        switchSpec(MusicKeys.SKIP_SPLASH, R.string.app_music_skip_splash, R.string.app_music_skip_splash_summary, MusicKeys.TARGET_PACKAGE),
+        switchSpec(MusicKeys.BLOCK_UPDATE, R.string.app_music_block_update, R.string.app_music_block_update_summary, MusicKeys.TARGET_PACKAGE),
+        switchSpec(MusicKeys.HIDE_TAB_LONG_AUDIO, R.string.app_music_hide_tab_long_audio, R.string.app_music_hide_tab_long_audio_summary, MusicKeys.TARGET_PACKAGE),
+        switchSpec(MusicKeys.HIDE_TAB_QUICK_PLAY, R.string.app_music_hide_tab_quick_play, R.string.app_music_hide_tab_quick_play_summary, MusicKeys.TARGET_PACKAGE),
+        switchSpec(MusicKeys.HIDE_TAB_FREE_MODE, R.string.app_music_hide_tab_free_mode, R.string.app_music_hide_tab_free_mode_summary, MusicKeys.TARGET_PACKAGE),
+        switchSpec(MusicKeys.HIDE_MY_BANNER, R.string.app_music_hide_my_banner, R.string.app_music_hide_my_banner_summary, MusicKeys.TARGET_PACKAGE),
+        switchSpec(MusicKeys.HIDE_MY_REC_PLAYLIST, R.string.app_music_hide_my_rec_playlist, R.string.app_music_hide_my_rec_playlist_summary, MusicKeys.TARGET_PACKAGE),
+        switchSpec(MusicKeys.HIDE_FAV_NUM, R.string.app_music_hide_fav_num, R.string.app_music_hide_fav_num_summary, MusicKeys.TARGET_PACKAGE),
+        switchSpec(MusicKeys.HIDE_LISTEN_COUNT, R.string.app_music_hide_listen_count, R.string.app_music_hide_listen_count_summary, MusicKeys.TARGET_PACKAGE),
     )
 
     fun aiTranslationSpecs(): List<OptionSpec> = listOf(
@@ -106,15 +122,11 @@ internal object AppExtrasSpecs {
         HookSection(
             titleRes = R.string.installer_section_interface,
             specs = listOf(
+                installerSwitch(PackageInstallerAdditionalKeys.MORE_APK_INFO, R.string.app_packageinstaller_more_apk_info, R.string.app_packageinstaller_more_apk_info_summary),
+                installerSwitch(PackageInstallerAdditionalKeys.REMOVE_ELEMENT, R.string.app_packageinstaller_remove_element, R.string.app_packageinstaller_remove_element_summary),
                 installerSwitch(PackageInstallerKeys.DISABLE_ADS, R.string.packageinstaller_disable_ads, R.string.packageinstaller_disable_ads_summary),
                 installerSwitch(PackageInstallerAdditionalKeys.HIDE_STORE_REVIEW, R.string.app_packageinstaller_hide_store_review, R.string.app_packageinstaller_hide_store_review_summary),
                 installerSwitch(PackageInstallerAdditionalKeys.DISABLE_ICP_HINT, R.string.app_packageinstaller_disable_icp_hint, R.string.app_packageinstaller_disable_icp_hint_summary),
-            ),
-        ),
-        HookSection(
-            titleRes = R.string.installer_section_package_info,
-            specs = listOf(
-                installerSwitch(PackageInstallerAdditionalKeys.MORE_APK_INFO, R.string.app_packageinstaller_more_apk_info, R.string.app_packageinstaller_more_apk_info_summary),
             ),
         ),
         HookSection(
@@ -122,6 +134,8 @@ internal object AppExtrasSpecs {
             specs = listOf(
                 installerSwitch(PackageInstallerKeys.DISABLE_RISK, R.string.packageinstaller_disable_risk, R.string.packageinstaller_disable_risk_summary),
                 installerSwitch(PackageInstallerKeys.DISABLE_FREQUENT_CHECK, R.string.packageinstaller_disable_frequent_check, R.string.packageinstaller_disable_frequent_check_summary),
+                installerSwitch(PackageInstallerAdditionalKeys.DISGUISE_NO_NETWORK, R.string.app_packageinstaller_disguise_no_network, R.string.app_packageinstaller_disguise_no_network_summary),
+                installerSwitch(PackageInstallerAdditionalKeys.ALLOW_SYSTEM_APP, R.string.app_packageinstaller_allow_system_app, R.string.app_packageinstaller_allow_system_app_summary),
             ),
         ),
         HookSection(
@@ -133,9 +147,33 @@ internal object AppExtrasSpecs {
             ),
         ),
         HookSection(
-            titleRes = R.string.installer_section_advanced,
+            titleRes = R.string.installer_section_source,
             specs = listOf(
-                installerSwitch(PackageInstallerAdditionalKeys.ALLOW_SYSTEM_APP, R.string.app_packageinstaller_allow_system_app, R.string.app_packageinstaller_allow_system_app_summary),
+                OptionSpec(
+                    key = PackageInstallerAdditionalKeys.CUSTOM_INSTALL_SOURCE,
+                    type = OptionType.DROPDOWN,
+                    titleRes = R.string.app_packageinstaller_custom_install_source,
+                    summaryRes = R.string.app_packageinstaller_custom_install_source_summary,
+                    defaultString = "0",
+                    entryResIds = listOf(
+                        R.string.app_packageinstaller_install_source_opt_0,
+                        R.string.app_packageinstaller_install_source_opt_1,
+                        R.string.app_packageinstaller_install_source_opt_2,
+                        R.string.app_packageinstaller_install_source_opt_3,
+                    ),
+                    entryValues = listOf("0", "1", "2", "3"),
+                    targetPackages = listOf(PackageInstallerKeys.PACKAGE_NAME),
+                    showStatus = true,
+                ),
+                OptionSpec(
+                    key = PackageInstallerAdditionalKeys.INSTALL_SOURCE_PKG,
+                    type = OptionType.TEXT,
+                    titleRes = R.string.app_packageinstaller_install_source_pkg,
+                    summaryRes = R.string.app_packageinstaller_install_source_pkg_summary,
+                    targetPackages = listOf(PackageInstallerKeys.PACKAGE_NAME),
+                    dependsOn = PackageInstallerAdditionalKeys.CUSTOM_INSTALL_SOURCE,
+                    dependsOnValues = setOf("3"),
+                ),
             ),
         ),
     )

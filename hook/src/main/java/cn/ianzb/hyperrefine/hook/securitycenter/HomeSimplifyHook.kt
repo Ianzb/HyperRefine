@@ -47,13 +47,29 @@ class HomeSimplifyHook : BaseHook() {
             }
             .singleOrNull()
             ?: throw IllegalStateException("$tag: CardViewRvAdapter.addAll(List) not unique")
+        val setModelList = adapterClass.declaredMethods
+            .filter {
+                it.name == "setModelList" &&
+                    it.returnType == Void.TYPE &&
+                    it.parameterTypes.contentEquals(arrayOf(ArrayList::class.java)) &&
+                    !Modifier.isAbstract(it.modifiers)
+            }
+            .singleOrNull()
 
-        safeBefore(addAll, label = "home_simplify_add_all") { param ->
-            val list = param.args.getOrNull(0) as? List<*> ?: return@safeBefore
+        fun filter(raw: Any?): ArrayList<Any?>? {
+            val list = raw as? List<*> ?: return null
             val filtered = HomeSimplifyPolicy.filterItems(list) { item ->
                 item != null && promoClasses.any { modelClass -> modelClass.isInstance(item) }
-            } ?: return@safeBefore
-            param.setArg(0, ArrayList(filtered))
+            } ?: return null
+            return ArrayList(filtered)
+        }
+        safeBefore(addAll, label = "home_simplify_add_all") { param ->
+            filter(param.args.getOrNull(0))?.let { param.setArg(0, it) }
+        }
+        setModelList?.let { method ->
+            safeBefore(method, label = "home_simplify_set_model_list") { param ->
+                filter(param.args.getOrNull(0))?.let { param.setArg(0, it) }
+            }
         }
     }
 

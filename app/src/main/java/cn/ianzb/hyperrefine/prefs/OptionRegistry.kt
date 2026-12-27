@@ -18,21 +18,31 @@ object OptionRegistry {
     val version: Int get() = versionState
 
     fun register(spec: OptionSpec) {
-        if (options[spec.key] == spec) return
-        options[spec.key] = spec
-        versionState++
-    }
-
-    fun registerAll(specs: List<OptionSpec>) {
         var changed = false
-        specs.forEach { spec ->
-            if (options[spec.key] != spec) {
-                options[spec.key] = spec
+        flatten(spec).forEach { item ->
+            if (options[item.key] != item) {
+                options[item.key] = item
                 changed = true
             }
         }
         if (changed) versionState++
     }
+
+    fun registerAll(specs: List<OptionSpec>) {
+        var changed = false
+        specs.forEach { spec ->
+            flatten(spec).forEach { item ->
+                if (options[item.key] != item) {
+                    options[item.key] = item
+                    changed = true
+                }
+            }
+        }
+        if (changed) versionState++
+    }
+
+    private fun flatten(spec: OptionSpec): List<OptionSpec> =
+        listOf(spec) + spec.groupSpecs.flatMap(::flatten)
 
     fun all(): List<OptionSpec> = options.values.toList()
 

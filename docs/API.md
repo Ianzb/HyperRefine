@@ -501,10 +501,12 @@ data class OptionSpec(
     val sliderDecimals: Int = 0,
     val sliderUnitRes: Int = 0,
     val sliderValueLabelRes: Int = 0,           // 数值类型说明（滑块行左侧）
+    val groupSpecs: List<OptionSpec> = emptyList(), // MULTI_SELECT 子配置项，保留独立配置键
+    val maxSelected: Int = Int.MAX_VALUE,          // MULTI_SELECT 最多可选数量
 )
 ```
 
-`OptionType`：`SWITCH` / `CHECKBOX` / `ARROW` / `DROPDOWN` / `SPINNER` / `RADIO` / `SLIDER` / `TEXT` / `PACKAGE_LIST`
+`OptionType`：`SWITCH` / `CHECKBOX` / `ARROW` / `DROPDOWN` / `SPINNER` / `RADIO` / `SLIDER` / `TEXT` / `PACKAGE_LIST` / `MULTI_SELECT`
 
 字段用途对照：
 
@@ -522,6 +524,7 @@ data class OptionSpec(
 | `targetPackages` | 全部 | 目标包，用于作用域申请 |
 | `deviceScope` | 全部 | 设备形态白名单（`PHONE` / `PAD` / `FOLD`）；非白名单设备上组件**禁用灰显不隐藏**，更改「当前设备类型」后实时刷新。空 = 各设备通用 |
 | `showStatus` | SWITCH / CHECKBOX | 在标题后展示该键的四态徽标（见 [4.5 Hook 生效状态](#45-hook-生效状态四态徽标)），目标进程重启后刷新；仅在功能已启用且开关打开时展示 |
+| `groupSpecs` / `maxSelected` | MULTI_SELECT | 子配置项列表与最多可选数量；子项保留各自 `key`、默认值、依赖与目标包，递归展开注册并参与搜索、目录归属、计数与重启目标；组合键仅作界面与搜索锚点，不写入持久化偏好，子键独立持久化与备份，选择数量达到 `maxSelected` 后未选项禁用 |
 
 ### 3.2 `OptionRegistry`
 
@@ -534,6 +537,8 @@ object OptionRegistry {
     fun search(context: Context, query: String): List<OptionSpec>
 }
 ```
+
+`register` / `registerAll` 递归展开 `MULTI_SELECT` 的 `groupSpecs`，组合键与子配置键都会进入注册表，供全局搜索、依赖解析与配置备份校验使用。
 
 ### 3.3 `PrefsStore`
 
@@ -895,6 +900,7 @@ fun rememberHookStatus(spec: OptionSpec): HookStatus   // 见 5.3
 | `HookRadioCard` | `RadioButtonPreference` | 右侧单选按钮表示选中项 |
 | `HookSliderCard` | `SliderPreference` | 主开关控制显隐与生效，支持整数/小数/范围，数值类型说明居左、当前值紧邻箭头，点击弹出输入对话框 |
 | `HookTextCard` | `AppArrowPreference` + `AppDialog` + `GlassTextField` | 点击弹出文本输入对话框 |
+| `HookMultiSelectCard` | `AppArrowPreference` + `AppDialog` + `GlassCard` + `CheckboxPreference` | 多选组合卡片：摘要显示已选数量与前 3 项名称，点击弹出可滚动多选对话框；子项保留独立配置键、依赖与设备形态灰显，达到 `maxSelected` 限制后禁止继续勾选，确认时逐子项写入并对选中项与组合申请作用域 |
 | `AppPickerContract` | `rememberLauncherForActivityResult(remember { AppPickerContract() })` | 使用 `launch(AppPickerRequest(selected = packages))` 预选并多选，传 `multiple = false` 切换单选。可传 `launcherOnly`、`excluded`、`disabled` 与 `allowEmpty`。取消返回 null，确认返回包名列表。调用方负责保存和申请作用域。 |
 | `HookPackageListCard` | `AppArrowPreference` + `AppPickerContract` | 独立应用多选页，支持按名称或包名搜索、仅看已选，右上角确认，返回取消，驱动页面右上角「重启应用」按钮 |
 | `HookOptionView` | 分发器 | 按 `OptionSpec.type` 渲染对应组件 |
@@ -921,6 +927,7 @@ fun rememberHookStatus(spec: OptionSpec): HookStatus   // 见 5.3
 @Composable fun HookRadioCard(spec: OptionSpec, modifier: Modifier = Modifier)
 @Composable fun HookSliderCard(spec: OptionSpec, modifier: Modifier = Modifier)
 @Composable fun HookTextCard(spec: OptionSpec, modifier: Modifier = Modifier)
+@Composable fun HookMultiSelectCard(spec: OptionSpec, modifier: Modifier = Modifier)
 
 @Composable fun HookOptionView(
     spec: OptionSpec,
@@ -1171,6 +1178,7 @@ AnimatedVisibility(
 | `HookRadioCard` | 选中即写入 | 选中非默认项时 | 右侧复选框，单选语义 |
 | `HookSliderCard` | 拖动/输入即写入 | 主开关开启时 | 见下方细则 |
 | `HookTextCard` | 确认时写入 | 无 | 弹窗输入 |
+| `HookMultiSelectCard` | 确认时逐子项写入 | 确认后对选中子项及组合键申请 | 组合键不落盘；摘要、依赖/设备灰显与最多选择限制见上 |
 | `HookOptionView` | 由具体组件决定 | 由具体组件决定 | 按 `type` 分发，`SPINNER` 复用下拉 |
 
 > **依赖前置规范（强制）**：需要前置选项解锁的功能，必须**始终显示**；前置未满足时以**禁用（灰显）**呈现，**禁止隐藏**——不得使用 `AnimatedVisibility` 或条件渲染根据配置值隐藏组件 / 整个分区。
@@ -1251,7 +1259,7 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
 
 层级：宽屏搜索与页面一起录入导航栏的玻璃采样层。搜索浮层在主界面只有一个常驻组合位置，不随二级页面入栈出栈而销毁重组：
 
-- `AppSearchOverlay` 位于 `Scaffold`（`zIndex(1f)`、`containerColor = Color.Transparent`）之后的同级层。根页面无二级页时浮层 `zIndex(2f)`，覆盖主页与底栏；从搜索结果进入二级页后（`searchSessionBelowPages = searchState.expanded && (isSubPage || presentedSubPageCount > 0)`），浮层切到 `zIndex(0f)` 置于二级页下方，正文容器背景同步切为透明，`AppPageRoute.Main` 以 `graphicsLayer { alpha = 0f }` 隐藏并拦截底层误触。
+- `AppSearchOverlay` 位于 `Scaffold`（`zIndex(1f)`、`containerColor = Color.Transparent`）之后的同级层。根页面无二级页时浮层 `zIndex(2f)`，覆盖主页与底栏；从搜索结果进入二级页后（`searchSessionBelowPages = searchState.expanded && (isSubPage || presentedSubPageCount > 0)`），浮层切到 `zIndex(0f)` 置于二级页下方，正文容器背景同步切为透明，`AppPageRoute.Main` 以 `graphicsLayer { alpha = 0f }` 隐藏并拦截底层误触。搜索会话置于二级页下方期间，`NavDisplayEffects.dimAmount` 设为 `0f`，避免转场暗幕压暗底层搜索页。
 - `presentedSubPageCount` 由各已组合二级页的 `DisposableEffect` 增减：退场二级页完全滑出（离开组合窗口）后才归零，浮层在页面已不透明覆盖或已完全离屏的时机切回 `zIndex(2f)`，切换前后都是不透明 `surface` 底色，不会闪出底层搜索列表。
 - 点击导航项（底栏 / 侧栏）调用 `onItemSelected`：执行 `searchState.close()` 与 `applyAppSubPages(backStack, emptyList())` 清空二级页栈，再切换 Pager 标签；宽屏侧栏从二级页切回主标签时使用 `skipRouteTransition` 即时退出二级路由。
 
@@ -1264,12 +1272,13 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
 
 **结果与跳转**
 
-- 结果来源：`OptionRegistry.search(context, query)`（`TemplateApp` 启动时注册全部 `featureSpecs()`；自定义页或动态项在进入页面时补注册），并合并 `FeatureCatalog.appSearchEntries` 系统应用候选。
-- 结果摘要：`AppSearchIndex`（`TemplateApp` 写入 `FeatureCatalog.searchLabels`，路径与导航标题链一致；动态状态栏图标项由 `IconSettingsActivity` 补充登记）。构建搜索候选时 `buildSearchSnapshot` 用 `breadcrumbWithoutTrailingTitle` 省略路径 / 面包屑末尾与结果标题相同的段落，保留上级分组与页面层级。
+- 结果来源：`OptionRegistry.search(context, query)`（`TemplateApp` 启动时注册全部 `featureSpecs()`；自定义页或动态项在进入页面时补注册），并合并 `FeatureCatalog.appSearchEntries` 系统应用候选。`OptionRegistry.register` / `registerAll` 递归展开 `MULTI_SELECT` 子项，组合键与子配置键都有独立搜索候选。
+- 多选组合定位：搜索结果可带组合键或其子配置键作为 `searchTarget`；`SearchLanding.sectionMatchesSearchTarget` 递归匹配组合下的子键，点击任一子项结果都会定位并高亮所在分区。
+- 结果摘要：`AppSearchIndex`（`TemplateApp` 写入 `FeatureCatalog.searchLabels`，路径与导航标题链一致，同时记录目标是否为子页面供 `opensSubPage` 查询；动态状态栏图标项由 `IconSettingsActivity` 补充登记）。构建搜索候选时 `buildSearchSnapshot` 用 `breadcrumbWithoutTrailingTitle` 省略路径 / 面包屑末尾与结果标题相同的段落，保留上级分组与页面层级。
 - 匹配与隐藏关键词：`AppSearchRanking` 对功能候选依次匹配标题精确 / 前缀 / 包含 → 路径包含 → 摘要（`summaryRes` 文本）包含 → 隐藏关键词（`FeatureSearchCandidate.keywords`，由 `FeatureSearchKeywords.textFor(context, spec.summaryRes)` 提供）包含。隐藏关键词优先级最低，仅用于承接精简文案前的旧标题与专有名词，不写入 `RankedSearchItem.summary`（未命中摘要时结果摘要只显示面包屑路径）。
 - 点击结果：`AppSearchResults` 回调完整 `CatalogDestination`（含 `pageId`、`searchTarget`、`argument`），`MainActivity` 直接调用 `openSubPage` 压入 `AppPageRoute.SubPage`（`searchTarget` 经 `normalizeSearchTarget` 规范化），同时清除输入焦点并收起键盘。**不关闭搜索会话、不清空关键词、不切换 Pager 标签**：搜索浮层（`rememberTextFieldState` 与共享 `searchListState`）在二级页下方保持展开，返回时原样恢复关键词、结果列表与滚动位置。系统应用结果与普通页面结果 `searchTarget == null`，具体配置项结果带 `searchTarget` 用于定位并闪烁一次。
 - 目录搜索、可用性与重启约定（`FeatureCatalogTest` / `SearchRankingTest` 覆盖；目录规范见 [`STRUCTURE.md`](STRUCTURE.md) §6.6）：
-  - 每个非 `ARROW` 配置项在目录分区中只归属一次；搜索路径由 `pageTitlePath`（`parentId` 页面标题链，不含首页分组标题）加非零分区标题（`labelsFor` 在 `path.size < 4` 时追加）构成，最多 4 级，与目录导航标题链一致；
+  - 每个非 `ARROW` 配置项在目录分区中只归属一次；`MULTI_SELECT` 组合键与其 `groupSpecs` 子配置键同属一个分区，组合键不落盘，子键按独立配置项参与计数、搜索定位、作用域申请与重启目标；搜索路径由 `pageTitlePath`（`parentId` 页面标题链，不含首页分组标题）加非零分区标题（`labelsFor` 在 `path.size < 4` 时追加）构成，最多 4 级，与目录导航标题链一致；
   - 应用条目来自 `FeatureCatalog.appSearchEntries`：由 `homeGroups` 全部入口行与 `extraCatalogAppRows()` 派生，按目标 `pageId` 去重。`iconPackage` 仅用于图标来源；`packageNames` 与 `availabilityPackages` 取统一页面模型 `pageScopeModelById` 的 `availabilityPackages`（有自身直接非 `ARROW` 叶子或 `appPackages` 的页取 `pageScopePackages`，纯导航页沿 `parentId` 子树汇总子页可用性目标）；`gateAvailabilityPackages` 为入口门控包（等于 `FeatureCatalog.pageAvailabilityPackages(pageId)`）；`scopePackages` 等于 `FeatureCatalog.requiredScopePackages(pageId)`（单一必要作用域，规则见下）；`summaryRes` 为入口自定义副标题（0 表示无）；几者不混用；
   - 首页结构（`FeaturesPageView`）：用 `AppLazyPage` 直接渲染 `FeatureCatalog.homeGroups` 6 个分组卡片，组名只作 `HookSection` 标题；组内由 `HomeGroupCard` 对每个 row 在 `key(row.pageId)` 内各读取一次 `rememberAppInstallState(entry?.availabilityPackages, row.iconPackage)` 与 `rememberEntryInstall(entry?.gateAvailabilityPackages, entry?.availabilityPackages, state)`，按 `shouldShowHomeEntry(entryInstall.entryAvailable, state.loading || entryInstall.loading, hideUninstalledFeatures)` 收集可见行，再对可见行用 `SystemAppRowContent(row, entry, state, entryEnabled)` 渲染（内部 `AppArrowPreference`），筛选与行渲染复用同一份状态、不重复订阅，组内全部隐藏时整组不渲染。`hideUninstalledFeatures` 持久化在 `AppSettings`（偏好键 `hide_uninstalled_features`，备份 JSON 字段 `hideUninstalledFeatures`，默认 `false`），由 `MainActivity` 提升状态并在 `persistState` 同步写回。
   - 目录页统一头部 `LazyListScope.catalogPageHeaderItems(pageId)`（`CatalogGenericPageContent` 及图标设置、应用字体、输入法、胶囊、网络图标、调节条详情页共用）：`appSearchEntry(pageId)` 非空时插入 `app_detail`（`SystemAppDetailCard(entry)`），`FeatureCatalog.requiredScopePackages(pageId)` 非空时插入 `page_scope_prompt`（`CatalogScopePrompt`），均位于 `headerNoteRes` 提示卡与页面分区之前。`SystemAppDetailCard` 为紧凑结构：48 dp 图标与文字块垂直居中，文字列为名称（主标题）与副标题行（`body2` + `onSurfaceVariantSummary`，`weight(1f)`），不显示常驻包名行。副标题行与首页入口行 `SystemAppRowContent` 共用 `rememberCatalogEntrySummary(entry, state, entryAvailable)` → 纯函数 `resolveHomeEntrySummary`：`loading`（`state.loading`）显示 `catalog_app_status_checking`；否则 `!entryAvailable` 显示 `catalog_app_not_installed`（拼接 `catalog_app_feature_count` 功能计数）；否则 `!hostInstalled` 显示「部分功能可用」（`catalog_app_partial_available`，拼接功能计数）；否则模块已激活且 `entry.scopePackages` 未全部勾选（`HookStatusTargets.isScopeGranted`）显示 `catalog_scope_not_granted`（「必要作用域未勾选」）；否则 `summaryRes != 0` 时显示自定义副标题，最后回退「已安装」（`catalog_app_status_installed`）拼接功能计数（无计数时不拼接）。`rememberAppInstallState` 在首选 `iconPackage` 仍在加载或已安装时优先返回其图标，避免加载期闪变其它目标图标；详情卡 `entryInstall` 同样经 `rememberEntryInstall` 复用 `appState`。搜索应用条目 `AppSearchResultRow` 同样用 `rememberAppInstallState` 与 `rememberEntryInstall` 复用同一 `state` 计算 `entryInstall`，`enabled = entryInstall.entryAvailable` 且点击有守卫；状态行调 `resolveHomeEntrySummary(loading = state.loading || entryInstall.loading, ..., featureCount = 0, summaryText = null)` 并经 `SearchResultTexts(..., reason = null, statusNote = statusNote)` 以单行中性色文本显示，与首页/详情状态优先级一致且不重复显示原因行。
@@ -1280,10 +1289,11 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
   - 页面进入门控可用性目标 `CatalogAppSearchEntry.gateAvailabilityPackages`（由 `pageScopeModelById` 统一计算，`FeatureCatalog.pageAvailabilityPackages(pageId)` 对所有页面返回同一值）：有自身直接非 `ARROW` 叶子或 `directScope` 非空的页面用纯函数 `pageEntryGatePackages`——若页内直接非 `isRelatedJump`、且 `componentPackage` 为空的分区含纯系统作用域叶子（非 `ARROW`，显式声明 `targetPackages` 且无真实应用包），返回空列表表示页面进入不依赖宿主应用安装，否则等于 `directScope`；纯导航页（无直接非 `ARROW` 叶子且 `directScope` 为空）沿 `childrenByParentId` 子页递归——任一子页 `gateAvailabilityPackages` 为空则父页为空，否则取所有子页门控并集经 `realTargetPackages` 过滤（恒为 `availabilityPackages` 子集）。首页入口行（`HomeGroupCard` / `SystemAppRowContent`）、搜索应用结果行（`AppSearchResultRow`）与跨页跳转入口统一经 `rememberEntryInstall(gateAvailabilityPackages, availabilityPackages, state)` 计算入口状态：纯函数 `canReuseAvailabilityForEntry` 判定门控与可用性真实目标包集合相同时，直接复用已聚合的 `state` 经 `entryInstallFromAggregate` 推导（首页、详情卡与搜索不再对同一组包二次订阅/聚合）；目标集合不一致时由 `rememberPageEntryInstall` 单独聚合门控包（空门控直接返回 `entryAvailable = true`，不借用可用性聚合出的 `hostInstalled`）；最终按 `entryAvailable = pageEntryInstallEnabled(gateAvailabilityPackages, hostInstalled)`（`gatePackages.isEmpty() || hostInstalled`）判定能否进入/点击；应用图标按 `iconPackage` / `availabilityPackages` 展示；
   - `FeatureCatalog.appAvailabilityPackages` 只含应用条目可用性目标，`appIconPackages` 只含图标来源，`appTrackingPackages` 为两者并集；首页与全局搜索刷新 `appTrackingPackages`，单个目录页只刷新 `pageTrackingPackages(pageId)`；
   - 可用性与不可用原因统一由纯函数 `resolveOptionAvailability` 与组合入口 `rememberCatalogOptionAvailability` / `buildCatalogOptionAvailability` 计算：同时输入 `FeatureCatalog.availabilityPackages(specKey)`（或对应目标包集合）与 `spec.deviceScope`。详情页 `CatalogOptionAvailabilityScope`（含跨页跳转与关联入口 `ARROW`）、输入法页、调节条详情页 `PercentStyleContent` 与功能搜索结果行（`FeatureSearchResultRow`）全部共用这一入口（应用入口搜索结果 `AppSearchResultRow` 按页面门控 `entryAvailable` 与 `resolveHomeEntrySummary` 判定）；每个目标包只订阅一次安装状态；设备形态不在 `deviceScope` 内时详情与搜索均禁用灰显、不可点击并提示适用设备类型，目标包全部未安装且检测完成时优先提示未安装原因；
-  - `FeatureCatalog.restartPackages(pageId)` 只汇总本页直接叶子配置项的真实目标，不汇总子页面、系统应用行或图标包，排除 `*` / `system` / 空值；
+  - `FeatureCatalog.restartPackages(pageId)` 只汇总本页直接叶子配置项（含多选组合展开后的子配置项）的真实目标，不汇总子页面、系统应用行或图标包，排除 `*` / `system` / 空值；
   - 首页根入口页与跨页 `ARROW` 指向的二级页通过 `parentId` 形成可达树（首页根入口页 `parentId = null`，不在任何页 `sections` 中出现），不允许重复键、孤立页面或错误的父子关系；`parentId` 只用于目录归属、`childrenOf`、面包屑与搜索路径标题链（`pageTitlePath`），导航跳转只压入实际目标页，不按 `parentId` 重建父级链或裁剪历史；
   - 搜索结果按最终 `CatalogDestination` 去重，同一目的页优先保留应用入口并保留指向具体配置项的功能结果；候选与本地化文本按语言、屏幕配置、注册版本、索引版本、动态目标版本与目录版本缓存；结果列表使用 `LazyColumn` 分项渲染并保留 Miuix 分组圆角。
 - 定位落地与一次性高亮（`SearchLandingLazyColumn`、`CatalogPageScreen` 与 `HookOptionsPage`）：
+  - `HookOptionsPage` 的分区定位在搜索浮层收起后再滚动与强调：先等待 `APP_SEARCH_OVERLAY_TRANSITION_MS`（400ms），避免浮层淡出与页面滚动、闪烁叠加。
   - `SearchLandingLazyColumn` 以规范化后的 `LocalSearchTarget.current` 为 key，`handled` 使用 `rememberSaveable(key)` 记录：同一目标页实例在栈内被压到后台再返回（经 `SaveableStateHolder` 恢复）时不会重复滚动或重复闪烁；原地更新为新的非空 `searchTarget` 时 key 改变，重新落地一次。普通导航 `searchTarget == null` 不进入落地分支。
   - **顶栏收起 + 渐变模糊**：`animateScrollToItem` 是程序化滚动、不经过 `nestedScroll`，顶栏不会像手指下滑那样自动收起；
     因此落位后按「手动滑到该位置」的结果补写 `TopAppBarState.heightOffset = heightOffsetLimit`（收起大标题）

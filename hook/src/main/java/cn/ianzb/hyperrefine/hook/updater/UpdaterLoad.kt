@@ -17,6 +17,7 @@ class UpdaterLoad : BaseLoad() {
             UpdaterDisableOtaValidationHook(),
             HookPrefs.getBoolean(UpdaterKeys.DISABLE_OTA_VALIDATION, false),
         )
+        initHook(UpdaterSotaFilterHook(), true)
 
         val bigVersion = HookPrefs.getString(UpdaterKeys.BIG_VERSION, "")
         val xmsVersion = HookPrefs.getString(UpdaterKeys.XMS_VERSION, "")

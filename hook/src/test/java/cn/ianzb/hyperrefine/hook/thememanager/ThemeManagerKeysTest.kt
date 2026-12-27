@@ -9,7 +9,7 @@ class ThemeManagerKeysTest {
     @Test
     fun keysArePrefixedUniqueAndStable() {
         assertEquals("com.android.thememanager", ThemeManagerKeys.TARGET_PACKAGE)
-        assertEquals(4, ThemeManagerKeys.ALL.size)
+        assertEquals(5, ThemeManagerKeys.ALL.size)
         assertEquals(ThemeManagerKeys.ALL.size, ThemeManagerKeys.ALL.toSet().size)
         assertTrue(ThemeManagerKeys.ALL.all { it.startsWith("b3_thememanager_") })
         assertEquals("b3_thememanager_disable_ads", ThemeManagerKeys.DISABLE_ADS)
@@ -19,5 +19,6 @@ class ThemeManagerKeysTest {
             "b3_thememanager_force_video_wallpaper_loop",
             ThemeManagerKeys.FORCE_VIDEO_WALLPAPER_LOOP,
         )
+        assertEquals("b3_thememanager_skip_splash", ThemeManagerKeys.SKIP_SPLASH)
     }
 }

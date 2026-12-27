@@ -7,6 +7,7 @@ object SettingsExtraKeys {
     const val MORE_NOTIFICATION_PREFS = "settings_more_notification_prefs"
     const val WIFI_PASSWORD_VIEW = "settings_wifi_password_view"
     const val OVERLAY_PERMISSION_DIRECT = "settings_overlay_permission_direct"
+    const val UNKNOWN_SOURCES_PERMISSION_DIRECT = "settings_unknown_sources_permission_direct"
     const val LINK_TURBO_RELAX = "settings_link_turbo_relax"
     const val MORE_VPN_TYPES = "settings_more_vpn_types"
 

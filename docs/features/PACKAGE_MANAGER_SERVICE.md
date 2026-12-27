@@ -1,10 +1,10 @@
 # 包管理服务
 
-入口：**系统框架 → 包管理服务**（首页「核心系统」分组 → 系统框架，`KEY_PACKAGE_SERVICE = "feature_package_service"`，`parentId = KEY_SYSTEM_FRAMEWORK`，`CATALOG_VERSION = 13`）。
+入口：**系统框架 → 包管理服务**（首页「核心系统」分组 → 系统框架，`KEY_PACKAGE_SERVICE = "feature_package_service"`，`parentId = KEY_SYSTEM_FRAMEWORK`，`CATALOG_VERSION = 16`）。
 
 「包管理服务」是作用于系统框架包管理服务（`system_server`）的独立功能页，与「应用包管理组件」（`com.miui.packageinstaller` 安装器应用）完全分离：
 
-- 本页不挂载任何安装器界面开关；`KEY_PACKAGE_INSTALLER` 页只保留安装器应用自身的 10 个开关。
+- 本页不挂载任何安装器界面开关；`KEY_PACKAGE_INSTALLER` 页只保留安装器应用自身的 14 个配置项。
 - 本页开关的 `targetPackages` 均为 `["system"]`，在 LSPosed 中需勾选**系统框架**作用域；`realTargetPackages` 将 `system` 过滤后 `availabilityPackages` 为空，页面与开关不会因安装器应用是否安装而灰显。
 - 右上角快捷重启目标只包含非 `system` 包，因此本页不提供 `system_server` 快捷重启项；涉及重启生效的改动需要用户重启设备。
 
@@ -72,5 +72,5 @@
 - **JVM 单元测试**：
   - `hook/src/test/.../systemserver/CorePatchPolicyTest.kt`：最低签名方案覆盖条件与动态返回矩阵、`use_pre_signature`/`shared_user` 联合条件、capability 4/16 排除、系统应用 hidden API flag 判定、`preparePackage`/`reconcileInstallPackages`/`preparePackageLI`/`installPackageLI`/`verifySignatures` 栈帧匹配、同包名权限签名放行、`-103` 错误码、指纹保护 SDK 门槛、验证代理类名选择、降级方法签名匹配、返回值类型守卫（void/基本类型/引用类型/数组协变）。
   - `app/src/test/.../PackageServiceCatalogTest.kt`：独立页面归属（`parentId == KEY_SYSTEM_FRAMEWORK`）与不受安装器可用性门控、`KEY_PACKAGE_INSTALLER` 纯净化（不含任何 `system` 目标项）、三个分区的 key 顺序/默认值/依赖关系（含总开关关闭时常规 7 项与传递依赖灰显）、全部 17 项与顶部提示/分区标题的中英文文案逐项比对。
-  - `FeatureCopyPolicyTest`、`FeatureCatalogTest`、`DomainExtraCatalogTest`：文案策略豁免精确限定在 14 个固定原文项，目录版本号为 13，高风险开关默认关闭检查覆盖新键。
+  - `FeatureCopyPolicyTest`、`FeatureCatalogTest`、`DomainExtraCatalogTest`：文案策略豁免精确限定在 14 个固定原文项，目录版本号为 16，高风险开关默认关闭检查覆盖新键。
 - **真机验证边界**：`system_server` 内 Hook 在开机 `onSystemServerStarting` 阶段加载，安装新 APK 后必须重启设备且 LSPosed 作用域包含**系统框架**才会执行。构建与单测通过不等同于各 ROM 版本上所有签名/共享用户路径已实测；各子项实际绕过效果、指纹重置规避效果需在用户授权并重启设备后逐项安装实测。

@@ -5,10 +5,13 @@ import cn.ianzb.hyperrefine.hook.browser.BrowserEnhancementKeys
 import cn.ianzb.hyperrefine.hook.downloads.DownloadsKeys
 import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiKeys
 import cn.ianzb.hyperrefine.hook.incallui.InCallKeys
+import cn.ianzb.hyperrefine.hook.lbe.LbeKeys
+import cn.ianzb.hyperrefine.hook.music.MusicKeys
 import cn.ianzb.hyperrefine.hook.screenshot.ScreenshotKeys
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.settings.SettingsExtraKeys
 import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
+import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistScreenTranslationKeys
 import cn.ianzb.hyperrefine.ui.screen.features.*
 
@@ -69,11 +72,44 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
             id = "app.downloads",
             titleRes = R.string.extra_downloads_title,
             sections = listOf(
-                keySection(R.string.downloads_section_behavior, DownloadsKeys.BLOCK_XL_DOWNLOAD),
-                keySection(R.string.downloads_section_link, DownloadsUiKeys.SHOW_FULL_LINK),
+                keySection(
+                    0,
+                    DownloadsKeys.BLOCK_XL_DOWNLOAD,
+                    DownloadsUiKeys.SHOW_FULL_LINK,
+                    DownloadsUiKeys.HIDE_XL,
+                ),
             ),
             appPackages = listOf("com.android.providers.downloads", "com.android.providers.downloads.ui"),
             aliases = listOf(R.string.app_alias_downloads_download),
+        ),
+        CatalogPage(
+            id = "app.music",
+            titleRes = R.string.extra_music_title,
+            sections = listOf(
+                keySection(
+                    R.string.music_section_startup_promo,
+                    MusicKeys.AD_BLOCKER,
+                    MusicKeys.SKIP_SPLASH,
+                    MusicKeys.HIDE_TAB_FREE_MODE,
+                    MusicKeys.BLOCK_UPDATE,
+                ),
+                keySection(
+                    R.string.music_section_tabs,
+                    MusicKeys.HIDE_TAB_LONG_AUDIO,
+                    MusicKeys.HIDE_TAB_QUICK_PLAY,
+                ),
+                keySection(
+                    R.string.music_section_my,
+                    MusicKeys.HIDE_MY_BANNER,
+                    MusicKeys.HIDE_MY_REC_PLAYLIST,
+                ),
+                keySection(
+                    R.string.music_section_song_info,
+                    MusicKeys.HIDE_FAV_NUM,
+                    MusicKeys.HIDE_LISTEN_COUNT,
+                ),
+            ),
+            aliases = listOf(R.string.app_alias_music),
         ),
         CatalogPage(
             id = "app.soundrecorder",
@@ -130,9 +166,19 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
                 keySection(R.string.voice_assist_section_wakeup, KEY_LONG_PRESS_HOME_INTENT_BALL),
                 keySection(R.string.voice_assist_section_chat_light, KEY_DOUBLE_CLICK_CHAT_FULL_EFFECT),
                 keySection(
+                    R.string.voice_assist_section_search,
+                    VoiceAssistKeys.BROWSER_SEARCH,
+                    VoiceAssistKeys.BROWSER_SEARCH_ENGINE,
+                    VoiceAssistKeys.BROWSER_SEARCH_CUSTOM_URL,
+                ),
+                keySection(
                     R.string.voice_assist_section_screen_translation,
                     VoiceAssistScreenTranslationKeys.REMOVE_SCREEN_TRANSLATION_AI_MARK,
                     VoiceAssistScreenTranslationKeys.UNLOCK_SCREEN_TRANSLATION_BLACKLIST,
+                ),
+                keySection(
+                    R.string.voice_assist_section_storage,
+                    VoiceAssistKeys.AIVS_REDIRECT,
                 ),
             ),
             appPackages = listOf("com.miui.voiceassist"),
@@ -153,10 +199,27 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
             titleRes = R.string.app_browser_mi_title,
             sections = listOf(
                 keySection(
-                    0,
+                    R.string.browser_section_ads,
+                    BrowserEnhancementKeys.AD_BLOCKER,
+                    BrowserEnhancementKeys.SKIP_SPLASH,
+                    BrowserEnhancementKeys.BLOCK_DIALOG,
+                ),
+                keySection(
+                    R.string.browser_section_home_search,
+                    BrowserEnhancementKeys.HIDE_HOMEPAGE_TOP_BAR,
+                    BrowserEnhancementKeys.HIDE_VOICE_BUTTON,
+                    BrowserEnhancementKeys.SHOW_SUG_SWITCH_ENTRY,
+                ),
+                keySection(
+                    R.string.browser_section_browsing,
+                    BrowserEnhancementKeys.SYNC_USER_AGENT_METADATA,
+                    BrowserEnhancementKeys.DISABLE_URL_BLACKLIST,
+                ),
+                keySection(
+                    R.string.browser_section_update_dev,
+                    BrowserEnhancementKeys.BLOCK_UPDATE,
                     BrowserEnhancementKeys.UNLOCK_DEVELOPER_OPTIONS,
                     BrowserEnhancementKeys.ENABLE_STAGING,
-                    BrowserEnhancementKeys.DISABLE_URL_BLACKLIST,
                 ),
             ),
             aliases = listOf(R.string.app_alias_browser_mi, R.string.app_browser_title),
@@ -188,8 +251,10 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
             titleRes = R.string.app_page_market_title,
             sections = appSections(AppSpecPage.MarketAds) +
                 appSections(AppSpecPage.MarketNotification) +
+                appSections(AppSpecPage.MarketTabs) +
                 appSections(AppSpecPage.MarketPrivacy) +
-                appSections(AppSpecPage.MarketAdvanced),
+                appSections(AppSpecPage.MarketSecurity) +
+                appSections(AppSpecPage.MarketDevice),
             aliases = listOf(R.string.app_alias_market_store),
         ),
         CatalogPage(
@@ -219,17 +284,12 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
             titleRes = R.string.app_security_center_manager_title,
             appPackages = listOf("com.miui.securitycenter"),
             sections = listOf(
-                keySection(R.string.security_center_section_fast_charge, KEY_FAST_CHARGE_ENTER, KEY_FAST_CHARGE_EXIT),
-                keySection(
-                    R.string.section_appearance_root,
-                    SecurityCenterExtraKeys.HOME_SIMPLIFY,
-                    KEY_TOOLBOX_SIDEBAR_GLASS,
-                ),
                 keySection(
                     R.string.sc_nav_general,
+                    "app.sc.home",
                     "app.sc.app_list",
-                    "app.sc.sec_settings",
                     "app.sc.tips",
+                    "app.sc.sec_settings",
                 ),
                 keySection(
                     R.string.ext_sc_nav_battery,
@@ -291,20 +351,42 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
             aliases = listOf(R.string.ext_sec_settings_home_inner),
         ),
         CatalogPage(
+            id = "app.sc.home",
+            titleRes = R.string.ext_sc_page_home,
+            parentId = "app.securitycenter",
+            sections = listOf(
+                keySection(
+                    R.string.ext_sc_sec_home,
+                    SecurityCenterExtraKeys.HOME_SIMPLIFY,
+                    SecurityCenterExtraKeys.SC_HIDE_HOME_COMMON,
+                    SecurityCenterExtraKeys.SC_HIDE_HOME_RED_DOT,
+                ),
+                keySection(
+                    R.string.ext_sc_sec_startup_appearance,
+                    SecurityCenterExtraKeys.SC_SKIP_SPLASH,
+                    KEY_TOOLBOX_SIDEBAR_GLASS,
+                ),
+            ),
+        ),
+        CatalogPage(
             id = "app.sc.app_list",
             titleRes = R.string.sc_page_apps_title,
             parentId = "app.securitycenter",
+            appPackages = listOf("com.miui.securitycenter"),
             sections = listOf(
                 keySection(
                     R.string.ext_sc_sec_list_manage,
                     SecurityCenterExtraKeys.APP_RESTRICT_RELAX,
                     SecurityCenterExtraKeys.APP_DEFAULT_SORT,
+                    LbeKeys.BLOCK_REMOVE_AUTO_STARTUP,
                 ),
                 keySection(
                     R.string.ext_sc_sec_app_info_items,
                     SecurityCenterExtraKeys.APP_MORE_DETAILS,
                     SecurityCenterExtraKeys.AOSP_APP_INFO_ENTRY,
                     SecurityCenterExtraKeys.APP_DISABLE_MENU_ENTRY,
+                    SecurityCenterExtraKeys.SC_CLICK_ICON_OPEN,
+                    SecurityCenterExtraKeys.SC_REMOVE_REPORT,
                 ),
             ),
             aliases = listOf(R.string.ext_sc_page_app_info),
@@ -319,6 +401,7 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
                     SecurityCenterExtraKeys.BATTERY_HEALTH,
                     SecurityCenterExtraKeys.BATTERY_MORE_INFO,
                     SecurityCenterExtraKeys.POWER_DETAIL_DATA,
+                    SecurityCenterExtraKeys.POWER_DETAIL_SHOW_SYSTEM,
                 ),
             ),
         ),
@@ -335,19 +418,26 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
                     SecurityCenterExtraKeys.BATTERY_SAVER_HAPTIC,
                     SecurityCenterExtraKeys.BATTERY_SAVER_LOCK_FPS,
                 ),
+                keySection(
+                    R.string.security_center_section_fast_charge,
+                    KEY_FAST_CHARGE_ENTER,
+                    KEY_FAST_CHARGE_EXIT,
+                ),
             ),
         ),
         CatalogPage(
             id = "app.sc.tips",
             titleRes = R.string.ext_sc_page_tips,
             parentId = "app.securitycenter",
+            appPackages = listOf("com.miui.securitycenter"),
             sections = listOf(
                 keySection(
                     R.string.ext_sc_sec_prompt_dialogs,
                     SecurityCenterExtraKeys.SC_LOW_BATTERY_DIALOG_HIDE,
                     SecurityCenterExtraKeys.SC_PRIVACY_BLUR_LOCK,
                     SecurityCenterExtraKeys.SC_PERMISSION_USE_TIP_HIDE,
-                    SecurityCenterExtraKeys.SC_MALICIOUS_APP_NOTIFY_BLOCK,
+                    SecurityCenterExtraKeys.SC_LINK_START_AUTO_APPROVE,
+                    LbeKeys.TOAST_CLIPBOARD_USAGE,
                 ),
             ),
         ),
@@ -362,6 +452,8 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
                     SecurityCenterExtraKeys.SC_ROOTED_ENV_CHECK_DISABLE,
                     SecurityCenterExtraKeys.LOCK_HUNDRED_SCORE,
                     SecurityCenterExtraKeys.SAFEPAY_AUTO_SCAN_DISABLE,
+                    SecurityCenterExtraKeys.SC_DISABLE_RISK_SCAN,
+                    SecurityCenterExtraKeys.SC_MALICIOUS_APP_NOTIFY_BLOCK,
                 ),
                 keySection(
                     R.string.ext_sc_sec_sim_confirm,

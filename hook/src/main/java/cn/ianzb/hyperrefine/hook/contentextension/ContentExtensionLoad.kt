@@ -16,5 +16,8 @@ class ContentExtensionLoad : BaseLoad() {
             HookPrefs.getBoolean(ContentExtensionKeys.DOUBLE_PRESS, false),
         )
         initHook(PortalFreeformJumpHook(), true)
+        // 始终安装并由回调读取配置，保证常驻进程切换开关后立即生效。
+        initHook(ContentExtensionBrowserSearchHook(), true)
+        initHook(XiaoAiIntegrationHook(), true)
     }
 }

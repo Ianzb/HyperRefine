@@ -103,4 +103,24 @@
     <string name="sc_ext_sc_video_temp_summary">Keeps video quality features on at high temperatures, which can cause severe overheating and battery damage. Do not enable casually.</string>
     <string name="sc_ext_sc_wild_mode">Unlock Wild Boost</string>
     <string name="sc_ext_sc_wild_mode_summary">Shows the Wild Boost mode entry; actual performance depends on hardware and thermal limits.</string>
+    <string name="sc_ext_sc_skip_splash">Skip Security splash ads</string>
+    <string name="sc_ext_sc_skip_splash_summary">Skips the splash ad page when opening Security and goes straight to the home screen.</string>
+    <string name="sc_ext_sc_click_icon_open">Open app by tapping app icon</string>
+    <string name="sc_ext_sc_click_icon_open_summary">Tapping the app icon on the app details page launches the app instead of staying on the details page.</string>
+    <string name="sc_ext_sc_link_start_auto">Auto-approve link launches</string>
+    <string name="sc_ext_sc_link_start_auto_summary">Automatically confirms opening external links from apps without showing a second confirmation prompt.</string>
+    <string name="sc_ext_sc_power_detail_system">Show system power usage</string>
+    <string name="sc_ext_sc_power_detail_system_summary">Also shows system component power usage in detailed battery data; requires \"Show detailed power usage data\".</string>
+    <string name="sc_ext_sc_hide_home_common">Hide frequently used tools</string>
+    <string name="sc_ext_sc_hide_home_common_summary">Hides the Frequently Used tools cards on the Security home screen.</string>
+    <string name="sc_ext_sc_hide_home_red_dot">Hide home red dots</string>
+    <string name="sc_ext_sc_hide_home_red_dot_summary">Hides red dot badges on feature entries on the Security home screen.</string>
+    <string name="sc_ext_sc_remove_report">Remove report entry</string>
+    <string name="sc_ext_sc_remove_report_summary">Hides the flag entry on app details and security scan pages.</string>
+    <string name="sc_ext_sc_disable_risk_scan">Disable risk scanning</string>
+    <string name="sc_ext_sc_disable_risk_scan_summary">Stops background virus and risk scans, reducing security protection. Enable with caution.</string>
+    <string name="lbe_clipboard_toast">Hide clipboard access toast</string>
+    <string name="lbe_clipboard_toast_summary">Stops showing the system toast when apps read the clipboard; requires the Permission manager scope and may reduce privacy awareness.</string>
+    <string name="lbe_block_remove_auto_startup">Prevent auto-start removals</string>
+    <string name="lbe_block_remove_auto_startup_summary">Stops the system from removing allowed auto-start entries automatically; requires the Permission manager scope, while manual edits still work.</string>
 </resources>

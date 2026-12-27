@@ -23,6 +23,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import cn.ianzb.hyperrefine.prefs.OptionSpec
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
@@ -34,9 +35,12 @@ internal val LocalSearchFlash = staticCompositionLocalOf<(() -> Boolean)?> { nul
 internal fun normalizeSearchTarget(target: String?): String? =
     target?.trim()?.takeIf { it.isNotEmpty() }
 
+private fun OptionSpec.matchesSearchTarget(key: String): Boolean =
+    this.key == key || masterKey == key || groupSpecs.any { it.matchesSearchTarget(key) }
+
 internal fun sectionMatchesSearchTarget(section: HookSection, target: String?): Boolean {
     val key = normalizeSearchTarget(target) ?: return false
-    return section.specs.any { it.key == key || it.masterKey == key }
+    return section.specs.any { it.matchesSearchTarget(key) }
 }
 
 internal fun Intent.withSearchTarget(key: String?): Intent {

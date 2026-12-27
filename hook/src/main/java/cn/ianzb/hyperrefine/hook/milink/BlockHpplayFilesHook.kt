@@ -1,6 +1,7 @@
 package cn.ianzb.hyperrefine.hook.milink
 
 import android.os.Environment
+import cn.ianzb.hyperrefine.hook.aivs.AivsPathPolicy
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.Reflect
@@ -71,6 +72,7 @@ class BlockHpplayFilesHook : BaseHook() {
             runCatching {
                 val path = param.args.getOrNull(0) as? String ?: return@runCatching
                 val redirected = HpplayPathPolicy.redirectSplicingPath(path, separator)
+                    ?: AivsPathPolicy.redirectSplicingPath(path, separator)
                     ?: return@runCatching
                 param.setArg(0, redirected)
             }.onFailure { HookHelper.log("$tag: redirect splicing path failed", it) }

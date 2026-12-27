@@ -10,8 +10,8 @@
     <string name="win_ext_ff_dot_disable_summary">Stops the three-dot menu from opening while keeping the dots visible; enable \"Hide mini window dots\" to hide the icon.</string>
     <string name="win_ext_ff_dot_hide">Hide mini window dots</string>
     <string name="win_ext_ff_dot_hide_summary">Hides the three-dot button and its touch area in mini windows without affecting features.</string>
-    <string name="win_ext_ff_max_stack">Relax mini window count limit</string>
-    <string name="win_ext_ff_max_stack_summary">Raises the limit of mini windows kept open at once to 6–8 so fewer get closed to make room.</string>
+    <string name="win_ext_ff_max_stack">Open more mini windows</string>
+    <string name="win_ext_ff_max_stack_summary">Raises the limit of mini windows kept open at once to 255 so fewer get closed to make room.</string>
     <string name="win_ext_ff_pin_fg">Keep docked mini windows active</string>
     <string name="win_ext_ff_pin_fg_summary">Keeps edge-docked mini windows running instead of being restricted or suspended as background tasks.</string>
     <string name="win_ext_ff_open_section">Open in mini windows by default</string>

@@ -25,5 +25,17 @@ class PackageInstallerAdditionalLoad : BaseLoad() {
             PackageInstallerDisableIcpHintHook(),
             HookPrefs.getBoolean(PackageInstallerAdditionalKeys.DISABLE_ICP_HINT, false),
         )
+        initHook(
+            PackageInstallerRemoveElementHook(),
+            HookPrefs.getBoolean(PackageInstallerAdditionalKeys.REMOVE_ELEMENT, false),
+        )
+        initHook(
+            PackageInstallerDisguiseNoNetworkHook(),
+            HookPrefs.getBoolean(PackageInstallerAdditionalKeys.DISGUISE_NO_NETWORK, false),
+        )
+        initHook(
+            PackageInstallerCustomInstallSourceHook(),
+            HookPrefs.getString(PackageInstallerAdditionalKeys.CUSTOM_INSTALL_SOURCE, "0") != "0",
+        )
     }
 }

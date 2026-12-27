@@ -1,6 +1,7 @@
 package cn.ianzb.hyperrefine.prefs
 
 import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
+import cn.ianzb.hyperrefine.hook.market.MarketKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleBarKeys
@@ -48,6 +49,7 @@ object PrefsMigrations {
         migratePercentFontWeight()
         migrateSideVolumeMode()
         migrateCapsuleInnerGapDefault()
+        migrateMarketUpdatePush()
     }
 
     /**
@@ -201,6 +203,14 @@ object PrefsMigrations {
             PrefsStore.put(AppVolumeKeys.ENTRY_VISIBILITY, value)
         }
         PrefsStore.put(MARKER_VOLUME_ENTRY_VISIBILITY, true)
+    }
+
+    /** 商店自动更新提示从统一推送开关拆出后，旧开关开启的用户默认继承到新键。 */
+    private fun migrateMarketUpdatePush() {
+        if (PrefsStore.getAll().containsKey(MarketKeys.DISABLE_UPDATE_PUSH)) return
+        if (PrefsStore.getBoolean(MarketKeys.DISABLE_PUSH_DIALOG, false)) {
+            PrefsStore.put(MarketKeys.DISABLE_UPDATE_PUSH, true)
+        }
     }
 
     /**

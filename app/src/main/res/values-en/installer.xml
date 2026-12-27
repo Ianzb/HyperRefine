@@ -20,4 +20,16 @@
     <string name="app_packageinstaller_allow_system_app_summary">Allows installing system apps from Files or browsers; signature and permission checks still apply.</string>
     <string name="app_packageinstaller_disable_icp_hint">Disable ICP filing prompt</string>
     <string name="app_packageinstaller_disable_icp_hint_summary">Hides ICP filing warnings when installing unregistered apps.</string>
+    <string name="app_packageinstaller_remove_element">Simplify installer UI</string>
+    <string name="app_packageinstaller_remove_element_summary">Hides extra feature entries and related UI elements in the installer.</string>
+    <string name="app_packageinstaller_disguise_no_network">Disguise as offline</string>
+    <string name="app_packageinstaller_disguise_no_network_summary">Makes the installer think there is no network, which may skip some online checks and prompts.</string>
+    <string name="app_packageinstaller_custom_install_source">Custom install source</string>
+    <string name="app_packageinstaller_custom_install_source_summary">Shows and disguises the install source as a selected app to bypass some install restrictions.</string>
+    <string name="app_packageinstaller_install_source_opt_0">Off</string>
+    <string name="app_packageinstaller_install_source_opt_1">Files</string>
+    <string name="app_packageinstaller_install_source_opt_2">GetApps</string>
+    <string name="app_packageinstaller_install_source_opt_3">Custom package</string>
+    <string name="app_packageinstaller_install_source_pkg">Install source package</string>
+    <string name="app_packageinstaller_install_source_pkg_summary">Package name to disguise as; requires \"Custom install source\" set to Custom package.</string>
 </resources>

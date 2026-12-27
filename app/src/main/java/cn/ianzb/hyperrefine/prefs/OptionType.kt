@@ -11,4 +11,5 @@ enum class OptionType {
     SLIDER,
     TEXT,
     PACKAGE_LIST,
+    MULTI_SELECT,
 }

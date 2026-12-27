@@ -13,5 +13,9 @@ class DownloadsUiLoad : BaseLoad() {
             AlwaysShowFullLinkHook(),
             HookPrefs.getBoolean(DownloadsUiKeys.SHOW_FULL_LINK, false),
         )
+        initHook(
+            HideXlHook(),
+            HookPrefs.getBoolean(DownloadsUiKeys.HIDE_XL, false),
+        )
     }
 }

@@ -218,6 +218,7 @@ object ConfigBackupValidator {
                 validateChoice(key, value, spec)
             OptionType.TEXT -> validateText(key, value, spec)
             OptionType.PACKAGE_LIST -> validatePackageList(key, value, spec)
+            OptionType.MULTI_SELECT -> fail("group option cannot be imported for $key")
         }
     }
 

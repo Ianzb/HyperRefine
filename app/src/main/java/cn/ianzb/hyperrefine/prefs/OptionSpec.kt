@@ -64,4 +64,8 @@ data class OptionSpec(
     val sliderValueLabelRes: Int = 0,
     val textValidator: ((String) -> Boolean)? = null,
     val experimental: Boolean = false,
+    /** MULTI_SELECT 子配置项，保留各自独立配置键。 */
+    val groupSpecs: List<OptionSpec> = emptyList(),
+    /** MULTI_SELECT 最多可选数量。 */
+    val maxSelected: Int = Int.MAX_VALUE,
 )

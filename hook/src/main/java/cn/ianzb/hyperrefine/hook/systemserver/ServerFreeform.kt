@@ -23,18 +23,10 @@ import java.lang.reflect.Modifier
 
 /** 小窗栈数等纯判定逻辑（无 Android 依赖，供 JVM 单测）。 */
 internal object FreeformPolicy {
-    const val DEFAULT_RELAXED_STACK: Int = 6
-    const val MAX_SAFE_STACK: Int = 8
+    const val MAX_STACK: Int = 255
 
-    /**
-     * 计算放宽后的小窗最大栈数：
-     * - 系统原值小于目标值时提升到 [targetCap]（默认 6）；
-     * - 硬上限 [MAX_SAFE_STACK]（8），绝不返回参考里的 256，防止多窗口任务膨胀。
-     */
-    fun relaxedStackLimit(original: Int, targetCap: Int = DEFAULT_RELAXED_STACK): Int {
-        val safeTarget = targetCap.coerceIn(1, MAX_SAFE_STACK)
-        return minOf(maxOf(original, safeTarget), MAX_SAFE_STACK)
-    }
+    /** 放宽后的小窗最大栈数：与参考行为一致，直接返回 255。 */
+    fun relaxedStackLimit(original: Int = 0): Int = MAX_STACK
 }
 
 /**
@@ -182,7 +174,7 @@ class FreeformBubbleHook : BaseHook() {
     }
 }
 
-/** 放宽小窗最大栈数（对应参考 FreeFormCount，prefs 键 system_framework_freeform_count；256 收敛至 6/上限 8）。 */
+/** 放宽小窗最大栈数（对应参考 AllowMoreFreeform，prefs 键 system_framework_freeform_count）。 */
 class FreeformMaxStackHook : BaseHook() {
     override val key: String = SystemServerExtraKeys.FREEFORM_MAX_STACK
 
@@ -209,8 +201,7 @@ class FreeformMaxStackHook : BaseHook() {
                 val original = param.result as? Int ?: 0
                 param.result = FreeformPolicy.relaxedStackLimit(original)
             }
-        }
-    }
+        }    }
 }
 
 /** 贴边小窗保持前台活动（对应参考 UnForegroundPin.java，prefs 键 system_framework_freeform_foreground_pin）。 */

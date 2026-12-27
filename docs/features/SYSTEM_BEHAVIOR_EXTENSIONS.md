@@ -14,28 +14,29 @@
 - **控制中心**：分区依次为「布局与样式」（解锁控制中心样式切换、隐藏编辑按钮、显示天气与依赖子开关显示地区）、「磁贴功能」（补全磁贴列表、GMS 磁贴）、「磁贴交互与动画」（小磁贴按压倾斜、大磁贴按压高光、极暗图标修复、磁贴操作后自动收起）、「媒体控制」（解除媒体卡片自定义动作限制，单主题分区）、「滑块」（亮度条、音量条入口）与 `isRelatedJump = true` 的「相关设置」（柔光玻璃、圆角自定义跳转）。「解锁控制中心样式切换」（`ControlCenterExtraKeys.STYLE_UNLOCK`）合并为单卡（`targetPackages` 同时含 `com.android.systemui` 与 `com.android.settings`），摘要明确需同时开启两个作用域；隐藏「编辑」按钮、点击亮度图标切自动亮度、晕车缓解控制中心磁贴经 `SystemUiPluginExtraLoad` 在系统界面进程内桥接插件 ClassLoader，本模块不声明 `miui.systemui.plugin` 独立作用域。补全磁贴列表与 GMS 磁贴仅作用于 `com.android.systemui`。「点击亮度图标切换自动亮度」归在「亮度条」详情页（`appearance_cc_brightness`）的「亮度图标」分区，关闭开关立即移除点击监听恢复原生。「极暗图标修复」（`ControlCenterExtraKeys.EXTRA_DIM_ICON_FIX`，声明在 `FeatureSpecs.kt` 主规格表而非 `DomainExtraSpecs`）由已注册的 `ControlCenterTileExtraLoad` 挂载，将极暗磁贴原生动态图标替换为静态矢量图标。「显示天气」与「显示地区」由 `ControlCenterWeatherHook` 挂载，向新版控制中心顶部标题与经典控制中心头部添加天气文本，点击打开天气应用；展开/折叠透明度与位移、横竖屏、字体缩放、深浅色及手机/平板布局均跟随宿主现有视图与回调同步，详见下方选项表与边界说明。
 - **跨场景视觉入口**：柔光玻璃的实际配置入口集中在「系统界面 → 柔光玻璃」独立页，圆角自定义集中在「系统界面 → 界面外观 → 圆角调整」独立页，壁纸位于「系统界面 → 界面外观 → 壁纸」；控制中心、「音量与音频」等其它场景页在 `isRelatedJump = true` 的「相关设置」分区提供跳转，不重复放置配置叶子。
 - **通知中心**：「通知显示」、「锁屏通知」、「通知展开」（指定应用默认展开及包名列表）、「横幅行为」（横幅自动收起及延迟滑块）、「通知权限与设置」（悬浮通知、可编辑、重要程度、更多通知设置项、长按直达渠道）、「交互与提醒」与「焦点与弹幕」分区各自独立；「隐藏悬浮窗常驻提醒」（`SystemServerExtraKeys.OVERLAY_NOTIFICATION_BLOCK`，作用于系统框架）位于「系统框架 › 显示与屏幕」底部无标题分区（与「禁用全局水印」同卡，不在通知中心页放置叶子，避免纯 `system` 叶子改变通知中心入口门控）。
-- **分屏与自由窗口**：三点按钮与底部手势提示线控制作用于系统界面（`FreeformUiExtraLoad`）；忽略小窗黑名单、多小窗与气泡、栈上限 6–8、贴边小窗保持前台以及「默认使用小窗打开」分区（`FREEFORM_JUMP`、`FREEFORM_JUMP_SHARE`、`FREEFORM_JUMP_DEFAULT_MODE`、`FREEFORM_JUMP_DEFAULT_PACKAGES` 共 4 项，`targetPackages` 均为 `["system"]`）作用于系统框架（`ServerFreeformExtraLoad` 中常驻挂载 `FreeformJumpHook` 并实时读键）。传送门页的「链接使用小窗打开」（`PORTAL_FREEFORM_JUMP`，`AppSpecPage.Portal`，`targetPackages = ["com.miui.contentextension"]`）在传送门进程常驻挂载 `PortalFreeformJumpHook`，仅当自身与 `FREEFORM_JUMP` 两个开关同时开启时给 `AppsUtils.generateOpenIntent` 返回的 Intent 写入一次性小窗标记；`FreeformJumpHook` 在 `ActivityStarter.executeRequest` 先读取并移除该标记再判定总开关（标记命中不跳过总开关检查），不自行 `startActivity`、不改链接地址与浏览器选择。`system_framework_freeform_open_notification` 类通知直开键在上游无任何读取点，小窗贴边记忆（`freeform_sticky`）在目标系统版本停用且锚点消失，均不作为配置项提供。
-- **显示与屏幕**：「系统框架 → 显示与屏幕」使用两个无标题分区：主分区放深色与方向开关（定时切换立即生效 `KEY_DARK_MODE_SCHEDULE`、允许所有应用使用强制深色、全方向屏幕旋转），底部无标题分区放禁用全局水印、屏蔽「正在上层显示」提醒与允许截屏；全部为纯 `system` 叶子，自身可用性与入口门控目标为空、必要作用域为 `["system"]`、页面快捷重启目标为空；刷新率开关、高刷应用列表、锁定上限、显示控制码与小米设置高刷开关显示适配集中在「电量与性能 › 刷新率」，「电量与性能」其余分区为后台策略无标题分区、GMS Doze 无标题分区与「Google Play 服务联网」；设置应用自身的「允许选择『永不』锁屏超时」与三个显示增强开关位于首页「设置」页（`app.settings`）的「显示与屏幕」分区；「系统界面」下跨场景玻璃统一在「柔光玻璃」页，「界面外观」只保留壁纸与圆角调整入口；壁纸位于「系统界面 → 界面外观 → 壁纸」，「解锁应用布局优化」位于首页「设置」页「功能入口」分区。组合键秒截图的界面入口归「截屏」页（`app.screenshot`，首页「系统应用」分组）的「截屏行为」分区，因修改的是 `system_server` 按键和弦延迟，Hook 作用域与 `targetPackages` 保持 `["system"]` 不变，自身可用性目标为空；页面门控可用性目标（`gateAvailabilityPackages` / `pageAvailabilityPackages`）也为空、不被截屏应用安装状态门控，首页入口行、搜索应用条目、跨页跳转入口与搜索结果开关项均可直接进入（首页入口行与详情卡在截屏应用未安装时显示「部分功能可用」），页内依赖截屏应用的开关单独灰显；搜索路径为「截屏 › 截屏行为」。
+- **分屏与自由窗口**：三点按钮与底部手势提示线控制作用于系统界面（`FreeformUiExtraLoad`）；忽略小窗黑名单、多小窗与气泡、小窗数量上限 255（允许打开更多小窗）、贴边小窗保持前台以及「默认使用小窗打开」分区（`FREEFORM_JUMP`、`FREEFORM_JUMP_SHARE`、`FREEFORM_JUMP_DEFAULT_MODE`、`FREEFORM_JUMP_DEFAULT_PACKAGES` 共 4 项，`targetPackages` 均为 `["system"]`）作用于系统框架（`ServerFreeformExtraLoad` 中常驻挂载 `FreeformJumpHook` 并实时读键）。传送门页的「链接使用小窗打开」（`PORTAL_FREEFORM_JUMP`，`AppSpecPage.Portal`，`targetPackages = ["com.miui.contentextension"]`）在传送门进程常驻挂载 `PortalFreeformJumpHook`，仅当自身与 `FREEFORM_JUMP` 两个开关同时开启时给 `AppsUtils.generateOpenIntent` 返回的 Intent 写入一次性小窗标记；`FreeformJumpHook` 在 `ActivityStarter.executeRequest` 先读取并移除该标记再判定总开关（标记命中不跳过总开关检查），不自行 `startActivity`、不改链接地址与浏览器选择。`system_framework_freeform_open_notification` 类通知直开键在上游无任何读取点，小窗贴边记忆（`freeform_sticky`）在目标系统版本停用且锚点消失，均不作为配置项提供。
+- **显示与屏幕**：「系统框架 → 显示与屏幕」使用两个无标题分区：主分区放深色与方向开关（定时切换立即生效 `KEY_DARK_MODE_SCHEDULE`、允许所有应用使用强制深色、全方向屏幕旋转），底部无标题分区放禁用全局水印、屏蔽「正在上层显示」提醒与允许截屏；全部为纯 `system` 叶子，自身可用性与入口门控目标为空、必要作用域为 `["system"]`、页面快捷重启目标为空；刷新率开关、高刷应用列表、锁定上限、显示控制码与小米设置高刷开关显示适配集中在「电量与性能 › 刷新率」，「电量与性能」另分「后台管理」与「电池优化」两张卡片（「后台管理」含尝试不要杀死后台应用、移除 GMS 后台运行限制与 Google Play 服务联网总开关及两侧子开关；「电池优化」含禁止恢复电池优化白名单与阻止白名单改写电池策略）；设置应用自身的「允许选择『永不』锁屏超时」与三个显示增强开关位于首页「设置」页（`app.settings`）的「显示与屏幕」分区；「系统界面」下跨场景玻璃统一在「柔光玻璃」页，「界面外观」只保留壁纸与圆角调整入口；壁纸位于「系统界面 → 界面外观 → 壁纸」，「解锁应用布局优化」位于首页「设置」页「功能入口」分区。组合键秒截图的界面入口归「截屏」页（`app.screenshot`，首页「系统应用」分组）的「截屏行为」分区，因修改的是 `system_server` 按键和弦延迟，Hook 作用域与 `targetPackages` 保持 `["system"]` 不变，自身可用性目标为空；页面门控可用性目标（`gateAvailabilityPackages` / `pageAvailabilityPackages`）也为空、不被截屏应用安装状态门控，首页入口行、搜索应用条目、跨页跳转入口与搜索结果开关项均可直接进入（首页入口行与详情卡在截屏应用未安装时显示「部分功能可用」），页内依赖截屏应用的开关单独灰显；搜索路径为「截屏 › 截屏行为」。
 - **音量面板与音量与音频**：「音量面板」（`KEY_VOLUME_PANEL`，位于「系统界面」下）提供音量条布局、侧边音量显示与交互、多应用音量三个子页入口；「系统框架 → 音量与音频」（`KEY_VOLUME_SOUND`）按「音量控制」（音量键默认调整流、高音量安全限制解除、媒体音量阶数总开关与滑块）与「静音与勿扰」（自定义定时档位与分钟数）排列，末位为 `isRelatedJump = true` 的「相关设置」；优先最高采样率位于「蓝牙 › 蓝牙音质」分区，解锁新版触感调节页面位于「设置 › 功能入口」分区。
 - **链接与跳转**：应用链接免验证（禁用应用链接验证）、商店链接不强制小米商店、商店详情尝试小窗与下载页不强制小米下载器位于首页「通用增强」分组「链接与跳转」页的「商店与链接跳转」分区；设备名称敏感词校验位于「系统框架 → 网络与连接 → 设备与热点名称」；「管理小米路由器」复用既有 `BrowserKeys.ROUTER_SETTINGS` 单卡（位于链接与跳转页默认浏览器分区），同时驱动框架侧 `BrowserFrameworkHook` 与设置侧 `RouterDefaultBrowserHook`（均需浏览器总开关与 Intent 拦截链生效），不另建重复键。
 - **通用增强与系统菜单**：「应用字体」（`feature_app_font`）、「顶栏模糊」（`feature_top_bar_blur`）、「链接与跳转」（`feature_browser`）与「系统菜单」（`feature_system_menu`）作为首页「通用增强」分组的平铺入口（`parentId` 均为空）；「输入法」（`feature_ime`）位于首页「系统应用」分组，「语音唤醒」（`feature_voice_trigger`）位于首页「系统组件」分组。分享、打开方式、文本处理菜单清理与各自独立的包名列表放在「系统菜单」页的「菜单清理」分区。
-- **权限与隐私**：位于「系统框架 → 权限与隐私」（`KEY_SECURITY_PRIVACY`）：剪贴板读取提示与后台白名单在「剪贴板」；不受信任触摸穿透与 72 小时密码强验证在「触摸遮挡与锁屏验证」；「密码与认证」含通行密钥子页入口与同步动态令牌；「应用权限」合并放悬浮窗权限直达、无障碍 3 项（权限直达、自动授予、白名单包名）与放宽文件夹选择限制（外部存储目录不可选限制）。
-- **系统框架、电量与设置页归属**：预加载与链式启动、安装与来源、受保护应用同在「系统框架 → 应用管理」；包管理服务独立为「系统框架 → 包管理服务」；电量与性能方面，电量与性能应用开关（尝试不杀死后台、禁止恢复电池优化白名单）与「Google Play 服务联网」（跨 `system` 与 `com.miui.powerkeeper`）位于首页「核心系统」分组的「电量与性能」页；「系统更新」（含普通设置与高级设置）位于「系统组件」分组，「游戏性能」（Joyose）位于「系统组件」分组；「设置」页（`app.settings`）「功能入口」分区含显示 Google 入口、解锁小米澎湃 AI 入口、解锁应用布局优化与解锁新版触感调节页面，「开发者与调试工具」分区含缓存应用冻结器、速度模式工具、强制峰值刷新率。系统框架侧网络与连接位于「系统框架 → 网络与连接」：「网络连接与加速」含 5G 开关、查看 Wi-Fi 密码、放宽网络加速应用范围、隐藏流量加速提示与显示更多 VPN 类型，「设备与热点名称」含设备名称敏感词校验总开关及设置侧、系统侧子开关；禁用 NFC 提示音位于「NFC › 使用行为」，启用网络类型选择菜单、解锁智能双卡切换、副卡 VoLTE 通话时可联网位于「电话服务 › 通话服务」。
-- **手机管家（`app.securitycenter`）拆分**：页面标题为「手机管家」（`app_security_center_manager_title`，首页「核心系统」分组入口），父页保留「快充通知」（2 项）与「界面外观」（精简手机管家首页、统一工具箱柔光玻璃，2 项）两个开关分区，以及「通用设置」「电池与充电」「特色功能」3 个纯导航分区（各含 3、2、4 个入口，无单入口穿透），下设 9 个子页（`parentId = "app.securitycenter"`）：
+- **权限与隐私**：位于「系统框架 → 权限与隐私」（`KEY_SECURITY_PRIVACY`）：剪贴板读取提示与后台白名单在「剪贴板」；不受信任触摸穿透与 72 小时密码强验证在「触摸遮挡与锁屏验证」；「密码与认证」含通行密钥子页入口与同步动态令牌；「应用权限」合并放悬浮窗权限直达、安装未知应用权限直达、无障碍 3 项（权限直达、自动授予、白名单包名）与放宽文件夹选择限制（外部存储目录不可选限制）。
+- **系统框架、电量与设置页归属**：预加载与链式启动、安装与来源、受保护应用同在「系统框架 → 应用管理」；包管理服务独立为「系统框架 → 包管理服务」；电量与性能方面，首页「核心系统」分组的「电量与性能」页按「刷新率」「后台管理」「电池优化」3 张卡片排列，后台策略、Google Play 服务联网与电池优化白名单相关开关归入对应卡片；「系统更新」（含普通设置与高级设置）位于「系统组件」分组，「游戏性能」（Joyose）位于「系统组件」分组；「设置」页（`app.settings`）「功能入口」分区含显示 Google 入口、解锁小米澎湃 AI 入口、解锁应用布局优化与解锁新版触感调节页面，「开发者与调试工具」分区含缓存应用冻结器、速度模式工具、强制峰值刷新率。系统框架侧网络与连接位于「系统框架 → 网络与连接」：「网络连接与加速」含 5G 开关、查看 Wi-Fi 密码、放宽网络加速应用范围、隐藏流量加速提示与显示更多 VPN 类型，「设备与热点名称」含设备名称敏感词校验总开关及设置侧、系统侧子开关；禁用 NFC 提示音位于「NFC › 使用行为」，启用网络类型选择菜单、解锁智能双卡切换、副卡 VoLTE 通话时可联网位于「电话服务 › 通话服务」。
+- **手机管家（`app.securitycenter`）拆分**：页面标题为「手机管家」（`app_security_center_manager_title`，首页「核心系统」分组入口），父页仅设「通用设置」「电池与充电」「特色功能」3 个纯导航分区（各含 4、2、4 个入口，无直接开关、无单入口穿透），下设 10 个统一子页（`parentId = "app.securitycenter"`）：
 
 | 子页 id | 页面标题 | 分区（选项数） |
 | --- | --- | --- |
-| `app.sc.app_list` | 应用与详情 | 列表与管理（2）、详情信息与菜单（3） |
-| `app.sc.battery_info` | 电池信息 | 电池参数与耗电（3） |
-| `app.sc.charge` | 充电设置 | 充电与省电选项（5） |
-| `app.sc.tips` | 提示与通知 | 弹窗与提示（4） |
-| `app.sc.sec_settings` | 安全设置 | 安全检测与体检（4）、SIM 保护与确认（4）、USB 安装（2） |
+| `app.sc.home` | 首页与启动 | 首页（3）、启动与外观（2） |
+| `app.sc.app_list` | 应用管理 | 列表与管理（3）、详情信息与菜单（5） |
+| `app.sc.tips` | 提示与通知 | 弹窗与提示（5） |
+| `app.sc.sec_settings` | 安全设置 | 安全检测与体检（6）、SIM 保护与确认（4）、USB 安装（2） |
+| `app.sc.battery_info` | 电池信息 | 电池参数与耗电（4） |
+| `app.sc.charge` | 充电设置 | 充电与省电选项（5）、快充通知（2） |
 | `app.sc.game` | 游戏工具箱 | 游戏模式与辅助（5） |
 | `app.sc.video` | 视频工具箱 | 视频工具箱与画质（5）、底部无标题分区（移除画质温度保护 + 识曲跳转目标组件，2） |
 | `app.sc.beauty` | 通话与美颜 | 美颜与拍摄（4） |
 | `app.sc.car` | 晕车防护 | 晕车缓解（1 个手机管家入口开关 + 1 个系统界面插件磁贴开关） |
 
-  手机管家应用详情页中动态插入的「原生应用信息」「停用 / 启用」菜单项使用固定 `menuId`（`0x481101` / `0x481102`）识别自有菜单，避免落入宿主后续分支。
+  手机管家应用详情页中动态插入的「原生应用信息」「停用 / 启用」菜单项使用固定 `menuId`（`0x481101` / `0x481102`）识别自有菜单，避免落入宿主后续分支。LBE 权限管理相关功能明确实际作用域：「隐藏读取剪贴板提示」（`LbeKeys.TOAST_CLIPBOARD_USAGE`）位于「提示与通知 › 弹窗与提示」，作用于手机管家与权限管理（`com.miui.securitycenter`、`com.lbe.security.miui`）；「阻止自动移除自启动」（`LbeKeys.BLOCK_REMOVE_AUTO_STARTUP`）位于「应用管理 › 列表与管理」，仅作用于权限管理（`com.lbe.security.miui`）。两项文案明确标注需授权「权限管理」，按自身 `targetPackages` 单独申请作用域；所属子页通过显式 `appPackages = ["com.miui.securitycenter"]` 保持手机管家页面的必要作用域提示。
 
 分组迁移保持实际 Hook 目标包与重启要求不变：「使用小窗推荐列表」与「解锁侧隐藏小窗气泡白名单」放在「系统框架 › 窗口与多任务 › 气泡」；「禁止妙享省电」与跨设备通知开关同放在「设备互联 › 跨设备流转」底部无标题分区；自定义识曲跳转目标组件（`redirect_bgm_recognition_component`）与移除画质温度保护同放在「手机管家 › 视频工具箱」底部无标题分区。手机管家气泡与安全联动开关的 `targetPackages` 仍为 `["com.miui.securitycenter"]`，重启对象仍为手机管家，其所在页面的快捷重启与安装可用性/刷新跟踪自动包含安全服务目标包。
 
@@ -43,7 +44,7 @@
 
 ## 作用域、徽标、可用性与重启目标规则
 
-- **功能数量统计（`featureCountByPage` 与 `CatalogAppSearchEntry.featureCount`）**：由顶层纯函数 `countCatalogFeatureLeaves` 统一计算——按 `parentId` 目录归属递归遍历本页与所有后代子页面（含孙页），收集非 `ARROW` 配置叶子配置键并去重，跳过 `isRelatedJump` 跨分类关联入口分区，且不跟随 ARROW 跳转到非目录后代的其它分支页面。首页入口行、详情卡片和应用搜索条目共用该计数（例如手机管家条目显示 49 项，而非父页直接 4 个开关）。
+- **功能数量统计（`featureCountByPage` 与 `CatalogAppSearchEntry.featureCount`）**：由顶层纯函数 `countCatalogFeatureLeaves` 统一计算——按 `parentId` 目录归属递归遍历本页与所有后代子页面（含孙页），收集非 `ARROW` 配置叶子配置键并去重，跳过 `isRelatedJump` 跨分类关联入口分区，且不跟随 ARROW 跳转到非目录后代的其它分支页面。首页入口行、详情卡片和应用搜索条目共用该计数（例如手机管家条目显示 59 项，而非父页直接开关）。
 - **单页安装状态刷新（`pageTrackingPackages`）**：已存在目录页汇总本页 `componentPackage`、各配置规格（非 ARROW 叶子与 ARROW 关联跳转入口）的 `availabilityPackages`（跨页 ARROW 取其最终目标页的门控目标 `pageAvailabilityPackages`）并过滤非真实应用包，首页入口行详情页另包含自身 `availabilityPackages` 与 `iconPackage`；未登记目录页的页面返回空列表（首页与全局搜索由 `appTrackingPackages` 统一刷新）。非系统应用功能页与安全服务子页因此能跟踪其跨包 Hook 目标（如 `com.miui.securitycenter`、`com.android.systemui`）及关联入口目标包（如语音唤醒页跟踪 `com.miui.voicetrigger` 与关联跳转目标 `com.miui.voiceassist`）。
 
 - **目标作用域与 `scope.list` 同步**：全部域叶子的 `targetPackages` 无重复且均包含在 `hook/src/main/resources/META-INF/xposed/scope.list` 中（或 `"*"`），并被所属 `BaseLoad.targetPackages` 覆盖。写 `"system"` 表示系统框架进程（`system_server`）。
@@ -59,10 +60,10 @@
   - 系统框架与跨进程：`SystemServerExtraKeys`（`hook/systemserver/`）、`DeviceNameBypassKeys`（`hook/settings/` 或设备名域，见下）、`GmsDozeFixKeys`（`hook/powerkeeper/`）。
   - 应用进程：`SecurityCenterExtraKeys`（`hook/securitycenter/`）、`SettingsExtraKeys`（`hook/settings/`）、`AssistantExtraKeys`（`hook/assistant/`）、`ExternalStorageExtraKeys`（`hook/externalstorage/`）、`MiSettingsExtraKeys`（`hook/misettings/`）、`ImeExtraKeys` 与 `FullImeListKeys`（`hook/sogou/`）、`HomeExtraKeys`（`hook/home/`）；路由器开关复用 `BrowserKeys.ROUTER_SETTINGS`（`hook/browser/`）。
 - **配置规格声明**：各领域子包下的 `<Domain>ExtraSpecs.kt`（15 个领域对象：`statusbar`、`controlcenter`、`notification`、`volume`、`window`、`display`、`home`、`securitycenter`、`settings`、`systemserver`、`power`、`assistant`、`storage`、`ime` 等对应子包）由 `DomainExtraSpecs.all()` 统一聚合；文案在 `values/<domain>_extra.xml` 与 `values-en/<domain>_extra.xml`，分区标题补充在 `ext_sections.xml` 中英文资源。
-- **Hook 与 Load 包分布**（全部由 `HookEntryRegistry` 登记，共 102 个具体 `BaseLoad` 注册实例；本篇涉及 Hook 分布在以下包）：
+- **Hook 与 Load 包分布**（全部由 `HookEntryRegistry` 登记，共 104 个具体 `BaseLoad` 注册实例；本篇涉及 Hook 分布在以下包）：
   `assistant`、`externalstorage`、`home`、`misettings`、`powerkeeper`、`securitycenter`、`settings`、`sogou`、`systemserver`、`systemui.controlcenter`、`systemui.freeform`、`systemui.lockscreen`、`systemui.notification`、`systemui.plugin`、`systemui.statusbar`、`volume`。
-- **目录声明**：`catalog/HomeCatalog.kt`（首页 6 个分组入口行与 `extraCatalogAppRows()` 附加应用行）、`catalog/SystemUiCatalog.kt`（系统界面聚合页及状态栏、控制中心、通知中心、音量面板、柔光玻璃、界面外观子页，图标设置、息屏显示与直接承载基础开关的系统桌面页）、`catalog/SystemFeaturesCatalog.kt`（系统框架聚合页及显示与屏幕、窗口与多任务、音量与音频、应用管理、包管理服务、网络与连接、权限与隐私 7 个子页，以及系统更新、电量与性能、游戏性能、应用包安装程序、设备互联与蓝牙/NFC/电话服务等页）、`catalog/SystemAppsCatalog.kt`（`app.*` 应用详情页、`app.securitycenter` 及 9 个子页、`app.settings`）、`catalog/ApplicationCatalog.kt`（应用字体、顶栏模糊、输入法、语音唤醒、链接与跳转、系统菜单页）与 `catalog/ExperimentalCatalog.kt`（负一屏页），经 `DomainCatalog.kt` 与 `CatalogSectionFactory.kt`（分区构造 helper）汇总，统一由 `FeatureCatalog.kt` 门面聚合与校验。
-- **许可证与来源声明**：改编文件保留上游版权头与 AGPL-3.0 许可声明，上游项目与提交声明见根 `NOTICE.md` 与应用内许可证页（`LicensePage.kt`）。
+- **目录声明**：`catalog/HomeCatalog.kt`（首页 6 个分组入口行与 `extraCatalogAppRows()` 附加应用行）、`catalog/SystemUiCatalog.kt`（系统界面聚合页及状态栏、控制中心、通知中心、音量面板、柔光玻璃、界面外观子页，图标设置、息屏显示与直接承载基础开关的系统桌面页）、`catalog/SystemFeaturesCatalog.kt`（系统框架聚合页及显示与屏幕、窗口与多任务、音量与音频、应用管理、包管理服务、网络与连接、权限与隐私 7 个子页，以及系统更新、电量与性能、游戏性能、应用包安装程序、设备互联与蓝牙/NFC/电话服务等页）、`catalog/SystemAppsCatalog.kt`（`app.*` 应用详情页、`app.securitycenter` 及 10 个子页、`app.settings`）、`catalog/ApplicationCatalog.kt`（应用字体、顶栏模糊、输入法、语音唤醒、链接与跳转、系统菜单页）与 `catalog/ExperimentalCatalog.kt`（负一屏页），经 `DomainCatalog.kt` 与 `CatalogSectionFactory.kt`（分区构造 helper）汇总，统一由 `FeatureCatalog.kt` 门面聚合与校验。
+- **许可证与来源声明**：改编文件保留上游版权头与相应的 AGPL-3.0 或 GPL-3.0 许可声明，上游项目与提交声明见根 `NOTICE.md` 与应用内许可证页（`LicensePage.kt`）。
 
 ## 按页面分区的选项明细
 
@@ -189,7 +190,7 @@
 | 选项（类型 / 默认值） | 实际目标作用域 | Hook 与挂载方式 | 行为摘要 |
 | --- | --- | --- | --- |
 | 忽略小窗应用黑名单（开关，默认关） | 系统框架 | FreeformBlacklistHook（开关门控挂载） | 忽略系统小窗黑名单限制，让默认不支持小窗的应用也能以小窗打开（部分应用界面适配可能不佳）。需开启系统框架作用域并软重启生效。 |
-| 放宽多小窗栈数量上限（开关，默认关） | 系统框架 | FreeformMaxStackHook（开关门控挂载） | 把小窗任务栈数量上限调整到 6–8 个区间（原上限不足 6 时提升至 6，高于 8 时封顶为 8），减少多小窗被系统频繁挤掉。需开启系统框架作用域并软重启生效。 |
+| 允许打开更多小窗（开关，默认关） | 系统框架 | FreeformMaxStackHook（开关门控挂载） | 把可同时保留的小窗数量上限直接提高到 255 个，减少多小窗被系统频繁挤掉。需开启系统框架作用域并软重启生效。 |
 | 贴边小窗保持前台活动（开关，默认关） | 系统框架 | FreeformPinForegroundHook（开关门控挂载） | 让贴边收起的小窗保持前台活动状态，避免被系统按后台任务降优先级或挂起。需开启系统框架作用域并软重启生效。 |
 
 ### 系统框架 › 窗口与多任务 › 默认使用小窗打开
@@ -270,6 +271,7 @@
 | 选项（类型 / 默认值） | 实际目标作用域 | Hook 与挂载方式 | 行为摘要 |
 | --- | --- | --- | --- |
 | 悬浮窗权限请求直达开关页（开关，默认关） | 设置 | OverlayPermissionDirectHook（开关门控挂载） | 应用请求「显示在其他应用上层」权限跳转设置时，直接打开该应用的具体悬浮窗授权开关页，跳过中间列表页。需重启设置生效。 |
+| 安装未知应用权限请求直达开关页（开关，默认关） | 设置 | UnknownSourcesPermissionDirectHook（开关门控挂载） | 应用请求「安装未知应用」权限跳转设置时，直接打开该应用的具体安装未知应用授权开关页，跳过中间列表页；保留原 Intent data 并补齐包名参数。需重启设置生效。 |
 | 放宽外部存储目录不可选限制（开关，默认关） | 外部存储 | DisableFolderCantUseHook（开关门控挂载） | 在系统「外部存储」目录选择器中跳过部分「此文件夹不可使用」的路径拦截判定，使更多文件夹可被应用选择（系统仍可能因隐藏文件/根目录保护等其它规则隐藏或拦截部分目录）。需开启外部存储作用域并重启该进程生效。 |
 | 无障碍权限请求直达服务页（开关，默认关） | 设置 | AccessibilityDirectPageHook（开关门控挂载） | 当其他应用发起无障碍服务权限请求并跳转进入设置时，直接打开对应服务的授权详情页，减少中间列表步骤；从设置内手动进入不受影响。需重启设置生效。 |
 | 白名单无障碍服务自动授予（开关，默认关） | 设置 | AccessibilityAutoGrantHook（开关门控挂载） | 当白名单内应用跳转请求无障碍服务时，自动为同样在白名单内且通过权限与元数据校验的无障碍服务追加写入系统已启用列表（保留原有服务不覆盖），并关闭本次自动弹出的请求页；从设置手动进入或白名单外应用请求不会触发。自动授予无障碍权限风险极高，仅加入完全信任的应用，默认关闭。需重启设置生效。 |
@@ -281,13 +283,22 @@
 | --- | --- | --- | --- |
 | 小米设置高刷开关显示适配（开关，默认关） | 小米设置 | MiSettingsCustomRefreshRateHook（开关门控挂载） | 作用于「小米设置」（非系统全局设置）刷新率设置页，让高刷选项分类按加入显示处理，并将 support_smart_fps 特性查询返回支持（不改动不可变静态字段）。部分机型 ROM 原生隐藏整个高刷父分类时可能仍不显示。需开启小米设置作用域并重启该应用生效。 |
 
-### 电量与性能 › Google Play 服务联网
+### 电量与性能 › 后台管理
 
 | 选项（类型 / 默认值） | 实际目标作用域 | Hook 与挂载方式 | 行为摘要 |
 | --- | --- | --- | --- |
+| 尝试不要杀死后台应用（开关，默认关） | 电量与性能 | DontKillAppsHook（开关门控挂载） | 在电量与性能进程内拦截后台查杀请求，减少应用被清理。需开启电量与性能作用域并重启电量与性能生效。 |
+| 移除 GMS 后台运行限制（开关，默认关） | 电量与性能 | GmsBackgroundRunningHook（开关门控挂载） | 让 Google Play 服务在后台保持运行，减少锁屏后推送连接中断。需开启电量与性能作用域并重启电量与性能生效。 |
 | 允许 Google Play 服务联网（总开关）（开关，默认关） | 电量与性能、系统框架 | 参数由所属开关 Hook 实时读取 | 总开关控制下方两侧子开关，缓解 Doze 与国产省电策略限制 Google Play 服务后台联网/推送的问题。需同时开启系统框架与电量与性能作用域并软重启生效（电量与性能侧修改需重启电量与性能进程）。 |
 | 系统框架侧联网放行（开关，预勾选子项） | 系统框架 | GmsDozeServerHook（开关门控挂载） | 在系统框架侧对 Google Play 服务与推送相关的广播和联网限制策略放行（普通应用广播不受影响）。总开关开启时默认勾选，修改后需软重启生效。 |
 | 电量与性能白名单放行（开关，预勾选子项） | 电量与性能 | GmsDozePowerKeeperHook（开关门控挂载） | 将 Google Play 服务加入「电量与性能」的省电白名单查询结果，减少被省电策略限制。总开关开启时默认勾选，修改后需重启电量与性能生效。 |
+
+### 电量与性能 › 电池优化
+
+| 选项（类型 / 默认值） | 实际目标作用域 | Hook 与挂载方式 | 行为摘要 |
+| --- | --- | --- | --- |
+| 禁止恢复电池优化白名单（开关，默认关） | 电量与性能 | PreventBatteryWhitelistHook（开关门控挂载） | 跳过批量写入电池优化白名单，保留单项添加，不修改已有白名单项。需开启电量与性能作用域并重启电量与性能生效。 |
+| 阻止白名单改写电池策略（开关，默认关） | 电量与性能 | BlockRevertBatteryPolicyHook（开关门控挂载） | 不让系统按白名单恢复或改写应用的电池与省电策略，手动修改不受影响。需开启电量与性能作用域并重启电量与性能生效。 |
 
 ### 设备互联 › 跨设备流转（底部无标题分区）
 
@@ -342,11 +353,20 @@
 | --- | --- | --- | --- |
 | 组合键秒截图（开关，默认关） | 系统框架 | QuickScreenshotHook（开关门控挂载） | 将电源键与音量下键组合截图的触发延迟改为 0，按下组合键立即截图。需开启系统框架作用域并软重启生效。 |
 
-### 手机管家 › 首页显示
+### 手机管家 › 首页与启动 › 首页
 
 | 选项（类型 / 默认值） | 实际目标作用域 | Hook 与挂载方式 | 行为摘要 |
 | --- | --- | --- | --- |
 | 精简手机管家首页推广卡片（开关，默认关） | 安全服务 | HomeSimplifyHook（开关门控挂载） | 隐藏手机管家首页中的功能推荐横幅与热门工具推广卡片，让首页更清爽。需开启手机管家作用域并重启手机管家生效。 |
+| 隐藏常用功能（开关，默认关） | 安全服务 | HomeCommonSimplifyHook（开关门控挂载） | 过滤列表数据中的常用功能卡片模型，隐藏手机管家首页常用功能区域。需重启手机管家生效。 |
+| 隐藏首页红点（开关，默认关） | 安全服务 | SecurityHideRedDotHook（开关门控挂载） | 将首页各功能入口的红点刷新参数固定为显示无红点状态。需重启手机管家生效。 |
+
+### 手机管家 › 首页与启动 › 启动与外观
+
+| 选项（类型 / 默认值） | 实际目标作用域 | Hook 与挂载方式 | 行为摘要 |
+| --- | --- | --- | --- |
+| 跳过手机管家启动广告（开关，默认关） | 安全服务 | SecuritySkipSplashHook（DexKit 开关门控挂载） | 跳过手机管家开屏广告页并直接进入首页；广告组件类缺失时按 fail-closed 保持原行为。需重启手机管家生效。 |
+| 统一工具箱柔光玻璃（开关，默认关） | 安全服务 | ToolboxSidebarGlassHook（开关门控挂载） | 让游戏、视频和通话工具箱使用与侧边栏一致的模糊材质与混色；场景映射见 [`HYPERLIGHT_SFG.md`](HYPERLIGHT_SFG.md)。需重启手机管家生效。 |
 
 ### 设置 › 功能入口
 
@@ -373,20 +393,23 @@
 | 解锁 MEMC 画面补偿开关（开关，默认关） | 设置 | DisplayEnhanceHook（开关门控挂载） | 让「屏幕显示增强」中的 MEMC 动态画面补偿支持判定与状态查询返回 true，显示 MEMC 设置开关。开启后开关在页面加载时会显示为勾选态，实际插帧效果取决于显示芯片支持。需重启设置生效。 |
 | 解锁超分辨率与 S2H 开关（开关，默认关） | 设置 | DisplayEnhanceHook（开关门控挂载） | 让视频超分、图片超分与 S2H 超分的支持及状态查询返回 true，显示对应画质开关入口。开启后开关在页面加载时会显示为勾选态，实际效果取决于显示引擎支持。需重启设置生效。 |
 
-### 手机管家 › 应用与详情 › 列表与管理
+### 手机管家 › 应用管理 › 列表与管理
 
 | 选项（类型 / 默认值） | 实际目标作用域 | Hook 与挂载方式 | 行为摘要 |
 | --- | --- | --- | --- |
 | 放宽系统应用联网与省电限制（开关，默认关） | 安全服务 | AppRestrictRelaxHook（开关门控挂载） | 在手机管家查询应用信息的进程内临时去掉 FLAG_SYSTEM 系统应用标记，减少手机管家按系统应用规则跳过部分联网或省电管理。仅作用于手机管家进程内判定。需重启手机管家生效。 |
 | 应用管理列表默认排序（下拉） | 安全服务 | AppDefaultSortHook（常驻挂载实时读取） | 指定手机管家「应用管理」列表打开时使用的默认排序方式；选默认项时不修改系统排序。需重启手机管家生效。 |
+| 阻止自动移除自启动（开关，默认关） | 权限管理（`com.lbe.security.miui`） | BlockRemoveAutoStartHook（开关门控挂载） | 阻止系统自动清理已允许的自启动管理项，手动修改不受影响。需授权「权限管理」并重启权限管理生效。 |
 
-### 手机管家 › 应用与详情 › 详情信息与菜单
+### 手机管家 › 应用管理 › 详情信息与菜单
 
 | 选项（类型 / 默认值） | 实际目标作用域 | Hook 与挂载方式 | 行为摘要 |
 | --- | --- | --- | --- |
 | 显示更多应用信息（开关，默认关） | 安全服务 | AppMoreDetailsHook（开关门控挂载） | 在手机管家应用详情页额外显示更多应用参数信息（如安装路径、目标系统版本、UID、安装时间等，支持项以设备为准），部分信息支持点击复制。需重启手机管家生效。 |
 | 应用详情菜单加「原生应用信息」（开关，默认关） | 安全服务 | AospAppInfoEntryHook（开关门控挂载） | 在手机管家应用详情页的右上角菜单中添加「原生应用信息」入口，点击直接跳转到系统原生设置的该应用详情页（只拦截自己新增的菜单项）。需重启手机管家生效。 |
 | 应用详情菜单加「停用 / 启用」（开关，默认关） | 安全服务 | AppDisableMenuEntryHook（开关门控挂载） | 在手机管家应用详情页菜单中加入停用/启用应用入口：核心系统保护名单中的应用拒绝停用，普通系统应用停用前弹二次确认，免 Root 修改启用状态（可随时用本菜单恢复启用）。请谨慎停用不熟悉的系统应用。需重启手机管家生效。 |
+| 点击应用图标直接打开应用（开关，默认关） | 安全服务 | SecurityClickIconOpenHook（开关门控挂载） | 在应用详情页点击应用图标时直接启动目标应用，不再停留在详情页。需重启手机管家生效。 |
+| 移除举报入口（开关，默认关） | 安全服务 | SecurityRemoveReportHook（DexKit 开关门控挂载） | 隐藏应用详情与安全检测页面中的举报按钮；目标方法缺失时保持原入口。需重启手机管家生效。 |
 
 ### 手机管家 › 电池信息 › 电池参数与耗电
 
@@ -395,6 +418,7 @@
 | 显示电池健康度（开关，默认关） | 安全服务 | BatteryHealthHook（开关门控挂载） | 在手机管家电池页面补充显示具体电池健康度数值（SOH）。具体可读数值取决于固件接口；后台兜底读取限制为最多 3 次且间隔 10 秒，失败后保持宿主原展示；主线程反射更新异常时仅记录日志，不中断页面。需重启手机管家生效。 |
 | 显示更多电池参数（开关，默认关） | 安全服务 | BatteryMoreInfoHook（开关门控挂载） | 保护官方电池健康度、当前温度、今日充电时间、循环次数、生产日期、首次使用日期与容量、电压、电流、充电状态、技术等 16 个参数行不被移除，并补充显示设计容量、当前满充容量、最大容量比、循环次数、充电状态、当前电流、电池电压、充满剩余时间、容量档位、电池技术、首次使用日期、生产日期与定时满充倒计时（满电保护模式开启时显示，点击可预约或取消定时满充）。具体数值以当前固件支持为准；后台刷新与主线程逐项更新均有异常保护，单项失败不影响其它参数行。需重启手机管家生效。 |
 | 显示详细耗电数据（开关，默认关） | 安全服务 | PowerDetailDataHook（开关门控挂载） | 在耗电排行里额外显示屏幕耗电信息以及更多应用的耗电量与耗电时间。需重启手机管家生效。 |
+| 显示系统耗电项（开关，默认关，依赖「显示详细耗电数据」） | 安全服务 | PowerDetailDataHook（开关门控挂载） | 在详细耗电数据中同时显示系统组件耗电项，需开启主开关。需重启手机管家生效。 |
 
 ### 手机管家 › 充电设置 › 充电与省电选项
 
@@ -406,6 +430,13 @@
 | 省电模式保留触摸反馈（开关，默认关） | 安全服务 | BatterySaverHapticHook（开关门控挂载） | 开启省电模式时仍保留触摸振动与触感反馈，不自动关闭触感。需重启手机管家生效。 |
 | 省电模式锁定当前刷新率（开关，默认关） | 安全服务 | BatterySaverLockFpsHook（开关门控挂载） | 开启省电模式时不自动下调屏幕锁定刷新率，减少省电模式切换导致的帧率变化（会增加耗电）。需重启手机管家生效。 |
 
+### 手机管家 › 充电设置 › 快充通知
+
+| 选项（类型 / 默认值） | 实际目标作用域 | Hook 与挂载方式 | 行为摘要 |
+| --- | --- | --- | --- |
+| 隐藏进入快充加速提醒（开关，默认关） | 安全服务 | FastChargeEnterNotifyHook（DexKit 开关门控挂载） | 进入快充加速过程时不再弹出对应通知提醒；通知方法缺失时保持原提醒。需重启手机管家生效。 |
+| 隐藏退出快充加速提醒（开关，默认关） | 安全服务 | FastChargeExitNotifyHook（DexKit 开关门控挂载） | 退出快充加速过程时不再弹出对应通知提醒；通知方法缺失时保持原提醒。需重启手机管家生效。 |
+
 ### 手机管家 › 提示与通知 › 弹窗与提示
 
 | 选项（类型 / 默认值） | 实际目标作用域 | Hook 与挂载方式 | 行为摘要 |
@@ -413,7 +444,8 @@
 | 隐藏低电量省电提醒弹窗（开关，默认关） | 安全服务 | LowBatteryDialogHideHook（开关门控挂载） | 减少电量较低时手机管家弹出的「开启省电模式」提醒对话框（仅作用于手机管家内相关读取，不改全局系统设置）。需重启手机管家生效。 |
 | 锁定后台预览模糊设置（开关，默认关） | 安全服务 | PrivacyBlurLockHook（开关门控挂载） | 保持你已手动设置好的各应用后台卡片预览模糊开关不被手机管家逻辑自动重置。需重启手机管家生效。 |
 | 隐藏权限使用提示（开关，默认关） | 安全服务（手机管家全进程含 `.remote`） | PermissionUseTipHideHook（常驻挂载实时读取，直接短路 `tf.c.m(Context)` 提示总判断返回 `false`） | 隐藏本机应用访问相机、麦克风或位置权限时的权限使用提醒，跳过原方法体内的自动回写逻辑，不修改系统 `PERMISSION_USE_WARNING` 设置值，关闭开关立即恢复原判断；不影响跨设备终端来源的权限提示、无障碍拦截与其它安全提醒。需勾选手机管家作用域，对应进程注入 Hook 后开关实时生效。 |
-| 禁止发送「发现恶意应用」通知（开关，默认关） | 安全服务（`VirusScanJobService` 所在 `.remote` 进程） | MaliciousAppNotifyBlockHook（常驻挂载实时读取，仅对 `x(List, int, int, int, int, int)` 第 6 参通知 id `args[5] == 20011` 跳过方法体） | 拦截后台周期第三方应用空闲扫描发出的「发现恶意应用」通知（单条与多条两种文案 id 均为 20011）。安全权衡：开启后真实的恶意应用警告通知也会被隐藏，用户需自行进入病毒扫描页查看结果；不影响无障碍滥用拦截通知（id `20012`）、扫描记录数据库与其它安全提醒。默认关闭，需勾选手机管家作用域，进程注入 Hook 后开关实时生效。 |
+| 自动允许链接打开应用（开关，默认关） | 安全服务 | SecurityLinkStartAutoApproveHook（开关门控挂载） | 在确认链接打开应用对话框中自动点击允许按钮并关闭确认页。需重启手机管家生效。 |
+| 隐藏读取剪贴板提示（开关，默认关） | 安全服务、权限管理（`com.miui.securitycenter`、`com.lbe.security.miui`） | LbeClipboardToastHook（DexKit 开关门控挂载，两进程均注册） | 应用读取剪贴板时不再弹出系统提示，可能降低隐私感知；目标类缺失时保持原提示。需授权「权限管理」并重启手机管家与权限管理生效。 |
 
 ### 手机管家 › 安全设置 › 安全检测与体检
 
@@ -423,6 +455,8 @@
 | 屏蔽环境异常安全检测（开关，默认关） | 安全服务 | RootedEnvCheckDisableHook（开关门控挂载） | 关闭手机管家的 Root 与模块环境异常安全检查判定，减少环境安全风险提示（不影响页面打开）。需重启手机管家生效。 |
 | 锁定体检 100 分显示（开关，默认关） | 安全服务 | LockHundredScoreHook（开关门控挂载） | 将手机管家首页与体检页的体检总分读取方法返回值固定为 100（同步影响增量扫描后的分数保存），不修改病毒或风险项计数，也不拦截任何点击行为。仅改变分数显示，不代表真实安全状态。需重启手机管家生效。 |
 | 禁用支付保护自动扫描状态（开关，默认关） | 安全服务 | SafepayAutoScanDisableHook（开关门控挂载） | 让支付保护相关自动安全扫描状态查询返回关闭，减少进入支付类应用时的自动扫描行为（降低安全扫描覆盖）。需重启手机管家生效。 |
+| 关闭风险扫描（开关，默认关） | 安全服务 | SecurityDisableRiskScanHook（DexKit 开关门控挂载） | 跳过后台病毒与风险扫描任务并屏蔽相关风险拦截通知，会降低安全防护，请谨慎开启。需重启手机管家生效。 |
+| 禁止发送「发现恶意应用」通知（开关，默认关） | 安全服务（`VirusScanJobService` 所在 `.remote` 进程） | MaliciousAppNotifyBlockHook（常驻挂载实时读取，仅对 `x(List, int, int, int, int, int)` 第 6 参通知 id `args[5] == 20011` 跳过方法体） | 拦截后台周期第三方应用空闲扫描发出的「发现恶意应用」通知（单条与多条两种文案 id 均为 20011）。安全权衡：开启后真实的恶意应用警告通知也会被隐藏，用户需自行进入病毒扫描页查看结果；不影响无障碍滥用拦截通知（id `20012`）、扫描记录数据库与其它安全提醒。默认关闭，需勾选手机管家作用域，进程注入 Hook 后开关实时生效。 |
 
 ### 手机管家 › 安全设置 › SIM 保护与确认
 
@@ -500,7 +534,7 @@
 - **安全服务覆盖与收敛边界**：
   - 「屏蔽环境异常安全检测」（`SC_ROOTED_ENV_CHECK_DISABLE`）当前覆盖 4 项 su 文件存在性检查，不覆盖其它环境检测路径（如参考中未命中的 `xsof` 请求映射）。
   - 「锁定体检 100 分显示」只把体检分数读取方法返回值固定为 100（含增量扫描后的保存路径），**不修改**病毒/风险项计数，也不拦截任何点击行为；有意不实现会拦截首页 `MainContentFrame.onClick` 的逻辑，避免首页点击瘫痪。
-  - 「提示与通知 › 弹窗与提示」已包含隐藏权限使用提示（`SC_PERMISSION_USE_TIP_HIDE`）与禁止发送「发现恶意应用」通知（`SC_MALICIOUS_APP_NOTIFY_BLOCK`）两项（均默认关、常驻实时读键、fail-closed），「通话与美颜 › 美颜与拍摄」包含解锁智能调节补光灯亮度（`BEAUTY_LIGHT`）。
+  - 「提示与通知 › 弹窗与提示」包含隐藏权限使用提示（`SC_PERMISSION_USE_TIP_HIDE`）、自动允许链接打开应用与权限管理侧隐藏读取剪贴板提示（`LbeKeys.TOAST_CLIPBOARD_USAGE`）；「应用管理 › 列表与管理」包含仅作用于权限管理的阻止自动移除自启动（`LbeKeys.BLOCK_REMOVE_AUTO_STARTUP`）；两项 LBE 功能文案均明确标注需授权「权限管理」，按自身目标包申请作用域。「安全设置 › 安全检测与体检」包含禁止发送「发现恶意应用」通知（`SC_MALICIOUS_APP_NOTIFY_BLOCK`）；以上安全与通知相关开关均默认关、常驻实时读键、fail-closed。「通话与美颜 › 美颜与拍摄」包含解锁智能调节补光灯亮度（`BEAUTY_LIGHT`）。
   - 「恢复显示耗电排行」不提供独立开关：当前手机管家 13.8.0 的「省电与电池」（`PowerMainActivity`）已无条件把耗电排行行（`PowerRankBean`）内嵌常显，旧独立「耗电排行」入口字符串资源在代码、`sget`、全部二进制 XML 与源码引用中均为 0（死资源），不存在可恢复的隐藏入口；上游旧规则在当前包会把全局 `TextView.setText` 的 `"  |"` 改为 `" |"` 并把 3 个无关 MIUI 版本判断方法（必要权限适配、超级省电通知路由、输入法统计初始化）强改 `false`，属于漂移锚点而非排行显示机制。耗电排行取消白名单过滤的效果已由同页「显示详细耗电数据」（`POWER_DETAIL_DATA`）覆盖，为避免两开关互改同一判定方法而不重复提供。
   - 跳过 SIM 保护小米账号验证会降低防换卡保护门槛；跳过安全确认倒计时子项「直接跳过警告确认页」需主开关开启且自身勾选（`db=false`）才挂载，会跳过完整警告阅读环节。USB 安装绕过与免拦截仅限可信调试环境。
   - 动态插入应用详情菜单的标题、确认弹窗与 Toast 文案为宿主内固定中文字符串，不随英文系统语言切换。
@@ -528,10 +562,10 @@
 
 ## 验证范围
 
-- **静态与目录核对**：`FeatureCatalogTest`（含 `featureCountUsesIndependentExpectedTotalsForSubpageTrees` 手机管家条目 49 项独立期望、`informationArchitectureConvergesIntoScopeSections` 一级子分类与分区归属）、`DomainExtraCatalogTest`（含高风险开关默认关且有说明断言，已纳入 `SC_PERMISSION_USE_TIP_HIDE`、`SC_MALICIOUS_APP_NOTIFY_BLOCK` 与 `ALLOW_SCREEN_CAPTURE`）、`FeatureCopyPolicyTest`、`PackageServiceCatalogTest`（含总开关关闭时常规子开关与传递依赖的禁用断言）、`FeatureSearchKeywordsTest`、`CatalogHomePolicyTest`、`CatalogNavigationReturnTest`、`AppNavigationPolicyTest` 等全部通过，`git diff --check` 通过。新增 3 个手管 Hook 的纯逻辑策略由 `SecurityCenterSubSwitchPolicyTest` 单测覆盖（通知 id `20011`/`20012` 精确区分与类型安全、补光复选框保留条件与硬件前置谓词）；桌面新增四项（长按菜单分享应用、快捷菜单柔光玻璃、平板底栏解锁应用数量与解锁最近任务应用数量）的策略、诊断与目录归属由 `HomeFeaturePolicyTest`、`HomeSharePolicyTest`、`HomeDiagnosticsTest`、`HomeNativeConfigMirrorTest`、`FeatureCatalogTest` 与 Rust 模板单测覆盖；控制中心天气格式化、横竖屏可见性、组件激活条件与过期查询结果丢弃策略由 `ControlCenterWeatherPolicyTest` 覆盖；桌面 7 键配置镜像（含隐藏举报入口、分享应用、快捷菜单柔光玻璃与平板底栏两项）由 `HomeNativeConfigMirrorTest` 覆盖；隐藏移动网络活动指示器、隐藏举报入口、允许截屏与天气主/子依赖的目录归属、默认关闭与高风险断言纳入 `FeatureCatalogTest` 与 `DomainExtraCatalogTest`。
-- **单元测试与全量离线构建（`--rerun-tasks` 真实重跑）**：JDK 25（`jdk-25.0.5.21-hotspot`）下执行 `./gradlew :hook:testDebugUnitTest :app:testDebugUnitTest --offline --rerun-tasks --console=plain` 全部通过，随后 `:app:assembleDebug` 成功；JUnit XML 实测 Hook **1024** 用例（166 个测试类）、App **276** 用例（33 个测试类），合计 **1300 用例，失败 0、错误 0、跳过 0**。`values` 与 `values-en` 全部 XML 的 `<string>` 各 **2201** 条，键集合差异为 0；debug APK 内 `assets/changelog.md` 与仓库 `changelog.md` 的 SHA-256 一致（`5cd8b0a4c631928cc4d72b669bcc2e5f7366a2ccbb598b7d7c360e9f1bf9457d`），APK 内 `lib/arm64-v8a/libnativehook.so` 与源码构建产物 SHA-256 一致（`dc9c909f7d379fe2ddce876fa7ac2726297d22269e457766532534d9176cc72e`）。稳定性相关单测覆盖安全模式白名单/键名归一化（`SafeModePolicyTest`）、电池健康度兜底次数与间隔预算（`SecurityCenterBatterySecurityPolicyTest`）及小窗原启动参数复制失败保护（`ServerFreeformPolicyTest`）。原生 Rust 库已构建为 arm64-v8a 并验证 JNI 导出符号，`cargo test --lib --offline` 80 例通过、`cargo check --lib --offline` 与 arm64 目标检查通过；构建完成后 Gradle/Kotlin 守护进程已全部关闭。
-- **当前真机状态与验收边界（重要）**：当前构建产物 `app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`（SHA-256 `60a0948d3df749f4dfb474670db71a856c0510b6212f7ebbc9299fc29179f846`）已完成本地构建与离线单测，并已安装到平板 `b6af3237`（piano / 25091RP04C），设备内 `base.apk` SHA-256 与本地一致；平板重启后桌面进程 `com.miui.home` 加载新库，日志确认 `glass engine hooks installed`、`feature=shortcut_glass patch applied & verified (7/7)` 与 `glass template captured`，真机确认快捷菜单柔光玻璃（含展开收起动画）与平板端功能正常。手机 `b40f8eee` 当前未连接，待重连后安装同一最终包；引擎入口指令模板已在手机 OS4.0.8.0 与平板 OS4.0.6.0 两份 `libhyper_os_flutter.so` 上唯一命中。真机运行效果统一待验证，需使相关目标进程（`system_server`、`com.android.systemui`、`com.miui.securitycenter`、`com.miui.home`、`com.android.phone` 等）在 Hook 注入后重载：①安全模式早期启动上报、`android`/`system` 键归一化，以及 `system_server`、电话服务、手机管家连续快速重启时的自动进入与手动恢复；②手机管家电池健康度在 SOH 不可读时的有限次兜底与宿主原展示，主线程反射失败不闪退；③默认使用小窗打开在原启动参数复制失败时保持原启动请求；④电话服务解锁在双卡、VoLTE 与移动数据场景下的入口显示、设置写入与单卡回退；⑤既有待验证功能：默认小窗与传送门跨进程联动、权限提示隐藏与恶意扫描通知屏蔽、智能补光、隐藏移动网络活动指示器、隐藏举报入口、允许截屏、控制中心天气与地区、页面归属/搜索/跨页返回栈与必要作用域提示；⑥桌面新增四项（长按菜单分享应用、快捷菜单柔光玻璃、平板底栏应用数量与最近任务应用数量）的真机生效、界面效果、关闭恢复与组合开启。不建议在集中真机验收完成前发布。
-- **真机集中验收顺序**：① 确认安装包签名与设备现有包匹配后 `install -r`（不卸载、不清数据），导入用户备份配置并核对设备 `base.apk` SHA-256、`lastUpdateTime` 与目标进程重载状态；② 验证安全模式与稳定性：连续重启系统框架/电话服务/手机管家确认计数与自动进入安全模式，退出后确认 Hook 恢复；打开手机管家电池页验证 SOH 读取失败时无持续后台线程、参数行异常不闪退；构造带原启动参数的跳转验证小窗复制失败时保持原请求；双卡与 VoLTE 场景验证电话服务入口与设置写入，无第二张 SIM 时验证单卡回退；③ 核对首页与详情/搜索/跨页入口一致性（系统框架 7 子页、系统界面 6 子页、系统桌面无子页，基础分区 / 长按菜单 / 平板底栏共 9 项开关；手机管家 9 子页与父页 3 组导航；开启「隐藏未安装应用」后未安装纯导航入口同样隐藏；含纯 `system` 开关的「显示与屏幕」入口不受宿主安装状态影响；模块已激活且必要作用域缺失时才显示紧凑提示卡，授权完整不占空间）；④ 验证小窗与传送门（默认规则三档、分享场景、传送门链接小窗需两键同开且一次性标记即时消费、目标应用不在黑名单时生效）；⑤ 验证手管 3 个新开关（权限提醒隐藏与恢复且 Secure 值不被篡改、恶意扫描通知 20011 屏蔽而 20012 保留、支持前置补光设备上智能补光端到端调温与关闭即停）；⑥ 验证本轮新增四项（移动网络活动指示与双排/胶囊/类型文字自定义共存、卸载举报入口与流程、允许截屏与录屏收益及 DRM/隐私边界、控制中心天气与地区的新版/经典样式与横竖屏/字体缩放/深浅色/手机平板适配）；⑦ 最后验证既有跨进程与高风险开关回归（GMS Doze 单开总开关子键生效、控制中心样式双作用域、完整输入法列表、音量阶数、晕车磁贴与硬件能力解锁）。
+- **静态与目录核对**：`FeatureCatalogTest`（含 `featureCountUsesIndependentExpectedTotalsForSubpageTrees` 手机管家条目 59 项独立期望、`informationArchitectureConvergesIntoScopeSections` 一级子分类与分区归属）、`DomainExtraCatalogTest`（含高风险开关默认关且有说明断言，已纳入 `SC_PERMISSION_USE_TIP_HIDE`、`SC_MALICIOUS_APP_NOTIFY_BLOCK` 与 `ALLOW_SCREEN_CAPTURE`）、`FeatureCopyPolicyTest`、`PackageServiceCatalogTest`（含总开关关闭时常规子开关与传递依赖的禁用断言）、`FeatureSearchKeywordsTest`、`CatalogHomePolicyTest`、`CatalogNavigationReturnTest`、`AppNavigationPolicyTest` 等全部通过，`git diff --check` 通过。新增 3 个手管 Hook 的纯逻辑策略由 `SecurityCenterSubSwitchPolicyTest` 单测覆盖（通知 id `20011`/`20012` 精确区分与类型安全、补光复选框保留条件与硬件前置谓词）；桌面新增四项（长按菜单分享应用、快捷菜单柔光玻璃、平板底栏解锁应用数量与解锁最近任务应用数量）的策略、诊断与目录归属由 `HomeFeaturePolicyTest`、`HomeSharePolicyTest`、`HomeDiagnosticsTest`、`HomeNativeConfigMirrorTest`、`FeatureCatalogTest` 与 Rust 模板单测覆盖；控制中心天气格式化、横竖屏可见性、组件激活条件与过期查询结果丢弃策略由 `ControlCenterWeatherPolicyTest` 覆盖；桌面 7 键配置镜像（含隐藏举报入口、分享应用、快捷菜单柔光玻璃与平板底栏两项）由 `HomeNativeConfigMirrorTest` 覆盖；隐藏移动网络活动指示器、隐藏举报入口、允许截屏与天气主/子依赖的目录归属、默认关闭与高风险断言纳入 `FeatureCatalogTest` 与 `DomainExtraCatalogTest`。小窗数量上限策略由 `ServerFreeformPolicyTest` 断言所有输入均提升至 255；手机管家、权限管理、浏览器、主题壁纸、音乐、应用商店、安装器与电量性能新增配置项的目录归属、数量与文案合规由 `FeatureCatalogTest`、`DomainExtraCatalogTest` 与 `FeatureCopyPolicyTest` 覆盖。
+- **单元测试与全量离线构建**：JDK 25（`jdk-25.0.5.21-hotspot`）下执行 `./gradlew :hook:testDebugUnitTest :app:testDebugUnitTest assembleDebug --offline --console=plain` 通过；JUnit XML 实测 Hook **1034** 用例（170 个测试类）、App **285** 用例（35 个测试类），合计 **1319 用例，失败 0、错误 0、跳过 0**。`values` 与 `values-en` 全部 XML 的 `<string>` 各 **2363** 条，键集合差异为 0；debug APK 内 `assets/changelog.md` 与仓库 `changelog.md` 的 SHA-256 一致（`a125a834861e48fef5417237886ebb1c37de34f6c748702ec9ba529bacc057cb`），APK 内 `lib/arm64-v8a/libnativehook.so` 与源码构建产物 SHA-256 一致（`7a4bef5013417e66d4dd0d8dd1e172d4483d38884e25a1d54b17e266a622c25c`）。稳定性相关单测覆盖安全模式白名单/键名归一化（`SafeModePolicyTest`）、电池健康度兜底次数与间隔预算（`SecurityCenterBatterySecurityPolicyTest`）及小窗原启动参数复制失败保护（`ServerFreeformPolicyTest`）。
+- **当前构建状态与验收边界（重要）**：当前构建产物 `app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`（SHA-256 `4546462c0eeebb0a4321e831b79449e76ebc6d257fd8c40e6fd19f2782aaf9a3`）已完成本地构建、离线单测与安装验证，已安装到手机 `b40f8eee`（myron / 25102RKBEC），设备内 `base.apk` SHA-256 与本地一致；安装后未检测到模块自身进程运行，未执行强停或重启目标进程。真机运行效果待目标进程在模块注入后重载验证：①布局重排（手机管家父页纯导航与 10 子页、应用商店 6 张卡片与多选隐藏标签、浏览器/音乐/安装器/电量与性能/系统更新/下载与短信分组）；②手机管家与权限管理新功能（首页与启动、应用图标直达、链接自动确认、首页常用/红点过滤、举报入口、风险扫描、剪贴板提示与自启动拦截）；③浏览器新增广告/启动屏/弹窗/更新与界面入口，主题壁纸启动屏，应用商店启动屏/安全检测/营销图标/标签过滤、安装器界面清理/伪装无网/自定义来源、电量与性能策略阻止与 GMS 后台限制、音乐广告/更新/我的页与计数项；④小窗数量上限 255 与既有小窗/传送门跨进程联动；⑤既有高风险与跨进程回归项（安全模式、电池健康度兜底、权限提醒隐藏与恶意扫描通知、控制中心天气与样式合并、完整输入法列表、音量阶数、晕车磁贴等）。注意浏览器 20.8 缺失语音按钮等入口、音乐 4.41 缺失底栏标签锚点，相关开关按 fail-closed 或可选子项挂载并在设置页回报未生效。不建议在集中真机验收完成前发布。
+- **真机集中验收顺序**：① 确认安装包签名与设备现有包匹配后 `install -r`（不卸载、不清数据），导入用户备份配置并核对设备 `base.apk` SHA-256、`lastUpdateTime` 与目标进程重载状态；② 验证安全模式与稳定性：连续重启系统框架/电话服务/手机管家确认计数与自动进入安全模式，退出后确认 Hook 恢复；打开手机管家电池页验证 SOH 读取失败时无持续后台线程、参数行异常不闪退；构造带原启动参数的跳转验证小窗复制失败时保持原请求；双卡与 VoLTE 场景验证电话服务入口与设置写入，无第二张 SIM 时验证单卡回退；③ 核对首页与详情/搜索/跨页入口一致性（系统框架 7 子页、系统界面 6 子页、系统桌面无子页，基础分区 / 长按菜单 / 平板底栏共 9 项开关；手机管家 10 子页与父页 3 组纯导航且父页无直接开关；开启「隐藏未安装应用」后未安装纯导航入口同样隐藏；含纯 `system` 开关的「显示与屏幕」入口不受宿主安装状态影响；模块已激活且必要作用域缺失时才显示紧凑提示卡，授权完整不占空间）；④ 验证小窗与传送门（默认规则三档、分享场景、传送门链接小窗需两键同开且一次性标记即时消费、目标应用不在黑名单时生效）；⑤ 验证手管 3 个新开关（权限提醒隐藏与恢复且 Secure 值不被篡改、恶意扫描通知 20011 屏蔽而 20012 保留、支持前置补光设备上智能补光端到端调温与关闭即停）；⑥ 验证状态栏与控制中心扩展项（移动网络活动指示与双排/胶囊/类型文字自定义共存、卸载举报入口与流程、允许截屏与录屏收益及 DRM/隐私边界、控制中心天气与地区的新版/经典样式与横竖屏/字体缩放/深浅色/手机平板适配）；⑦ 验证本批净化与扩展项（手机管家首页与启动、应用管理与提示通知分组，权限管理剪贴板与自启动拦截，应用商店多选隐藏标签与至多隐藏 7 个限制、推送与自动更新提示独立开关，浏览器与主题壁纸启动屏及净化项、音乐广告与计数项、安装器清理与自定义来源、电量与性能策略阻止、小窗上限 255）；⑧ 最后验证既有跨进程与高风险开关回归（GMS Doze 单开总开关子键生效、控制中心样式双作用域、完整输入法列表、音量阶数、晕车磁贴与硬件能力解锁）。
 
 ## 集成与维护
 

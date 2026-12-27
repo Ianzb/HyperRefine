@@ -103,6 +103,7 @@ internal fun homeCatalogGroups(): List<CatalogHomeGroup> = listOf(
             CatalogAppRow("app.browser", R.string.app_browser_mi_title, "com.android.browser"),
             CatalogAppRow("app.fileexplorer", R.string.builtin_fileexplorer_title, "com.android.fileexplorer"),
             CatalogAppRow("app.downloads", R.string.extra_downloads_title, "com.android.providers.downloads.ui"),
+            CatalogAppRow("app.music", R.string.extra_music_title, "com.miui.player"),
             CatalogAppRow("app.quicksearch", R.string.extra_quicksearch_title, "com.android.quicksearchbox"),
             CatalogAppRow("app.portal", R.string.app_content_extension_title, "com.miui.contentextension"),
             CatalogAppRow("app.voiceassist", R.string.app_voice_assist_title, "com.miui.voiceassist"),

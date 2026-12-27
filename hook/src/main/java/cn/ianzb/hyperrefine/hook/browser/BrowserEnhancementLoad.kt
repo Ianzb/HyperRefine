@@ -25,5 +25,37 @@ class BrowserEnhancementLoad : BaseLoad() {
             BrowserDisableUrlBlacklistHook(),
             HookPrefs.getBoolean(BrowserEnhancementKeys.DISABLE_URL_BLACKLIST, false),
         )
+        initHook(
+            BrowserAdBlockHook(),
+            HookPrefs.getBoolean(BrowserEnhancementKeys.AD_BLOCKER, false),
+        )
+        initHook(
+            BrowserBlockDialogHook(),
+            HookPrefs.getBoolean(BrowserEnhancementKeys.BLOCK_DIALOG, false),
+        )
+        initHook(
+            BrowserShowSugSwitchHook(),
+            HookPrefs.getBoolean(BrowserEnhancementKeys.SHOW_SUG_SWITCH_ENTRY, false),
+        )
+        initHook(
+            BrowserSkipSplashHook(),
+            HookPrefs.getBoolean(BrowserEnhancementKeys.SKIP_SPLASH, false),
+        )
+        initHook(
+            BrowserSyncUserAgentMetadataHook(),
+            HookPrefs.getBoolean(BrowserEnhancementKeys.SYNC_USER_AGENT_METADATA, false),
+        )
+        initHook(
+            BrowserHideHomepageTopBarHook(),
+            HookPrefs.getBoolean(BrowserEnhancementKeys.HIDE_HOMEPAGE_TOP_BAR, false),
+        )
+        initHook(
+            BrowserHideVoiceButtonHook(),
+            HookPrefs.getBoolean(BrowserEnhancementKeys.HIDE_VOICE_BUTTON, false),
+        )
+        initHook(
+            BrowserBlockUpdateHook(),
+            HookPrefs.getBoolean(BrowserEnhancementKeys.BLOCK_UPDATE, false),
+        )
     }
 }

@@ -174,7 +174,7 @@ HyperRefine 基于个人 Android 模块开发脚手架 MiuixGuiTemplate 创建�
 
 状态栏的 Wi-Fi / 移动网络活动指示器隐藏、移动网络类型隐藏与双排堆叠信号同样独立实现，参考来源统一登记在应用内致谢页；功能范围与验证见 [状态栏功能说明](docs/features/STATUSBAR_PORT.md)。
 
-状态栏图标自定义的预览资源（`ic_stat_sys_*`）复用自 GPL-3.0 的 [XiaomiHelper / HyperHelper](https://github.com/HowieHChen/XiaomiHelper)，原始版权与许可见 [资源说明](docs/features/THIRD_PARTY_ICONS.md)；功能与交互为独立实现。
+状态栏图标自定义的预览资源（`ic_stat_sys_*`）复用自 GPL-3.0 的 [XiaomiHelper / HyperHelper](https://github.com/HowieHChen/XiaomiHelper)，部分功能逻辑亦参考其实现进行适配；原始版权与许可声明保留在[资源说明](docs/features/THIRD_PARTY_ICONS.md)与适用源码文件头。
 
 <br>
 

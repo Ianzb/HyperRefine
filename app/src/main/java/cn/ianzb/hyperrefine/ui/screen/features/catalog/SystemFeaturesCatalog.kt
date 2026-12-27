@@ -14,6 +14,7 @@ import cn.ianzb.hyperrefine.hook.passkey.PasskeyKeys
 import cn.ianzb.hyperrefine.hook.passwords.PasswordsKeys
 import cn.ianzb.hyperrefine.hook.phone.PhoneKeys
 import cn.ianzb.hyperrefine.hook.powerkeeper.GmsDozeFixKeys
+import cn.ianzb.hyperrefine.hook.powerkeeper.PowerKeeperKeys
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.settings.DeviceNameBypassKeys
 import cn.ianzb.hyperrefine.hook.settings.SettingsExtraKeys
@@ -243,6 +244,7 @@ internal fun systemFeaturesPages(f: CatalogSectionFactory): List<CatalogPage> = 
                 keySection(
                     R.string.ext_sec_storage_permission,
                     SettingsExtraKeys.OVERLAY_PERMISSION_DIRECT,
+                    SettingsExtraKeys.UNKNOWN_SOURCES_PERMISSION_DIRECT,
                     SettingsExtraKeys.A11Y_DIRECT_PAGE,
                     SettingsExtraKeys.A11Y_AUTO_GRANT,
                     SettingsExtraKeys.A11Y_WHITELIST,
@@ -270,13 +272,21 @@ internal fun systemFeaturesPages(f: CatalogSectionFactory): List<CatalogPage> = 
                     )
                 }
                 addAll(refreshSections.drop(1))
-                addAll(appSections(AppSpecPage.PowerKeeperBackground))
                 add(
                     keySection(
-                        R.string.ext_sec_gms_doze,
+                        R.string.power_section_background,
+                        PowerKeeperKeys.DONT_KILL_APPS,
+                        PowerKeeperKeys.GMS_BG_RUNNING,
                         GmsDozeFixKeys.MASTER,
                         GmsDozeFixKeys.SERVER,
                         GmsDozeFixKeys.POWERKEEPER,
+                    ),
+                )
+                add(
+                    keySection(
+                        R.string.power_section_battery_optimization,
+                        PowerKeeperKeys.PREVENT_BATTERY_WHITELIST,
+                        PowerKeeperKeys.BLOCK_REVERT_BATTERY_POLICY,
                     ),
                 )
             },

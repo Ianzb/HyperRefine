@@ -10,8 +10,8 @@
     <string name="win_ext_ff_dot_disable_summary">点击三点不弹出菜单但图标仍保留；隐藏图标请开启「隐藏小窗三点按钮」</string>
     <string name="win_ext_ff_dot_hide">隐藏小窗三点按钮</string>
     <string name="win_ext_ff_dot_hide_summary">隐藏小窗顶部三点按钮及触摸区域，不影响小窗功能</string>
-    <string name="win_ext_ff_max_stack">放宽多小窗数量上限</string>
-    <string name="win_ext_ff_max_stack_summary">将可同时保留的小窗数量上限提高到 6–8 个，减少小窗被挤掉关闭</string>
+    <string name="win_ext_ff_max_stack">允许打开更多小窗</string>
+    <string name="win_ext_ff_max_stack_summary">将可同时保留的小窗数量上限提高到 255 个，减少小窗被挤掉关闭</string>
     <string name="win_ext_ff_pin_fg">贴边小窗保持前台活动</string>
     <string name="win_ext_ff_pin_fg_summary">让贴边收起的小窗保持运行，避免被系统当作后台任务限制或暂停</string>
     <string name="win_ext_ff_open_section">默认使用小窗打开</string>

@@ -12,7 +12,7 @@
 | 顶栏渐变中的 HyperBackground 实现 | [MIT](LICENSES/MIT-HyperBackground.txt)，修改与来源见 `TopBarGradientHook.kt` |
 | 状态栏胶囊（CapsuleBar） | [MIT](LICENSES/MIT-CapsuleBar.txt)，Copyright (c) 2026 MOUAJMD，来源 [MOUAJMD/CapsuleBar](https://github.com/MOUAJMD/CapsuleBar)（commit `126828e`）；修改与来源见 `hook/systemui/statusbar/capsule` 各文件头 |
 | 复刻与适配的功能逻辑 | [AGPL-3.0](LICENSE)，来源 [HyperCeiler](https://github.com/ReChronoRain/HyperCeiler)（commit `a4c8ccd1d`），Copyright (C) 2023-2026 HyperCeiler Contributions；适用文件保留来源说明与 AGPL v3 声明 |
-| XiaomiHelper / HyperHelper 状态栏预览资源 | [GPL v3 全文](LICENSES/GPL-3.0.txt)，来源与文件清单见[资源说明](docs/features/THIRD_PARTY_ICONS.md)。上游未在已核对的资源文件中明确授予后续版本选择权 |
+| XiaomiHelper / HyperHelper 状态栏预览资源与功能逻辑适配 | 状态栏资源见[资源说明](docs/features/THIRD_PARTY_ICONS.md)；适配文件（SOTA 过滤、权限直达、浏览器搜索、传送门超级小爱集成与贴背屏、AIVS 目录重定向、手机管家首页与净化、权限管理剪贴板与自启动、浏览器增强、应用商店净化与标签过滤、音乐、应用安装器、电量与性能、安全守护及短信扩展）保留来源与 [GPL-3.0-or-later](LICENSES/GPL-3.0.txt) 声明，版权归 HowieHChen 所有。上游资源文件未在已核对文件中明确授予后续版本选择权 |
 | `hook/src/main/rust/nativehook` | [LGPL-3.0-only](LICENSES/LGPL-3.0-only.txt)，与 [GPL v3 全文](LICENSES/GPL-3.0.txt)一并提供 |
 | DexKit 2.3.0 | `Core/` 适用[上游 LGPL v3 声明](LICENSES/DexKit-Core.txt)，其他目录适用 [Apache-2.0](LICENSES/Apache-2.0.txt)。[上游版本及源码](https://github.com/LuckyPray/DexKit/tree/2.3.0) |
 | commonmark-java | [BSD-2-Clause 及原作者署名](LICENSES/BSD-2-Clause-commonmark.txt) |

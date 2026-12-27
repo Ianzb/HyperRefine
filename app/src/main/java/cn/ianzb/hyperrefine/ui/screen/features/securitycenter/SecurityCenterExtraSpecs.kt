@@ -1,6 +1,7 @@
 package cn.ianzb.hyperrefine.ui.screen.features.securitycenter
 
 import cn.ianzb.hyperrefine.R
+import cn.ianzb.hyperrefine.hook.lbe.LbeKeys
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
@@ -9,6 +10,11 @@ import cn.ianzb.hyperrefine.prefs.OptionType
 internal object SecurityCenterExtraSpecs {
 
     fun all(): List<OptionSpec> = listOf(
+        OptionSpec(
+            key = "app.sc.home",
+            type = OptionType.ARROW,
+            titleRes = R.string.ext_sc_page_home,
+        ),
         OptionSpec(
             key = "app.sc.app_list",
             type = OptionType.ARROW,
@@ -117,6 +123,16 @@ internal object SecurityCenterExtraSpecs {
             defaultBoolean = false,
             showStatus = true,
             targetPackages = listOf("com.miui.securitycenter"),
+        ),
+        OptionSpec(
+            key = SecurityCenterExtraKeys.POWER_DETAIL_SHOW_SYSTEM,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sc_ext_sc_power_detail_system,
+            summaryRes = R.string.sc_ext_sc_power_detail_system_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.miui.securitycenter"),
+            dependsOn = SecurityCenterExtraKeys.POWER_DETAIL_DATA,
         ),
         OptionSpec(
             key = SecurityCenterExtraKeys.BATTERY_LOW_TEMP_ENDURANCE,
@@ -494,6 +510,87 @@ internal object SecurityCenterExtraSpecs {
             summaryRes = R.string.sc_ext_sc_car_tile_summary,
             defaultBoolean = false,
             targetPackages = listOf("com.android.systemui"),
+        ),
+        OptionSpec(
+            key = SecurityCenterExtraKeys.SC_SKIP_SPLASH,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sc_ext_sc_skip_splash,
+            summaryRes = R.string.sc_ext_sc_skip_splash_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.miui.securitycenter"),
+        ),
+        OptionSpec(
+            key = SecurityCenterExtraKeys.SC_CLICK_ICON_OPEN,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sc_ext_sc_click_icon_open,
+            summaryRes = R.string.sc_ext_sc_click_icon_open_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.miui.securitycenter"),
+        ),
+        OptionSpec(
+            key = SecurityCenterExtraKeys.SC_LINK_START_AUTO_APPROVE,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sc_ext_sc_link_start_auto,
+            summaryRes = R.string.sc_ext_sc_link_start_auto_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.miui.securitycenter"),
+        ),
+        OptionSpec(
+            key = SecurityCenterExtraKeys.SC_HIDE_HOME_COMMON,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sc_ext_sc_hide_home_common,
+            summaryRes = R.string.sc_ext_sc_hide_home_common_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.miui.securitycenter"),
+        ),
+        OptionSpec(
+            key = SecurityCenterExtraKeys.SC_HIDE_HOME_RED_DOT,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sc_ext_sc_hide_home_red_dot,
+            summaryRes = R.string.sc_ext_sc_hide_home_red_dot_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.miui.securitycenter"),
+        ),
+        OptionSpec(
+            key = SecurityCenterExtraKeys.SC_REMOVE_REPORT,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sc_ext_sc_remove_report,
+            summaryRes = R.string.sc_ext_sc_remove_report_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.miui.securitycenter"),
+        ),
+        OptionSpec(
+            key = SecurityCenterExtraKeys.SC_DISABLE_RISK_SCAN,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sc_ext_sc_disable_risk_scan,
+            summaryRes = R.string.sc_ext_sc_disable_risk_scan_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.miui.securitycenter"),
+        ),
+        OptionSpec(
+            key = LbeKeys.TOAST_CLIPBOARD_USAGE,
+            type = OptionType.SWITCH,
+            titleRes = R.string.lbe_clipboard_toast,
+            summaryRes = R.string.lbe_clipboard_toast_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.miui.securitycenter", LbeKeys.TARGET_PACKAGE),
+        ),
+        OptionSpec(
+            key = LbeKeys.BLOCK_REMOVE_AUTO_STARTUP,
+            type = OptionType.SWITCH,
+            titleRes = R.string.lbe_block_remove_auto_startup,
+            summaryRes = R.string.lbe_block_remove_auto_startup_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf(LbeKeys.TARGET_PACKAGE),
         ),
     )
 }

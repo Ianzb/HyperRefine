@@ -4,6 +4,8 @@ com.android.systemui
 com.android.bluetooth
 com.miui.home
 com.miui.securitycenter
+com.lbe.security.miui
+com.miui.player
 com.miui.packageinstaller
 com.milink.service
 com.xiaomi.smarthome

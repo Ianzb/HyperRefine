@@ -57,17 +57,27 @@ import top.yukonga.miuix.kmp.basic.Text as MiuixText
 object AppSearchIndex {
 
     private val labels = mutableStateMapOf<String, List<Int>>()
+    private val subPages = mutableStateMapOf<String, Boolean>()
     private var versionState by mutableIntStateOf(0)
 
     /** 路径索引变化版本：供搜索候选缓存判断是否需要重建。 */
     val version: Int get() = versionState
 
-    /** 批量登记（幂等）：同一个键重复登记会覆盖为最新路径。 */
-    fun putAll(mapping: Map<String, List<Int>>) {
+    /**
+     * 批量登记（幂等）：同一个键重复登记会覆盖为最新路径与目标类型。
+     *
+     * @param subPageKeys 命中后打开子页面（而不是滚动到本页分区）的配置键集合。
+     */
+    fun putAll(mapping: Map<String, List<Int>>, subPageKeys: Set<String> = emptySet()) {
         var changed = false
         mapping.forEach { (key, path) ->
             if (labels[key] != path) {
                 labels[key] = path
+                changed = true
+            }
+            val opens = key in subPageKeys
+            if (subPages[key] != opens) {
+                subPages[key] = opens
                 changed = true
             }
         }
@@ -76,6 +86,9 @@ object AppSearchIndex {
 
     /** 返回该配置项的标题路径（字符串资源 id 列表），未登记时返回 null。 */
     fun labelFor(key: String): List<Int>? = labels[key]
+
+    /** 该配置项命中后是否打开二级页面；未登记或分区项返回 false。 */
+    fun opensSubPage(key: String): Boolean = subPages[key] == true
 }
 
 private val globalSearchCache = SearchCandidateCache()

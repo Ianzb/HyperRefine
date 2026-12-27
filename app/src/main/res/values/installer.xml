@@ -20,4 +20,16 @@
     <string name="app_packageinstaller_allow_system_app_summary">允许通过文件管理或浏览器安装系统应用，签名与权限校验仍有效</string>
     <string name="app_packageinstaller_disable_icp_hint">禁用 ICP 备案提示</string>
     <string name="app_packageinstaller_disable_icp_hint_summary">安装未备案应用时不再提示备案警告</string>
+    <string name="app_packageinstaller_remove_element">精简安装器界面</string>
+    <string name="app_packageinstaller_remove_element_summary">隐藏安装器中的额外功能入口与相关界面元素</string>
+    <string name="app_packageinstaller_disguise_no_network">伪装成无网状态</string>
+    <string name="app_packageinstaller_disguise_no_network_summary">让安装器认为当前没有网络，可能跳过部分联网检测与提示</string>
+    <string name="app_packageinstaller_custom_install_source">自定义安装源</string>
+    <string name="app_packageinstaller_custom_install_source_summary">将安装来源显示并伪装为指定应用，用于绕过部分安装限制</string>
+    <string name="app_packageinstaller_install_source_opt_0">关闭</string>
+    <string name="app_packageinstaller_install_source_opt_1">文件管理</string>
+    <string name="app_packageinstaller_install_source_opt_2">应用商店</string>
+    <string name="app_packageinstaller_install_source_opt_3">自定义包名</string>
+    <string name="app_packageinstaller_install_source_pkg">安装源包名</string>
+    <string name="app_packageinstaller_install_source_pkg_summary">填写要伪装成的应用包名，需开启「自定义安装源」并选择自定义包名</string>
 </resources>

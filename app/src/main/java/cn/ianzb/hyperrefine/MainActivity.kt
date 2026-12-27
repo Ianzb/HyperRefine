@@ -495,7 +495,12 @@ private fun MainScreen(
                         backStack = backStack,
                         onBack = closeSubPage,
                         transition = if (skipRouteTransition) InstantNavTransition else NavTransitions.MiuixDefault,
-                        effects = if (useRail) NavDisplayEffects(cornerClipRadius = 0.dp) else NavDisplayEffects(),
+                        effects = when {
+                            // 搜索页在二级页下方时不能叠加转场暗幕，否则跳转和返回时搜索页会被压暗。
+                            searchSessionBelowPages -> NavDisplayEffects(cornerClipRadius = 0.dp, dimAmount = 0f)
+                            useRail -> NavDisplayEffects(cornerClipRadius = 0.dp)
+                            else -> NavDisplayEffects()
+                        },
                     ) {
                         entry<AppPageRoute.Main> {
                             // The bottom bar belongs to the main route and follows its predictive transition.

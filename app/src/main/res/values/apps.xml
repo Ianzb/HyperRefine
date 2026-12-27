@@ -79,6 +79,8 @@
     <string name="app_thememanager_unlock_ai_wallpaper_summary">在主题壁纸中显示 AI 壁纸入口，可用性取决于云端</string>
     <string name="app_thememanager_force_video_wallpaper_loop">视频壁纸强制循环</string>
     <string name="app_thememanager_force_video_wallpaper_loop_summary">让原本只播放一次的视频壁纸也能循环播放</string>
+    <string name="app_thememanager_skip_splash">禁用启动屏幕</string>
+    <string name="app_thememanager_skip_splash_summary">跳过主题壁纸启动画面，直接进入首页</string>
     <string name="app_miwallpaper_unlock_super_wallpaper">解锁超级壁纸</string>
     <string name="app_miwallpaper_unlock_super_wallpaper_summary">显示超级壁纸入口，需先下载好超级壁纸资源才能使用</string>
     <string name="app_aod_unlock_ai_wallpaper">解锁 AI 壁纸入口</string>
@@ -126,6 +128,12 @@
     <string name="app_contentextension_double_press_summary">任意应用均可触发双指长按，可能与系统手势冲突</string>
     <string name="app_contentextension_freeform_jump">链接使用小窗打开</string>
     <string name="app_contentextension_freeform_jump_summary">在传送门中点击链接跳转时，尝试以小窗打开目标页面，需同时开启系统框架中的「跳转应用使用小窗打开」</string>
+    <string name="app_contentextension_browser_search">使用浏览器搜索</string>
+    <string name="app_contentextension_browser_search_summary">在传送门中发起搜索时改用浏览器打开结果</string>
+    <string name="app_section_portal_search">搜索</string>
+    <string name="app_contentextension_xiaoai_integration">超级小爱集成</string>
+    <string name="app_contentextension_xiaoai_integration_summary">在识屏卡片中增加超级小爱入口；支持背屏的设备上可将文本或图片一键贴到背屏</string>
+    <string name="app_section_portal_xiaoai">超级小爱</string>
 
     <string name="app_nfc_disable_sound">禁用 NFC 提示音</string>
     <string name="app_nfc_disable_sound_summary">刷卡与读写时不播放提示音</string>
@@ -149,6 +157,10 @@
     <string name="app_powerkeeper_dont_kill_apps_summary">减少后台应用被清理，可能增加内存占用与耗电</string>
     <string name="app_powerkeeper_prevent_battery_whitelist">禁止恢复电池优化白名单</string>
     <string name="app_powerkeeper_prevent_battery_whitelist_summary">阻止系统自动批量恢复电池优化白名单，手动单独添加应用不受影响</string>
+    <string name="app_powerkeeper_block_revert_policy">阻止白名单改写电池策略</string>
+    <string name="app_powerkeeper_block_revert_policy_summary">不让系统按白名单恢复或改写应用的电池与省电策略，手动修改不受影响</string>
+    <string name="app_powerkeeper_gms_bg_running">移除 GMS 后台运行限制</string>
+    <string name="app_powerkeeper_gms_bg_running_summary">让 Google Play 服务在后台保持运行，减少锁屏后推送连接中断</string>
 
     <string name="app_guardprovider_disable_env_check">禁用环境检查</string>
     <string name="app_guardprovider_disable_env_check_summary">屏蔽 Root 环境风险提示，会降低安全检测能力</string>
@@ -186,6 +198,10 @@
     <string name="app_section_updater_dialogs">更新弹窗</string>
     <string name="app_updater_remove_auto_update_dialog">移除「开启自动更新」弹窗</string>
     <string name="app_updater_remove_auto_update_dialog_summary">不再弹出开启自动更新确认框，不影响手动检查更新</string>
+    <string name="app_updater_sota_filter">SOTA 更新过滤</string>
+    <string name="app_updater_sota_filter_summary">从系统更新推送中排除指定应用，阻止它们随更新列表自动更新</string>
+    <string name="app_updater_sota_filter_packages">过滤的应用包名</string>
+    <string name="app_updater_sota_filter_packages_summary">填写要排除自动更新的应用包名（逗号、空格或换行分隔），需开启「SOTA 更新过滤」</string>
     <string name="app_section_updater_expert">校验与伪装</string>
     <string name="app_updater_disable_ota_validation">移除 OTA 验证</string>
     <string name="app_updater_disable_ota_validation_summary">仅限已解锁的虚拟 A/B 分区机型使用，失败可能导致无法开机</string>
@@ -203,12 +219,18 @@
     <string name="app_section_market_ads">广告与弹窗</string>
     <string name="app_market_disable_ads">禁用推广</string>
     <string name="app_market_disable_ads_summary">去除开屏、详情页及列表推广，不影响下载更新</string>
-    <string name="app_market_disable_push_dialog">禁用开启推送弹窗</string>
+    <string name="app_market_skip_splash">禁用启动屏幕</string>
+    <string name="app_market_skip_splash_summary">跳过应用商店启动画面及其中的广告，直接进入首页</string>
+    <string name="app_market_disable_push_dialog">禁用推送提示</string>
     <string name="app_market_disable_push_dialog_summary">不再弹出开启推送通知的引导弹窗</string>
+    <string name="app_market_disable_update_push">禁用自动更新提示</string>
+    <string name="app_market_disable_update_push_summary">不再弹出自动更新引导弹窗，并隐藏更新列表中的自动更新项</string>
+    <string name="app_market_hide_tabs">隐藏的标签页</string>
+    <string name="app_market_hide_tabs_summary">选择要隐藏的底部标签页；首页与我的需开启「忽略建议限制」才能隐藏，且至少保留一个标签</string>
     <string name="app_section_market_privacy">后台与隐私</string>
     <string name="app_market_disable_package_monitor">禁止监控应用安装和删除</string>
     <string name="app_market_disable_package_monitor_summary">减少商店后台唤醒，但已安装与更新状态可能不及时刷新</string>
-    <string name="app_section_market_security">安全检测与机型伪装</string>
+    <string name="app_section_market_security">安全检测</string>
     <string name="app_market_force_security_excellent">强制安全检测为优秀</string>
     <string name="app_market_force_security_excellent_summary">将风险应用显示为安全，会掩盖真实风险请谨慎开启</string>
     <string name="app_market_spoof_device">设备代号</string>
@@ -217,6 +239,30 @@
     <string name="app_market_spoof_model_summary">修改商店识别的认证型号，留空不修改</string>
     <string name="app_market_spoof_manufacturer">厂商</string>
     <string name="app_market_spoof_manufacturer_summary">修改商店识别的厂商名称，留空不修改</string>
+    <string name="app_market_hide_app_security">隐藏应用安全检测</string>
+    <string name="app_market_hide_app_security_summary">隐藏「我的」页面的应用安全检测卡片</string>
+    <string name="app_market_disable_customize_icon">禁用营销图标</string>
+    <string name="app_market_disable_customize_icon_summary">阻止应用商店将桌面应用图标替换为营销图标</string>
+    <string name="app_market_filter_tab">过滤底部标签页</string>
+    <string name="app_market_filter_tab_summary">隐藏所选底部标签页及其对应页面，保持首页等必要标签可用</string>
+    <string name="app_market_filter_tab_ignore_restrict">忽略建议限制</string>
+    <string name="app_market_filter_tab_ignore_restrict_summary">允许将底部标签页隐藏到建议数量以下，可能导致界面异常</string>
+    <string name="app_market_hide_tab_home">隐藏首页标签</string>
+    <string name="app_market_hide_tab_home_summary">隐藏底部标签栏的首页入口</string>
+    <string name="app_market_hide_tab_game">隐藏游戏标签</string>
+    <string name="app_market_hide_tab_game_summary">隐藏底部标签栏的游戏入口</string>
+    <string name="app_market_hide_tab_rank">隐藏榜单标签</string>
+    <string name="app_market_hide_tab_rank_summary">隐藏底部标签栏的榜单入口</string>
+    <string name="app_market_hide_tab_agent">隐藏智能体标签</string>
+    <string name="app_market_hide_tab_agent_summary">隐藏底部标签栏的智能体入口</string>
+    <string name="app_market_hide_tab_app_assemble">隐藏应用号标签</string>
+    <string name="app_market_hide_tab_app_assemble_summary">隐藏底部标签栏的应用号入口</string>
+    <string name="app_market_hide_tab_mini_game">隐藏小游戏标签</string>
+    <string name="app_market_hide_tab_mini_game_summary">隐藏底部标签栏的小游戏入口</string>
+    <string name="app_market_hide_tab_mine">隐藏我的标签</string>
+    <string name="app_market_hide_tab_mine_summary">隐藏底部标签栏的「我的」入口</string>
+    <string name="app_market_hide_tab_others">隐藏其他标签</string>
+    <string name="app_market_hide_tab_others_summary">隐藏未明确列出的其他底部标签页</string>
 
     <string name="app_section_screenshot_edit">编辑</string>
     <string name="app_screenshot_remove_crop_min_limit">移除最小裁切限制</string>

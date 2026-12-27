@@ -33,6 +33,10 @@ class SettingsExtraCoreLoad : BaseLoad() {
             HookPrefs.getBoolean(SettingsExtraKeys.OVERLAY_PERMISSION_DIRECT, false),
         )
         initHook(
+            UnknownSourcesPermissionDirectHook(),
+            HookPrefs.getBoolean(SettingsExtraKeys.UNKNOWN_SOURCES_PERMISSION_DIRECT, false),
+        )
+        initHook(
             LinkTurboRelaxHook(),
             HookPrefs.getBoolean(SettingsExtraKeys.LINK_TURBO_RELAX, false),
         )

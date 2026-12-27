@@ -42,6 +42,8 @@
     <string name="set_ext_set_never_timeout_summary">在自动锁屏时间中可选「永不」，屏幕常亮会增加耗电与烧屏风险</string>
     <string name="set_ext_set_overlay_direct">悬浮窗权限直达</string>
     <string name="set_ext_set_overlay_direct_summary">应用请求悬浮窗权限时直接打开该应用的授权开关页</string>
+    <string name="set_ext_set_unknown_source_direct">安装未知应用权限直达</string>
+    <string name="set_ext_set_unknown_source_direct_summary">应用请求安装未知应用权限时直接打开该应用的授权开关页</string>
     <string name="set_ext_set_wifi_pwd">查看 Wi-Fi 密码</string>
     <string name="set_ext_set_wifi_pwd_summary">把已保存网络的删除按钮换成查看密码，能否显示密码明文取决于系统</string>
 </resources>

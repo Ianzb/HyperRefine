@@ -107,10 +107,13 @@ internal object CatalogRuntimeDestinations {
 
 internal const val CATALOG_SB_ICON_DETAIL_ID = "sb_icon_detail"
 
+internal fun expandedCatalogSpecs(specs: List<OptionSpec>): List<OptionSpec> =
+    specs.flatMap { spec -> listOf(spec) + expandedCatalogSpecs(spec.groupSpecs) }
+
 /**
  * 统计目录归属树（rootId 及其 parentId 后代）内的配置叶子数量：
  * 按配置键去重，排除 ARROW 导航卡与 `isRelatedJump` 跨分类关联入口分区；
- * 只按 `parentId` 归属递归，不跟随指向其它分支页面的 ARROW 跨分类跳转。
+ * 多选组合项展开其子配置键计数，只按 `parentId` 归属递归，不跟随指向其它分支页面的 ARROW 跨分类跳转。
  */
 internal fun countCatalogFeatureLeaves(pages: List<CatalogPage>, rootId: String): Int {
     val byId = pages.associateBy { it.id }
@@ -118,14 +121,20 @@ internal fun countCatalogFeatureLeaves(pages: List<CatalogPage>, rootId: String)
     val childrenByParent = pages.filter { it.parentId != null }.groupBy { it.parentId!! }
     val keys = LinkedHashSet<String>()
     val visited = mutableSetOf<String>()
+    fun addLeaf(spec: OptionSpec) {
+        if (spec.type == OptionType.ARROW) return
+        if (spec.groupSpecs.isNotEmpty()) {
+            spec.groupSpecs.forEach(::addLeaf)
+        } else {
+            keys.add(spec.key)
+        }
+    }
     fun visit(pageId: String) {
         if (!visited.add(pageId)) return
         val page = byId[pageId] ?: return
         page.sections.forEach { section ->
             if (section.isRelatedJump) return@forEach
-            section.specs.forEach { spec ->
-                if (spec.type != OptionType.ARROW) keys.add(spec.key)
-            }
+            section.specs.forEach(::addLeaf)
         }
         childrenByParent[pageId].orEmpty().forEach { child -> visit(child.id) }
     }
@@ -138,7 +147,8 @@ internal fun countCatalogFeatureLeaves(pages: List<CatalogPage>, rootId: String)
  */
 internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()) {
     private val specs: List<OptionSpec> = declaration
-    private val specsByKey: Map<String, OptionSpec> = specs.associateBy { it.key }
+    private val specsByKey: Map<String, OptionSpec> =
+        expandedCatalogSpecs(specs).associateBy { it.key }
 
     val homeGroups: List<CatalogHomeGroup> = homeCatalogGroups()
 
@@ -154,7 +164,7 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
     private val ownerByKey: Map<String, CatalogPage> = buildMap {
         pages.forEach { page ->
             page.sections.forEach { section ->
-                section.specs.forEach { spec ->
+                expandedCatalogSpecs(section.specs).forEach { spec ->
                     if (!containsKey(spec.key)) put(spec.key, page)
                 }
             }
@@ -163,7 +173,7 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
     private val sectionByKey: Map<String, CatalogSection> = buildMap {
         pages.forEach { page ->
             page.sections.forEach { section ->
-                section.specs.forEach { spec ->
+                expandedCatalogSpecs(section.specs).forEach { spec ->
                     if (!containsKey(spec.key)) put(spec.key, section)
                 }
             }
@@ -174,7 +184,7 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
         pages.forEach { page ->
             page.sections.forEach { section ->
                 val labels = labelsFor(page.id, section.titleRes)
-                section.specs.forEach { spec ->
+                expandedCatalogSpecs(section.specs).forEach { spec ->
                     if (!containsKey(spec.key)) put(spec.key, labels)
                 }
             }
@@ -429,8 +439,8 @@ internal class FeatureCatalogData(declaration: List<OptionSpec> = featureSpecs()
         val page = pagesById[pageId] ?: return emptyList()
         return realTargetPackages(
             page.sections
-                .flatMap { it.specs }
-                .filter { it.type != OptionType.ARROW }
+                .flatMap { expandedCatalogSpecs(it.specs) }
+                .filter { it.type != OptionType.ARROW && it.groupSpecs.isEmpty() }
                 .flatMap { it.targetPackages },
         )
     }
@@ -444,7 +454,7 @@ private data class PageScopeModel(
 
 internal object FeatureCatalog {
     const val SB_ICON_DETAIL_ID = CATALOG_SB_ICON_DETAIL_ID
-    const val CATALOG_VERSION = 13
+    const val CATALOG_VERSION = 16
 
     private val data = FeatureCatalogData()
 

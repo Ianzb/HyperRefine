@@ -12,6 +12,8 @@ import cn.ianzb.hyperrefine.hook.home.HomeExtraKeys
 import cn.ianzb.hyperrefine.hook.home.HomeKeys
 import cn.ianzb.hyperrefine.hook.mishare.MiShareKeys
 import cn.ianzb.hyperrefine.hook.misettings.MiSettingsExtraKeys
+import cn.ianzb.hyperrefine.hook.market.MarketKeys
+import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerAdditionalKeys
 import cn.ianzb.hyperrefine.hook.powerkeeper.PowerKeeperKeys
 import cn.ianzb.hyperrefine.hook.nfc.NfcKeys
 import cn.ianzb.hyperrefine.hook.notification.NotificationKeys
@@ -31,6 +33,9 @@ import cn.ianzb.hyperrefine.hook.systemui.notification.NotificationExtraKeys
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.volume.MediaVolumeStepsKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeKeys
+import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistKeys
+import cn.ianzb.hyperrefine.hook.contentextension.ContentExtensionKeys
+import cn.ianzb.hyperrefine.hook.search.WebSearchPolicy
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
@@ -210,7 +215,7 @@ class FeatureCatalogTest {
             ),
             groups.map { it.titleRes },
         )
-        assertEquals(listOf(6, 9, 6, 27, 4, 1), groups.map { it.rows.size })
+        assertEquals(listOf(6, 9, 6, 28, 4, 1), groups.map { it.rows.size })
         assertEquals(
             listOf(
                 KEY_SYSTEM_FRAMEWORK,
@@ -222,15 +227,15 @@ class FeatureCatalogTest {
             ),
             groups[0].rows.map { it.pageId },
         )
-        assertEquals(53, groups.sumOf { it.rows.size })
-        assertEquals(53, groups.flatMap { it.rows }.map { it.pageId }.toSet().size)
+        assertEquals(54, groups.sumOf { it.rows.size })
+        assertEquals(54, groups.flatMap { it.rows }.map { it.pageId }.toSet().size)
     }
 
     @Test
     fun homeGroupsRowsAreRootEntriesWithIcons() {
         val groups = FeatureCatalog.homeGroups
         val allRows = groups.flatMap { it.rows }
-        assertEquals(53, allRows.map { it.pageId }.distinct().size)
+        assertEquals(54, allRows.map { it.pageId }.distinct().size)
         for (group in groups) {
             for (row in group.rows) {
                 val child = FeatureCatalog[row.pageId]
@@ -260,7 +265,7 @@ class FeatureCatalogTest {
     fun appSearchEntriesReflectRowsAndAppPages() {
         val rows = FeatureCatalog.homeGroups.flatMap { it.rows }
         val expectedIds = rows.map { it.pageId } + KEY_BARRAGE
-        assertEquals(54, FeatureCatalog.appSearchEntries.size)
+        assertEquals(55, FeatureCatalog.appSearchEntries.size)
         assertEquals(expectedIds, FeatureCatalog.appSearchEntries.map { it.destination.pageId })
 
         FeatureCatalog.appSearchEntries.forEach { entry ->
@@ -318,22 +323,131 @@ class FeatureCatalogTest {
     @Test
     fun featureCountUsesIndependentExpectedTotalsForSubpageTrees() {
         assertEquals(
-            4,
+            0,
             FeatureCatalog["app.securitycenter"]!!.sections
                 .flatMap { it.specs }
                 .count { it.type != OptionType.ARROW },
         )
-        assertEquals(49, FeatureCatalog.featureCountByPage["app.securitycenter"])
-        assertEquals(10, FeatureCatalog.featureCountByPage["app.sc.sec_settings"])
+        assertEquals(59, FeatureCatalog.featureCountByPage["app.securitycenter"])
+        assertEquals(5, FeatureCatalog.featureCountByPage["app.sc.home"])
+        assertEquals(8, FeatureCatalog.featureCountByPage["app.sc.app_list"])
+        assertEquals(7, FeatureCatalog.featureCountByPage["app.sc.charge"])
+        assertEquals(5, FeatureCatalog.featureCountByPage["app.sc.tips"])
+        assertEquals(12, FeatureCatalog.featureCountByPage["app.sc.sec_settings"])
         assertEquals(7, FeatureCatalog.featureCountByPage["app.sc.video"])
-        assertEquals(5, FeatureCatalog.featureCountByPage["app.sc.app_list"])
+        assertEquals(21, FeatureCatalog.featureCountByPage["app.market"])
 
         val scEntry = FeatureCatalog.appSearchEntries.first { it.destination.pageId == "app.securitycenter" }
-        assertEquals(49, scEntry.featureCount)
+        assertEquals(59, scEntry.featureCount)
 
         assertEquals(2, FeatureCatalog.featureCountByPage["app.phone"])
         assertEquals(4, FeatureCatalog.featureCountByPage["app.phone_service"])
         assertEquals(4, FeatureCatalog.featureCountByPage[KEY_BARRAGE])
+    }
+
+    @Test
+    fun reorganizedPagesUseScenarioSectionsAndMultiSelectTabs() {
+        val market = FeatureCatalog["app.market"]!!
+        assertEquals(
+            listOf(
+                R.string.app_section_market_promotion,
+                R.string.app_section_market_notification,
+                R.string.app_section_market_tabs,
+                R.string.app_section_market_privacy_group,
+                R.string.app_section_market_security,
+                R.string.app_section_market_device,
+            ),
+            market.sections.map { it.titleRes },
+        )
+        val tabsSection = market.sections.first { it.titleRes == R.string.app_section_market_tabs }
+        assertEquals(
+            listOf(
+                MarketKeys.FILTER_TAB_ENABLE,
+                KEY_MARKET_HIDE_TABS,
+                MarketKeys.FILTER_TAB_IGNORE_RESTRICT,
+            ),
+            tabsSection.specs.map { it.key },
+        )
+        val group = tabsSection.specs.first { it.key == KEY_MARKET_HIDE_TABS }
+        assertEquals(OptionType.MULTI_SELECT, group.type)
+        val childKeys = listOf(
+            MarketKeys.HIDE_TAB_HOME,
+            MarketKeys.HIDE_TAB_GAME,
+            MarketKeys.HIDE_TAB_RANK,
+            MarketKeys.HIDE_TAB_AGENT,
+            MarketKeys.HIDE_TAB_APP_ASSEMBLE,
+            MarketKeys.HIDE_TAB_MINI_GAME,
+            MarketKeys.HIDE_TAB_MINE,
+            MarketKeys.HIDE_TAB_OTHERS,
+        )
+        assertEquals(childKeys, group.groupSpecs.map { it.key })
+        assertEquals(childKeys.size - 1, group.maxSelected)
+        assertEquals(MarketKeys.FILTER_TAB_IGNORE_RESTRICT, group.groupSpecs.first().dependsOn)
+        assertEquals(MarketKeys.FILTER_TAB_IGNORE_RESTRICT, group.groupSpecs[6].dependsOn)
+        childKeys.forEach { key ->
+            assertEquals("app.market", FeatureCatalog.ownerOf(key)?.id)
+            val destination = FeatureCatalog.destinationFor(key)!!
+            assertEquals("app.market", destination.pageId)
+            assertEquals(key, destination.searchTarget)
+            assertFalse(FeatureCatalog.searchLabels[key].isNullOrEmpty())
+        }
+
+        assertEquals(
+            listOf(
+                R.string.browser_section_ads,
+                R.string.browser_section_home_search,
+                R.string.browser_section_browsing,
+                R.string.browser_section_update_dev,
+            ),
+            FeatureCatalog["app.browser"]!!.sections.map { it.titleRes },
+        )
+        assertEquals(
+            listOf(
+                R.string.music_section_startup_promo,
+                R.string.music_section_tabs,
+                R.string.music_section_my,
+                R.string.music_section_song_info,
+            ),
+            FeatureCatalog["app.music"]!!.sections.map { it.titleRes },
+        )
+        val installer = FeatureCatalog[KEY_PACKAGE_INSTALLER]!!
+        assertEquals(
+            listOf(
+                R.string.installer_section_interface,
+                R.string.installer_section_behavior,
+                R.string.installer_section_privacy,
+                R.string.installer_section_source,
+            ),
+            installer.sections.map { it.titleRes },
+        )
+        assertEquals(
+            listOf(
+                PackageInstallerAdditionalKeys.CUSTOM_INSTALL_SOURCE,
+                PackageInstallerAdditionalKeys.INSTALL_SOURCE_PKG,
+            ),
+            installer.sections.last().specs.map { it.key },
+        )
+        assertEquals(
+            listOf(R.string.updater_section_filter, R.string.updater_section_advanced),
+            FeatureCatalog[KEY_SYSTEM_UPDATER]!!.sections.map { it.titleRes },
+        )
+
+        val portalSearch = FeatureCatalog["app.portal"]!!.sections
+            .first { it.titleRes == R.string.app_section_portal_search }.specs
+        val voiceSearch = FeatureCatalog["app.voiceassist"]!!.sections
+            .first { it.titleRes == R.string.voice_assist_section_search }.specs
+        assertEquals(portalSearch.map { it.type }, voiceSearch.map { it.type })
+        assertEquals(ContentExtensionKeys.BROWSER_SEARCH, portalSearch[1].dependsOn)
+        assertEquals(VoiceAssistKeys.BROWSER_SEARCH, voiceSearch[1].dependsOn)
+        assertEquals(ContentExtensionKeys.BROWSER_SEARCH_ENGINE, portalSearch[2].dependsOn)
+        assertEquals(VoiceAssistKeys.BROWSER_SEARCH_ENGINE, voiceSearch[2].dependsOn)
+        assertEquals(setOf(WebSearchPolicy.ENGINE_CUSTOM), portalSearch[2].dependsOnValues)
+        assertEquals(setOf(WebSearchPolicy.ENGINE_CUSTOM), voiceSearch[2].dependsOnValues)
+
+        val singleSectionPages = listOf("app.downloads", "app.mms")
+        singleSectionPages.forEach { pageId ->
+            assertEquals("$pageId should merge small features into one card", 1, FeatureCatalog[pageId]!!.sections.size)
+        }
     }
 
     @Test
@@ -1160,10 +1274,14 @@ class FeatureCatalogTest {
         assertEquals(KEY_BACKUP_POWER, FeatureCatalog.ownerOf(PowerKeeperKeys.CUSTOM_REFRESH_RATE)?.id)
         assertEquals(KEY_BACKUP_POWER, FeatureCatalog.ownerOf(MiSettingsExtraKeys.CUSTOM_REFRESH_RATE)?.id)
         assertEquals(
-            listOf(R.string.display_section_refresh, 0, R.string.ext_sec_gms_doze),
+            listOf(
+                R.string.display_section_refresh,
+                R.string.power_section_background,
+                R.string.power_section_battery_optimization,
+            ),
             FeatureCatalog[KEY_BACKUP_POWER]!!.sections.map { it.titleRes },
         )
-        assertEquals(10, FeatureCatalog.featureCountByPage[KEY_BACKUP_POWER])
+        assertEquals(12, FeatureCatalog.featureCountByPage[KEY_BACKUP_POWER])
         assertEquals("app.settings", FeatureCatalog.ownerOf(SettingsExtraKeys.ENTRY_AUTO_UI_MODE)?.id)
         assertEquals(KEY_APPEARANCE, FeatureCatalog[KEY_WALLPAPER]?.parentId)
 
@@ -1220,6 +1338,7 @@ class FeatureCatalogTest {
         assertEquals(
             listOf(
                 SettingsExtraKeys.OVERLAY_PERMISSION_DIRECT,
+                SettingsExtraKeys.UNKNOWN_SOURCES_PERMISSION_DIRECT,
                 SettingsExtraKeys.A11Y_DIRECT_PAGE,
                 SettingsExtraKeys.A11Y_AUTO_GRANT,
                 SettingsExtraKeys.A11Y_WHITELIST,
@@ -1233,7 +1352,7 @@ class FeatureCatalogTest {
 
         assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), FeatureCatalog[KEY_APPEARANCE]!!.sections.single().specs.map { it.key })
         assertFalse(FeatureCatalog[KEY_APPEARANCE]!!.sections.single().isRelatedJump)
-        assertEquals(13, FeatureCatalog.CATALOG_VERSION)
+        assertEquals(16, FeatureCatalog.CATALOG_VERSION)
     }
 
     private fun sideVolumeKey(): String = PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)
@@ -1529,7 +1648,7 @@ class FeatureCatalogTest {
     fun homeGroupsFlattenScopeFirstEntriesAndKeepSystemScopeUngated() {
         val groups = FeatureCatalog.homeGroups
         assertEquals(6, groups.size)
-        assertEquals(53, groups.flatMap { it.rows }.size)
+        assertEquals(54, groups.flatMap { it.rows }.size)
         assertTrue(groups.all { it.rows.isNotEmpty() })
         assertEquals(KEY_SYSTEM_FRAMEWORK, groups.first().rows.first().pageId)
         assertTrue(FeatureCatalog.isHomeEntry(KEY_SYSTEM_FRAMEWORK))

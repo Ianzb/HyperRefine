@@ -1,8 +1,27 @@
+/*
+ * Adapted from XiaomiHelper (https://github.com/HowieHChen/XiaomiHelper)
+ * Copyright (C) HowieHChen
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 package cn.ianzb.hyperrefine.hook.browser
 
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
+import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
 import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -50,23 +69,48 @@ class BrowserUnlockDeveloperOptionsHook : BaseHook() {
     override fun init() {
         if (debugModeGetters.isEmpty()) return
         for (method in debugModeGetters) {
-            try {
-                HookHelper.hookBefore(method) { param ->
-                    try {
-                        val forced = forcedDebugValue(HookPrefs.getBoolean(key, false))
-                        if (forced != null) {
-                            param.setResultValue(forced)
-                            if (forcedLogged.compareAndSet(false, true)) {
-                                HookHelper.log("$tag: developer options unlocked")
-                            }
+            hookGetter(method)
+        }
+        mountDirectDebugMode()
+    }
+
+    private fun hookGetter(method: Method) {
+        try {
+            HookHelper.hookBefore(method) { param ->
+                try {
+                    val forced = forcedDebugValue(HookPrefs.getBoolean(key, false))
+                    if (forced != null) {
+                        param.setResultValue(forced)
+                        if (forcedLogged.compareAndSet(false, true)) {
+                            HookHelper.log("$tag: developer options unlocked")
                         }
-                    } catch (t: Throwable) {
-                        HookHelper.log("$tag: debug mode override failed", t)
                     }
+                } catch (t: Throwable) {
+                    HookHelper.log("$tag: debug mode override failed", t)
                 }
-            } catch (t: Throwable) {
-                HookHelper.log("$tag: hook ${method.declaringClass.name}.${method.name} failed", t)
             }
+        } catch (t: Throwable) {
+            HookHelper.log("$tag: hook ${method.declaringClass.name}.${method.name} failed", t)
+        }
+    }
+
+    /** 额外尝试直接挂载 `com.android.browser.BrowserSettings.getDebugMode()`；缺失不影响既有三项。 */
+    private fun mountDirectDebugMode() {
+        runCatching {
+            val loader = target.classLoader
+            val settingsClass = findClassOrNull(BROWSER_SETTINGS_CLASS, loader) ?: return@runCatching
+            val method = settingsClass.methodsNamed("getDebugMode")
+                .firstOrNull {
+                    it.parameterCount == 0 && it.returnType == Boolean::class.javaPrimitiveType
+                }
+                ?: return@runCatching
+            verifyBooleanGetter(method)
+            if (debugModeGetters.none { it == method }) {
+                hookGetter(method)
+                HookHelper.log("$tag: mounted BrowserSettings.getDebugMode directly")
+            }
+        }.onFailure {
+            HookHelper.log("$tag: direct BrowserSettings.getDebugMode mount skipped", it)
         }
     }
 
@@ -86,6 +130,7 @@ class BrowserUnlockDeveloperOptionsHook : BaseHook() {
         internal const val PREF_DEBUG_MODE_VERSIONED = "pref_key_debug_mode_200803900"
         internal const val PREF_DEBUG_MODE_FORMAL = "pref_key_debug_mode_formal"
         internal const val PREF_DEBUG_MODE_LEGACY = "pref_key_debug_mode"
+        private const val BROWSER_SETTINGS_CLASS = "com.android.browser.BrowserSettings"
 
         private const val KEY_DEBUG_MODE_VERSIONED = "debug_mode_getter_versioned"
         private const val KEY_DEBUG_MODE_FORMAL = "debug_mode_getter_formal"

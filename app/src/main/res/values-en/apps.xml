@@ -79,6 +79,8 @@
     <string name="app_thememanager_unlock_ai_wallpaper_summary">Shows the AI wallpaper entry in Themes; availability depends on the cloud.</string>
     <string name="app_thememanager_force_video_wallpaper_loop">Force video wallpapers to loop</string>
     <string name="app_thememanager_force_video_wallpaper_loop_summary">Makes video wallpapers loop even if they were meant to play only once.</string>
+    <string name="app_thememanager_skip_splash">Disable splash screen</string>
+    <string name="app_thememanager_skip_splash_summary">Skips the Themes splash screen and opens the home screen directly.</string>
     <string name="app_miwallpaper_unlock_super_wallpaper">Unlock Super Wallpaper</string>
     <string name="app_miwallpaper_unlock_super_wallpaper_summary">Shows Super Wallpaper entries; requires downloaded Super Wallpaper assets to work.</string>
     <string name="app_aod_unlock_ai_wallpaper">Unlock AI wallpaper access</string>
@@ -126,6 +128,12 @@
     <string name="app_contentextension_double_press_summary">Enables two-finger long press in any app; may conflict with system gestures.</string>
     <string name="app_contentextension_freeform_jump">Open links in mini windows</string>
     <string name="app_contentextension_freeform_jump_summary">Tries opening links tapped in Content portal in a mini window; also requires opening apps in mini windows under System framework.</string>
+    <string name="app_contentextension_browser_search">Use browser search</string>
+    <string name="app_contentextension_browser_search_summary">Opens Content portal searches in a browser instead of the built-in search page.</string>
+    <string name="app_section_portal_search">Search</string>
+    <string name="app_contentextension_xiaoai_integration">XiaoAi integration</string>
+    <string name="app_contentextension_xiaoai_integration_summary">Adds a XiaoAi shortcut to recognition cards and lets text or image cards pin to the rear screen on supported devices.</string>
+    <string name="app_section_portal_xiaoai">XiaoAi</string>
 
     <string name="app_nfc_disable_sound">Mute NFC sounds</string>
     <string name="app_nfc_disable_sound_summary">Mutes sounds during NFC taps and tag reading.</string>
@@ -149,6 +157,10 @@
     <string name="app_powerkeeper_dont_kill_apps_summary">Keeps background apps alive, but may increase memory usage and battery drain.</string>
     <string name="app_powerkeeper_prevent_battery_whitelist">Prevent restoring battery whitelist entries</string>
     <string name="app_powerkeeper_prevent_battery_whitelist_summary">Stops the system from restoring battery optimization whitelist entries in batches; manually adding individual apps still works.</string>
+    <string name="app_powerkeeper_block_revert_policy">Prevent whitelist policy rewrites</string>
+    <string name="app_powerkeeper_block_revert_policy_summary">Stops the system from restoring or rewriting app battery and power-saving policies from the whitelist; manual edits still work.</string>
+    <string name="app_powerkeeper_gms_bg_running">Remove GMS background limits</string>
+    <string name="app_powerkeeper_gms_bg_running_summary">Keeps Google Play services running in the background and reduces push connection drops after screen lock.</string>
 
     <string name="app_guardprovider_disable_env_check">Disable environment checks</string>
     <string name="app_guardprovider_disable_env_check_summary">Suppresses root environment warnings, reducing security check coverage.</string>
@@ -186,6 +198,10 @@
     <string name="app_section_updater_dialogs">Update prompts</string>
     <string name="app_updater_remove_auto_update_dialog">Remove auto-update prompt</string>
     <string name="app_updater_remove_auto_update_dialog_summary">Stops prompting to enable auto-update; manual update checks are unaffected.</string>
+    <string name="app_updater_sota_filter">SOTA update filter</string>
+    <string name="app_updater_sota_filter_summary">Excludes specified apps from system update pushes so they are not updated automatically.</string>
+    <string name="app_updater_sota_filter_packages">Filtered app packages</string>
+    <string name="app_updater_sota_filter_packages_summary">Package names to exclude from automatic updates, separated by commas, spaces, or new lines. Requires \"SOTA update filter\".</string>
     <string name="app_section_updater_expert">Validation &amp; spoofing</string>
     <string name="app_updater_disable_ota_validation">Disable OTA validation</string>
     <string name="app_updater_disable_ota_validation_summary">For unlocked Virtual A/B devices only; failure may prevent the device from booting.</string>
@@ -203,12 +219,18 @@
     <string name="app_section_market_ads">Ads &amp; prompts</string>
     <string name="app_market_disable_ads">Disable promotions</string>
     <string name="app_market_disable_ads_summary">Removes splash, detail-page, and list ads without affecting downloads or updates.</string>
-    <string name="app_market_disable_push_dialog">Disable notification push prompt</string>
+    <string name="app_market_skip_splash">Disable splash screen</string>
+    <string name="app_market_skip_splash_summary">Skips the GetApps splash screen and its ads, opening the home screen directly.</string>
+    <string name="app_market_disable_push_dialog">Disable push prompt</string>
     <string name="app_market_disable_push_dialog_summary">Stops prompting to enable push notifications.</string>
+    <string name="app_market_disable_update_push">Disable auto-update prompt</string>
+    <string name="app_market_disable_update_push_summary">Stops automatic update prompts and hides the auto-update item in the update list.</string>
+    <string name="app_market_hide_tabs">Hidden tabs</string>
+    <string name="app_market_hide_tabs_summary">Choose bottom tabs to hide; Home and My require \"Ignore tab restrictions\", and at least one tab must stay visible.</string>
     <string name="app_section_market_privacy">Background &amp; privacy</string>
     <string name="app_market_disable_package_monitor">Block app install and removal monitoring</string>
     <string name="app_market_disable_package_monitor_summary">Reduces background wakeups, but installed and update states may not refresh promptly.</string>
-    <string name="app_section_market_security">Security check &amp; device spoofing</string>
+    <string name="app_section_market_security">Security check</string>
     <string name="app_market_force_security_excellent">Force security result to Excellent</string>
     <string name="app_market_force_security_excellent_summary">Marks risky apps as safe, hiding real risks. Enable with caution.</string>
     <string name="app_market_spoof_device">Device code</string>
@@ -217,6 +239,30 @@
     <string name="app_market_spoof_model_summary">Changes the model reported to GetApps. Leave blank to keep the original.</string>
     <string name="app_market_spoof_manufacturer">Manufacturer</string>
     <string name="app_market_spoof_manufacturer_summary">Changes the manufacturer reported to GetApps. Leave blank to keep the original.</string>
+    <string name="app_market_hide_app_security">Hide app security check</string>
+    <string name="app_market_hide_app_security_summary">Hides the app security check card on the My page.</string>
+    <string name="app_market_disable_customize_icon">Disable promotional icons</string>
+    <string name="app_market_disable_customize_icon_summary">Stops GetApps from replacing home screen app icons with promotional icons.</string>
+    <string name="app_market_filter_tab">Filter bottom tabs</string>
+    <string name="app_market_filter_tab_summary">Hides selected bottom tabs and their pages while keeping essential tabs such as Home usable.</string>
+    <string name="app_market_filter_tab_ignore_restrict">Ignore tab restrictions</string>
+    <string name="app_market_filter_tab_ignore_restrict_summary">Allows hiding bottom tabs below the recommended minimum, which may cause UI glitches.</string>
+    <string name="app_market_hide_tab_home">Hide Home tab</string>
+    <string name="app_market_hide_tab_home_summary">Hides the Home tab in the bottom tab bar.</string>
+    <string name="app_market_hide_tab_game">Hide Games tab</string>
+    <string name="app_market_hide_tab_game_summary">Hides the Games tab in the bottom tab bar.</string>
+    <string name="app_market_hide_tab_rank">Hide Rankings tab</string>
+    <string name="app_market_hide_tab_rank_summary">Hides the Rankings tab in the bottom tab bar.</string>
+    <string name="app_market_hide_tab_agent">Hide Agent tab</string>
+    <string name="app_market_hide_tab_agent_summary">Hides the Agent tab in the bottom tab bar.</string>
+    <string name="app_market_hide_tab_app_assemble">Hide App Accounts tab</string>
+    <string name="app_market_hide_tab_app_assemble_summary">Hides the App Accounts tab in the bottom tab bar.</string>
+    <string name="app_market_hide_tab_mini_game">Hide Mini Games tab</string>
+    <string name="app_market_hide_tab_mini_game_summary">Hides the Mini Games tab in the bottom tab bar.</string>
+    <string name="app_market_hide_tab_mine">Hide My tab</string>
+    <string name="app_market_hide_tab_mine_summary">Hides the My tab in the bottom tab bar.</string>
+    <string name="app_market_hide_tab_others">Hide other tabs</string>
+    <string name="app_market_hide_tab_others_summary">Hides other bottom tabs not explicitly listed.</string>
 
     <string name="app_section_screenshot_edit">Editing</string>
     <string name="app_screenshot_remove_crop_min_limit">Remove minimum crop limit</string>

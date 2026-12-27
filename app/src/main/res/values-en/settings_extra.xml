@@ -42,6 +42,8 @@
     <string name="set_ext_set_never_timeout_summary">Allows selecting Never for screen timeout; keeping the screen on increases power use and burn-in risk.</string>
     <string name="set_ext_set_overlay_direct">Direct overlay permission</string>
     <string name="set_ext_set_overlay_direct_summary">Opens the specific app\'s overlay permission toggle directly when requested.</string>
+    <string name="set_ext_set_unknown_source_direct">Direct install unknown apps permission</string>
+    <string name="set_ext_set_unknown_source_direct_summary">Opens the specific app\'s install unknown apps permission toggle directly when requested.</string>
     <string name="set_ext_set_wifi_pwd">View Wi-Fi passwords</string>
     <string name="set_ext_set_wifi_pwd_summary">Replaces the delete button on saved networks with View password; plaintext display depends on the system.</string>
 </resources>

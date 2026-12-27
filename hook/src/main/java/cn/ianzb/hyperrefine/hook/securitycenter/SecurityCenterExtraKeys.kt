@@ -68,4 +68,13 @@ object SecurityCenterExtraKeys {
     const val SIMLOCK_MI_ACCOUNT_BYPASS = "simlock_mi_account_bypass"
     const val APP_DISABLE_MENU_ENTRY = "security_app_disable_menu_entry"
     const val SAFEPAY_AUTO_SCAN_DISABLE = "safepay_auto_scan_disable"
+
+    const val SC_SKIP_SPLASH = "sc_skip_splash"
+    const val SC_CLICK_ICON_OPEN = "sc_click_icon_open"
+    const val SC_LINK_START_AUTO_APPROVE = "sc_link_start_auto_approve"
+    const val POWER_DETAIL_SHOW_SYSTEM = "power_detail_data_show_system"
+    const val SC_HIDE_HOME_COMMON = "sc_home_hide_common"
+    const val SC_HIDE_HOME_RED_DOT = "sc_home_hide_red_dot"
+    const val SC_REMOVE_REPORT = "sc_remove_report"
+    const val SC_DISABLE_RISK_SCAN = "sc_disable_risk_scan"
 }

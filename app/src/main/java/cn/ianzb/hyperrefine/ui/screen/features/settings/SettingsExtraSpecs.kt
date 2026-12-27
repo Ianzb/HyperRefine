@@ -47,6 +47,15 @@ internal object SettingsExtraSpecs {
             targetPackages = listOf("com.android.settings"),
         ),
         OptionSpec(
+            key = SettingsExtraKeys.UNKNOWN_SOURCES_PERMISSION_DIRECT,
+            type = OptionType.SWITCH,
+            titleRes = R.string.set_ext_set_unknown_source_direct,
+            summaryRes = R.string.set_ext_set_unknown_source_direct_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.android.settings"),
+        ),
+        OptionSpec(
             key = SettingsExtraKeys.LINK_TURBO_RELAX,
             type = OptionType.SWITCH,
             titleRes = R.string.set_ext_set_link_turbo,

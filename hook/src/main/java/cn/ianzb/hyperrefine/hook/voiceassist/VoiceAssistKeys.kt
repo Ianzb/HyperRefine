@@ -14,4 +14,16 @@ object VoiceAssistKeys {
 
     /** 双击底部小白条打开聊天时，补上与长按电源键相同的满血光效。 */
     const val DOUBLE_CLICK_CHAT_FULL_EFFECT = "voice_assist_double_click_chat_full_effect"
+
+    /** 识屏搜索改用浏览器。 */
+    const val BROWSER_SEARCH = "voice_assist_browser_search"
+
+    /** 识屏搜索使用的搜索引擎。 */
+    const val BROWSER_SEARCH_ENGINE = "voice_assist_browser_search_engine"
+
+    /** 识屏搜索自定义地址。 */
+    const val BROWSER_SEARCH_CUSTOM_URL = "voice_assist_browser_search_custom_url"
+
+    /** 将 AIVS 蓝牙 SDK 在存储根目录生成的文件夹重定向到 MIUI/AIVS。 */
+    const val AIVS_REDIRECT = "voice_assist_aivs_redirect"
 }

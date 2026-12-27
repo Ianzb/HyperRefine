@@ -25,7 +25,8 @@ internal object PowerDetailPolicy {
      * 字节码依据：`f.p()==true` 时 `r(List, List)` 仅保留白名单包名集合中的应用；
      * `f.p()==false` 关闭白名单过滤以显示全部应用耗电；`f.o()==true` 跳过合并的 uid=1000 聚合条目。
      */
-    fun resultForMethod(isMethod1: Boolean): Boolean = isMethod1
+    fun resultForMethod(isMethod1: Boolean, showSystem: Boolean = false): Boolean =
+        isMethod1 && !showSystem
 
     fun isSameMethod(a: Method, b: Method?): Boolean =
         b != null && a.declaringClass == b.declaringClass && a.name == b.name
@@ -86,11 +87,17 @@ class PowerDetailDataHook : BaseHook() {
             check(PowerDetailPolicy.isZeroArgBoolean(method.returnType, method.parameterCount)) {
                 "$tag: non-boolean method matched"
             }
-            val value = PowerDetailPolicy.resultForMethod(
-                PowerDetailPolicy.isSameMethod(method, method1),
-            )
+            val value = PowerDetailPolicy.isSameMethod(method, method1)
             safeBefore(method, label = "power_detail_${method.name}") { param ->
-                param.setResultValue(value)
+                param.setResultValue(
+                    PowerDetailPolicy.resultForMethod(
+                        value,
+                        cn.ianzb.hyperrefine.hook.prefs.HookPrefs.getBoolean(
+                            SecurityCenterExtraKeys.POWER_DETAIL_SHOW_SYSTEM,
+                            false,
+                        ),
+                    ),
+                )
             }
         }
     }

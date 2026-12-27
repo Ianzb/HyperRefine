@@ -43,12 +43,15 @@ import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
 import cn.ianzb.hyperrefine.hook.thememanager.ThemeManagerKeys
 import cn.ianzb.hyperrefine.hook.trustservice.TrustServiceKeys
 import cn.ianzb.hyperrefine.hook.updater.UpdaterKeys
+import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistKeys
 import cn.ianzb.hyperrefine.hook.voicetrigger.VoiceTriggerKeys
 import cn.ianzb.hyperrefine.hook.wallet.WalletKeys
 import cn.ianzb.hyperrefine.hook.xmsf.XmsfKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
+
+internal const val KEY_MARKET_HIDE_TABS = "market_hide_tabs_group"
 
 /** 独立应用功能域；页面归属与展示顺序由 [FeatureCatalog] 决定。 */
 internal enum class AppSpecPage {
@@ -58,7 +61,7 @@ internal enum class AppSpecPage {
     MiLinkApp, MiLinkDevice, MiLinkClipboard,
     CarLink, MiShare, Portal, Nfc,
     UpdaterBasic, UpdaterAdvanced,
-    MarketAds, MarketNotification, MarketPrivacy, MarketAdvanced,
+    MarketAds, MarketNotification, MarketTabs, MarketPrivacy, MarketSecurity, MarketDevice,
     PowerKeeperDisplay, PowerKeeperBackground,
     GuardProvider, GamePerformance,
     Backup, CloudService, Huanji,
@@ -372,6 +375,12 @@ internal object AppSpecs {
                         R.string.app_thememanager_force_video_wallpaper_loop_summary,
                         listOf(ThemeManagerKeys.TARGET_PACKAGE),
                     ),
+                    switchSpec(
+                        ThemeManagerKeys.SKIP_SPLASH,
+                        R.string.app_thememanager_skip_splash,
+                        R.string.app_thememanager_skip_splash_summary,
+                        listOf(ThemeManagerKeys.TARGET_PACKAGE),
+                    ),
                 ),
             ),
         )
@@ -409,7 +418,7 @@ internal object AppSpecs {
         )
         AppSpecPage.Mms -> listOf(
             HookSection(
-                titleRes = R.string.app_section_mms_verification,
+                titleRes = 0,
                 specs = listOf(
                     switchSpec(
                         MmsKeys.AUTO_COPY_VERIFICATION_CODE,
@@ -417,22 +426,12 @@ internal object AppSpecs {
                         R.string.app_mms_auto_copy_verification_code_summary,
                         listOf(MmsKeys.TARGET_PACKAGE),
                     ),
-                ),
-            ),
-            HookSection(
-                titleRes = R.string.app_section_mms_interface,
-                specs = listOf(
                     switchSpec(
                         MmsKeys.OLD_DEVICE,
                         R.string.app_mms_old_device,
                         R.string.app_mms_old_device_summary,
                         listOf(MmsKeys.TARGET_PACKAGE),
                     ),
-                ),
-            ),
-            HookSection(
-                titleRes = R.string.app_section_mms_promotion,
-                specs = listOf(
                     switchSpec(
                         MmsKeys.DISABLE_AD,
                         R.string.app_mms_disable_ad,
@@ -604,6 +603,38 @@ internal object AppSpecs {
                     ),
                 ),
             ),
+            HookSection(
+                titleRes = R.string.app_section_portal_search,
+                specs = listOf(
+                    switchSpec(
+                        ContentExtensionKeys.BROWSER_SEARCH,
+                        R.string.app_contentextension_browser_search,
+                        R.string.app_contentextension_browser_search_summary,
+                        listOf(ContentExtensionKeys.TARGET_PACKAGE),
+                    ),
+                    browserSearchEngineOption(
+                        key = ContentExtensionKeys.BROWSER_SEARCH_ENGINE,
+                        targetPackages = listOf(ContentExtensionKeys.TARGET_PACKAGE),
+                        dependsOn = ContentExtensionKeys.BROWSER_SEARCH,
+                    ),
+                    browserSearchCustomUrlOption(
+                        key = ContentExtensionKeys.BROWSER_SEARCH_CUSTOM_URL,
+                        targetPackages = listOf(ContentExtensionKeys.TARGET_PACKAGE),
+                        dependsOn = ContentExtensionKeys.BROWSER_SEARCH_ENGINE,
+                    ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_portal_xiaoai,
+                specs = listOf(
+                    switchSpec(
+                        ContentExtensionKeys.XIAOAI_INTEGRATION,
+                        R.string.app_contentextension_xiaoai_integration,
+                        R.string.app_contentextension_xiaoai_integration_summary,
+                        listOf(ContentExtensionKeys.TARGET_PACKAGE, VoiceAssistKeys.PKG_VOICE_ASSIST),
+                    ),
+                ),
+            ),
         )
         AppSpecPage.Nfc -> listOf(
             HookSection(
@@ -619,8 +650,21 @@ internal object AppSpecs {
         )
         AppSpecPage.UpdaterBasic -> listOf(
             HookSection(
-                titleRes = R.string.updater_section_normal,
+                titleRes = R.string.updater_section_filter,
                 specs = listOf(
+                    switchSpec(
+                        UpdaterKeys.SOTA_FILTER,
+                        R.string.app_updater_sota_filter,
+                        R.string.app_updater_sota_filter_summary,
+                        listOf(UpdaterKeys.TARGET_PACKAGE),
+                    ),
+                    packageListSpec(
+                        UpdaterKeys.SOTA_FILTER_PACKAGES,
+                        R.string.app_updater_sota_filter_packages,
+                        R.string.app_updater_sota_filter_packages_summary,
+                        UpdaterKeys.TARGET_PACKAGE,
+                        UpdaterKeys.SOTA_FILTER,
+                    ),
                     switchSpec(
                         UpdaterKeys.REMOVE_AUTO_UPDATE_DIALOG,
                         R.string.app_updater_remove_auto_update_dialog,
@@ -683,6 +727,18 @@ internal object AppSpecs {
                         R.string.app_market_disable_ads_summary,
                         listOf(MarketKeys.TARGET_PACKAGE),
                     ),
+                    switchSpec(
+                        MarketKeys.SKIP_SPLASH,
+                        R.string.app_market_skip_splash,
+                        R.string.app_market_skip_splash_summary,
+                        listOf(MarketKeys.TARGET_PACKAGE),
+                    ),
+                    switchSpec(
+                        MarketKeys.DISABLE_CUSTOMIZE_ICON,
+                        R.string.app_market_disable_customize_icon,
+                        R.string.app_market_disable_customize_icon_summary,
+                        listOf(MarketKeys.TARGET_PACKAGE),
+                    ),
                 ),
             ),
         )
@@ -696,9 +752,105 @@ internal object AppSpecs {
                         R.string.app_market_disable_push_dialog_summary,
                         listOf(MarketKeys.TARGET_PACKAGE),
                     ),
+                    switchSpec(
+                        MarketKeys.DISABLE_UPDATE_PUSH,
+                        R.string.app_market_disable_update_push,
+                        R.string.app_market_disable_update_push_summary,
+                        listOf(MarketKeys.TARGET_PACKAGE),
+                    ),
                 ),
             ),
         )
+        AppSpecPage.MarketTabs -> {
+            val hideTabSpecs = listOf(
+                switchSpec(
+                    MarketKeys.HIDE_TAB_HOME,
+                    R.string.app_market_hide_tab_home,
+                    R.string.app_market_hide_tab_home_summary,
+                    listOf(MarketKeys.TARGET_PACKAGE),
+                    MarketKeys.FILTER_TAB_IGNORE_RESTRICT,
+                ),
+                switchSpec(
+                    MarketKeys.HIDE_TAB_GAME,
+                    R.string.app_market_hide_tab_game,
+                    R.string.app_market_hide_tab_game_summary,
+                    listOf(MarketKeys.TARGET_PACKAGE),
+                    MarketKeys.FILTER_TAB_ENABLE,
+                ),
+                switchSpec(
+                    MarketKeys.HIDE_TAB_RANK,
+                    R.string.app_market_hide_tab_rank,
+                    R.string.app_market_hide_tab_rank_summary,
+                    listOf(MarketKeys.TARGET_PACKAGE),
+                    MarketKeys.FILTER_TAB_ENABLE,
+                ),
+                switchSpec(
+                    MarketKeys.HIDE_TAB_AGENT,
+                    R.string.app_market_hide_tab_agent,
+                    R.string.app_market_hide_tab_agent_summary,
+                    listOf(MarketKeys.TARGET_PACKAGE),
+                    MarketKeys.FILTER_TAB_ENABLE,
+                ),
+                switchSpec(
+                    MarketKeys.HIDE_TAB_APP_ASSEMBLE,
+                    R.string.app_market_hide_tab_app_assemble,
+                    R.string.app_market_hide_tab_app_assemble_summary,
+                    listOf(MarketKeys.TARGET_PACKAGE),
+                    MarketKeys.FILTER_TAB_ENABLE,
+                ),
+                switchSpec(
+                    MarketKeys.HIDE_TAB_MINI_GAME,
+                    R.string.app_market_hide_tab_mini_game,
+                    R.string.app_market_hide_tab_mini_game_summary,
+                    listOf(MarketKeys.TARGET_PACKAGE),
+                    MarketKeys.FILTER_TAB_ENABLE,
+                ),
+                switchSpec(
+                    MarketKeys.HIDE_TAB_MINE,
+                    R.string.app_market_hide_tab_mine,
+                    R.string.app_market_hide_tab_mine_summary,
+                    listOf(MarketKeys.TARGET_PACKAGE),
+                    MarketKeys.FILTER_TAB_IGNORE_RESTRICT,
+                ),
+                switchSpec(
+                    MarketKeys.HIDE_TAB_OTHERS,
+                    R.string.app_market_hide_tab_others,
+                    R.string.app_market_hide_tab_others_summary,
+                    listOf(MarketKeys.TARGET_PACKAGE),
+                    MarketKeys.FILTER_TAB_ENABLE,
+                ),
+            )
+            listOf(
+                HookSection(
+                    titleRes = R.string.app_section_market_tabs,
+                    specs = listOf(
+                        switchSpec(
+                            MarketKeys.FILTER_TAB_ENABLE,
+                            R.string.app_market_filter_tab,
+                            R.string.app_market_filter_tab_summary,
+                            listOf(MarketKeys.TARGET_PACKAGE),
+                        ),
+                        OptionSpec(
+                            key = KEY_MARKET_HIDE_TABS,
+                            type = OptionType.MULTI_SELECT,
+                            titleRes = R.string.app_market_hide_tabs,
+                            summaryRes = R.string.app_market_hide_tabs_summary,
+                            targetPackages = listOf(MarketKeys.TARGET_PACKAGE),
+                            dependsOn = MarketKeys.FILTER_TAB_ENABLE,
+                            groupSpecs = hideTabSpecs,
+                            maxSelected = hideTabSpecs.size - 1,
+                        ),
+                        switchSpec(
+                            MarketKeys.FILTER_TAB_IGNORE_RESTRICT,
+                            R.string.app_market_filter_tab_ignore_restrict,
+                            R.string.app_market_filter_tab_ignore_restrict_summary,
+                            listOf(MarketKeys.TARGET_PACKAGE),
+                            MarketKeys.FILTER_TAB_ENABLE,
+                        ),
+                    ),
+                ),
+            )
+        }
         AppSpecPage.MarketPrivacy -> listOf(
             HookSection(
                 titleRes = R.string.app_section_market_privacy_group,
@@ -712,9 +864,9 @@ internal object AppSpecs {
                 ),
             ),
         )
-        AppSpecPage.MarketAdvanced -> listOf(
+        AppSpecPage.MarketSecurity -> listOf(
             HookSection(
-                titleRes = R.string.app_section_market_advanced,
+                titleRes = R.string.app_section_market_security,
                 specs = listOf(
                     switchSpec(
                         MarketKeys.FORCE_SECURITY_EXCELLENT,
@@ -722,6 +874,19 @@ internal object AppSpecs {
                         R.string.app_market_force_security_excellent_summary,
                         listOf(MarketKeys.TARGET_PACKAGE),
                     ),
+                    switchSpec(
+                        MarketKeys.HIDE_APP_SECURITY,
+                        R.string.app_market_hide_app_security,
+                        R.string.app_market_hide_app_security_summary,
+                        listOf(MarketKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+        )
+        AppSpecPage.MarketDevice -> listOf(
+            HookSection(
+                titleRes = R.string.app_section_market_device,
+                specs = listOf(
                     textSpec(
                         MarketKeys.SPOOF_DEVICE,
                         R.string.app_market_spoof_device,
@@ -789,6 +954,18 @@ internal object AppSpecs {
                         PowerKeeperKeys.PREVENT_BATTERY_WHITELIST,
                         R.string.app_powerkeeper_prevent_battery_whitelist,
                         R.string.app_powerkeeper_prevent_battery_whitelist_summary,
+                        listOf(PowerKeeperKeys.TARGET_PACKAGE),
+                    ),
+                    switchSpec(
+                        PowerKeeperKeys.BLOCK_REVERT_BATTERY_POLICY,
+                        R.string.app_powerkeeper_block_revert_policy,
+                        R.string.app_powerkeeper_block_revert_policy_summary,
+                        listOf(PowerKeeperKeys.TARGET_PACKAGE),
+                    ),
+                    switchSpec(
+                        PowerKeeperKeys.GMS_BG_RUNNING,
+                        R.string.app_powerkeeper_gms_bg_running,
+                        R.string.app_powerkeeper_gms_bg_running_summary,
                         listOf(PowerKeeperKeys.TARGET_PACKAGE),
                     ),
                 ),

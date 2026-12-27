@@ -233,6 +233,8 @@ internal object FeatureSearchKeywords {
         R.string.cc_ext_cc_show_weather_summary to R.string.search_kw_221,
         R.string.cc_ext_cc_show_weather_city_summary to R.string.search_kw_222,
         R.string.sb_icon_custom_summary to R.string.search_kw_225,
+        R.string.app_packageinstaller_remove_element_summary to R.string.search_kw_226,
+        R.string.app_powerkeeper_block_revert_policy_summary to R.string.search_kw_227,
     )
 
     fun resourceIdFor(summaryRes: Int): Int = resBySummary[summaryRes] ?: 0

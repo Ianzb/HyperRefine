@@ -25,6 +25,7 @@ fun HookOptionView(
         OptionType.SLIDER -> HookSliderCard(spec, modifier)
         OptionType.TEXT -> HookTextCard(spec, modifier)
         OptionType.PACKAGE_LIST -> HookPackageListCard(spec, modifier)
+        OptionType.MULTI_SELECT -> HookMultiSelectCard(spec, modifier)
         OptionType.SPINNER -> HookDropdownCard(spec, modifier, backdrop)
     }
 }

@@ -11,6 +11,8 @@ package cn.ianzb.hyperrefine.hook.securitycenter
 
 import cn.ianzb.hyperrefine.hook.base.BaseLoad
 import cn.ianzb.hyperrefine.hook.base.PackageTarget
+import cn.ianzb.hyperrefine.hook.lbe.LbeClipboardToastHook
+import cn.ianzb.hyperrefine.hook.lbe.LbeKeys
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys as SecurityCenterExtraKeys
 
@@ -97,5 +99,38 @@ class SecurityCenterExtraLoad : BaseLoad() {
         )
 
         initHook(RemoveGameToastHook(), HookPrefs.getBoolean(SecurityCenterExtraKeys.SC_GAME_TOAST_REMOVE, false))
+
+        initHook(
+            SecuritySkipSplashHook(),
+            HookPrefs.getBoolean(SecurityCenterExtraKeys.SC_SKIP_SPLASH, false),
+        )
+        initHook(
+            SecurityClickIconOpenHook(),
+            HookPrefs.getBoolean(SecurityCenterExtraKeys.SC_CLICK_ICON_OPEN, false),
+        )
+        initHook(
+            SecurityLinkStartAutoApproveHook(),
+            HookPrefs.getBoolean(SecurityCenterExtraKeys.SC_LINK_START_AUTO_APPROVE, false),
+        )
+        initHook(
+            HomeCommonSimplifyHook(),
+            HookPrefs.getBoolean(SecurityCenterExtraKeys.SC_HIDE_HOME_COMMON, false),
+        )
+        initHook(
+            SecurityHideRedDotHook(),
+            HookPrefs.getBoolean(SecurityCenterExtraKeys.SC_HIDE_HOME_RED_DOT, false),
+        )
+        initHook(
+            SecurityRemoveReportHook(),
+            HookPrefs.getBoolean(SecurityCenterExtraKeys.SC_REMOVE_REPORT, false),
+        )
+        initHook(
+            SecurityDisableRiskScanHook(),
+            HookPrefs.getBoolean(SecurityCenterExtraKeys.SC_DISABLE_RISK_SCAN, false),
+        )
+        initHook(
+            LbeClipboardToastHook(),
+            HookPrefs.getBoolean(LbeKeys.TOAST_CLIPBOARD_USAGE, false),
+        )
     }
 }

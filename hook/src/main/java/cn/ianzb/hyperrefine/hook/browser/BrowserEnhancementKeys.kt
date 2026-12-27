@@ -18,4 +18,13 @@ object BrowserEnhancementKeys {
 
     /** 禁用网址黑名单：不向 WebView 提供云端下发的网址黑名单规则文件。 */
     const val DISABLE_URL_BLACKLIST = "b3_browser_disable_url_blacklist"
+
+    const val AD_BLOCKER = "b3_browser_ad_blocker"
+    const val SKIP_SPLASH = "b3_browser_skip_splash"
+    const val SYNC_USER_AGENT_METADATA = "b3_browser_sync_user_agent_metadata"
+    const val SHOW_SUG_SWITCH_ENTRY = "b3_browser_show_sug_switch_entry"
+    const val HIDE_HOMEPAGE_TOP_BAR = "b3_browser_hide_homepage_top_bar"
+    const val HIDE_VOICE_BUTTON = "b3_browser_hide_voice_button"
+    const val BLOCK_DIALOG = "b3_browser_block_dialog"
+    const val BLOCK_UPDATE = "b3_browser_block_update"
 }

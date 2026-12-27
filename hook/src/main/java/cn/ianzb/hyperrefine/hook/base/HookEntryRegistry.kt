@@ -1,6 +1,7 @@
 package cn.ianzb.hyperrefine.hook.base
 
 import cn.ianzb.hyperrefine.hook.aivision.AiVisionLoad
+import cn.ianzb.hyperrefine.hook.aivs.FindDeviceLoad
 import cn.ianzb.hyperrefine.hook.analytics.AnalyticsLoad
 import cn.ianzb.hyperrefine.hook.barrage.BarrageLoad
 import cn.ianzb.hyperrefine.hook.connect.MiLinkLoad
@@ -22,6 +23,8 @@ import cn.ianzb.hyperrefine.hook.incallui.InCallLoad
 import cn.ianzb.hyperrefine.hook.misound.MiSoundLoad
 import cn.ianzb.hyperrefine.hook.miuix.MiuixAppLoad
 import cn.ianzb.hyperrefine.hook.notification.NotificationLoad
+import cn.ianzb.hyperrefine.hook.lbe.LbeLoad
+import cn.ianzb.hyperrefine.hook.music.MusicLoad
 import cn.ianzb.hyperrefine.hook.passkey.PasskeyLoad
 import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerAdditionalLoad
 import cn.ianzb.hyperrefine.hook.packageinstaller.PackageInstallerLoad
@@ -127,6 +130,8 @@ object HookEntryRegistry {
         PackageInstallerLoad(),
         PackageInstallerAdditionalLoad(),
         MarketLoad(),
+        MusicLoad(),
+        LbeLoad(),
         UpdaterLoad(),
         ScreenshotLoad(),
         ScreenRecorderLoad(),
@@ -142,6 +147,7 @@ object HookEntryRegistry {
         VoiceAssistLoad(),
         VoiceAssistScreenTranslationLoad(),
         VoiceAssistImeLoad(),
+        FindDeviceLoad(),
         SogouImeLoad(),
         SoundRecorderLoad(),
         FileExplorerLoad(),

@@ -29,5 +29,13 @@ class PowerKeeperLoad : BaseLoad() {
             PreventBatteryWhitelistHook(),
             HookPrefs.getBoolean(PowerKeeperKeys.PREVENT_BATTERY_WHITELIST, false),
         )
+        initHook(
+            BlockRevertBatteryPolicyHook(),
+            HookPrefs.getBoolean(PowerKeeperKeys.BLOCK_REVERT_BATTERY_POLICY, false),
+        )
+        initHook(
+            GmsBackgroundRunningHook(),
+            HookPrefs.getBoolean(PowerKeeperKeys.GMS_BG_RUNNING, false),
+        )
     }
 }

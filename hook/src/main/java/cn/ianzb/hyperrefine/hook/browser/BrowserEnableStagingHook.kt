@@ -1,3 +1,20 @@
+/*
+ * Adapted from XiaomiHelper (https://github.com/HowieHChen/XiaomiHelper)
+ * Copyright (C) HowieHChen
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 package cn.ianzb.hyperrefine.hook.browser
 
 import cn.ianzb.hyperrefine.hook.base.BaseHook
@@ -29,6 +46,7 @@ class BrowserEnableStagingHook : BaseHook() {
     override fun useDexKit(): Boolean = true
 
     private var environmentFlagGetter: Method? = null
+    private var environmentFlagSetter: Method? = null
 
     private val appliedLogged = AtomicBoolean(false)
 
@@ -45,6 +63,25 @@ class BrowserEnableStagingHook : BaseHook() {
         }
         verifyEnvironmentGetter(method)
         environmentFlagGetter = method
+
+        val setter = optionalMember<Method>("environment_flag_setter") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    addUsingString(PREF_FILE_ENVIRONMENT_FLAG, StringMatchType.Equals)
+                    addUsingString(ENVIRONMENT_FLAG_PREFIX, StringMatchType.StartsWith)
+                    addUsingString(SETTER_FLAG_MARKER, StringMatchType.Equals)
+                    returnType(Void.TYPE)
+                }
+            }.singleOrNull()
+                ?: throw IllegalStateException("$tag: environment flag setter not found")
+        }
+        if (setter != null && isValidEnvironmentSetter(setter)) {
+            environmentFlagSetter = setter
+            HookHelper.log("$tag: resolved optional ${setter.declaringClass.name}.${setter.name}(String)")
+        } else if (setter != null) {
+            HookHelper.log("$tag: ignore unexpected environment flag setter signature")
+        }
+
         HookHelper.log("$tag: resolved ${method.declaringClass.name}.${method.name}()Ljava/lang/String;")
         return true
     }
@@ -73,12 +110,31 @@ class BrowserEnableStagingHook : BaseHook() {
         } catch (t: Throwable) {
             HookHelper.log("$tag: hook ${method.declaringClass.name}.${method.name} failed", t)
         }
+
+        val setter = environmentFlagSetter
+        if (setter != null) {
+            try {
+                HookHelper.hookBefore(setter) { param ->
+                    try {
+                        if (!HookPrefs.getBoolean(key, false)) return@hookBefore
+                        if (param.args.isEmpty()) return@hookBefore
+                        param.setArg(0, FLAG_PREVIEW)
+                    } catch (t: Throwable) {
+                        HookHelper.log("$tag: environment flag setter override failed", t)
+                    }
+                }
+            } catch (t: Throwable) {
+                HookHelper.log("$tag: hook ${setter.declaringClass.name}.${setter.name} failed", t)
+            }
+        }
     }
 
     companion object {
         internal const val PREF_FILE_ENVIRONMENT_FLAG = "environment_flag_file"
         internal const val FLAG_PRODUCTION = "0"
         internal const val FLAG_PREVIEW = "1"
+        private const val ENVIRONMENT_FLAG_PREFIX = "environment_flag"
+        private const val SETTER_FLAG_MARKER = "3"
 
         /** 开启时把默认生产环境提升为预发环境，保留显式设置的其他环境值。 */
         internal fun resolveEnvironmentFlag(original: String?, enabled: Boolean): String? {
@@ -97,5 +153,11 @@ class BrowserEnableStagingHook : BaseHook() {
                 "unexpected modifiers 0x${Integer.toHexString(method.modifiers)}"
             }
         }
+
+        private fun isValidEnvironmentSetter(method: Method): Boolean =
+            method.returnType == Void.TYPE &&
+                method.parameterCount == 1 &&
+                method.parameterTypes[0] == String::class.java &&
+                Modifier.isStatic(method.modifiers)
     }
 }

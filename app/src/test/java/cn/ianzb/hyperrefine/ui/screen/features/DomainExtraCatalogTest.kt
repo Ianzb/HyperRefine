@@ -2,6 +2,7 @@ package cn.ianzb.hyperrefine.ui.screen.features
 
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.browser.BrowserKeys
+import cn.ianzb.hyperrefine.hook.lbe.LbeKeys
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.settings.SettingsExtraKeys
 import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
@@ -278,9 +279,28 @@ class DomainExtraCatalogTest {
             FeatureCatalog.availabilityPackages(SystemServerExtraKeys.SCREENSHOT_CHORD_NO_DELAY)
                 .none { it == "com.miui.screenshot" },
         )
-        assertEquals("app.securitycenter", ownerId(SecurityCenterExtraKeys.HOME_SIMPLIFY))
+        assertEquals("app.sc.home", ownerId(SecurityCenterExtraKeys.HOME_SIMPLIFY))
         assertEquals("app.sc.app_list", ownerId(SecurityCenterExtraKeys.APP_RESTRICT_RELAX))
         assertEquals("app.sc.app_list", ownerId(SecurityCenterExtraKeys.APP_DEFAULT_SORT))
+        assertEquals("app.sc.app_list", ownerId(SecurityCenterExtraKeys.SC_CLICK_ICON_OPEN))
+        assertEquals("app.sc.app_list", ownerId(SecurityCenterExtraKeys.SC_REMOVE_REPORT))
+        assertEquals("app.sc.tips", ownerId(SecurityCenterExtraKeys.SC_LINK_START_AUTO_APPROVE))
+        assertEquals("app.sc.sec_settings", ownerId(SecurityCenterExtraKeys.SC_MALICIOUS_APP_NOTIFY_BLOCK))
+        assertEquals("app.sc.home", ownerId(KEY_TOOLBOX_SIDEBAR_GLASS))
+        assertEquals("app.sc.charge", ownerId(KEY_FAST_CHARGE_ENTER))
+        assertEquals("app.sc.charge", ownerId(KEY_FAST_CHARGE_EXIT))
+        assertEquals("app.sc.tips", ownerId(LbeKeys.TOAST_CLIPBOARD_USAGE))
+        assertEquals("app.sc.app_list", ownerId(LbeKeys.BLOCK_REMOVE_AUTO_STARTUP))
+        assertEquals(
+            listOf("com.miui.securitycenter", LbeKeys.TARGET_PACKAGE),
+            FeatureCatalog.availabilityPackages(LbeKeys.TOAST_CLIPBOARD_USAGE),
+        )
+        assertEquals(
+            listOf(LbeKeys.TARGET_PACKAGE),
+            FeatureCatalog.availabilityPackages(LbeKeys.BLOCK_REMOVE_AUTO_STARTUP),
+        )
+        assertEquals(listOf("com.miui.securitycenter"), FeatureCatalog.requiredScopePackages("app.sc.tips"))
+        assertEquals(listOf("com.miui.securitycenter"), FeatureCatalog.requiredScopePackages("app.sc.app_list"))
 
         assertEquals(KEY_WINDOW_MANAGER, ownerId(SecurityCenterExtraKeys.BUBBLE_SETTINGS_RELAX))
         assertEquals(KEY_WINDOW_MANAGER, ownerId(SecurityCenterExtraKeys.BUBBLE_ACTIVE_WHITELIST))
@@ -299,7 +319,7 @@ class DomainExtraCatalogTest {
         )
         assertEquals("app.sc.video", ownerId(SecurityCenterExtraKeys.REDIRECT_BGM_COMPONENT))
         assertEquals("app.sc.tips", ownerId(SecurityCenterExtraKeys.SC_PERMISSION_USE_TIP_HIDE))
-        assertEquals("app.sc.tips", ownerId(SecurityCenterExtraKeys.SC_MALICIOUS_APP_NOTIFY_BLOCK))
+        assertEquals("app.sc.sec_settings", ownerId(SecurityCenterExtraKeys.SC_MALICIOUS_APP_NOTIFY_BLOCK))
         assertEquals("app.sc.beauty", ownerId(SecurityCenterExtraKeys.BEAUTY_LIGHT))
         assertEquals(
             listOf("com.miui.securitycenter"),
@@ -374,7 +394,8 @@ class DomainExtraCatalogTest {
         }
 
         val directLeafCount = scPage.sections.flatMap { it.specs }.count { it.type != OptionType.ARROW }
-        assertTrue("parent page should stay compact (direct leaf count=$directLeafCount)", directLeafCount <= 12)
+        assertEquals("security center parent should contain navigation only", 0, directLeafCount)
+        assertTrue("security center should have all feature groups as subpages", children.size >= 10)
 
         for (child in children) {
             assertTrue("child ${child.id} has no sections", child.sections.isNotEmpty())

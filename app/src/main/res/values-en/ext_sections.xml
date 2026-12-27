@@ -12,6 +12,7 @@
     <string name="ext_sc_page_car">Motion sickness relief</string>
     <string name="ext_sc_page_charge">Charging settings</string>
     <string name="ext_sc_page_game">Game toolbox</string>
+    <string name="ext_sc_page_home">Home &amp; startup</string>
     <string name="ext_sc_page_sec_settings">Security settings</string>
     <string name="ext_sc_page_tips">Prompts and notifications</string>
     <string name="ext_sc_page_video">Video toolbox</string>
@@ -23,8 +24,10 @@
     <string name="ext_sc_sec_charge_unlock">Charging and battery saver options</string>
     <string name="ext_sc_sec_checks">Security checks and health score</string>
     <string name="ext_sc_sec_game_features">Game modes and assists</string>
+    <string name="ext_sc_sec_home">Home</string>
     <string name="ext_sc_sec_prompt_dialogs">Dialogs and prompts</string>
     <string name="ext_sc_sec_sim_confirm">SIM protection and confirmations</string>
+    <string name="ext_sc_sec_startup_appearance">Startup &amp; appearance</string>
     <string name="ext_sc_sec_usb">USB installation</string>
     <string name="ext_sc_sec_video_quality">Video toolbox and quality</string>
     <string name="ext_sec_a11y">Accessibility</string>
@@ -48,7 +51,8 @@
     <string name="ext_sec_protected_apps">Protected app disabling</string>
     <string name="ext_sec_sb_behavior">Gestures &amp; behavior</string>
     <string name="sc_nav_general">General settings</string>
-    <string name="sc_page_apps_title">Apps and details</string>
+    <string name="security_center_section_cleanup">Home &amp; cleanup</string>
+    <string name="sc_page_apps_title">App management</string>
     <string name="window_section_bubbles">Bubbles</string>
     <string name="ext_sec_settings_home_inner">Home display</string>
     <string name="ext_sec_storage_permission">App permissions</string>

@@ -23,6 +23,31 @@ class MarketLoad : BaseLoad() {
             MarketDisablePushDialogHook(),
             HookPrefs.getBoolean(MarketKeys.DISABLE_PUSH_DIALOG, false),
         )
+        val updatePushEnabled = if (HookPrefs.contains(MarketKeys.DISABLE_UPDATE_PUSH)) {
+            HookPrefs.getBoolean(MarketKeys.DISABLE_UPDATE_PUSH, false)
+        } else {
+            HookPrefs.getBoolean(MarketKeys.DISABLE_PUSH_DIALOG, false)
+        }
+        initHook(
+            MarketDisableUpdatePushHook(),
+            updatePushEnabled,
+        )
+        initHook(
+            MarketSkipSplashHook(),
+            HookPrefs.getBoolean(MarketKeys.SKIP_SPLASH, false),
+        )
+        initHook(
+            MarketHideAppSecurityHook(),
+            HookPrefs.getBoolean(MarketKeys.HIDE_APP_SECURITY, false),
+        )
+        initHook(
+            MarketDisableCustomizeIconHook(),
+            HookPrefs.getBoolean(MarketKeys.DISABLE_CUSTOMIZE_ICON, false),
+        )
+        initHook(
+            MarketFilterTabsHook(),
+            HookPrefs.getBoolean(MarketKeys.FILTER_TAB_ENABLE, false),
+        )
         initHook(
             MarketForceSecurityExcellentHook(),
             HookPrefs.getBoolean(MarketKeys.FORCE_SECURITY_EXCELLENT, false),

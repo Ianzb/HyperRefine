@@ -9,13 +9,21 @@
  */
 package cn.ianzb.hyperrefine.hook.securitycenter
 
+import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
+import android.widget.TextView
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys as SecurityCenterExtraKeys
+import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodOrNull
+import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
 import cn.ianzb.hyperrefine.hook.xposed.safeAfter
 import cn.ianzb.hyperrefine.hook.xposed.safeBefore
 import java.lang.reflect.Method
@@ -156,10 +164,80 @@ class SkipWarningDirectHook : BaseHook() {
             val fragment = param.thisObject ?: return@safeAfter
             skip.invoke(fragment, SkipCountdownPolicy.DIRECT_RESULT_OK_FLAG)
         }
+        runCatching { hookAdbInputApply() }
+            .onFailure { HookHelper.log("$tag: optional ADB input hooks skipped", it) }
+    }
+
+    private fun hookAdbInputApply() {
+        val loader = target.classLoader
+        val activityClass = findClassOrNull(ADB_INPUT_ACTIVITY, loader) ?: return
+        val verifyClass = findClassOrNull(ADB_VERIFY_ACTIVITY, loader) ?: return
+        val handlerField = activityClass.declaredFields.firstOrNull {
+            !Modifier.isStatic(it.modifiers) && it.type == Handler::class.java
+        }?.apply { isAccessible = true }
+        val onCreate = activityClass.methodsNamed("onCreate") {
+            it.parameterCount == 1 &&
+                it.parameterTypes[0] == Bundle::class.java &&
+                it.returnType == Void.TYPE
+        }.firstOrNull()
+        val onClick = activityClass.methodsNamed("onClick") {
+            it.parameterCount == 1 &&
+                it.parameterTypes[0] == View::class.java &&
+                it.returnType == Void.TYPE
+        }.firstOrNull()
+        onCreate?.let { method ->
+            safeAfter(method, label = "sc_adb_input_on_create") { param ->
+                val activity = param.thisObject as? Activity ?: return@safeAfter
+                val res = activity.resources
+                val pkg = activity.packageName.takeIf {
+                    res.getIdentifier("accept", "id", it) != 0
+                } ?: "com.miui.securitycenter"
+                val warningId = res.getIdentifier("warning_info", "id", pkg)
+                val acceptId = res.getIdentifier("accept", "id", pkg)
+                val acceptTextId = res.getIdentifier("button_text_accept", "string", pkg)
+                val steps = listOf(
+                    "usb_adb_input_apply_step_1",
+                    "usb_adb_input_apply_step_2",
+                    "usb_adb_input_apply_step_3",
+                ).map { res.getIdentifier(it, "string", pkg) }
+                activity.findViewById<TextView>(warningId)?.let { view ->
+                    val text = steps.mapNotNull { id -> id.takeIf { it != 0 }?.let(res::getString) }
+                    if (text.isNotEmpty()) view.text = text.joinToString("\n\n")
+                }
+                activity.findViewById<Button>(acceptId)?.let { button ->
+                    if (acceptTextId != 0) button.text = res.getString(acceptTextId)
+                    button.isEnabled = true
+                }
+            }
+        }
+        onClick?.let { method ->
+            safeBefore(method, label = "sc_adb_input_accept") { param ->
+                val activity = param.thisObject as? Activity ?: return@safeBefore
+                val view = param.args.getOrNull(0) as? View ?: return@safeBefore
+                val res = activity.resources
+                val pkg = activity.packageName.takeIf {
+                    res.getIdentifier("accept", "id", it) != 0
+                } ?: "com.miui.securitycenter"
+                if (view.id != res.getIdentifier("accept", "id", pkg)) return@safeBefore
+                handlerField?.let { field ->
+                    (field.get(activity) as? Handler)?.removeMessages(100)
+                }
+                val intent = Intent(activity, verifyClass).putExtra("is_input", true)
+                activity.startActivityForResult(intent, 3)
+                param.setResultValue(null)
+            }
+        }
+        findClassOrNull("$ADB_INPUT_ACTIVITY\$a", loader)?.methodsNamed("handleMessage") {
+            it.parameterCount == 1 && it.returnType == Void.TYPE
+        }?.forEach { method ->
+            safeBefore(method, label = "sc_adb_input_message") { it.setResultValue(null) }
+        }
     }
 
     private companion object {
         const val INTERCEPT_FRAGMENT_CLASS =
             "com.miui.permcenter.privacymanager.InterceptBaseFragment"
+        const val ADB_INPUT_ACTIVITY = "com.miui.permcenter.install.AdbInputApplyActivity"
+        const val ADB_VERIFY_ACTIVITY = "com.miui.permcenter.install.AdbInstallVerifyActivity"
     }
 }

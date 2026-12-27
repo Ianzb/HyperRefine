@@ -106,6 +106,19 @@ class SettingsCorePolicyTest {
     }
 
     @Test
+    fun unknownSourcesDirectPolicyChecksActionSchemeAndSsp() {
+        val action = OverlayDirectPolicy.UNKNOWN_SOURCES_ACTION
+        assertEquals("android.settings.MANAGE_UNKNOWN_APP_SOURCES", action)
+        assertTrue(OverlayDirectPolicy.shouldRedirectUnknownSources(action, "package", "com.example.app"))
+        assertTrue(OverlayDirectPolicy.shouldRedirectUnknownSources(action, "package", "com.example.app", action))
+        assertFalse(OverlayDirectPolicy.shouldRedirectUnknownSources("android.settings.SETTINGS", "package", "com.example.app"))
+        assertFalse(OverlayDirectPolicy.shouldRedirectUnknownSources(action, "http", "com.example.app"))
+        assertFalse(OverlayDirectPolicy.shouldRedirectUnknownSources(action, "package", "   "))
+        assertFalse(OverlayDirectPolicy.shouldRedirectOverlay(action, "package", "com.example.app"))
+        assertFalse(OverlayDirectPolicy.shouldRedirectUnknownSources(OverlayDirectPolicy.OVERLAY_ACTION, "package", "com.example.app"))
+    }
+
+    @Test
     fun linkTurboThirdPartyFlagPolicy() {
         assertTrue(LinkTurboPolicy.isThirdPartyFlags(0, flagSystemMask = 1))
         assertFalse(LinkTurboPolicy.isThirdPartyFlags(1, flagSystemMask = 1))

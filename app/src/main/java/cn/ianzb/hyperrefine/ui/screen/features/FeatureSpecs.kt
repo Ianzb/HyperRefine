@@ -744,6 +744,34 @@ private fun buildFeatureSpecs(): List<OptionSpec> {
             showStatus = true,
         ),
         OptionSpec(
+            key = VoiceAssistKeys.BROWSER_SEARCH,
+            type = OptionType.SWITCH,
+            titleRes = R.string.voice_assist_browser_search,
+            summaryRes = R.string.voice_assist_browser_search_summary,
+            defaultBoolean = false,
+            targetPackages = listOf("com.miui.voiceassist"),
+            showStatus = true,
+        ),
+        browserSearchEngineOption(
+            key = VoiceAssistKeys.BROWSER_SEARCH_ENGINE,
+            targetPackages = listOf("com.miui.voiceassist"),
+            dependsOn = VoiceAssistKeys.BROWSER_SEARCH,
+        ),
+        browserSearchCustomUrlOption(
+            key = VoiceAssistKeys.BROWSER_SEARCH_CUSTOM_URL,
+            targetPackages = listOf("com.miui.voiceassist"),
+            dependsOn = VoiceAssistKeys.BROWSER_SEARCH_ENGINE,
+        ),
+        OptionSpec(
+            key = VoiceAssistKeys.AIVS_REDIRECT,
+            type = OptionType.SWITCH,
+            titleRes = R.string.voice_assist_aivs_redirect,
+            summaryRes = R.string.voice_assist_aivs_redirect_summary,
+            defaultBoolean = false,
+            targetPackages = listOf("com.miui.voiceassist", "com.xiaomi.finddevice"),
+            showStatus = true,
+        ),
+        OptionSpec(
             key = VoiceAssistScreenTranslationKeys.REMOVE_SCREEN_TRANSLATION_AI_MARK,
             type = OptionType.SWITCH,
             titleRes = R.string.voice_assist_remove_ai_mark,
@@ -1332,6 +1360,7 @@ private fun buildFeatureSpecs(): List<OptionSpec> {
     specs += AppExtrasSpecs.quickSearchSpecs()
     specs += AppExtrasSpecs.barrageSpecs()
     specs += AppExtrasSpecs.downloadsSpecs()
+    specs += AppExtrasSpecs.musicSpecs()
     specs += AppExtrasSpecs.aiTranslationSpecs()
     specs += AppExtrasSpecs.voiceTriggerSpecs()
     specs += AppExtrasSpecs.analyticsSpecs()
@@ -1435,6 +1464,54 @@ private fun browserFeatureSpecs(targets: List<String>): List<OptionSpec> = listO
         key = BrowserEnhancementKeys.DISABLE_URL_BLACKLIST, type = OptionType.SWITCH,
         titleRes = R.string.browser_disable_url_blacklist,
         summaryRes = R.string.browser_disable_url_blacklist_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
+    ),
+    OptionSpec(
+        key = BrowserEnhancementKeys.AD_BLOCKER, type = OptionType.SWITCH,
+        titleRes = R.string.browser_ad_blocker,
+        summaryRes = R.string.browser_ad_blocker_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
+    ),
+    OptionSpec(
+        key = BrowserEnhancementKeys.SKIP_SPLASH, type = OptionType.SWITCH,
+        titleRes = R.string.browser_skip_splash,
+        summaryRes = R.string.browser_skip_splash_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
+    ),
+    OptionSpec(
+        key = BrowserEnhancementKeys.SYNC_USER_AGENT_METADATA, type = OptionType.SWITCH,
+        titleRes = R.string.browser_sync_user_agent_metadata,
+        summaryRes = R.string.browser_sync_user_agent_metadata_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
+    ),
+    OptionSpec(
+        key = BrowserEnhancementKeys.SHOW_SUG_SWITCH_ENTRY, type = OptionType.SWITCH,
+        titleRes = R.string.browser_show_sug_switch_entry,
+        summaryRes = R.string.browser_show_sug_switch_entry_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
+    ),
+    OptionSpec(
+        key = BrowserEnhancementKeys.HIDE_HOMEPAGE_TOP_BAR, type = OptionType.SWITCH,
+        titleRes = R.string.browser_hide_homepage_top_bar,
+        summaryRes = R.string.browser_hide_homepage_top_bar_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
+    ),
+    OptionSpec(
+        key = BrowserEnhancementKeys.HIDE_VOICE_BUTTON, type = OptionType.SWITCH,
+        titleRes = R.string.browser_hide_voice_button,
+        summaryRes = R.string.browser_hide_voice_button_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
+    ),
+    OptionSpec(
+        key = BrowserEnhancementKeys.BLOCK_DIALOG, type = OptionType.SWITCH,
+        titleRes = R.string.browser_block_dialog,
+        summaryRes = R.string.browser_block_dialog_summary,
+        defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
+    ),
+    OptionSpec(
+        key = BrowserEnhancementKeys.BLOCK_UPDATE, type = OptionType.SWITCH,
+        titleRes = R.string.browser_block_update,
+        summaryRes = R.string.browser_block_update_summary,
         defaultBoolean = false, targetPackages = listOf(BrowserEnhancementKeys.TARGET_PACKAGE), showStatus = true,
     ),
 )

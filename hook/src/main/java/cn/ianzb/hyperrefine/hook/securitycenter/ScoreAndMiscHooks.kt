@@ -13,9 +13,11 @@ import android.content.Context
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys as SecurityCenterExtraKeys
 import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
+import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
 import cn.ianzb.hyperrefine.hook.xposed.safeBefore
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import org.luckypray.dexkit.query.enums.StringMatchType
 
 /**
  * 安全体检分数锁定纯逻辑：
@@ -42,6 +44,52 @@ class LockHundredScoreHook : BaseHook() {
 
     override val key: String = SecurityCenterExtraKeys.LOCK_HUNDRED_SCORE
 
+    override fun useDexKit(): Boolean = true
+
+    private var minusPredictMethod: Method? = null
+    private var scoreMemoryGet: Method? = null
+    private var scoreMemorySet: Method? = null
+    private var restartSetTextMethods: List<Method> = emptyList()
+
+    override fun initDexKit(): Boolean {
+        minusPredictMethod = optionalMember<Method>("score_minus_predict") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    declaredClass(SCORE_MANAGER_CLASS)
+                    returnType(Int::class.javaPrimitiveType!!)
+                    addUsingString("getMinusPredictScore", StringMatchType.StartsWith)
+                }
+            }.singleOrNull() ?: throw IllegalStateException("$tag: getMinusPredictScore not unique")
+        }
+        scoreMemoryGet = optionalMember<Method>("score_memory_get") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    usingEqStrings("key_score_in_security")
+                    returnType(Int::class.javaPrimitiveType!!)
+                }
+            }.singleOrNull() ?: throw IllegalStateException("$tag: score memory getter not unique")
+        }
+        scoreMemorySet = optionalMember<Method>("score_memory_set") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    usingEqStrings("key_score_in_security")
+                    returnType(Void.TYPE)
+                }
+            }.singleOrNull() ?: throw IllegalStateException("$tag: score memory setter not unique")
+        }
+        restartSetTextMethods = optionalMemberList<Method>("score_restart_text") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    declaredClass("com.miui.securityscan.MainFragment")
+                    returnType(Void.TYPE)
+                    modifiers(Modifier.PRIVATE)
+                    addInvoke { name("setActionButtonText") }
+                }
+            }
+        }
+        return true
+    }
+
     override fun init() {
         val scoreManagerClass = findClassOrNull(SCORE_MANAGER_CLASS, target.classLoader)
             ?: throw IllegalStateException("$tag: ScoreManager not found")
@@ -66,6 +114,30 @@ class LockHundredScoreHook : BaseHook() {
             } catch (_: Throwable) {}
         }
         if (mounted == 0) throw IllegalStateException("$tag: failed to mount any ScoreManager score method")
+
+        minusPredictMethod?.let { method ->
+            if (method.returnType == Int::class.javaPrimitiveType) {
+                safeBefore(method, "score_lock_minus_predict") { it.setResultValue(0) }
+            }
+        }
+        scoreMemoryGet?.let { method ->
+            if (method.returnType == Int::class.javaPrimitiveType) {
+                safeBefore(method, "score_lock_memory_get") { it.setResultValue(100) }
+            }
+        }
+        scoreMemorySet?.takeIf { it.returnType == Void.TYPE }?.let { method ->
+            safeBefore(method, "score_lock_memory_set") { it.setResultValue(null) }
+        }
+        restartSetTextMethods.forEach { method ->
+            safeBefore(method, "score_lock_restart_text") { it.setResultValue(null) }
+        }
+        findClassOrNull("com.miui.securityscan.job.ScanJobService", target.classLoader)
+            ?.methodsNamed("onStartJob") {
+                it.returnType == Boolean::class.javaPrimitiveType && !Modifier.isAbstract(it.modifiers)
+            }
+            ?.forEach { method ->
+                safeBefore(method, "score_lock_scan_job") { it.setResultValue(false) }
+            }
     }
 
     companion object {

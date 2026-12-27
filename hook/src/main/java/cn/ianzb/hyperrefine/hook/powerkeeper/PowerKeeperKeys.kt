@@ -10,4 +10,6 @@ object PowerKeeperKeys {
     const val DISABLE_GET_DISPLAY_CTRL_CODE = "b3_powerkeeper_disable_get_display_ctrl_code"
     const val DONT_KILL_APPS = "b3_powerkeeper_dont_kill_apps"
     const val PREVENT_BATTERY_WHITELIST = "b3_powerkeeper_prevent_battery_whitelist"
+    const val BLOCK_REVERT_BATTERY_POLICY = "b3_powerkeeper_block_revert_battery_policy"
+    const val GMS_BG_RUNNING = "b3_powerkeeper_gms_bg_running"
 }

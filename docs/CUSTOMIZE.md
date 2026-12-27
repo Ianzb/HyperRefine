@@ -262,16 +262,18 @@ private val loads: List<BaseLoad> = listOf(
 
 - 父页 `HookOptionsPage(sections = ...)` 的分区与入口卡片；
 - 作为二级入口的卡片用总结性名词短语做 `titleRes`，描述性内容放二级页；
-- 子页通过 `HookSubPage(..., subPages = ...)` 逐层登记，子页自身不设搜索栏。
+- 子页通过 `HookSubPage(..., subPages = ...)` 逐层登记，子页自身不设搜索栏，列表使用 `HookSectionList` 以接入进入后的搜索定位与灰色闪烁。
 
 **入口卡片文案**：作为二级菜单入口的卡片尽量不写 `summaryRes`，避免一级页出现说明性长句。详见 [`API.md`](API.md) §5.6。
+
+子页面内容使用 `HookSectionList` 渲染分区（配合 `SubPageScaffold` 的 `contentPadding`、`pageScrollModifiers` 与 `LocalSubPageScrollBehavior`）：命中子页面功能的搜索结果打开页面后，会自动滚动定位并灰色闪烁目标卡片；带页头、说明卡或拆分规则行的页面使用 `SearchLandingLazyColumn` + `searchSectionItem` 并传递 `scope.sectionModifier` / `scope.cardModifier`；不使用这些列表的自定义布局不会自动定位与闪烁。详见 [接口文档](API.md) §5.10 与 §6.1。
 
 ### 7.3 从功能页开始开发
 
 模板的「功能」页 `ui/screen/features/FeaturesPage.kt`（子页 `FeatureSubPageActivity.kt`、配置项 `featureSpecs()`）已按真实模块的形态组织：**页面名以功能命名、小标题用单语言**。二次开发时：
 
 - 把 `FeaturesPage.kt` 的示例分区替换为你的真实功能，示例配置项 `featureSpecs()` 一并替换；
-- 新增子页面时继承 `BaseSubPageActivity` 并在 `AndroidManifest.xml` 注册；把子页配置项通过 `HookSubPage` 传入父页 `subPages`，即可被搜索直达；多级页面继续在 `HookSubPage.subPages` 中嵌套登记（见 7.2）；
+- 新增子页面时继承 `BaseSubPageActivity` 并在 `AndroidManifest.xml` 注册；把子页配置项通过 `HookSubPage` 传入父页 `subPages`，即可被搜索直达；子页列表使用 `HookSectionList` 渲染，打开后会自动定位并灰色闪烁目标卡片（多级页面继续在 `HookSubPage.subPages` 中嵌套登记，见 7.2）；
 - Tab 标签已为「功能」，无需再改；若删除该页，请同步更新 `MainActivity.kt` 的标签页列表与 `TemplateApp.onCreate()` 的注册。
 
 ### 7.4 导出文件名

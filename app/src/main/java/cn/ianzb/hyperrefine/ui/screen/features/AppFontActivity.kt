@@ -32,8 +32,8 @@ import cn.ianzb.hyperrefine.ui.component.AppArrowPreference
 import cn.ianzb.hyperrefine.ui.component.AppSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
+import cn.ianzb.hyperrefine.ui.component.pref.SEARCH_TARGET_FIRST_CARD
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
-import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.claimPagerSwipe
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
@@ -78,7 +78,9 @@ internal fun AppFontContent(contentPadding: PaddingValues) {
     }
 
     val addSection = remember { HookSection(specs = emptyList()) }
+    val sections = remember(addSection) { listOf(addSection) }
     SearchLandingLazyColumn(
+        sections = sections,
         state = listState,
         scrollBehavior = scrollBehavior,
         modifier = Modifier
@@ -97,8 +99,8 @@ internal fun AppFontContent(contentPadding: PaddingValues) {
         contentPadding = contentPadding,
     ) {
         catalogPageHeaderItems(KEY_APP_FONT)
-        searchSectionItem(addSection) {
-            HookSectionCard(addSection, topSpace = 12.dp) {
+        searchSectionItem(addSection) { scope ->
+            HookSectionCard(addSection, modifier = scope.sectionModifier, topSpace = 12.dp) {
                 AppArrowPreference(
                     title = stringResource(R.string.app_font_add),
                     summary = stringResource(R.string.app_font_add_summary),
@@ -112,6 +114,8 @@ internal fun AppFontContent(contentPadding: PaddingValues) {
                             ),
                         )
                     },
+                    // 本页没有配置项卡片：页面入口类搜索跳转以「添加」卡片作为首卡目标。
+                    modifier = scope.cardModifier(SEARCH_TARGET_FIRST_CARD),
                 )
             }
         }

@@ -31,6 +31,7 @@ import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import cn.ianzb.hyperrefine.prefs.OptionRegistry
 import cn.ianzb.hyperrefine.ui.component.appTopBarSafeInsets
+import cn.ianzb.hyperrefine.ui.component.pref.SEARCH_TARGET_FIRST_CARD
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogDestination
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogRuntimeDestinations
 import cn.ianzb.hyperrefine.ui.screen.features.FeatureCatalog
@@ -220,7 +221,7 @@ private fun buildSearchSnapshot(context: Context): SearchCandidateSnapshot {
             iconPackage = entry.iconPackage,
             summary = listOf(path, count).filter { it.isNotBlank() }.joinToString(" · "),
             featureCount = entry.featureCount,
-            destination = entry.destination,
+            destination = searchJumpDestination(entry.destination),
             availabilityPackages = realTargetPackages(entry.availabilityPackages),
             gateAvailabilityPackages = realTargetPackages(entry.gateAvailabilityPackages),
         )
@@ -235,8 +236,10 @@ private fun buildSearchSnapshot(context: Context): SearchCandidateSnapshot {
                 .joinToString(" / "),
             description = spec.summaryRes.takeIf { it != 0 }?.let { context.getString(it) }.orEmpty(),
             keywords = FeatureSearchKeywords.textFor(context, spec.summaryRes),
-            destination = CatalogRuntimeDestinations.find(spec.key)
-                ?: FeatureCatalog.destinationFor(spec.key),
+            destination = searchJumpDestination(
+                CatalogRuntimeDestinations.find(spec.key)
+                    ?: FeatureCatalog.destinationFor(spec.key),
+            ),
             availabilityPackages = FeatureCatalog.availabilityPackages(spec.key),
             deviceScope = spec.deviceScope,
         )
@@ -246,6 +249,16 @@ private fun buildSearchSnapshot(context: Context): SearchCandidateSnapshot {
         featureCandidates = featureCandidates,
     )
 }
+
+/**
+ * 为搜索结果补齐定位目标：系统应用行与页面入口（`searchTarget == null` 的普通导航目标）
+ * 在搜索场景下使用 [SEARCH_TARGET_FIRST_CARD] 约定，进入目标二级页面后定位并闪烁首张功能卡片；
+ * 具体功能配置项保持原有配置键目标不变。只影响搜索候选，普通导航仍使用 `searchTarget = null`。
+ */
+internal fun searchJumpDestination(destination: CatalogDestination?): CatalogDestination? =
+    destination?.let {
+        if (it.searchTarget == null) it.copy(searchTarget = SEARCH_TARGET_FIRST_CARD) else it
+    }
 
 @Composable
 private fun SearchResultRow(

@@ -50,7 +50,6 @@ import cn.ianzb.hyperrefine.ui.component.pref.LocalSearchTarget
 import cn.ianzb.hyperrefine.ui.component.pref.SEARCH_TARGET_EXTRA
 import cn.ianzb.hyperrefine.ui.component.pref.normalizeSearchTarget
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
-import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.icons.SettingsOutlineIcon
 import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
@@ -193,6 +192,7 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
     SystemAppInstallRefresh(trackedPackages)
 
     SearchLandingLazyColumn(
+        sections = sections,
         state = listState,
         scrollBehavior = scrollBehavior,
         modifier = Modifier
@@ -224,7 +224,7 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
             }
         }
         sections.forEach { section ->
-            searchSectionItem(section) {
+            searchSectionItem(section) { scope ->
                 CatalogSectionCard(
                     section = section,
                     onArrowClick = { spec ->
@@ -232,6 +232,8 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
                             openCatalogDestination(context, openInHost, destination)
                         }
                     },
+                    sectionModifier = scope.sectionModifier,
+                    optionModifier = { spec -> scope.cardModifier(spec) },
                 )
             }
         }
@@ -242,12 +244,15 @@ private fun CatalogGenericPageContent(page: CatalogPage, contentPadding: Padding
 internal fun CatalogSectionCard(
     section: HookSection,
     onArrowClick: (OptionSpec) -> Unit,
+    sectionModifier: Modifier = Modifier,
+    optionModifier: (OptionSpec) -> Modifier = { Modifier },
 ) {
-    HookSectionCard(section) {
+    HookSectionCard(section, modifier = sectionModifier) {
         section.specs.forEach { spec ->
             CatalogOptionAvailabilityScope(spec) {
                 HookOptionView(
                     spec = spec,
+                    modifier = optionModifier(spec),
                     onArrowClick = { onArrowClick(spec) },
                     isRelatedJump = section.isRelatedJump,
                 )

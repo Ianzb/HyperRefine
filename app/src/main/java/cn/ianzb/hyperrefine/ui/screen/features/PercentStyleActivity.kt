@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
-import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.openCatalogDestination
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
@@ -36,6 +35,7 @@ internal fun PercentStyleContent(location: String, contentPadding: PaddingValues
 
     val listState = rememberLazyListState()
     SearchLandingLazyColumn(
+        sections = sections,
         scrollBehavior = scrollBehavior,
         state = listState,
         modifier = Modifier
@@ -56,7 +56,7 @@ internal fun PercentStyleContent(location: String, contentPadding: PaddingValues
         catalogPageHeaderItems(pageId)
         // 规范：依赖百分比总开关的样式项始终显示，未开启时禁用灰显（不隐藏）。
         sections.forEach { section ->
-            searchSectionItem(section) {
+            searchSectionItem(section) { scope ->
                 CatalogSectionCard(
                     section = section,
                     onArrowClick = { spec ->
@@ -64,6 +64,8 @@ internal fun PercentStyleContent(location: String, contentPadding: PaddingValues
                             openCatalogDestination(context, openInHost, destination)
                         }
                     },
+                    sectionModifier = scope.sectionModifier,
+                    optionModifier = { spec -> scope.cardModifier(spec) },
                 )
             }
         }

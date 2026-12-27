@@ -41,7 +41,6 @@ import cn.ianzb.hyperrefine.ui.component.pref.AppPickerRequest
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
-import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -89,14 +88,17 @@ internal fun ShareTargetRulesContent(contentPadding: PaddingValues) {
 
     val rulesFull = rules.size >= ShareTargetRuleCodec.MAX_RULES
 
-    val section = remember {
+    val rulesSpec = remember { featureSpec(IntentResolverKeys.RERANK_MAP) }
+    val section = remember(rulesSpec) {
         HookSection(
             titleRes = R.string.share_rule_apps,
-            specs = listOf(featureSpec(IntentResolverKeys.RERANK_MAP)),
+            specs = listOf(rulesSpec),
         )
     }
+    val sections = remember(section) { listOf(section) }
 
     SearchLandingLazyColumn(
+        sections = sections,
         state = listState,
         scrollBehavior = scrollBehavior,
         modifier = Modifier
@@ -115,8 +117,8 @@ internal fun ShareTargetRulesContent(contentPadding: PaddingValues) {
         contentPadding = contentPadding,
     ) {
         catalogPageHeaderItems(KEY_SHARE_TARGET_RULES)
-        searchSectionItem(section) {
-            HookSectionCard(section, topSpace = 12.dp) {
+        searchSectionItem(section) { scope ->
+            HookSectionCard(section, modifier = scope.sectionModifier, topSpace = 12.dp) {
                 AppArrowPreference(
                     title = stringResource(R.string.share_rule_add),
                     summary = when {
@@ -137,11 +139,12 @@ internal fun ShareTargetRulesContent(contentPadding: PaddingValues) {
                         )
                     },
                     enabled = !rulesFull,
+                    modifier = scope.cardModifier(rulesSpec),
                 )
             }
         }
         rules.forEach { rule ->
-            searchSectionItem(section) {
+            searchSectionItem(section) { _ ->
                 key(rule.packageName) {
                     ShareRuleRowCard(
                         rule = rule,

@@ -51,7 +51,6 @@ import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.HookSwitchCard
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.rememberEffectiveDeviceType
-import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarIconRow
 import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarPreviewBar
 import cn.ianzb.hyperrefine.ui.component.statusbar.StatusBarPreviewControls
@@ -143,11 +142,15 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
     val previewSection = remember { HookSection(titleRes = R.string.sb_icon_preview, specs = emptyList()) }
     val leftSection = remember { HookSection(titleRes = R.string.sb_icon_left, specs = emptyList()) }
     val rightSection = remember { HookSection(titleRes = R.string.sb_icon_right, specs = emptyList()) }
+    val sections = remember(masterSection, previewSection, leftSection, rightSection) {
+        listOf(masterSection, previewSection, leftSection, rightSection)
+    }
     val scroll = LocalSubPageScrollBehavior.current
     val listState = rememberLazyListState()
     val listBounds = remember { arrayOfNulls<Rect>(1) }
 
     SearchLandingLazyColumn(
+        sections = sections,
         state = listState,
         scrollBehavior = scroll,
         userScrollEnabled = !dragging,
@@ -168,13 +171,13 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
         contentPadding = contentPadding,
     ) {
         catalogPageHeaderItems(KEY_STATUS_BAR)
-        searchSectionItem(masterSection) {
-            HookSectionCard(masterSection) {
-                HookSwitchCard(masterSpec)
+        searchSectionItem(masterSection) { scope ->
+            HookSectionCard(masterSection, modifier = scope.sectionModifier) {
+                HookSwitchCard(masterSpec, modifier = scope.cardModifier(masterSpec))
             }
         }
-        searchSectionItem(previewSection) {
-            HookSectionCard(previewSection) {
+        searchSectionItem(previewSection) { scope ->
+            HookSectionCard(previewSection, modifier = scope.sectionModifier) {
                 StatusBarIconsPreview(
                     enabled = enabled,
                     leftComponents = leftComponents,
@@ -188,8 +191,8 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
                 )
             }
         }
-        searchSectionItem(leftSection) {
-            HookSectionCard(leftSection) {
+        searchSectionItem(leftSection) { scope ->
+            HookSectionCard(leftSection, modifier = scope.sectionModifier) {
                 Column {
                     leftComponents.forEach { component ->
                         IconRow(
@@ -205,8 +208,8 @@ internal fun NetworkIconsCatalogContent(contentPadding: PaddingValues) {
                 }
             }
         }
-        searchSectionItem(rightSection) {
-            HookSectionCard(rightSection) {
+        searchSectionItem(rightSection) { scope ->
+            HookSectionCard(rightSection, modifier = scope.sectionModifier) {
                 Column {
                     pinnedBefore.forEach { component ->
                         IconRow(

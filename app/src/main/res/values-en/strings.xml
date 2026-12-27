@@ -552,7 +552,7 @@
     <string name="export_settings_summary">Back up app settings, features, and safe mode</string>
     <string name="import_settings">Import Settings</string>
     <string name="import_settings_summary">Restore settings from a JSON backup</string>
-    <string name="import_success">Import successful, restarting app</string>
+    <string name="import_success">Import successful</string>
     <string name="import_failed">Import failed, invalid file format</string>
     <string name="export_success">Export successful</string>
     <string name="export_failed">Export failed</string>

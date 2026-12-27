@@ -42,7 +42,6 @@ import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.rememberOptionEnabled
-import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -81,6 +80,7 @@ internal fun PinnedNotificationRulesContent(contentPadding: PaddingValues) {
             specs = listOf(rulesSpec),
         )
     }
+    val sections = remember(switchSection, listSection) { listOf(switchSection, listSection) }
     var dialogState by remember { mutableStateOf<PinnedRuleDialogState?>(null) }
     var deleteTarget by remember { mutableStateOf<String?>(null) }
 
@@ -108,6 +108,7 @@ internal fun PinnedNotificationRulesContent(contentPadding: PaddingValues) {
     val addEnabled = rulesEnabled && !rulesFull
 
     SearchLandingLazyColumn(
+        sections = sections,
         state = listState,
         scrollBehavior = scrollBehavior,
         modifier = Modifier
@@ -126,15 +127,15 @@ internal fun PinnedNotificationRulesContent(contentPadding: PaddingValues) {
         contentPadding = contentPadding,
     ) {
         catalogPageHeaderItems(KEY_PINNED_NOTIFICATION_RULES)
-        searchSectionItem(switchSection) {
-            HookSectionCard(switchSection, topSpace = 12.dp) {
+        searchSectionItem(switchSection) { scope ->
+            HookSectionCard(switchSection, modifier = scope.sectionModifier, topSpace = 12.dp) {
                 CatalogOptionAvailabilityScope(enabledSpec) {
-                    HookOptionView(enabledSpec)
+                    HookOptionView(enabledSpec, modifier = scope.cardModifier(enabledSpec))
                 }
             }
         }
-        searchSectionItem(listSection) {
-            HookSectionCard(listSection) {
+        searchSectionItem(listSection) { scope ->
+            HookSectionCard(listSection, modifier = scope.sectionModifier) {
                 AppArrowPreference(
                     title = stringResource(R.string.ntf_ext_pinned_add),
                     summary = when {
@@ -155,11 +156,12 @@ internal fun PinnedNotificationRulesContent(contentPadding: PaddingValues) {
                         )
                     },
                     enabled = addEnabled,
+                    modifier = scope.cardModifier(rulesSpec),
                 )
             }
         }
         rules.forEach { rule ->
-            searchSectionItem(listSection) {
+            searchSectionItem(listSection) { _ ->
                 key(rule.packageName) {
                     PinnedRuleRowCard(
                         rule = rule,

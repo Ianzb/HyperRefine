@@ -12,7 +12,6 @@ import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistImeKeys
 import cn.ianzb.hyperrefine.prefs.ConfigState
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
-import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.screen.subpage.LocalOpenAppSubPage
 import cn.ianzb.hyperrefine.ui.screen.subpage.openCatalogDestination
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
@@ -51,6 +50,7 @@ internal fun ImeContent(contentPadding: PaddingValues) {
 
     val listState = rememberLazyListState()
     SearchLandingLazyColumn(
+        sections = sections,
         scrollBehavior = scrollBehavior,
         state = listState,
         modifier = Modifier
@@ -70,7 +70,7 @@ internal fun ImeContent(contentPadding: PaddingValues) {
     ) {
         catalogPageHeaderItems(KEY_IME)
         sections.forEach { section ->
-            searchSectionItem(section) {
+            searchSectionItem(section) { scope ->
                 CatalogSectionCard(
                     section = section,
                     onArrowClick = { spec ->
@@ -78,6 +78,8 @@ internal fun ImeContent(contentPadding: PaddingValues) {
                             openCatalogDestination(context, openInHost, destination)
                         }
                     },
+                    sectionModifier = scope.sectionModifier,
+                    optionModifier = { spec -> scope.cardModifier(spec) },
                 )
             }
         }

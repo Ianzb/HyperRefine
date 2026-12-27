@@ -50,7 +50,7 @@ HyperRefine 是基于 MiuixGuiTemplate 的 LSPosed 模块（libxposed API 102 + 
 - **作用域三处同步**：`scope.list` + `BaseLoad.targetPackages`；原生库名写入 `native_init.list`。
 - **可见性**：依赖 / 设备不满足时灰显，不隐藏；显隐动画统一用 `MiuixExpandSpec`。
 - **功能目录**：`FeatureCatalog.kt` 是页面、分区、首页入口行与搜索路径的唯一数据源。首页按「核心系统」「系统组件」「互联与通信」「系统应用」「通用增强」「实验性功能」6 个分组平铺入口行（`homeGroups`，组名仅作分组标题，不入搜索路径），「系统框架」「系统界面」内部用 `parentId` 子页细分，「系统桌面」直接承载基础开关不拆子页；页面层级不超过 4 级，不保留单入口穿透中间页；调整首页分组或系统框架 / 系统界面一级子分类、系统桌面承载方式前先更新目录规范与测试。新功能优先归入现有页面分区或首页入口行。显式区分 `iconPackage`（仅图标来源）、页面可用性目标、功能实际作用域、必要作用域与重启目标；纯导航页沿 `parentId` 子树派生可用性目标与入口门控目标（不把空目标视为已安装），首页、搜索、详情及跨页跳转入口统一按门控目标 `gateAvailabilityPackages` 判定能否进入；必要作用域仅取显式声明或单一主作用域，跨多应用页不合并为整页必需集合（各开关按自身 `targetPackages` 申请），详情页仅在模块已激活且必要作用域缺失时紧凑提示、授权完整不占空间。细则见 [`docs/STRUCTURE.md`](docs/STRUCTURE.md) §6.6 与 [`docs/API.md`](docs/API.md) §5.10。
-- **二级页导航**：返回栈按实际访问历史维护，统一经 `openCatalogDestination` / `openAppSubPage` 与 `AppNavigationPolicy.kt` 入栈 / 出栈；`parentId` 只用于目录归属与搜索路径，不用于拼接父级链；普通导航 `searchTarget = null` 不触发首卡高亮。细则见 [`docs/API.md`](docs/API.md) §6.4。
+- **二级页导航**：返回栈按实际访问历史维护，统一经 `openCatalogDestination` / `openAppSubPage` 与 `AppNavigationPolicy.kt` 入栈 / 出栈；`parentId` 只用于目录归属与搜索路径，不用于拼接父级链；普通导航 `searchTarget = null` 不触发首卡高亮；搜索结果中的系统应用行与页面入口使用 `SEARCH_TARGET_FIRST_CARD` 定位并闪烁目标页首张功能卡片。细则见 [`docs/API.md`](docs/API.md) §6.4。
 - **视觉类 Hook**：优先改官方状态谓词与渲染入口，禁止自建悬浮窗 / `RenderEffect` / 输入注入；解析失败必须 fail-closed。
 - **NativeHook 红线**：新增 / 修改原生库必须遵守 [`docs/NATIVE_HOOK_SPEC.md`](docs/NATIVE_HOOK_SPEC.md)：先验证后写入、未知即停写、事务写入、有预算看护、默认关闭。
 - **合规**：任何 adb 操作逐次取得用户同意；逆向产物永不提交；第三方代码先查许可证并保留声明。

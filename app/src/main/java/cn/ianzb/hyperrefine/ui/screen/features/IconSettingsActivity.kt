@@ -35,7 +35,6 @@ import cn.ianzb.hyperrefine.ui.component.pref.HookDropdownCard
 import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
-import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.HookSliderCard
 import cn.ianzb.hyperrefine.ui.component.pref.HookSwitchCard
@@ -126,16 +125,20 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
             emptyList()
         }
     }
-    val displaySectionSpecs = buildList {
-        if (id == StatusBarIconRegistry.MOBILE_TYPE) add(standaloneSpec(id))
-        displayOption?.let(::add)
-        alarmOption?.let(::add)
+    val displaySectionSpecs = remember(id, displayOption, alarmOption) {
+        buildList {
+            if (id == StatusBarIconRegistry.MOBILE_TYPE) add(standaloneSpec(id))
+            displayOption?.let(::add)
+            alarmOption?.let(::add)
+        }
     }
-    val textSectionSpecs = buildList {
-        addAll(textStyleOptions)
-        addAll(clockPatterns)
-        clockAmPm?.let(::add)
-        padClockSpec?.let(::add)
+    val textSectionSpecs = remember(id, textStyleOptions, clockPatterns, clockAmPm, padClockSpec) {
+        buildList {
+            addAll(textStyleOptions)
+            addAll(clockPatterns)
+            clockAmPm?.let(::add)
+            padClockSpec?.let(::add)
+        }
     }
     val batteryDetailSpecs = remember(id) {
         if (id == StatusBarIconRegistry.BATTERY) {
@@ -150,11 +153,13 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
             emptyList()
         }
     }
-    val specialSectionSpecs = buildList {
-        clockRefresh?.let(::add)
-        clockWidth?.let(::add)
-        addAll(speedOptions)
-        addAll(notificationSpecs)
+    val specialSectionSpecs = remember(clockRefresh, clockWidth, speedOptions, notificationSpecs) {
+        buildList {
+            clockRefresh?.let(::add)
+            clockWidth?.let(::add)
+            addAll(speedOptions)
+            addAll(notificationSpecs)
+        }
     }
     val allSpecs = buildList {
         add(masterSpec())
@@ -182,8 +187,67 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         )
     }
 
+    val previewSection = remember { HookSection(titleRes = R.string.sb_icon_preview, specs = emptyList()) }
+    val displaySection = remember(displaySectionSpecs) {
+        HookSection(titleRes = R.string.sb_icon_display, specs = displaySectionSpecs)
+    }
+    val wifiSection = remember(wifiSpecs) {
+        wifiSpecs.takeIf { it.isNotEmpty() }?.let { HookSection(titleRes = R.string.sb_icon_wifi, specs = it) }
+    }
+    val mobileSection = remember(mobileSectionSpecs) {
+        mobileSectionSpecs.takeIf { it.isNotEmpty() }?.let { HookSection(titleRes = R.string.sb_icon_mobile, specs = it) }
+    }
+    val batterySection = remember(batteryDetailSpecs) {
+        batteryDetailSpecs.takeIf { it.isNotEmpty() }?.let { HookSection(titleRes = R.string.sb_icon_battery, specs = it) }
+    }
+    val artworkSection = remember(component) {
+        if (StatusBarIconArtwork.supports(component)) {
+            HookSection(titleRes = R.string.sb_icon_artwork, specs = emptyList())
+        } else {
+            null
+        }
+    }
+    val textSection = remember(textSectionSpecs) {
+        textSectionSpecs.takeIf { it.isNotEmpty() }?.let { HookSection(titleRes = R.string.sb_icon_text_style, specs = it) }
+    }
+    val sizeSection = remember(sizeSpacingOptions) {
+        sizeSpacingOptions.takeIf { it.isNotEmpty() }?.let { HookSection(titleRes = R.string.sb_icon_size_spacing, specs = it) }
+    }
+    val offsetSection = remember(offsetOptions) {
+        offsetOptions.takeIf { it.isNotEmpty() }?.let { HookSection(titleRes = R.string.sb_icon_position, specs = it) }
+    }
+    val specialSection = remember(specialSectionSpecs) {
+        specialSectionSpecs.takeIf { it.isNotEmpty() }?.let { HookSection(titleRes = R.string.sb_icon_special, specs = it) }
+    }
+    val sections = remember(
+        previewSection,
+        displaySection,
+        wifiSection,
+        mobileSection,
+        batterySection,
+        artworkSection,
+        textSection,
+        sizeSection,
+        offsetSection,
+        specialSection,
+    ) {
+        listOfNotNull(
+            previewSection,
+            displaySection,
+            wifiSection,
+            mobileSection,
+            batterySection,
+            artworkSection,
+            textSection,
+            sizeSection,
+            offsetSection,
+            specialSection,
+        )
+    }
+
     val listState = rememberLazyListState()
     SearchLandingLazyColumn(
+        sections = sections,
         scrollBehavior = scroll,
         state = listState,
         modifier = Modifier.fillMaxSize().then(
@@ -196,12 +260,8 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
         contentPadding = contentPadding,
     ) {
         catalogPageHeaderItems(CATALOG_SB_ICON_DETAIL_ID)
-        val previewSection = HookSection(
-            titleRes = R.string.sb_icon_preview,
-            specs = emptyList(),
-        )
-        searchSectionItem(previewSection) {
-            HookSectionCard(previewSection) {
+        searchSectionItem(previewSection) { scope ->
+            HookSectionCard(previewSection, modifier = scope.sectionModifier) {
                 BasicComponent(
                     title = stringResource(componentTitleRes(id)),
                     summary = detailSummary,
@@ -223,102 +283,86 @@ internal fun IconSettingsContent(id: String, contentPadding: PaddingValues) {
             }
         }
 
-        val displaySection = HookSection(
-            titleRes = R.string.sb_icon_display,
-            specs = displaySectionSpecs,
-        )
-        searchSectionItem(displaySection) {
-            HookSectionCard(displaySection) {
-                displaySectionSpecs.forEach { spec -> HookOptionView(spec) }
-            }
-        }
-
-        if (wifiSpecs.isNotEmpty()) {
-            val wifiSection = HookSection(
-                titleRes = R.string.sb_icon_wifi,
-                specs = wifiSpecs,
-            )
-            searchSectionItem(wifiSection) {
-                HookSectionCard(wifiSection) {
-                    wifiSpecs.forEach { spec -> HookOptionView(spec) }
+        searchSectionItem(displaySection) { scope ->
+            HookSectionCard(displaySection, modifier = scope.sectionModifier) {
+                displaySectionSpecs.forEach { spec ->
+                    HookOptionView(spec, modifier = scope.cardModifier(spec))
                 }
             }
         }
 
-        if (mobileSectionSpecs.isNotEmpty()) {
-            val mobileSection = HookSection(
-                titleRes = R.string.sb_icon_mobile,
-                specs = mobileSectionSpecs,
-            )
-            searchSectionItem(mobileSection) {
-                HookSectionCard(mobileSection) {
-                    mobileSectionSpecs.forEach { spec -> HookOptionView(spec) }
+        wifiSection?.let { section ->
+            searchSectionItem(section) { scope ->
+                HookSectionCard(section, modifier = scope.sectionModifier) {
+                    wifiSpecs.forEach { spec ->
+                        HookOptionView(spec, modifier = scope.cardModifier(spec))
+                    }
                 }
             }
         }
 
-        if (batteryDetailSpecs.isNotEmpty()) {
-            val batterySection = HookSection(
-                titleRes = R.string.sb_icon_battery,
-                specs = batteryDetailSpecs,
-            )
-            searchSectionItem(batterySection) {
-                HookSectionCard(batterySection) {
-                    batteryDetailSpecs.forEach { spec -> HookOptionView(spec) }
+        mobileSection?.let { section ->
+            searchSectionItem(section) { scope ->
+                HookSectionCard(section, modifier = scope.sectionModifier) {
+                    mobileSectionSpecs.forEach { spec ->
+                        HookOptionView(spec, modifier = scope.cardModifier(spec))
+                    }
                 }
             }
         }
 
-        if (StatusBarIconArtwork.supports(component)) {
-            searchSectionItem(HookSection(titleRes = R.string.sb_icon_artwork, specs = emptyList())) {
+        batterySection?.let { section ->
+            searchSectionItem(section) { scope ->
+                HookSectionCard(section, modifier = scope.sectionModifier) {
+                    batteryDetailSpecs.forEach { spec ->
+                        HookOptionView(spec, modifier = scope.cardModifier(spec))
+                    }
+                }
+            }
+        }
+
+        artworkSection?.let { section ->
+            searchSectionItem(section) { _ ->
                 StatusBarArtworkOptions(id)
             }
         }
 
-        if (textSectionSpecs.isNotEmpty()) {
-            val textSection = HookSection(
-                titleRes = R.string.sb_icon_text_style,
-                specs = textSectionSpecs,
-            )
-            searchSectionItem(textSection) {
-                HookSectionCard(textSection) {
-                    textSectionSpecs.forEach { spec -> HookOptionView(spec) }
+        textSection?.let { section ->
+            searchSectionItem(section) { scope ->
+                HookSectionCard(section, modifier = scope.sectionModifier) {
+                    textSectionSpecs.forEach { spec ->
+                        HookOptionView(spec, modifier = scope.cardModifier(spec))
+                    }
                 }
             }
         }
 
-        if (sizeSpacingOptions.isNotEmpty()) {
-            val sizeSection = HookSection(
-                titleRes = R.string.sb_icon_size_spacing,
-                specs = sizeSpacingOptions,
-            )
-            searchSectionItem(sizeSection) {
-                HookSectionCard(sizeSection) {
-                    sizeSpacingOptions.forEach { spec -> HookOptionView(spec) }
+        sizeSection?.let { section ->
+            searchSectionItem(section) { scope ->
+                HookSectionCard(section, modifier = scope.sectionModifier) {
+                    sizeSpacingOptions.forEach { spec ->
+                        HookOptionView(spec, modifier = scope.cardModifier(spec))
+                    }
                 }
             }
         }
 
-        if (offsetOptions.isNotEmpty()) {
-            val offsetSection = HookSection(
-                titleRes = R.string.sb_icon_position,
-                specs = offsetOptions,
-            )
-            searchSectionItem(offsetSection) {
-                HookSectionCard(offsetSection) {
-                    offsetOptions.forEach { spec -> HookOptionView(spec) }
+        offsetSection?.let { section ->
+            searchSectionItem(section) { scope ->
+                HookSectionCard(section, modifier = scope.sectionModifier) {
+                    offsetOptions.forEach { spec ->
+                        HookOptionView(spec, modifier = scope.cardModifier(spec))
+                    }
                 }
             }
         }
 
-        if (specialSectionSpecs.isNotEmpty()) {
-            val specialSection = HookSection(
-                titleRes = R.string.sb_icon_special,
-                specs = specialSectionSpecs,
-            )
-            searchSectionItem(specialSection) {
-                HookSectionCard(specialSection) {
-                    specialSectionSpecs.forEach { spec -> HookOptionView(spec) }
+        specialSection?.let { section ->
+            searchSectionItem(section) { scope ->
+                HookSectionCard(section, modifier = scope.sectionModifier) {
+                    specialSectionSpecs.forEach { spec ->
+                        HookOptionView(spec, modifier = scope.cardModifier(spec))
+                    }
                 }
             }
         }

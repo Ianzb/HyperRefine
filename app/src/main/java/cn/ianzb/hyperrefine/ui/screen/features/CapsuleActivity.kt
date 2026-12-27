@@ -61,7 +61,6 @@ import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.component.pref.rememberOptionEnabled
-import cn.ianzb.hyperrefine.ui.component.pref.searchSectionItem
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.claimPagerSwipe
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
@@ -131,11 +130,22 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
     val sceneSection = HookSection(R.string.capsule_section_scene, sceneKeys.map(::spec))
     val gestureSection = HookSection(R.string.capsule_section_gestures, gestureKeys.map(::spec))
     val feedbackSection = HookSection(R.string.capsule_section_feedback, feedbackKeys.map(::spec))
+    val sections = listOf(
+        generalSection,
+        previewSection,
+        appearanceSection,
+        sizePositionSection,
+        colorSection,
+        sceneSection,
+        gestureSection,
+        feedbackSection,
+    )
 
     var colorDialogKey by remember { mutableStateOf<String?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
 
     SearchLandingLazyColumn(
+        sections = sections,
         scrollBehavior = scrollBehavior,
         state = listState,
         modifier = Modifier
@@ -154,14 +164,17 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
         contentPadding = contentPadding,
     ) {
         catalogPageHeaderItems(KEY_STATUS_BAR_CAPSULE)
-        searchSectionItem(generalSection) {
-            HookSectionCard(generalSection) {
+        searchSectionItem(generalSection) { scope ->
+            HookSectionCard(generalSection, modifier = scope.sectionModifier) {
                 generalSection.specs.forEach { option ->
-                    HookOptionView(spec = option)
+                    HookOptionView(
+                        spec = option,
+                        modifier = scope.cardModifier(option),
+                    )
                 }
             }
         }
-        searchSectionItem(previewSection) {
+        searchSectionItem(previewSection) { _ ->
             CapsulePreviewCard()
         }
         listOf(
@@ -172,20 +185,27 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
             gestureSection,
             feedbackSection,
         ).forEach { section ->
-            searchSectionItem(section) {
-                HookSectionCard(section) {
+            searchSectionItem(section) { scope ->
+                HookSectionCard(section, modifier = scope.sectionModifier) {
                     section.specs.forEach { option ->
+                        val optionModifier = scope.cardModifier(option)
                         when (option.key) {
-                            in CAPSULE_COLOR_KEYS -> CapsuleColorPreference(spec = option, onClick = { colorDialogKey = option.key })
+                            in CAPSULE_COLOR_KEYS -> CapsuleColorPreference(
+                                spec = option,
+                                onClick = { colorDialogKey = option.key },
+                                modifier = optionModifier,
+                            )
                             CapsuleBarKeys.TAP_TILE_SPEC -> CapsuleTilePreference(
                                 spec = option,
                                 labelKey = CapsuleBarKeys.TAP_TILE_LABEL,
+                                modifier = optionModifier,
                             )
                             CapsuleBarKeys.LONG_PRESS_TILE_SPEC -> CapsuleTilePreference(
                                 spec = option,
                                 labelKey = CapsuleBarKeys.LONG_PRESS_TILE_LABEL,
+                                modifier = optionModifier,
                             )
-                            else -> HookOptionView(spec = option)
+                            else -> HookOptionView(spec = option, modifier = optionModifier)
                         }
                     }
                 }
@@ -245,7 +265,11 @@ private fun CapsuleResetDialog(onDismiss: () -> Unit) {
 // ---------------- Color picker ----------------
 
 @Composable
-private fun CapsuleColorPreference(spec: OptionSpec, onClick: () -> Unit) {
+private fun CapsuleColorPreference(
+    spec: OptionSpec,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val enabled = rememberOptionEnabled(spec)
     val raw = ConfigState.string(spec.key, spec.defaultString)
     val opaque = (CapsuleColorUtils.parse(raw) ?: CapsuleColorUtils.parse(spec.defaultString) ?: Color.White.toArgb()) or 0xFF000000.toInt()
@@ -255,6 +279,7 @@ private fun CapsuleColorPreference(spec: OptionSpec, onClick: () -> Unit) {
         startAction = { ColorSwatch(Color(opaque)) },
         onClick = onClick,
         enabled = enabled,
+        modifier = modifier,
     )
 }
 

@@ -3,28 +3,16 @@ package cn.ianzb.hyperrefine.ui.component.pref
 import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchLandingTargetTest {
 
-    private val section = HookSection(
-        titleRes = 1,
-        specs = listOf(
-            OptionSpec(
-                key = "primary_switch",
-                type = OptionType.SWITCH,
-                titleRes = 1,
-            ),
-            OptionSpec(
-                key = "dependent_switch",
-                type = OptionType.SWITCH,
-                titleRes = 1,
-                masterKey = "primary_master",
-            ),
-        ),
+    private fun spec(key: String) = OptionSpec(
+        key = key,
+        type = OptionType.SWITCH,
+        titleRes = 0,
     )
 
     @Test
@@ -37,18 +25,61 @@ class SearchLandingTargetTest {
     }
 
     @Test
-    fun blankTargetsNeverMatchFirstOrAnySection() {
-        assertFalse(sectionMatchesSearchTarget(section, null))
-        assertFalse(sectionMatchesSearchTarget(section, ""))
-        assertFalse(sectionMatchesSearchTarget(section, "   "))
-        assertFalse(sectionMatchesSearchTarget(HookSection(titleRes = 1, specs = emptyList()), ""))
+    fun blankSearchTargetNeverAppearsInTargetMap() {
+        val section = HookSection(
+            titleRes = 1,
+            specs = listOf(spec("primary_switch")),
+        )
+        val targets = buildSearchTargets(listOf(section), emptyList())
+
+        assertNull(targets[normalizeSearchTarget(null) ?: ""])
+        assertNull(targets[normalizeSearchTarget("   ") ?: ""])
+        assertEquals(SearchTarget.Section(section, "primary_switch"), targets["primary_switch"])
     }
 
     @Test
-    fun sectionMatchesExactKeyAndMasterKeyOnly() {
-        assertTrue(sectionMatchesSearchTarget(section, "primary_switch"))
-        assertTrue(sectionMatchesSearchTarget(section, " dependent_switch "))
-        assertTrue(sectionMatchesSearchTarget(section, "primary_master"))
-        assertFalse(sectionMatchesSearchTarget(section, "other_key"))
+    fun firstCardSentinelResolvesToFirstRenderedCardInASection() {
+        val first = spec("first")
+        val second = spec("second")
+        val section = HookSection(titleRes = 1, specs = listOf(first, second))
+        val targets = buildSearchTargets(listOf(section), emptyList())
+
+        val resolved = resolveSearchLandingTarget(SEARCH_TARGET_FIRST_CARD, targets, listOf(section))
+
+        assertEquals(SearchTarget.Section(section, "first"), resolved)
+    }
+
+    @Test
+    fun firstCardSentinelSkipsSectionsWithoutSpecs() {
+        val emptyHeader = HookSection(titleRes = 1, specs = emptyList())
+        val content = HookSection(titleRes = 2, specs = listOf(spec("content_card")))
+        val sections = listOf(emptyHeader, content)
+        val targets = buildSearchTargets(sections, emptyList())
+
+        val resolved = resolveSearchLandingTarget(SEARCH_TARGET_FIRST_CARD, targets, sections)
+
+        assertEquals(SearchTarget.Section(content, "content_card"), resolved)
+    }
+
+    @Test
+    fun firstCardSentinelFallsBackToFirstSectionWhenPageHasNoSpecs() {
+        val addSection = HookSection(titleRes = 0, specs = emptyList())
+        val sections = listOf(addSection)
+
+        val resolved = resolveSearchLandingTarget(SEARCH_TARGET_FIRST_CARD, emptyMap(), sections)
+
+        assertNotNull(resolved)
+        assertEquals(SearchTarget.Section(addSection, SEARCH_TARGET_FIRST_CARD), resolved)
+    }
+
+    @Test
+    fun ordinaryNavigationAndUnknownTargetsDoNotResolve() {
+        val section = HookSection(titleRes = 1, specs = listOf(spec("known")))
+        val targets = buildSearchTargets(listOf(section), emptyList())
+
+        assertNull(resolveSearchLandingTarget(null, targets, listOf(section)))
+        assertNull(resolveSearchLandingTarget("  ", targets, listOf(section)))
+        assertNull(resolveSearchLandingTarget("missing_key", targets, listOf(section)))
+        assertNull(resolveSearchLandingTarget(SEARCH_TARGET_FIRST_CARD, emptyMap(), emptyList()))
     }
 }

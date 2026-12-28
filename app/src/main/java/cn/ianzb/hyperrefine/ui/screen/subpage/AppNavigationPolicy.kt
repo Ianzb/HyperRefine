@@ -21,13 +21,22 @@ internal fun AppPageRoute.SubPage.normalized(): AppPageRoute.SubPage {
 internal fun List<NavKey>.subPagesOfStack(): List<AppPageRoute.SubPage> =
     filterIsInstance<AppPageRoute.SubPage>()
 
+/** 搜索定位目标只对当次落地页面生效；离开或复用一个页面时清除残留目标，避免返回重放定位与闪烁。 */
+private fun List<AppPageRoute.SubPage>.clearSearchTargets(): List<AppPageRoute.SubPage> =
+    if (none { it.searchTarget != null }) {
+        this
+    } else {
+        map { if (it.searchTarget == null) it else it.copy(searchTarget = null) }
+    }
+
 /**
  * 二级页面入栈策略，只作用于 Main 根之上的二级页面序列：
  * - 普通、跨分类、相关设置、依赖与搜索跳转均直接压入实际目标，不按目录 parent 重建或裁剪历史；
  * - 重复点击栈顶同一身份页面（未带新 searchTarget）不重复入栈、不修改原定位；
  * - 栈顶同一身份页面携带新的非空 searchTarget 时原地更新栈顶路由，不新增层；
- * - 目标身份已存在于栈内非栈顶位置时，弹出其上方的页面复用原实例；仅在显式给出不同非空
- *   searchTarget 时原地更新该实例的定位目标，避免循环跳转无限堆叠；
+ * - 目标身份已存在于栈内非栈顶位置时，弹出其上方的页面复用原实例；显式给出不同非空
+ *   searchTarget 时原地更新该实例的定位目标，否则清除旧目标，避免返回后重放定位与闪烁；
+ * - 压入新页面时清除下方页面的 searchTarget（定位目标只消费一次）；
  * - 结果与入参的 entryKey 序列共享前缀，保证 NavDisplay 只做 Push / Pop / MultiPop / None。
  */
 internal fun pushAppSubPage(
@@ -47,7 +56,7 @@ internal fun pushAppSubPage(
     }
     val existingIndex = current.indexOfLast { it.entryKey() == target.entryKey() }
     if (existingIndex >= 0) {
-        val base = current.take(existingIndex + 1)
+        val base = current.take(existingIndex + 1).clearSearchTargets()
         val existingTop = base.last()
         val newTarget = target.searchTarget
         return if (newTarget != null && newTarget != existingTop.searchTarget) {
@@ -56,11 +65,11 @@ internal fun pushAppSubPage(
             base
         }
     }
-    return current + target
+    return current.clearSearchTargets() + target
 }
 
 internal fun popAppSubPage(current: List<AppPageRoute.SubPage>): List<AppPageRoute.SubPage> =
-    if (current.isEmpty()) current else current.dropLast(1)
+    if (current.isEmpty()) current else current.dropLast(1).clearSearchTargets()
 
 /**
  * 状态恢复时的规范化历史：过滤未知页面并折叠重复/循环条目，确保 entryKey 互不重复。

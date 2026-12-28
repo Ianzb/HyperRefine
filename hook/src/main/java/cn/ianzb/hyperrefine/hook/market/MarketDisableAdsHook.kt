@@ -11,6 +11,7 @@
 package cn.ianzb.hyperrefine.hook.market
 
 import android.app.Activity
+import android.os.Bundle
 import android.view.View
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.passkey.UnsafeField
@@ -23,6 +24,7 @@ import cn.ianzb.hyperrefine.hook.xposed.safeAfter
 import cn.ianzb.hyperrefine.hook.xposed.safeBefore
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
+import org.json.JSONObject
 
 class MarketDisableAdsHook : BaseHook() {
     override val key: String get() = MarketKeys.DISABLE_ADS
@@ -308,7 +310,16 @@ class MarketDisableAdsHook : BaseHook() {
             "com.xiaomi.market.common.component.componentbeans.SearchHistoryComponent",
             classLoader,
         )
-        val parseResponseData = fragment.superclass?.methodsNamed("parseResponseData")?.firstOrNull()
+        val parseResponseData = fragment.superclass?.methodsNamed("parseResponseData")
+            ?.filter { method ->
+                !Modifier.isStatic(method.modifiers) &&
+                    List::class.java.isAssignableFrom(method.returnType) &&
+                    method.parameterTypes.size == 2 &&
+                    method.parameterTypes[0] == JSONObject::class.java &&
+                    method.parameterTypes[1] == Boolean::class.javaPrimitiveType &&
+                    !Modifier.isAbstract(method.modifiers) && !method.isBridge && !method.isSynthetic
+            }
+            ?.singleOrNull()
         if (parseResponseData != null && historyClass != null) {
             safeAfter(parseResponseData, label = "$tag#NativeSearchGuideFragment.parseResponseData") { param ->
                 if (!fragment.isInstance(param.thisObject)) return@safeAfter
@@ -419,8 +430,15 @@ class MarketDisableAdsHook : BaseHook() {
 
     private fun hookFloatWebActivity() {
         val clazz = findClassOrNull("com.xiaomi.market.ui.FloatWebActivity", classLoader) ?: return
-        val onCreate = clazz.superclass?.methodsNamed("onCreate")?.firstOrNull { it.parameterTypes.size == 1 }
-            ?: clazz.superclass?.methodsNamed("onCreate")?.firstOrNull()
+        val onCreate = clazz.superclass?.methodsNamed("onCreate")
+            ?.filter { method ->
+                !Modifier.isStatic(method.modifiers) &&
+                    method.returnType == Void.TYPE &&
+                    method.parameterTypes.size == 1 &&
+                    method.parameterTypes[0] == Bundle::class.java &&
+                    !Modifier.isAbstract(method.modifiers) && !method.isBridge && !method.isSynthetic
+            }
+            ?.singleOrNull()
             ?: return
         safeAfter(onCreate, label = "$tag#FloatWebActivity.onCreate") { param ->
             if (clazz.isInstance(param.thisObject)) {
@@ -506,7 +524,15 @@ class MarketDisableAdsHook : BaseHook() {
         val v4 = enumConstant(detailTypeClass, "V4") ?: return
         val activity = findClassOrNull("com.xiaomi.market.ui.detail.BaseDetailActivity", classLoader) ?: return
         val detailType = activity.fieldOrNull("detailType") ?: return
-        val initParams = activity.methodsNamed("initParams").firstOrNull() ?: return
+        val initParams = activity.methodsNamed("initParams")
+            .filter { method ->
+                !Modifier.isStatic(method.modifiers) &&
+                    method.returnType == Bundle::class.java &&
+                    method.parameterTypes.isEmpty() &&
+                    !Modifier.isAbstract(method.modifiers) && !method.isBridge && !method.isSynthetic
+            }
+            .singleOrNull()
+            ?: return
         safeAfter(initParams, label = "$tag#BaseDetailActivity.initParams") { param ->
             val self = param.thisObject ?: return@safeAfter
             if (detailType.get(self) == v3) {

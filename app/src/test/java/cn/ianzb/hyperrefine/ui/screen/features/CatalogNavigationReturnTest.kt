@@ -73,9 +73,21 @@ class CatalogNavigationReturnTest {
         }
 
         assertEquals("$label: push must add exactly one layer", initial.size + 1, pushed.size)
-        assertEquals("$label: existing history must stay untouched", initial, pushed.dropLast(1))
+        val expectedRetained = initial.map { item ->
+            if (item.searchTarget == null) item else item.copy(searchTarget = null)
+        }
+        assertEquals(
+            "$label: previous pages keep their route with consumed search targets",
+            expectedRetained,
+            pushed.dropLast(1),
+        )
         initial.forEachIndexed { index, item ->
-            assertSame("$label: retained entry instance unchanged at $index", item, pushed[index])
+            if (item.searchTarget == null) {
+                assertSame("$label: retained entry instance unchanged at $index", item, pushed[index])
+            } else {
+                assertEquals("$label: retained entry key unchanged at $index", item.entryKey(), pushed[index].entryKey())
+                assertNull("$label: previous search target consumed at $index", pushed[index].searchTarget)
+            }
         }
         assertEquals("$label: pushed page id", destination.pageId, pushed.last().page.id)
         assertEquals(
@@ -95,7 +107,7 @@ class CatalogNavigationReturnTest {
         )
 
         val popped = popRetainingReferences(pushed, label)
-        assertEquals("$label: back must restore exact previous history", initial, popped)
+        assertEquals("$label: back must restore previous pages", expectedRetained, popped)
         assertEquals("$label: back must restore exact previous size", initial.size, popped.size)
     }
 
@@ -145,9 +157,14 @@ class CatalogNavigationReturnTest {
                             baseInitial.take(pushed.size).map { it.entryKey() },
                             pushed.map { it.entryKey() },
                         )
-                        val expectedTopTarget = targetRoute.searchTarget
-                            ?.takeIf { it != baseInitial[existingIndex].searchTarget }
-                            ?: baseInitial[existingIndex].searchTarget
+                        val expectedTopTarget = if (existingIndex == baseInitial.lastIndex) {
+                            // 栈顶重复点击：无新目标或目标相同保留原定位，不同非空目标原地更新。
+                            val oldTarget = baseInitial[existingIndex].searchTarget
+                            targetRoute.searchTarget?.takeIf { it != oldTarget } ?: oldTarget
+                        } else {
+                            // 复用非栈顶页面：显式非空目标生效，否则清除该页旧目标。
+                            targetRoute.searchTarget
+                        }
                         assertEquals("$label: in-place updated searchTarget", expectedTopTarget, pushed.last().searchTarget)
                         assertEquals(
                             "$label: entryKeys stay unique",

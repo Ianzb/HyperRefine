@@ -18,10 +18,15 @@
 package cn.ianzb.hyperrefine.hook.voiceassist
 
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.contentextension.ContentExtensionKeys
+import cn.ianzb.hyperrefine.hook.contentextension.RearScreenPinPolicy
 import cn.ianzb.hyperrefine.hook.contentextension.RearScreenPinProtocol
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
@@ -150,20 +155,21 @@ class VoiceAssistRearScreenPinHook : BaseHook() {
             val intent = param.args.getOrNull(0) as? Intent ?: return@safeBefore
             if (intent.action != RearScreenPinProtocol.ACTION) return@safeBefore
             if (HookPrefs.getBoolean(ContentExtensionKeys.XIAOAI_INTEGRATION, false)) {
-                when (intent.getStringExtra(RearScreenPinProtocol.EXTRA_TYPE)) {
-                    RearScreenPinProtocol.TYPE_TEXT -> handlePinText(intent)
-                    RearScreenPinProtocol.TYPE_IMAGE -> handlePinImage(intent)
-                }
+                val context = (param.thisObject as? Service)?.applicationContext
+                runCatching {
+                    when (intent.getStringExtra(RearScreenPinProtocol.EXTRA_TYPE)) {
+                        RearScreenPinProtocol.TYPE_TEXT -> handlePinText(intent)
+                        RearScreenPinProtocol.TYPE_IMAGE -> handlePinImage(intent, context)
+                    }
+                }.onFailure { HookHelper.log("$tag: handle rear screen pin failed", it) }
             }
             param.setResultValue(Service.START_NOT_STICKY)
         }
     }
 
     private fun handlePinText(intent: Intent) {
-        val text = intent.getStringExtra(RearScreenPinProtocol.EXTRA_TEXT)
-            ?.takeIf {
-                it.isNotBlank() && it.length <= RearScreenPinProtocol.MAX_TEXT_LENGTH
-            } ?: return
+        val text = intent.getStringExtra(RearScreenPinProtocol.EXTRA_TEXT) ?: return
+        if (!RearScreenPinPolicy.isValidText(text)) return
         runCatching {
             val helper = helperCtor?.newInstance()
                 ?: error("rear helper constructor unavailable")
@@ -172,14 +178,62 @@ class VoiceAssistRearScreenPinHook : BaseHook() {
         }.onFailure { HookHelper.log("$tag: pin text failed", it) }
     }
 
-    private fun handlePinImage(intent: Intent) {
-        val uri = intent.getParcelableExtra(RearScreenPinProtocol.EXTRA_IMAGE_URI, Uri::class.java)
-            ?: return
-        runCatching {
+    private fun handlePinImage(intent: Intent, context: Context?) {
+        val uri = runCatching {
+            intent.getParcelableExtra(RearScreenPinProtocol.EXTRA_IMAGE_URI, Uri::class.java)
+        }.getOrNull() ?: return
+        val appContext = context?.applicationContext ?: context ?: return
+        if (!isValidPinImage(appContext, uri)) {
+            HookHelper.log("$tag: reject rear screen image uri")
+            return
+        }
+        try {
             val helper = helperCtor?.newInstance()
                 ?: error("rear helper constructor unavailable")
             pinPrepareMethod?.invoke(helper)
             pinImageMethod?.invoke(helper, uri)
-        }.onFailure { HookHelper.log("$tag: pin image failed", it) }
+        } catch (t: Throwable) {
+            HookHelper.log("$tag: pin image failed", t)
+        } finally {
+            scheduleRearScreenImageCleanup(appContext, uri)
+        }
+    }
+
+    /** 仅接受本模块创建的 MediaStore 临时图片 URI，并核对名称前缀与大小上限。 */
+    private fun isValidPinImage(context: Context, uri: Uri): Boolean {
+        if (!RearScreenPinPolicy.isAllowedImageUri(uri.scheme, uri.authority, uri.path)) return false
+        val metadata = runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val nameIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeIndex = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                val name = if (nameIndex >= 0 && !cursor.isNull(nameIndex)) {
+                    cursor.getString(nameIndex)
+                } else {
+                    null
+                }
+                val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) {
+                    cursor.getLong(sizeIndex)
+                } else {
+                    null
+                }
+                name to size
+            }
+        }.getOrNull() ?: return false
+        return RearScreenPinPolicy.isValidImageMetadata(metadata.first, metadata.second)
+    }
+
+    private fun scheduleRearScreenImageCleanup(context: Context, uri: Uri) {
+        val appContext = context.applicationContext ?: context
+        Handler(Looper.getMainLooper()).postDelayed({
+            runCatching { appContext.contentResolver.delete(uri, null, null) }
+                .onFailure { HookHelper.log("$tag: delete rear-screen temp image failed", it) }
+        }, RearScreenPinProtocol.RECEIVER_CLEANUP_DELAY_MS)
     }
 }

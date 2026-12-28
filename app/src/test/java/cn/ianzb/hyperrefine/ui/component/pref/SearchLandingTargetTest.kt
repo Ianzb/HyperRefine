@@ -9,10 +9,16 @@ import org.junit.Test
 
 class SearchLandingTargetTest {
 
-    private fun spec(key: String) = OptionSpec(
+    private fun spec(
+        key: String,
+        masterKey: String? = null,
+        groupSpecs: List<OptionSpec> = emptyList(),
+    ) = OptionSpec(
         key = key,
         type = OptionType.SWITCH,
         titleRes = 0,
+        masterKey = masterKey,
+        groupSpecs = groupSpecs,
     )
 
     @Test
@@ -70,6 +76,29 @@ class SearchLandingTargetTest {
 
         assertNotNull(resolved)
         assertEquals(SearchTarget.Section(addSection, SEARCH_TARGET_FIRST_CARD), resolved)
+    }
+
+    @Test
+    fun landingResolutionFollowsAliasAndMultiSelectChildToOwningCard() {
+        val slider = spec("slider", masterKey = "slider_master")
+        val combo = OptionSpec(
+            key = "combo",
+            type = OptionType.MULTI_SELECT,
+            titleRes = 0,
+            groupSpecs = listOf(spec("combo_child")),
+        )
+        val section = HookSection(titleRes = 1, specs = listOf(slider, combo))
+        val targets = buildSearchTargets(listOf(section), emptyList())
+
+        // 命中 masterKey 别名或 MULTI_SELECT 子配置键时，落点归属到对应配置项卡片。
+        assertEquals(
+            SearchTarget.Section(section, "slider"),
+            resolveSearchLandingTarget("slider_master", targets, listOf(section)),
+        )
+        assertEquals(
+            SearchTarget.Section(section, "combo"),
+            resolveSearchLandingTarget("combo_child", targets, listOf(section)),
+        )
     }
 
     @Test

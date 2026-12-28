@@ -119,8 +119,8 @@
     <string name="sc_ext_sc_remove_report_summary">Hides the flag entry on app details and security scan pages.</string>
     <string name="sc_ext_sc_disable_risk_scan">Disable risk scanning</string>
     <string name="sc_ext_sc_disable_risk_scan_summary">Stops background virus and risk scans, reducing security protection. Enable with caution.</string>
-    <string name="lbe_clipboard_toast">Hide clipboard access toast</string>
-    <string name="lbe_clipboard_toast_summary">Stops showing the system toast when apps read the clipboard; requires the Permission manager scope and may reduce privacy awareness.</string>
+    <string name="lbe_clipboard_toast">Lightweight clipboard access toast</string>
+    <string name="lbe_clipboard_toast_summary">Replaces the floating clipboard access card with a lightweight toast that still names the app reading the clipboard, without the quick turn-off button; requires the Permission manager scope.</string>
     <string name="lbe_block_remove_auto_startup">Prevent auto-start removals</string>
     <string name="lbe_block_remove_auto_startup_summary">Stops the system from removing allowed auto-start entries automatically; requires the Permission manager scope, while manual edits still work.</string>
 </resources>

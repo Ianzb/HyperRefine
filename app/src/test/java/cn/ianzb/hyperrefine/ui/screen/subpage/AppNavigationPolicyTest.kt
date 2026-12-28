@@ -64,7 +64,7 @@ class AppNavigationPolicyTest {
 
     @Test
     fun normalParentChildPushAndPopReturnsExactSourceInstance() {
-        val source = route(pageA, searchTarget = "source_key")
+        val source = route(pageA)
         val target = route(pageB)
         val current = listOf(source)
 
@@ -171,20 +171,41 @@ class AppNavigationPolicyTest {
         assertEquals(1, toA.size)
         assertSame(a, toA.single())
 
+        // 复用已在栈内的非栈顶页面且未携带新目标时，清除旧定位目标，避免返回重放定位与闪烁。
         val toBNull = pushAppSubPage(current, route(pageB, searchTarget = null))
         assertEquals(2, toBNull.size)
-        assertSame(b, toBNull.last())
-        assertEquals("b_focus", toBNull.last().searchTarget)
+        assertSame(a, toBNull.first())
+        assertEquals(b.entryKey(), toBNull.last().entryKey())
+        assertNull(toBNull.last().searchTarget)
+        assertEquals("b_focus", b.searchTarget)
 
+        // 显式携带相同目标仍原地更新该实例（结果等价，目标保留）。
         val toBExplicitSame = pushAppSubPage(current, route(pageB, searchTarget = "b_focus"))
         assertEquals(2, toBExplicitSame.size)
-        assertSame(b, toBExplicitSame.last())
+        assertEquals(b, toBExplicitSame.last())
 
         val toBNewTarget = pushAppSubPage(current, route(pageB, searchTarget = "b_new_focus"))
         assertEquals(2, toBNewTarget.size)
         assertSame(a, toBNewTarget.first())
         assertEquals("b_new_focus", toBNewTarget.last().searchTarget)
         assertEquals(b.entryKey(), toBNewTarget.last().entryKey())
+    }
+
+    @Test
+    fun searchTargetIsConsumedOnceWhenLeavingOrReturningToPage() {
+        // A(k) → B：离开 A 时清除其定位目标；pop 回 A 后不再携带旧目标。
+        val onA = pushAppSubPage(emptyList(), route(pageA, searchTarget = "target_a"))
+        assertEquals("target_a", onA.single().searchTarget)
+        val onB = pushAppSubPage(onA, route(pageB))
+        assertEquals(listOf(route(pageA), route(pageB)), onB)
+        val backToA = popAppSubPage(onB)
+        assertEquals(listOf(route(pageA)), backToA)
+        assertNull(backToA.single().searchTarget)
+
+        // A(k) → B → C → 回到 A（multi-pop）同样不残留旧目标。
+        val stacked = pushAppSubPage(pushAppSubPage(onB, route(pageC)), route(pageA))
+        assertEquals(listOf(route(pageA)), stacked)
+        assertNull(stacked.single().searchTarget)
     }
 
     @Test
@@ -271,7 +292,7 @@ class AppNavigationPolicyTest {
         val restored = canonicalAppSubPageHistory(encoded.mapNotNull(::decodeAppSubPageRoute))
 
         assertEquals(
-            listOf(route(pageA, searchTarget = "k2"), route(pageD)),
+            listOf(route(pageA, searchTarget = null), route(pageD)),
             restored,
         )
         assertEquals(restored.map { it.entryKey() }.toSet().size, restored.size)

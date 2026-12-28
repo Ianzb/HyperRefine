@@ -1038,7 +1038,7 @@ fun HookSectionList(
 - 自动把本页分区与 `subPages`（**含多级嵌套 `HookSubPage.subPages`**）内的全部 `OptionSpec` 注册到 `OptionRegistry`，标题接入全局搜索。
 - `AppSearchOverlay` 参考 Miuix 官方示例，覆盖导航栏，支持键盘、清除和返回退出。
 - 搜索结果为可点击列表项（标题 = 配置项标题，摘要 = 所属分区 / 子页面多级路径「父 / 子」）；命中具体配置项或跨页依赖时通过 `CatalogDestination.searchTarget`（或独立页面的 `Intent.withSearchTarget(key)`）**直接打开目标页面**并定位，**不内联渲染组件**。普通导航（首页入口行、页面内箭头、相关设置箭头、状态栏图标详情点击等）均传 `searchTarget = null`，只导航不触发首卡定位或高亮；搜索结果中的系统应用行与页面入口统一带 `SEARCH_TARGET_FIRST_CARD` 约定，打开二级页面后定位并闪烁该页首张功能卡片（见 §5.10）。
-- 搜索按配置项列出结果，可匹配标题、功能说明和页面路径，并在结果中高亮关键词。目标页收到非空 `searchTarget`（经 `normalizeSearchTarget` 去除首尾空白，空白归一为 `null`）后，按 §5.10 的 `buildSearchTargets` 解析到命中配置项卡片（`OptionSpec` 渲染块），执行两步滚动、顶栏同步与单卡片灰色双脉冲；`searchTarget == null` 时只渲染普通列表，不执行任何落地逻辑。
+- 搜索按配置项列出结果，可匹配标题、功能说明和页面路径，并在结果中高亮关键词。目标页收到非空 `searchTarget`（经 `normalizeSearchTarget` 去除首尾空白，空白归一为 `null`）后，按 §5.10 的 `buildSearchTargets` 解析到命中配置项卡片（`OptionSpec` 渲染块），执行两步滚动、顶栏同步与单卡片灰色双脉冲；`searchTarget == null` 时只渲染普通列表，不执行任何落地逻辑。搜索定位目标只消费一次：压入新页面、复用栈内已有页面或返回上一页时清除残留 `searchTarget`，回到该页不会重放定位与闪烁。
 - 页内搜索命中本页配置项时通过 `externalSearchKey` 传入：先回调 `onExternalSearchHandled()` 清空状态并转成页内定位请求；命中子页面功能时先调用 `AppSearchJump.request(specKey)` 交接目标键，再调用对应层级的 `HookSubPage.onOpen()` 打开目标页面（由目标页 `HookSectionList` 定位并闪烁）。
 - 箭头卡片点击回调 `onArrowClick(spec)`。关联跳转由分区显式属性声明：目录页在 `CatalogSection.isRelatedJump` 设置（`keySection(..., isRelatedJump = true)`），映射到 `HookSection.isRelatedJump`；`HookOptionsPage` 与目录页 `CatalogSectionCard` 读取 `HookSection.isRelatedJump` 向 `HookOptionView` / `HookArrowCard` 传值，与分区 `titleRes` 无关。为 `true` 时分区内箭头入口右侧使用 `MiuixIcons.Symbol.Link`（18 dp）替代普通 `ChevronForward`（16 dp），颜色与禁用灰显规则不变。
 - **重启应用**：当分区内存在 `PACKAGE_LIST` 选项，或传入 `customActionPackages` 时，顶栏右上角出现「重启」图标按钮。点击弹出 `QuickActionDialog`：每行右侧勾选应用（默认全选），底部左侧「全选 / 全不选」、右侧「重启」（无勾选时禁用），对选中包批量结束进程（需 Root；普通应用不会自动重新打开，系统界面由系统自动拉起），完成后弹出成功提示（`quick_action_restart_success`；缺少 Root 时为 `scope_restart_need_root`）。
@@ -1318,7 +1318,7 @@ Scaffold                     ← 只负责弹层：无顶栏 / 底栏，contentW
      - ③ 顶栏同步：两次滚动结束后按最终滚动位置补齐为「手动滑到该位置」的状态。列表已离开顶部（`firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0`）时 `TopAppBarState.heightOffset = heightOffsetLimit` 且 `contentOffset = -饱和距离`（`max(RampStart + RampDistance, ProgressiveBlurRampDistance)`）；仍在顶部时两者归零。仅在 `heightOffsetLimit < 0f && heightOffsetLimit > -10_000f` 时写入折叠值。
   4. **目标卡片高亮（`searchJumpHighlight` / `playSearchJumpHighlight`）**：只作用于目标卡片根节点（`HookOptionView(modifier = …)` / 对应卡片 `modifier`），通过 `Modifier.drawBehind` 在卡片内容之下、分区 `Card` 底色之上叠加 `MiuixTheme.colorScheme.onSurface` 半透明矩形，峰值不透明度 `SEARCH_JUMP_HIGHLIGHT_PEAK_ALPHA = 0.12f`（浅色向黑灰压暗、深色向浅灰提亮）；由分区 `Card` 裁剪，组首 / 组尾自动贴合圆角，中间为通栏矩形；不修改 `CardColors`、文字与图标颜色，禁止用 `primary` 等高亮色替代灰色，禁止整组或分区标题闪烁。2 次脉冲，每次 140 ms 渐入 + 360 ms 渐出，两次间隔 80 ms，总时长 1080 ms，使用 `tween` 遵守系统动画时长缩放（系统关闭动画时脉冲直接结束）；滚动与顶栏同步完成后才开始播放，开始与结束进度归零且只在绘制阶段读取；`SearchJumpRequest` 按实例区分，连续命中同一目标也会重新定位与重放；结束后清空请求并移除高亮修饰符与坐标锚点。
   5. **页面接入与二级页面交接**：
-     - 目录页通过 `CatalogPageScreen` / `CatalogPageActivity` / `BaseSubPageActivity` 的 `LocalSearchTarget`、`SEARCH_TARGET_EXTRA` 接收路由目标（`normalizeSearchTarget` 规范化，空白视为普通导航）；`SearchLandingLazyColumn(sections = …)` 每次携带非空 `searchTarget` 进入页面（含返回后再次打开同一页面）都会重新落地一次，原地更新为新的非空 `searchTarget` 时重新落地；`searchTarget == null` 不进入落地分支。`searchSectionItem(section) { scope -> … }` 记录分区项下标并向内容提供 `scope.sectionModifier` 与 `scope.cardModifier(spec)`；同一分区拆成多个列表项时仅首项承载分区锚点，目标卡片修饰符按配置键匹配；页面没有配置项卡片时用 `scope.cardModifier(SEARCH_TARGET_FIRST_CARD)` 标记首张卡片。
+     - 目录页通过 `CatalogPageScreen` / `CatalogPageActivity` / `BaseSubPageActivity` 的 `LocalSearchTarget`、`SEARCH_TARGET_EXTRA` 接收路由目标（`normalizeSearchTarget` 规范化，空白视为普通导航）；`SearchLandingLazyColumn(sections = …)` 每次携带非空 `searchTarget` 进入页面（例如从搜索结果再次打开同一页面）都会重新落地一次，原地更新为新的非空 `searchTarget` 时重新落地；`searchTarget == null` 不进入落地分支。导航栈在离开或复用页面时清除旧目标，返回已访问页面不会重复落地或闪烁。`searchSectionItem(section) { scope -> … }` 记录分区项下标并向内容提供 `scope.sectionModifier` 与 `scope.cardModifier(spec)`；同一分区拆成多个列表项时仅首项承载分区锚点，目标卡片修饰符按配置键匹配；页面没有配置项卡片时用 `scope.cardModifier(SEARCH_TARGET_FIRST_CARD)` 标记首张卡片。
      - `HookOptionsPage` 的 `subPages` 命中时：每次开始新的搜索跳转前 `AppSearchJump.clear()`，随后 `AppSearchJump.request(specKey)` 并调用 `HookSubPage.onOpen()`；目标页使用 `HookSectionList` 读取 `AppSearchJump.pending`，消费一次并按 `buildSearchTargets(sections, emptyList())` 解析，未命中本页时静默丢弃。`HookOptionsPage`、`HookSectionList` 与 `SearchLandingLazyColumn` 共用 `SearchJumpState.executeJump` / `executeJumpAt` 同一实现。
 
 ```kotlin
@@ -1551,8 +1551,8 @@ internal fun AppPageRoute.SubPage.entryKey(): AppSubPageEntryKey
 
 1. 入参先经 `normalized()` 规范化 `searchTarget`；`page.id` 不在 `AppSubPage.isKnown` 中时原样返回 `current`。
 2. 栈顶与目标 `entryKey` 相同（重复点击当前页）：未携带新的非空 `searchTarget`（或为相同 `searchTarget`）时返回原列表实例，不重复入栈、不清除已有定位；携带不同非空 `searchTarget` 时原地替换栈顶路由。
-3. 目标 `entryKey` 已存在于栈内非栈顶位置（循环 / 交叉跳转）：弹出其上方的所有页面并复用原位置的 `route` 实例（保留原页面滚动位置与展开状态）；仅当显式给出与当前不同的非空 `searchTarget` 时，在该实例上原地更新 `searchTarget`。
-4. 其余情况直接 `current + target` 压入栈顶。因此跨分类连续交替跳转有界收敛，不会无限堆积。
+3. 目标 `entryKey` 已存在于栈内非栈顶位置（循环 / 交叉跳转）：弹出其上方的所有页面并复用原位置的 `route` 实例（保留原页面滚动位置与展开状态）；清除保留栈内各页面残留的 `searchTarget`，仅当本次显式携带非空 `searchTarget` 时在该实例上原地更新并定位，否则以无定位目标状态展示，避免返回后重放定位与闪烁。
+4. 其余情况先清除 `current` 中所有页面的 `searchTarget`，再 `current + target` 压入栈顶（搜索定位目标只对当次落地页面生效）；`popAppSubPage` 弹出栈顶后同样清除新栈顶残留的 `searchTarget`。因此跨分类连续交替跳转有界收敛，不会无限堆积。
 
 `applyAppSubPages(stack: NavBackStack, target: List<AppPageRoute.SubPage>)` 把目标二级页序列写入栈底固定为 `AppPageRoute.Main` 的 `NavBackStack`：先对重叠槽位逐个写入变化的 `route`（`entryKey` 不变，`NavEntry` 身份不变，仅 `searchTarget` 等字段原地刷新，`navReconcile` 判定为 `None`），再裁剪尾部（`Pop` / `MultiPop`），最后追加尾部（`Push`）。由 `pushAppSubPage` / `popAppSubPage` 产生的目标保证 `contentKey` 列表始终前缀相关，不会触发 `Replace` / `ReplaceAll` 替换转场。
 

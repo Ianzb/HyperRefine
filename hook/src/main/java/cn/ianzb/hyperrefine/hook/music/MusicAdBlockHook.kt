@@ -22,21 +22,71 @@ import cn.ianzb.hyperrefine.hook.xposed.methodOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
 import cn.ianzb.hyperrefine.hook.xposed.safeAfter
 import cn.ianzb.hyperrefine.hook.xposed.safeBefore
+import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.Collections
 import java.util.WeakHashMap
+
+/**
+ * 加载更多预加载的纯判定与回滚策略，不依赖 Android / 宿主类。
+ */
+internal object MusicLoadMorePolicy {
+    data class RollbackPlan(
+        val restoreOriginalLoading: Boolean,
+        val restoreFooterStatus: Boolean,
+        val clearPreloadedMarker: Boolean,
+    )
+
+    /** 调度前检查：锚点齐全、Fragment 存活且宿主处于可开始加载的状态。 */
+    fun canStartPreload(
+        anchorsReady: Boolean,
+        homeFragmentAvailable: Boolean,
+        noMore: Boolean?,
+        loading: Boolean?,
+    ): Boolean = anchorsReady && homeFragmentAvailable && noMore == false && loading == false
+
+    /** 已投递任务执行前复查，额外确认 Footer 仍附着且宿主状态未变化。 */
+    fun canExecutePostedPreload(
+        anchorsReady: Boolean,
+        homeFragmentAvailable: Boolean,
+        footerAttached: Boolean,
+        noMore: Boolean?,
+        loading: Boolean?,
+    ): Boolean = footerAttached &&
+        canStartPreload(anchorsReady, homeFragmentAvailable, noMore, loading)
+
+    /** 失败时按已写入的状态生成回滚动作，并始终释放预加载占位标记。 */
+    fun rollbackPlan(loadingWritten: Boolean, footerStatusWritten: Boolean): RollbackPlan =
+        RollbackPlan(
+            restoreOriginalLoading = loadingWritten,
+            restoreFooterStatus = footerStatusWritten,
+            clearPreloadedMarker = true,
+        )
+}
 
 class MusicAdBlockHook : BaseHook() {
     override val key: String get() = MusicKeys.AD_BLOCKER
 
-    private val footerHomeFragment: MutableMap<View, Any> =
-        Collections.synchronizedMap(WeakHashMap<View, Any>())
+    private val footerHomeFragment: MutableMap<View, WeakReference<Any>> =
+        Collections.synchronizedMap(WeakHashMap())
     private val footerPreloaded: MutableMap<View, Boolean> =
-        Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+        Collections.synchronizedMap(WeakHashMap())
     private val lastFixUptime: MutableMap<View, Long> =
-        Collections.synchronizedMap(WeakHashMap<View, Long>())
+        Collections.synchronizedMap(WeakHashMap())
     private var mounted = 0
+
+    private class LoadMoreAnchors(
+        val noMoreField: Field,
+        val loadingField: Field,
+        val getViewModel: Method,
+        val viewModelClass: Class<*>,
+        val loadMore: Method,
+        val setStatus: Method,
+        val statusLoadMore: Any,
+        val statusLoading: Any,
+    )
 
     override fun init() {
         mounted = 0
@@ -154,10 +204,12 @@ class MusicAdBlockHook : BaseHook() {
         optional("HomeFragment") {
             val clazz = findClazz("com.tencent.qqmusiclite.fragment.home.HomeFragment") ?: return@optional
             val footerField = clazz.fieldOrNull("mFooterView")
+                ?.takeIf { !Modifier.isStatic(it.modifiers) && View::class.java.isAssignableFrom(it.type) }
+            if (footerField == null) return@optional
             installAfter(clazz, "onCreateView") { param ->
                 val self = param.thisObject ?: return@installAfter
                 val footer = readObject(footerField, self) as? View ?: return@installAfter
-                footerHomeFragment[footer] = self
+                footerHomeFragment[footer] = WeakReference(self)
             }
         }
         optional("LoadMoreFooterView") { hookLoadMoreFooterView() }
@@ -165,49 +217,182 @@ class MusicAdBlockHook : BaseHook() {
     }
 
     private fun hookLoadMoreFooterView() {
-        val clazz = findClazz("com.tencent.qqmusic.business.timeline.ui.refreshable.LoadMoreFooterView")
-            ?: return
-        val homeFragmentClass = findClazz("com.tencent.qqmusiclite.fragment.home.HomeFragment")
-        val noMoreField = homeFragmentClass?.fieldOrNull("noMoreRecommend")
-        val loadingField = homeFragmentClass?.fieldOrNull("isLoadingMore")
-        val getViewModel = homeFragmentClass?.methodsNamed("getViewModel")?.firstOrNull()
-        val loadMore = findClazz("com.tencent.qqmusiclite.fragment.home.HomeViewModel")
-            ?.methodsNamed("loadMore")?.firstOrNull()
-        val statusEnum = findClazz(
-            "com.tencent.qqmusic.business.timeline.ui.refreshable.LoadMoreFooterView\$Status",
-        )
-        val valueOf = statusEnum?.methodOrNull("valueOf", String::class.java)
-        val statusLoadMore = valueOf?.let { method ->
-            runCatching { method.invoke(null, "LOAD_MORE") }.getOrNull()
+        val anchors = resolveLoadMoreAnchors() ?: run {
+            HookHelper.log("$tag: LoadMoreFooterView anchors unavailable, skip")
+            return
         }
-        val statusLoading = valueOf?.let { method ->
-            runCatching { method.invoke(null, "LOADING") }.getOrNull()
-        }
-        clazz.methodsNamed("setStatus").filter { it.parameterTypes.size == 1 }.forEach { setStatus ->
-            safeAfter(setStatus, label = "$tag#LoadMoreFooterView.setStatus") { param ->
-                val footer = param.thisObject as? View ?: return@safeAfter
-                val status = param.args.getOrNull(0)
-                val homeFragment = footerHomeFragment[footer] ?: return@safeAfter
-                val preloaded = footerPreloaded[footer] == true
-                if (status != null && status == statusLoadMore && !preloaded) {
-                    val noMore = readObject(noMoreField, homeFragment) as? Boolean ?: true
-                    val loading = readObject(loadingField, homeFragment) as? Boolean ?: true
-                    if (!noMore && !loading) {
-                        footer.post {
-                            footerPreloaded[footer] = true
-                            runCatching { loadingField?.set(homeFragment, true) }
-                            runCatching { setStatus.invoke(footer, statusLoading) }
-                            runCatching {
-                                val viewModel = getViewModel?.invoke(homeFragment)
-                                if (viewModel != null) loadMore?.invoke(viewModel)
-                            }
-                        }
-                    }
-                }
+        safeAfter(anchors.setStatus, label = "$tag#LoadMoreFooterView.setStatus") { param ->
+            val footer = param.thisObject as? View ?: return@safeAfter
+            if (param.args.getOrNull(0) != anchors.statusLoadMore) return@safeAfter
+            val preloaded = synchronized(footerPreloaded) { footerPreloaded[footer] == true }
+            if (preloaded) return@safeAfter
+
+            val homeRef = footerHomeFragment[footer] ?: return@safeAfter
+            val homeFragment = homeRef.get() ?: run {
+                footerHomeFragment.remove(footer)
+                return@safeAfter
             }
-            mounted++
+            val noMore = readObject(anchors.noMoreField, homeFragment) as? Boolean
+            val loading = readObject(anchors.loadingField, homeFragment) as? Boolean
+            if (!MusicLoadMorePolicy.canStartPreload(
+                    anchorsReady = true,
+                    homeFragmentAvailable = true,
+                    noMore = noMore,
+                    loading = loading,
+                )
+            ) return@safeAfter
+            if (!reserveFooterPreload(footer)) return@safeAfter
+
+            val posted = runCatching {
+                footer.post { executePreload(footer, homeRef, anchors) }
+            }.getOrDefault(false)
+            if (!posted) {
+                clearFooterPreload(footer)
+                HookHelper.log("$tag: LoadMoreFooterView post failed")
+            }
+        }
+        mounted++
+    }
+
+    private fun resolveLoadMoreAnchors(): LoadMoreAnchors? {
+        val clazz = findClazz(LOAD_MORE_FOOTER_VIEW_CLASS) ?: return null
+        val homeFragmentClass = findClazz(HOME_FRAGMENT_CLASS) ?: return null
+        val noMoreField = homeFragmentClass.fieldOrNull("noMoreRecommend")
+            ?.takeIf { !Modifier.isStatic(it.modifiers) && isBooleanType(it.type) }
+            ?: return null
+        val loadingField = homeFragmentClass.fieldOrNull("isLoadingMore")
+            ?.takeIf {
+                !Modifier.isStatic(it.modifiers) && !Modifier.isFinal(it.modifiers) && isBooleanType(it.type)
+            }
+            ?: return null
+        val getViewModel = homeFragmentClass.methodsNamed("getViewModel")
+            .filter { method ->
+                !Modifier.isStatic(method.modifiers) &&
+                    method.parameterTypes.isEmpty() &&
+                    method.returnType != Void.TYPE &&
+                    !Modifier.isAbstract(method.modifiers) && !method.isBridge && !method.isSynthetic
+            }
+            .singleOrNull()
+            ?: return null
+        val viewModelClass = findClazz(HOME_VIEW_MODEL_CLASS) ?: return null
+        val loadMore = viewModelClass.methodsNamed("loadMore")
+            .filter { method ->
+                !Modifier.isStatic(method.modifiers) &&
+                    method.parameterTypes.isEmpty() &&
+                    !Modifier.isAbstract(method.modifiers) && !method.isBridge && !method.isSynthetic
+            }
+            .singleOrNull()
+            ?: return null
+        val statusEnum = findClazz("$LOAD_MORE_FOOTER_VIEW_CLASS\$Status") ?: return null
+        val valueOf = statusEnum.methodOrNull("valueOf", String::class.java)
+            ?.takeIf { Modifier.isStatic(it.modifiers) && statusEnum.isAssignableFrom(it.returnType) }
+            ?: return null
+        val statusLoadMore = runCatching { valueOf.invoke(null, "LOAD_MORE") }.getOrNull()
+            ?.takeIf { statusEnum.isInstance(it) }
+            ?: return null
+        val statusLoading = runCatching { valueOf.invoke(null, "LOADING") }.getOrNull()
+            ?.takeIf { statusEnum.isInstance(it) && it != statusLoadMore }
+            ?: return null
+        val setStatus = clazz.methodsNamed("setStatus")
+            .filter { method ->
+                !Modifier.isStatic(method.modifiers) &&
+                    !Modifier.isAbstract(method.modifiers) && !method.isBridge && !method.isSynthetic &&
+                    method.parameterTypes.size == 1 &&
+                    method.parameterTypes[0].isAssignableFrom(statusEnum)
+            }
+            .singleOrNull()
+            ?: return null
+        return LoadMoreAnchors(
+            noMoreField = noMoreField,
+            loadingField = loadingField,
+            getViewModel = getViewModel,
+            viewModelClass = viewModelClass,
+            loadMore = loadMore,
+            setStatus = setStatus,
+            statusLoadMore = statusLoadMore,
+            statusLoading = statusLoading,
+        )
+    }
+
+    private fun executePreload(footer: View, homeRef: WeakReference<Any>, anchors: LoadMoreAnchors) {
+        val homeFragment = homeRef.get()
+        if (homeFragment == null) {
+            footerHomeFragment.remove(footer)
+            clearFooterPreload(footer)
+            return
+        }
+        val noMore = readObject(anchors.noMoreField, homeFragment) as? Boolean
+        val loading = readObject(anchors.loadingField, homeFragment) as? Boolean
+        if (!MusicLoadMorePolicy.canExecutePostedPreload(
+                anchorsReady = true,
+                homeFragmentAvailable = true,
+                footerAttached = footer.isAttachedToWindow,
+                noMore = noMore,
+                loading = loading,
+            )
+        ) {
+            clearFooterPreload(footer)
+            return
+        }
+        val originalLoading = loading == true
+
+        val viewModel = runCatching { anchors.getViewModel.invoke(homeFragment) }.getOrNull()
+        if (viewModel == null || !anchors.viewModelClass.isInstance(viewModel)) {
+            clearFooterPreload(footer)
+            return
+        }
+
+        var loadingWritten = false
+        var footerStatusWritten = false
+        try {
+            if (!writeBooleanField(anchors.loadingField, homeFragment, true)) {
+                throw IllegalStateException("isLoadingMore write failed")
+            }
+            loadingWritten = true
+            footerStatusWritten = true
+            anchors.setStatus.invoke(footer, anchors.statusLoading)
+            anchors.loadMore.invoke(viewModel)
+        } catch (t: Throwable) {
+            val plan = MusicLoadMorePolicy.rollbackPlan(
+                loadingWritten = loadingWritten,
+                footerStatusWritten = footerStatusWritten,
+            )
+            if (plan.restoreFooterStatus) {
+                runCatching { anchors.setStatus.invoke(footer, anchors.statusLoadMore) }
+                    .onFailure { HookHelper.log("$tag: restore LoadMoreFooterView status failed", it) }
+            }
+            if (plan.restoreOriginalLoading &&
+                !writeBooleanField(anchors.loadingField, homeFragment, originalLoading)
+            ) {
+                HookHelper.log("$tag: restore HomeFragment isLoadingMore failed")
+            }
+            if (plan.clearPreloadedMarker) clearFooterPreload(footer)
+            HookHelper.log("$tag: LoadMoreFooterView preload failed", t)
         }
     }
+
+    private fun reserveFooterPreload(footer: View): Boolean = synchronized(footerPreloaded) {
+        if (footerPreloaded[footer] == true) return@synchronized false
+        footerPreloaded[footer] = true
+        true
+    }
+
+    private fun clearFooterPreload(footer: View) {
+        synchronized(footerPreloaded) { footerPreloaded.remove(footer) }
+    }
+
+    private fun isBooleanType(type: Class<*>): Boolean =
+        type == Boolean::class.javaPrimitiveType || type == java.lang.Boolean::class.java
+
+    private fun writeBooleanField(field: Field, target: Any, value: Boolean): Boolean =
+        runCatching {
+            if (field.type == Boolean::class.javaPrimitiveType) {
+                field.setBoolean(target, value)
+            } else {
+                field.set(target, value)
+            }
+            true
+        }.getOrDefault(false)
 
     private fun hookRefreshableRecyclerView() {
         val clazz = findClazz("com.tencent.qqmusic.business.timeline.ui.refreshable.RefreshableRecyclerViewNew")
@@ -370,7 +555,7 @@ class MusicAdBlockHook : BaseHook() {
             ) { param ->
                 val level = (param.args.getOrNull(0) as? Number)?.toInt() ?: 0
                 val isSvip = param.args.getOrNull(1) == true
-                val isVip = param.args.getOrNull(1) == true
+                val isVip = param.args.getOrNull(2) == true
                 if (!isVip && !isSvip) param.setArg(2, true)
                 if (level !in 1..10) param.setArg(0, 10)
             }
@@ -412,5 +597,12 @@ class MusicAdBlockHook : BaseHook() {
                 param.setResultValue(null)
             }
         }
+    }
+
+    private companion object {
+        const val LOAD_MORE_FOOTER_VIEW_CLASS =
+            "com.tencent.qqmusic.business.timeline.ui.refreshable.LoadMoreFooterView"
+        const val HOME_FRAGMENT_CLASS = "com.tencent.qqmusiclite.fragment.home.HomeFragment"
+        const val HOME_VIEW_MODEL_CLASS = "com.tencent.qqmusiclite.fragment.home.HomeViewModel"
     }
 }

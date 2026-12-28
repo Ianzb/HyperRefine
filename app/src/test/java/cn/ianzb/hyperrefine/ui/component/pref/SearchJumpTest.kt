@@ -4,6 +4,8 @@ import cn.ianzb.hyperrefine.prefs.OptionSpec
 import cn.ianzb.hyperrefine.prefs.OptionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,6 +102,32 @@ class SearchJumpTest {
     }
 
     @Test
+    fun directSubPageKeyWinsOverSectionMasterKeyAlias() {
+        val slider = spec("slider", masterKey = "shared")
+        val section = HookSection(titleRes = 1, specs = listOf(slider))
+        val subSpec = spec("shared")
+        val subPage = HookSubPage(titleRes = 2, specs = listOf(subSpec), onOpen = {})
+
+        val targets = buildSearchTargets(listOf(section), flattenSubPages(listOf(subPage)))
+
+        // 子页面直接占用的键优先于本页卡片声明的 masterKey 别名。
+        assertEquals(SearchTarget.SubPage(subPage, listOf(2), "shared"), targets["shared"])
+        assertEquals(SearchTarget.Section(section, "slider"), targets["slider"])
+    }
+
+    @Test
+    fun visibilityDeltaCoversBoundaryCases() {
+        // 卡片顶边贴可视区顶部且完全可见：不滚动。
+        assertEquals(0f, searchJumpVisibilityDelta(cardTop = 0f, cardHeight = 200f, viewportHeight = 1000f))
+        // 卡片底边恰好贴可视区底部：不滚动。
+        assertEquals(0f, searchJumpVisibilityDelta(cardTop = 800f, cardHeight = 200f, viewportHeight = 1000f))
+        // 卡片高度等于可视区高度：顶边对齐（即使顶边已在可视区内）。
+        assertEquals(40f, searchJumpVisibilityDelta(cardTop = 40f, cardHeight = 1000f, viewportHeight = 1000f))
+        // 高度略小于可视区且上下都不越界：不滚动。
+        assertEquals(0f, searchJumpVisibilityDelta(cardTop = 10f, cardHeight = 989.5f, viewportHeight = 1000f))
+    }
+
+    @Test
     fun visibilityDeltaCoversMainCases() {
         // 已完整可见：不滚动。
         assertEquals(0f, searchJumpVisibilityDelta(cardTop = 100f, cardHeight = 200f, viewportHeight = 1000f))
@@ -174,6 +202,35 @@ class SearchJumpTest {
 
         assertEquals(SearchTarget.Section(comboSection, "combo"), targets["group_child"])
         assertEquals(SearchTarget.Section(ownerSection, "owner"), targets["owner"])
+    }
+
+    @Test
+    fun stateStartReplacesRequestInstanceAndClearOnlyMatchesSameInstance() {
+        val state = SearchJumpState()
+        val section = HookSection(titleRes = 1, specs = listOf(spec("card")))
+        val target = SearchTarget.Section(section, "card")
+
+        assertNull(state.request)
+        state.start(target)
+        val first = state.request
+        assertEquals(target, first?.target)
+
+        // 连续命中同一目标也必须生成新的请求实例，才能重新触发定位与高亮。
+        state.start(target)
+        val second = state.request
+        assertNotSame(first, second)
+        assertEquals(target, second?.target)
+
+        // 旧请求的清理不能擦掉之后登记的新请求。
+        state.clear(first)
+        assertSame(second, state.request)
+
+        state.clear(second)
+        assertNull(state.request)
+
+        state.start(target)
+        state.clear()
+        assertNull(state.request)
     }
 
     @Test

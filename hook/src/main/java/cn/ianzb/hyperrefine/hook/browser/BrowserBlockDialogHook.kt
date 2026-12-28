@@ -24,6 +24,7 @@ import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
 import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 
 /**
  * 屏蔽浏览器内的推荐 / 引导 / 推广弹窗。
@@ -47,6 +48,8 @@ class BrowserBlockDialogHook : BaseHook() {
         recPopupCardSwitchMethod = optionalMember<Method>("block_dialog_rec_popup_card_switch") { bridge ->
             BrowserPrefLookup.findBooleanGetter(bridge, PREF_REC_POPUP_CARD_SWITCH)
                 ?: throw NoSuchMethodException("$tag: $PREF_REC_POPUP_CARD_SWITCH getter not found")
+        }?.takeIf {
+            it.returnType == Boolean::class.javaPrimitiveType && it.parameterCount == 0 && !Modifier.isAbstract(it.modifiers)
         }
         prefPushPopDialogMethod = optionalMember<Method>("block_dialog_pref_push_pop_dialog") { bridge ->
             bridge.findMethod {
@@ -56,7 +59,7 @@ class BrowserBlockDialogHook : BaseHook() {
                     returnType(Void.TYPE)
                 }
             }.singleOrNull() ?: throw NoSuchMethodException("$tag: $PREF_PUSH_POP_DIALOG method not found")
-        }
+        }?.takeIf { it.returnType == Void.TYPE && !Modifier.isAbstract(it.modifiers) }
         return true
     }
 
@@ -67,45 +70,65 @@ class BrowserBlockDialogHook : BaseHook() {
         val controller = findClassOrNull(CONTROLLER_CLASS, loader)
         if (controller != null) {
             for (methodName in CONTROLLER_DIALOG_METHODS) {
-                controller.methodsNamed(methodName).forEach { method ->
-                    try {
-                        HookHelper.hookBefore(method) { param ->
-                            try {
-                                if (HookPrefs.getBoolean(key, false)) param.setResultValue(null)
-                            } catch (t: Throwable) {
-                                HookHelper.log("$tag: $methodName failed", t)
-                            }
-                        }
-                        mounted++
-                    } catch (t: Throwable) {
-                        HookHelper.log("$tag: hook Controller.$methodName failed", t)
+                controller.methodsNamed(methodName)
+                    .filter { method ->
+                        method.returnType == Void.TYPE && !Modifier.isAbstract(method.modifiers) &&
+                            !method.isBridge && !method.isSynthetic
                     }
-                }
+                    .forEach { method ->
+                        try {
+                            HookHelper.hookBefore(method) { param ->
+                                try {
+                                    if (HookPrefs.getBoolean(key, false)) param.setResultValue(null)
+                                } catch (t: Throwable) {
+                                    HookHelper.log("$tag: $methodName failed", t)
+                                }
+                            }
+                            mounted++
+                        } catch (t: Throwable) {
+                            HookHelper.log("$tag: hook Controller.$methodName failed", t)
+                        }
+                    }
             }
         }
 
         val aiSearchScan = findClassOrNull(AI_SEARCH_SCAN_CLASS, loader)
         if (aiSearchScan != null) {
-            aiSearchScan.methodsNamed("showScanScanGuideDialog").forEach { method ->
-                try {
-                    HookHelper.hookBefore(method) { param ->
-                        try {
-                            if (HookPrefs.getBoolean(key, false)) param.setResultValue(null)
-                        } catch (t: Throwable) {
-                            HookHelper.log("$tag: showScanScanGuideDialog failed", t)
-                        }
-                    }
-                    mounted++
-                } catch (t: Throwable) {
-                    HookHelper.log("$tag: hook showScanScanGuideDialog failed", t)
+            aiSearchScan.methodsNamed("showScanScanGuideDialog")
+                .filter { method ->
+                    method.returnType == Void.TYPE && !Modifier.isAbstract(method.modifiers) &&
+                        !method.isBridge && !method.isSynthetic
                 }
-            }
+                .forEach { method ->
+                    try {
+                        HookHelper.hookBefore(method) { param ->
+                            try {
+                                if (HookPrefs.getBoolean(key, false)) param.setResultValue(null)
+                            } catch (t: Throwable) {
+                                HookHelper.log("$tag: showScanScanGuideDialog failed", t)
+                            }
+                        }
+                        mounted++
+                    } catch (t: Throwable) {
+                        HookHelper.log("$tag: hook showScanScanGuideDialog failed", t)
+                    }
+                }
         }
 
         val floatingDialog = findClassOrNull(FLOATING_DIALOG_MANAGER_CLASS, loader)
         if (floatingDialog != null) {
-            val onTaskCheckEnd = floatingDialog.methodsNamed("onTaskCheckEnd").firstOrNull()
-            val showFloatingDialog = floatingDialog.methodsNamed("showFloatingDialog").firstOrNull()
+            val onTaskCheckEnd = floatingDialog.methodsNamed("onTaskCheckEnd")
+                .filter { method ->
+                    method.parameterTypes.isEmpty() && !Modifier.isAbstract(method.modifiers) &&
+                        !method.isBridge && !method.isSynthetic
+                }
+                .singleOrNull()
+            val showFloatingDialog = floatingDialog.methodsNamed("showFloatingDialog")
+                .filter { method ->
+                    method.returnType == Void.TYPE && !Modifier.isAbstract(method.modifiers) &&
+                        !method.isBridge && !method.isSynthetic
+                }
+                .singleOrNull()
             if (showFloatingDialog != null) {
                 try {
                     HookHelper.hookBefore(showFloatingDialog) { param ->

@@ -19,6 +19,7 @@ package cn.ianzb.hyperrefine.hook.contentextension
 
 import android.animation.TimeInterpolator
 import android.content.ClipData
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -45,6 +46,7 @@ import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodOrNull
 import cn.ianzb.hyperrefine.hook.xposed.safeAfter
 import cn.ianzb.hyperrefine.hook.xposed.safeBefore
+import java.lang.ref.WeakReference
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -82,16 +84,27 @@ class XiaoAiIntegrationHook : BaseHook() {
     private var imageCardClickMethod: Method? = null
     private var getBitmapMethod: Method? = null
 
-    private data class SplashCardState(
-        val card: View,
-        val recommendGroup: View,
+    private class SplashCardState(
+        card: View,
+        recommendGroup: View,
         val originalGroupLp: RelativeLayout.LayoutParams,
-    )
+    ) {
+        private val cardRef = WeakReference(card)
+        private val recommendGroupRef = WeakReference(recommendGroup)
+        val card: View? get() = cardRef.get()
+        val recommendGroup: View? get() = recommendGroupRef.get()
+    }
 
     private val splashCards: MutableMap<View, SplashCardState> =
-        Collections.synchronizedMap(WeakHashMap<View, SplashCardState>())
-    private val textActions: MutableMap<View, TextView> =
-        Collections.synchronizedMap(WeakHashMap<View, TextView>())
+        Collections.synchronizedMap(WeakHashMap())
+    private val splashShowGenerations: MutableMap<View, Long> =
+        Collections.synchronizedMap(WeakHashMap())
+    private val textActions: MutableMap<View, WeakReference<TextView>> =
+        Collections.synchronizedMap(WeakHashMap())
+
+    private val rearImageLock = Any()
+    private var rearImageInFlight = false
+    private var activeRearImageUri: Uri? = null
 
     private val rearSupport: Boolean by lazy { RearScreenSupport.isAvailable() }
 
@@ -170,26 +183,32 @@ class XiaoAiIntegrationHook : BaseHook() {
             val card = synchronized(splashCards) { splashCards[mainView]?.card }
                 ?: mainView.findViewWithTag<View>(CARD_TAG)
                 ?: return@safeAfter
+            val generation = nextSplashGeneration(mainView)
+            val cardRef = WeakReference(card)
+            val mainViewRef = WeakReference(mainView)
             card.postDelayed({
-                if (card.parent == null) return@postDelayed
+                val currentCard = cardRef.get() ?: return@postDelayed
+                val currentMainView = mainViewRef.get() ?: return@postDelayed
+                if (currentCard.parent == null) return@postDelayed
                 if (!HookPrefs.getBoolean(ContentExtensionKeys.XIAOAI_INTEGRATION, false)) {
                     return@postDelayed
                 }
+                if (currentSplashGeneration(currentMainView) != generation) return@postDelayed
                 runCatching {
-                    card.translationX = card.measuredWidth.toFloat()
-                    card.visibility = View.VISIBLE
-                    val resources = card.resources
+                    currentCard.translationX = currentCard.measuredWidth.toFloat()
+                    currentCard.visibility = View.VISIBLE
+                    val resources = currentCard.resources
                     val marginId = resources.getIdentifier(
                         "item_card_margin_right",
                         "dimen",
-                        card.context.packageName,
+                        currentCard.context.packageName,
                     )
                     val margin = if (marginId != 0) {
                         resources.getDimensionPixelSize(marginId).toFloat()
                     } else {
                         14f * resources.displayMetrics.density
                     }
-                    val animator = card.animate()
+                    val animator = currentCard.animate()
                         .translationX(-margin)
                         .setDuration(350L)
                     floatInInterpolator()?.let { animator.setInterpolator(it) }
@@ -319,19 +338,14 @@ class XiaoAiIntegrationHook : BaseHook() {
             val shopping = shoppingField.get(card) as? TextView ?: return@safeBefore
             if (clicked !== shopping) return@safeBefore
 
-            val context = shopping.context.applicationContext
+            val context = shopping.context.applicationContext ?: shopping.context
             val bitmap = runCatching { getBitmap.invoke(null) as? Bitmap }.getOrNull()
             param.setResultValue(null)
             if (bitmap == null) {
                 HookHelper.log("$tag: Taplus bitmap unavailable for rear screen")
                 return@safeBefore
             }
-            val worker = Thread({
-                val uri = saveBitmapForRearScreen(context, bitmap) ?: return@Thread
-                sendRearScreenPin(context, RearScreenPinProtocol.TYPE_IMAGE, imageUri = uri)
-                scheduleRearScreenImageCleanup(context, uri)
-            }, "HyperRefine-RearScreen")
-            worker.start()
+            startRearScreenImagePin(context, bitmap)
         }
         return true
     }
@@ -410,11 +424,20 @@ class XiaoAiIntegrationHook : BaseHook() {
         val card = attached?.card ?: mainView.findViewWithTag<View>(CARD_TAG) ?: return
         (card.parent as? ViewGroup)?.removeView(card)
         val state = attached ?: return
-        val group = state.recommendGroup
+        val group = state.recommendGroup ?: return
         if (group.parent != null) {
             group.layoutParams = RelativeLayout.LayoutParams(state.originalGroupLp)
         }
     }
+
+    private fun nextSplashGeneration(mainView: View): Long = synchronized(splashShowGenerations) {
+        val next = (splashShowGenerations[mainView] ?: 0L) + 1L
+        splashShowGenerations[mainView] = next
+        next
+    }
+
+    private fun currentSplashGeneration(mainView: View): Long =
+        synchronized(splashShowGenerations) { splashShowGenerations[mainView] ?: 0L }
 
     private fun createXiaoAiCard(floatView: Any, mainView: View, elevation: Float): LinearLayout? {
         val context = mainView.context
@@ -451,14 +474,19 @@ class XiaoAiIntegrationHook : BaseHook() {
         card.contentDescription = label
         card.tag = CARD_TAG
         card.setOnClickListener(null)
+        val floatRef = WeakReference(floatView)
+        val mainViewRef = WeakReference(mainView)
         card.setOnClickListener {
             if (!HookPrefs.getBoolean(ContentExtensionKeys.XIAOAI_INTEGRATION, false)) {
                 return@setOnClickListener
             }
-            runCatching { hideSplashMethod?.invoke(floatView, true) }
+            val float = floatRef.get() ?: return@setOnClickListener
+            val main = mainViewRef.get() ?: return@setOnClickListener
+            runCatching { hideSplashMethod?.invoke(float, true) }
                 .onFailure { HookHelper.log("$tag: hide splash failed", it) }
-            mainView.postDelayed({
-                runCatching { TaplusRearScreenUi.launchVoiceService(mainView.context) }
+            main.postDelayed({
+                val current = mainViewRef.get() ?: return@postDelayed
+                runCatching { TaplusRearScreenUi.launchVoiceService(current.context) }
                     .onFailure { HookHelper.log("$tag: launch XiaoAi assist failed", it) }
             }, 210L)
         }
@@ -468,10 +496,11 @@ class XiaoAiIntegrationHook : BaseHook() {
     private fun attachTextAction(card: View) {
         val translate = textCardTranslateField?.get(card) as? TextView ?: return
         val parent = translate.parent as? RelativeLayout ?: return
-        if (synchronized(textActions) { textActions[card] } != null) return
+        if (synchronized(textActions) { textActions[card]?.get() } != null) return
         if (parent.childrenView().any { it.tag === TEXT_ACTION_TAG }) return
 
         val context = translate.context
+        val appContext = context.applicationContext ?: context
         val sizeRes = context.resources.getIdentifier("size_50_for_j18", "dimen", context.packageName)
         if (sizeRes != 0) {
             (translate.layoutParams as? RelativeLayout.LayoutParams)?.let { lp ->
@@ -480,6 +509,7 @@ class XiaoAiIntegrationHook : BaseHook() {
             }
         }
 
+        val cardRef = WeakReference(card)
         val action = TextView(context).apply {
             id = View.generateViewId()
             setTextSize(TypedValue.COMPLEX_UNIT_PX, translate.textSize)
@@ -500,10 +530,11 @@ class XiaoAiIntegrationHook : BaseHook() {
                 if (!HookPrefs.getBoolean(ContentExtensionKeys.XIAOAI_INTEGRATION, false)) {
                     return@setOnClickListener
                 }
-                val selected = selectedWords(card)?.takeIf { it.isNotBlank() }
+                val currentCard = cardRef.get() ?: return@setOnClickListener
+                val selected = selectedWords(currentCard)?.takeIf { it.isNotBlank() }
                     ?: return@setOnClickListener
                 sendRearScreenPin(
-                    context.applicationContext,
+                    appContext,
                     RearScreenPinProtocol.TYPE_TEXT,
                     text = selected,
                 )
@@ -516,12 +547,17 @@ class XiaoAiIntegrationHook : BaseHook() {
             addRule(RelativeLayout.END_OF, translate.id)
         }
         parent.addView(action, layoutParams)
-        synchronized(textActions) { textActions[card] = action }
+        synchronized(textActions) { textActions[card] = WeakReference(action) }
         syncTextAction(card)
     }
 
     private fun syncTextAction(card: View) {
-        val action = synchronized(textActions) { textActions[card] } ?: return
+        val action = synchronized(textActions) {
+            val ref = textActions[card]
+            val view = ref?.get()
+            if (view == null && ref != null) textActions.remove(card)
+            view
+        } ?: return
         val featureOn = HookPrefs.getBoolean(ContentExtensionKeys.XIAOAI_INTEGRATION, false) && rearSupport
         action.visibility = if (featureOn) View.VISIBLE else View.GONE
         val copy = textCardCopyField?.get(card) as? TextView
@@ -554,12 +590,42 @@ class XiaoAiIntegrationHook : BaseHook() {
         return runCatching { textAdapterSelectedWordsMethod?.invoke(adapter) as? String }.getOrNull()
     }
 
+    private fun startRearScreenImagePin(context: Context, bitmap: Bitmap) {
+        val appContext = context.applicationContext ?: context
+        synchronized(rearImageLock) {
+            if (rearImageInFlight) {
+                HookHelper.log("$tag: rear screen image pin already in progress")
+                return
+            }
+            rearImageInFlight = true
+        }
+        val worker = Thread({
+            try {
+                sweepStaleRearScreenImages(appContext)
+                val uri = saveBitmapForRearScreen(appContext, bitmap) ?: return@Thread
+                var sent = false
+                try {
+                    sent = sendRearScreenPin(appContext, RearScreenPinProtocol.TYPE_IMAGE, imageUri = uri)
+                    if (sent) {
+                        synchronized(rearImageLock) { activeRearImageUri = uri }
+                        scheduleRearScreenImageCleanup(appContext, uri)
+                    }
+                } finally {
+                    if (!sent) deleteRearScreenImage(appContext, uri)
+                }
+            } finally {
+                synchronized(rearImageLock) { rearImageInFlight = false }
+            }
+        }, "HyperRefine-RearScreen")
+        worker.start()
+    }
+
     private fun sendRearScreenPin(
         context: Context,
         type: String,
         text: String? = null,
         imageUri: Uri? = null,
-    ) {
+    ): Boolean {
         val intent = Intent(RearScreenPinProtocol.ACTION).apply {
             setClassName(
                 RearScreenPinProtocol.VOICE_SERVICE_PACKAGE,
@@ -573,47 +639,109 @@ class XiaoAiIntegrationHook : BaseHook() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
-        runCatching { context.startService(intent) }
-            .onFailure { HookHelper.log("$tag: start rear screen pin service failed", it) }
+        return try {
+            val component = context.startService(intent)
+            if (component == null) {
+                HookHelper.log("$tag: rear screen pin service unavailable")
+                false
+            } else {
+                true
+            }
+        } catch (t: Throwable) {
+            HookHelper.log("$tag: start rear screen pin service failed", t)
+            false
+        }
     }
 
     private fun saveBitmapForRearScreen(context: Context, bitmap: Bitmap): Uri? = runCatching {
+        check(!bitmap.isRecycled) { "Bitmap already recycled" }
+        val resolver = context.contentResolver
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "taplus_rear_screen_${System.currentTimeMillis()}.png")
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/HyperRefine")
+            put(
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                RearScreenPinPolicy.tempImageFileName(System.currentTimeMillis()),
+            )
+            put(MediaStore.MediaColumns.MIME_TYPE, RearScreenPinProtocol.IMAGE_MIME_TYPE)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, RearScreenPinProtocol.IMAGE_RELATIVE_PATH)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        val uri = resolver.insert(collection, values)
             ?: error("Unable to create rear-screen image URI")
         try {
             resolver.openOutputStream(uri)?.use { output ->
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
                     "Unable to encode rear-screen image"
                 }
+                output.flush()
             } ?: error("Unable to open rear-screen image URI")
-            resolver.update(
+            val published = resolver.update(
                 uri,
                 ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
                 null,
                 null,
             )
+            check(published > 0) { "Unable to publish rear-screen image" }
             uri
         } catch (t: Throwable) {
-            try {
-                resolver.delete(uri, null, null)
-            } catch (_: Throwable) {
-            }
+            deleteRearScreenImage(context, uri)
             throw t
         }
     }.onFailure { HookHelper.log("$tag: save rear-screen image failed", it) }.getOrNull()
 
     private fun scheduleRearScreenImageCleanup(context: Context, uri: Uri) {
+        val appContext = context.applicationContext ?: context
         Handler(Looper.getMainLooper()).postDelayed({
-            runCatching { context.contentResolver.delete(uri, null, null) }
-                .onFailure { HookHelper.log("$tag: delete temporary rear-screen image failed", it) }
-        }, 10_000L)
+            synchronized(rearImageLock) {
+                if (activeRearImageUri == uri) activeRearImageUri = null
+            }
+            deleteRearScreenImage(appContext, uri)
+        }, RearScreenPinProtocol.SENDER_CLEANUP_DELAY_MS)
+    }
+
+    private fun deleteRearScreenImage(context: Context, uri: Uri) {
+        runCatching { context.contentResolver.delete(uri, null, null) }
+            .onFailure { HookHelper.log("$tag: delete temporary rear-screen image failed", it) }
+    }
+
+    /** 仅清理本模块固定前缀且超过时间阈值的残留文件，避免误删正在传递或用户文件。 */
+    private fun sweepStaleRearScreenImages(context: Context) {
+        runCatching {
+            val resolver = context.contentResolver
+            val now = System.currentTimeMillis()
+            val cutoffSec = (now - RearScreenPinProtocol.LEFTOVER_AGE_MS) / 1000L
+            if (cutoffSec <= 0L) return@runCatching
+            val activeId = synchronized(rearImageLock) { activeRearImageUri?.lastPathSegment }
+            var removed = 0
+            resolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND " +
+                    "${MediaStore.MediaColumns.DATE_MODIFIED} > 0 AND " +
+                    "${MediaStore.MediaColumns.DATE_MODIFIED} < ?",
+                arrayOf(
+                    "${RearScreenPinProtocol.IMAGE_FILE_PREFIX}%",
+                    cutoffSec.toString(),
+                ),
+                null,
+            )?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                while (cursor.moveToNext() && removed < MAX_SWEEP_COUNT) {
+                    val id = cursor.getLong(idColumn)
+                    val name = cursor.getString(nameColumn)
+                    if (!RearScreenPinPolicy.isOwnImageFileName(name)) continue
+                    if (activeId != null && id.toString() == activeId) continue
+                    val itemUri = ContentUris.withAppendedId(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        id,
+                    )
+                    val deleted = runCatching { resolver.delete(itemUri, null, null) }
+                        .getOrDefault(0)
+                    if (deleted > 0) removed++
+                }
+            }
+        }.onFailure { HookHelper.log("$tag: sweep stale rear-screen images failed", it) }
     }
 
     private fun floatInInterpolator(): TimeInterpolator? =
@@ -750,6 +878,7 @@ class XiaoAiIntegrationHook : BaseHook() {
     }
 
     companion object {
+        private const val MAX_SWEEP_COUNT = 32
         private val CARD_TAG = Any()
         private val TEXT_ACTION_TAG = Any()
         private val HORIZONTAL_RULES = intArrayOf(

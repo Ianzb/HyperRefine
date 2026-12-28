@@ -78,7 +78,7 @@ object WebSearchPolicy {
     fun normalizeCustomUrl(raw: String?): String? {
         val trimmed = raw?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
-        if (trimmed.any { it.isWhitespace() }) return null
+        if (trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
         if (!trimmed.contains("%s")) return null
         val candidate = if (SCHEME_REGEX.containsMatchIn(trimmed)) trimmed else "https://$trimmed"
         val lower = candidate.lowercase()
@@ -111,7 +111,7 @@ object WebSearchPolicy {
             ENGINE_CUSTOM -> normalizeCustomUrl(customUrl) ?: return BrowserSearchTarget.System(query)
             else -> return BrowserSearchTarget.System(query)
         } ?: return BrowserSearchTarget.System(query)
-        return BrowserSearchTarget.OpenUrl(template.replaceFirst("%s", encodeQuery(query)))
+        return BrowserSearchTarget.OpenUrl(template.replace("%s", encodeQuery(query)))
     }
 
     /**

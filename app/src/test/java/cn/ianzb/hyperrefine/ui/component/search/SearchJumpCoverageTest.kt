@@ -1,5 +1,10 @@
 package cn.ianzb.hyperrefine.ui.component.search
 
+import cn.ianzb.hyperrefine.hook.systemui.notification.NotificationExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
+import cn.ianzb.hyperrefine.prefs.OptionSpec
+import cn.ianzb.hyperrefine.prefs.OptionType
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.SEARCH_TARGET_FIRST_CARD
 import cn.ianzb.hyperrefine.ui.component.pref.buildSearchTargets
@@ -8,6 +13,8 @@ import cn.ianzb.hyperrefine.ui.screen.features.CatalogDestination
 import cn.ianzb.hyperrefine.ui.screen.features.CatalogPageKind
 import cn.ianzb.hyperrefine.ui.screen.features.FeatureCatalog
 import cn.ianzb.hyperrefine.ui.screen.features.featureSpecs
+import cn.ianzb.hyperrefine.ui.screen.features.iconMobileSectionSpecs
+import cn.ianzb.hyperrefine.ui.screen.features.iconWifiSectionSpecs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -15,6 +22,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchJumpCoverageTest {
+
+    private fun testSpec(key: String) = OptionSpec(
+        key = key,
+        type = OptionType.SWITCH,
+        titleRes = 0,
+    )
 
     @Test
     fun searchJumpDestinationAddsFirstCardOnlyWhenTargetIsMissing() {
@@ -104,6 +117,103 @@ class SearchJumpCoverageTest {
             throw AssertionError("${failures.size} failures:\n" + failures.take(40).joinToString("\n"))
         }
         assertTrue("expected to check some specs", checked > 0)
+    }
+
+    @Test
+    fun everyConcreteFeatureDestinationResolvesOnItsRenderedSpecialPage() {
+        // 非 GENERIC 页面的实际渲染分区：IME / 百分比页直接复用目录分区；
+        // 图标详情按组件参数只渲染对应分区；置顶通知规则页拆成开关与列表两个分区。
+        val batteryHideKeys = setOf(
+            StatusBarExtraKeys.BATTERY_HIDE_ICON,
+            StatusBarExtraKeys.BATTERY_HIDE_DIGITAL,
+            StatusBarExtraKeys.BATTERY_HIDE_PERCENT_MARK,
+            StatusBarExtraKeys.BATTERY_HIDE_CHARGE,
+        )
+        val iconSections: Map<String, List<HookSection>> = mapOf(
+            StatusBarIconRegistry.WIFI to listOf(
+                HookSection(titleRes = 0, specs = iconWifiSectionSpecs(StatusBarIconRegistry.WIFI)),
+            ),
+            StatusBarIconRegistry.MOBILE to listOf(
+                HookSection(titleRes = 0, specs = iconMobileSectionSpecs(StatusBarIconRegistry.MOBILE)),
+            ),
+            StatusBarIconRegistry.BATTERY to listOf(
+                HookSection(
+                    titleRes = 0,
+                    specs = featureSpecs().filter { it.key in batteryHideKeys },
+                ),
+            ),
+        )
+        val pinnedSections = listOf(
+            HookSection(
+                titleRes = 0,
+                specs = listOf(testSpec(NotificationExtraKeys.PINNED_APPS_ENABLED)),
+            ),
+            HookSection(
+                titleRes = 0,
+                specs = listOf(testSpec(NotificationExtraKeys.PINNED_APPS_RULES)),
+            ),
+        )
+        val failures = mutableListOf<String>()
+        val verifiedKinds = mutableSetOf<CatalogPageKind>()
+        var checked = 0
+        featureSpecs().forEach { spec ->
+            val destination = FeatureCatalog.destinationFor(spec.key) ?: return@forEach
+            val target = destination.searchTarget ?: return@forEach
+            val page = FeatureCatalog[destination.pageId]
+            if (page == null) {
+                failures += "${spec.key}: page ${destination.pageId} missing"
+                return@forEach
+            }
+            if (page.kind == CatalogPageKind.GENERIC) return@forEach
+            val sections: List<HookSection> = when (page.kind) {
+                CatalogPageKind.ICON_SETTINGS -> {
+                    val rendered = destination.argument?.let { iconSections[it] }
+                    if (rendered == null) {
+                        failures += "${spec.key}: icon detail destination has invalid argument ${destination.argument}"
+                        return@forEach
+                    }
+                    rendered
+                }
+                CatalogPageKind.PINNED_NOTIFICATION_RULES -> pinnedSections
+                CatalogPageKind.APP_FONT -> return@forEach
+                else -> page.sections.map { section ->
+                    HookSection(
+                        titleRes = section.titleRes,
+                        specs = section.specs,
+                        isRelatedJump = section.isRelatedJump,
+                    )
+                }
+            }
+            val resolved = resolveSearchLandingTarget(
+                rawKey = target,
+                searchTargets = buildSearchTargets(sections, emptyList()),
+                sections = sections,
+            )
+            checked++
+            verifiedKinds += page.kind
+            if (resolved == null) {
+                failures += "${spec.key} -> ${destination.pageId}/${target}: unresolved"
+            }
+        }
+        val expectedKinds = setOf(
+            CatalogPageKind.NETWORK_ICONS,
+            CatalogPageKind.ICON_SETTINGS,
+            CatalogPageKind.CAPSULE,
+            CatalogPageKind.IME,
+            CatalogPageKind.PERCENT_CC_VOLUME,
+            CatalogPageKind.PERCENT_CC_BRIGHTNESS,
+            CatalogPageKind.PERCENT_SIDE_VOLUME,
+            CatalogPageKind.SHARE_TARGET_RULES,
+            CatalogPageKind.PINNED_NOTIFICATION_RULES,
+        )
+        val missingKinds = expectedKinds - verifiedKinds
+        if (missingKinds.isNotEmpty()) {
+            failures += "no concrete destinations verified for kinds: $missingKinds"
+        }
+        if (failures.isNotEmpty()) {
+            throw AssertionError("${failures.size} failures:\n" + failures.take(40).joinToString("\n"))
+        }
+        assertTrue("expected to check some non-generic specs", checked > 0)
     }
 
     @Test

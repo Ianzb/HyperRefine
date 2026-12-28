@@ -119,8 +119,8 @@
     <string name="sc_ext_sc_remove_report_summary">隐藏应用详情与安全检测页面中的举报按钮</string>
     <string name="sc_ext_sc_disable_risk_scan">关闭风险扫描</string>
     <string name="sc_ext_sc_disable_risk_scan_summary">停止后台病毒与风险扫描任务，会降低安全防护，请谨慎开启</string>
-    <string name="lbe_clipboard_toast">隐藏读取剪贴板提示</string>
-    <string name="lbe_clipboard_toast_summary">应用读取剪贴板时不再弹出系统提示；需授权「权限管理」，可能降低隐私感知</string>
+    <string name="lbe_clipboard_toast">精简读取剪贴板提示</string>
+    <string name="lbe_clipboard_toast_summary">将应用读取剪贴板时的悬浮卡片改为轻量 Toast，仍提示读取了剪贴板但不含快捷关闭入口；需授权「权限管理」</string>
     <string name="lbe_block_remove_auto_startup">阻止自动移除自启动</string>
     <string name="lbe_block_remove_auto_startup_summary">阻止系统自动清理已允许的自启动管理项；需授权「权限管理」，手动修改不受影响</string>
 </resources>

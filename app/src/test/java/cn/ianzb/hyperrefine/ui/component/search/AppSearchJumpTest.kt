@@ -1,6 +1,8 @@
 package cn.ianzb.hyperrefine.ui.component.search
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -23,6 +25,26 @@ class AppSearchJumpTest {
         assertSame(second, AppSearchJump.pending)
 
         AppSearchJump.consume(second!!)
+        assertNull(AppSearchJump.pending)
+    }
+
+    @Test
+    fun requestingSameKeyCreatesDistinctRequestInstance() {
+        AppSearchJump.clear()
+        AppSearchJump.request("same")
+        val first = AppSearchJump.pending
+        AppSearchJump.request("same")
+        val second = AppSearchJump.pending
+        assertNotNull(first)
+        assertNotNull(second)
+        // 连续命中同一配置项也必须生成新实例，才能重新触发定位与闪烁。
+        assertNotSame(first, second)
+        assertEquals("same", second?.specKey)
+
+        // 先消费旧实例不能吞掉之后登记的同键新请求。
+        AppSearchJump.consume(first!!)
+        assertSame(second, AppSearchJump.pending)
+        AppSearchJump.clear()
         assertNull(AppSearchJump.pending)
     }
 

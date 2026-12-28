@@ -35,6 +35,9 @@ import java.lang.reflect.Modifier
  * 标签、警告、焦点与原生顺序均按既有优先级保留。
  *
  * 规则映射由偏好监听刷新为不可变快照；未开启或规则为空时直接沿用原比较结果。
+ * 规则非空时每一对比较都经 [PinNotificationPolicy] 统一成同一个全序，保证混排
+ * （置顶 / 未置顶 / 警告 / 焦点 / 尾部）满足比较器传递性与反对称性；只有键完全相同
+ * 才回退原生结果（原生再交给条目时间兜底）。
  */
 class PinAppNotificationsHook : BaseHook() {
     override val key: String = NotificationExtraKeys.PINNED_APPS_ENABLED
@@ -117,10 +120,12 @@ class PinAppNotificationsHook : BaseHook() {
                 try {
                     val sbnA = extractor.sbnOf(param.args.getOrNull(0))
                     val sbnB = extractor.sbnOf(param.args.getOrNull(1))
-                    val priorityA = sbnA?.let { currentRules[it.packageName] } ?: Int.MAX_VALUE
-                    val priorityB = sbnB?.let { currentRules[it.packageName] } ?: Int.MAX_VALUE
-                    // 两侧都不在置顶规则内时结果与原比较器一致，跳过后续读取与对象分配。
-                    if (priorityA == Int.MAX_VALUE && priorityB == Int.MAX_VALUE) return@safeAfter
+                    // 未命中规则的条目使用未置顶哨兵优先级；两侧都未置顶时仍交给策略，
+                    // 由策略按「尾部 → 警告 → 焦点」统一全序，全部相同时才回退原比较结果。
+                    val priorityA = sbnA?.let { currentRules[it.packageName] }
+                        ?: PinNotificationPolicy.UNPINNED_PRIORITY
+                    val priorityB = sbnB?.let { currentRules[it.packageName] }
+                        ?: PinNotificationPolicy.UNPINNED_PRIORITY
                     first = extractor.infoOf(sbnA, priorityA)
                     second = extractor.infoOf(sbnB, priorityB)
                 } catch (_: Throwable) {
@@ -140,7 +145,9 @@ class PinAppNotificationsHook : BaseHook() {
         }
         val raw = HookPrefs.getString(NotificationExtraKeys.PINNED_APPS_RULES, "") ?: ""
         if (raw.isEmpty()) return emptyMap()
-        return PinnedNotificationRuleCodec.parseMap(raw)
+        return PinnedNotificationRuleCodec.parseMap(raw).mapValues { (_, priority) ->
+            PinNotificationPolicy.normalizeRulePriority(priority)
+        }
     }
 
     private fun resolveExtractor(loader: ClassLoader?): Extractor {

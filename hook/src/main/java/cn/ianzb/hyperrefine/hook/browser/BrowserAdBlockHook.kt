@@ -24,6 +24,7 @@ import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
 import org.json.JSONObject
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 
 /**
  * 浏览器广告屏蔽（首页热榜 / 猜你想搜 / 应用下载广告 / 错误页推荐）。
@@ -81,7 +82,11 @@ class BrowserAdBlockHook : BaseHook() {
         val adManager = findClassOrNull(AD_APP_DOWNLOAD_MANAGER_CLASS, loader)
         val check2Show = adManager
             ?.methodsNamed("check2Show")
-            ?.firstOrNull { it.returnType == Boolean::class.javaPrimitiveType }
+            ?.filter {
+                it.returnType == Boolean::class.javaPrimitiveType &&
+                    !Modifier.isAbstract(it.modifiers) && !it.isBridge && !it.isSynthetic
+            }
+            ?.singleOrNull()
         if (check2Show != null) {
             try {
                 HookHelper.hookBefore(check2Show) { param ->
@@ -100,9 +105,11 @@ class BrowserAdBlockHook : BaseHook() {
         val actionClass = findClassOrNull(DEFAULT_PAGE_INFO_ACTION_CLASS, loader)
         val dealAction = actionClass
             ?.methodsNamed("dealAction")
-            ?.firstOrNull {
-                it.returnType == String::class.java && !it.isBridge && !it.isSynthetic
+            ?.filter {
+                it.returnType == String::class.java &&
+                    !Modifier.isAbstract(it.modifiers) && !it.isBridge && !it.isSynthetic
             }
+            ?.singleOrNull()
         if (dealAction != null) {
             try {
                 HookHelper.hookAfter(dealAction) { param ->
@@ -133,7 +140,8 @@ class BrowserAdBlockHook : BaseHook() {
             listOf("isErrorPageFeed", "isErrorPageSearch").forEach { methodName ->
                 errorPageFeed.methodsNamed(methodName)
                     .filter {
-                        it.returnType == Boolean::class.javaPrimitiveType && it.parameterCount == 0
+                        it.returnType == Boolean::class.javaPrimitiveType && it.parameterCount == 0 &&
+                            !Modifier.isAbstract(it.modifiers) && !it.isBridge && !it.isSynthetic
                     }
                     .forEach { method ->
                         try {

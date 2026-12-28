@@ -13,16 +13,20 @@ import android.content.Context
 import android.os.Bundle
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
+import cn.ianzb.hyperrefine.hook.xposed.HookParam
 import cn.ianzb.hyperrefine.hook.xposed.fieldOrNull
 import cn.ianzb.hyperrefine.hook.xposed.findClassOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodOrNull
 import cn.ianzb.hyperrefine.hook.xposed.methodsNamed
+import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 禁止恢复电池优化白名单：批量添加白名单时跳过写入，单项添加保持原行为。
+ * 禁止恢复电池优化白名单：跳过系统自动批量写入，保留单项添加；
+ * 批量中由用户明确设为「无限制」的应用仍会同步到系统 DeviceIdle 白名单。
  */
 @Suppress("UNCHECKED_CAST")
 class PreventBatteryWhitelistHook : BaseHook() {
@@ -32,6 +36,9 @@ class PreventBatteryWhitelistHook : BaseHook() {
     override fun useDexKit(): Boolean = true
 
     private var addWhitelistMethod: Method? = null
+    private var contextField: Field? = null
+    private var getNoRestrictAppsMethod: Method? = null
+    private val queryFailureLogged = AtomicBoolean(false)
 
     override fun initDexKit(): Boolean {
         val method = requiredMember<Method>("device_idle_add_whitelist") { bridge ->
@@ -55,22 +62,11 @@ class PreventBatteryWhitelistHook : BaseHook() {
 
     override fun init() {
         val method = addWhitelistMethod ?: error("$tag: add whitelist method not initialized")
+        resolveContextField(method)
+        resolveNoRestrictLookup()
         HookHelper.hookBefore(method) { param ->
             try {
-                val args = param.args
-                if (args.size != 1) {
-                    HookHelper.log("$tag: unexpected add whitelist arg count=${args.size}")
-                    return@hookBefore
-                }
-                val value = args[0] ?: return@hookBefore
-                val packages = value as? Array<*>
-                if (packages == null) {
-                    HookHelper.log("$tag: unexpected add whitelist argument type=${value.javaClass.name}")
-                    return@hookBefore
-                }
-                if (packages.size > 1) {
-                    param.setResultValue(null)
-                }
+                handleAddWhitelist(param)
             } catch (t: Throwable) {
                 HookHelper.log("$tag: add whitelist failed", t)
             }
@@ -81,6 +77,73 @@ class PreventBatteryWhitelistHook : BaseHook() {
             .onFailure { HookHelper.log("$tag: optional doze whitelist hook failed", it) }
         runCatching { installRemoveWhitelistHook() }
             .onFailure { HookHelper.log("$tag: optional remove whitelist hook failed", it) }
+    }
+
+    private fun resolveContextField(method: Method) {
+        contextField = runCatching {
+            method.declaringClass.declaredFields.firstOrNull { field ->
+                !Modifier.isStatic(field.modifiers) && Context::class.java.isAssignableFrom(field.type)
+            }?.apply { isAccessible = true }
+        }.getOrNull()
+    }
+
+    private fun resolveNoRestrictLookup() {
+        getNoRestrictAppsMethod = runCatching {
+            findClassOrNull(USER_CONFIGURE_HELPER_CLASS, target.classLoader)
+                ?.methodOrNull("getNoRestrictApps", Context::class.java)
+                ?.takeIf { method ->
+                    Modifier.isStatic(method.modifiers) &&
+                        !Modifier.isAbstract(method.modifiers) &&
+                        !Modifier.isNative(method.modifiers) &&
+                        List::class.java.isAssignableFrom(method.returnType)
+                }
+                ?.apply { isAccessible = true }
+        }.getOrNull()
+    }
+
+    private fun handleAddWhitelist(param: HookParam) {
+        val args = param.args
+        if (args.size != 1) {
+            HookHelper.log("$tag: unexpected add whitelist arg count=${args.size}")
+            return
+        }
+        val value = args[0] ?: return
+        val raw = value as? Array<*> ?: run {
+            HookHelper.log("$tag: unexpected add whitelist argument type=${value.javaClass.name}")
+            return
+        }
+        if (raw.size <= 1) return
+
+        val packages = ArrayList<String>(raw.size)
+        for (item in raw) {
+            if (item !is String) {
+                HookHelper.log("$tag: unexpected add whitelist element type")
+                return
+            }
+            packages.add(item)
+        }
+        val context = contextField?.let { field ->
+            param.thisObject?.let { owner -> runCatching { field.get(owner) as? Context }.getOrNull() }
+        }
+        val userNoRestrict = context?.let(::queryUserNoRestrictPackages).orEmpty()
+        val allowed = PreventBatteryWhitelistPolicy.selectAllowedPackages(packages, userNoRestrict)
+        when {
+            allowed.isEmpty() -> param.setResultValue(null)
+            allowed.size != packages.size -> param.setArg(0, allowed.toTypedArray())
+        }
+    }
+
+    private fun queryUserNoRestrictPackages(context: Context): Set<String> {
+        val method = getNoRestrictAppsMethod ?: return emptySet()
+        return try {
+            val apps = method.invoke(null, context) as? Collection<*> ?: return emptySet()
+            apps.filterIsInstance<String>().filterTo(HashSet()) { it.isNotBlank() }
+        } catch (t: Throwable) {
+            if (queryFailureLogged.compareAndSet(false, true)) {
+                HookHelper.log("$tag: query no-restrict apps failed", t)
+            }
+            emptySet()
+        }
     }
 
     private fun installAlwaysWhiteAppsHook() {
@@ -198,6 +261,7 @@ class PreventBatteryWhitelistHook : BaseHook() {
             "com.miui.powerkeeper.provider.GlobalFeatureConfigureHelper"
         const val COMMON_ADAPTER_CLASS = "com.miui.powerkeeper.utils.CommonAdapter"
         const val IDEVICE_IDLE_CONTROLLER_CLASS = "android.os.IDeviceIdleController"
+        const val USER_CONFIGURE_HELPER_CLASS = "com.miui.powerkeeper.provider.UserConfigureHelper"
         const val DESKCLOCK_PACKAGE = "com.android.deskclock"
     }
 }

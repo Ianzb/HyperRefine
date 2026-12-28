@@ -156,7 +156,7 @@
     <string name="app_powerkeeper_dont_kill_apps">Try not to kill background apps</string>
     <string name="app_powerkeeper_dont_kill_apps_summary">Keeps background apps alive, but may increase memory usage and battery drain.</string>
     <string name="app_powerkeeper_prevent_battery_whitelist">Prevent restoring battery whitelist entries</string>
-    <string name="app_powerkeeper_prevent_battery_whitelist_summary">Stops the system from restoring battery optimization whitelist entries in batches; manually adding individual apps still works.</string>
+    <string name="app_powerkeeper_prevent_battery_whitelist_summary">Stops the system from restoring battery optimization whitelist entries in batches; setting an app to Unrestricted in battery saver or adding it manually still syncs normally.</string>
     <string name="app_powerkeeper_block_revert_policy">Prevent whitelist policy rewrites</string>
     <string name="app_powerkeeper_block_revert_policy_summary">Stops the system from restoring or rewriting app battery and power-saving policies from the whitelist; manual edits still work.</string>
     <string name="app_powerkeeper_gms_bg_running">Remove GMS background limits</string>

@@ -190,7 +190,7 @@ LBE 权限管理相关功能明确独立作用域：精简读取剪贴板提示�
 | 系统更新 → 高级设置 | 系统更新 `com.android.updater` | 移除 OTA 验证 | 跳过 `support_ota_validate` 校验；仅适用于已解 BL 且了解救砖方式的 VAB 设备。 |
 | 系统更新 → 高级设置 | 系统更新 `com.android.updater` | 伪装版本与机型（5 组字段） | 分别伪装版本代号、XMS 版本、系统版本号/Build.VERSION.INCREMENTAL、Android 版本与 `ro.product.mod_device`，留空不修改。 |
 | 电量与性能 → 后台管理 | 电量与性能 `com.miui.powerkeeper` | 尝试不要杀死后台应用 | 在电量与性能进程内拦截后台查杀请求，减少应用被清理。 |
-| 电量与性能 → 电池优化 | 电量与性能 `com.miui.powerkeeper` | 禁止恢复电池优化白名单 | 跳过批量写入电池优化白名单，保留单项添加，不修改已有白名单项。 |
+| 电量与性能 → 电池优化 | 电量与性能 `com.miui.powerkeeper` | 禁止恢复电池优化白名单 | 跳过系统自动批量恢复的白名单项，保留单项添加；省电策略中设为「无限制」的应用仍同步到系统电池优化白名单，不修改已有白名单项。 |
 | 电量与性能 → 电池优化 | 电量与性能 `com.miui.powerkeeper` | 阻止白名单改写电池策略 | 不让系统按白名单恢复或改写应用的电池与省电策略，手动修改不受影响。 |
 | 电量与性能 → 后台管理 | 电量与性能 `com.miui.powerkeeper` | 移除 GMS 后台运行限制 | 让 Google Play 服务在后台保持运行，减少锁屏后推送连接中断。 |
 | 游戏性能 | Joyose `com.xiaomi.joyose` | 禁用云控 | 跳过 Joyose 本地云控配置同步任务，避免后台云控刷新性能策略。 |

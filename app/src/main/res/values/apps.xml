@@ -156,7 +156,7 @@
     <string name="app_powerkeeper_dont_kill_apps">尝试不要杀死后台应用</string>
     <string name="app_powerkeeper_dont_kill_apps_summary">减少后台应用被清理，可能增加内存占用与耗电</string>
     <string name="app_powerkeeper_prevent_battery_whitelist">禁止恢复电池优化白名单</string>
-    <string name="app_powerkeeper_prevent_battery_whitelist_summary">阻止系统自动批量恢复电池优化白名单，手动单独添加应用不受影响</string>
+    <string name="app_powerkeeper_prevent_battery_whitelist_summary">阻止系统自动批量恢复电池优化白名单，在省电策略中设为「无限制」或手动单独添加应用仍正常同步</string>
     <string name="app_powerkeeper_block_revert_policy">阻止白名单改写电池策略</string>
     <string name="app_powerkeeper_block_revert_policy_summary">不让系统按白名单恢复或改写应用的电池与省电策略，手动修改不受影响</string>
     <string name="app_powerkeeper_gms_bg_running">移除 GMS 后台运行限制</string>

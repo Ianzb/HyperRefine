@@ -56,6 +56,16 @@ internal object StatusBarExtraSpecs {
             targetPackages = listOf("com.android.systemui", "com.miui.screenshot"),
         ),
         OptionSpec(
+            key = StatusBarExtraKeys.HIDE_ISLAND_BEFORE_SCREENSHOT,
+            type = OptionType.SWITCH,
+            titleRes = R.string.sb_ext_sb_hide_shot_island,
+            summaryRes = R.string.sb_ext_sb_hide_shot_island_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            dependsOn = StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT,
+            targetPackages = listOf("com.miui.screenshot"),
+        ),
+        OptionSpec(
             key = StatusBarExtraKeys.BATTERY_HIDE_ICON,
             type = OptionType.SWITCH,
             titleRes = R.string.sb_ext_bat_hide_icon,

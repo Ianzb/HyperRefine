@@ -101,6 +101,11 @@
                 <action android:name="cn.ianzb.hyperrefine.action.HOOKS_ACTIVE" />
             </intent-filter>
         </receiver>
+        <!-- 电源菜单特殊重启 Root 桥接。仅接受系统界面 UID 发送且原因在白名单内的定向广播。 -->
+        <receiver
+            android:name=".xposed.PowerMenuRebootReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver" />
     </application>
 
 </manifest>

@@ -1097,6 +1097,7 @@
     <string name="app_theme_wallpaper_title">主题壁纸</string>
     <string name="app_wallet_title">小米钱包</string>
     <string name="app_health_title">小米运动健康</string>
+    <string name="app_gms_title">Google 服务</string>
     <string name="app_community_title">小米社区</string>
     <string name="app_game_center_title">游戏中心</string>
     <string name="app_backup_title">本地备份</string>
@@ -1125,6 +1126,7 @@
     <string name="app_alias_downloads_download">下载,下载器</string>
     <string name="app_alias_health_band_notify">手环通知,运动健康</string>
     <string name="app_alias_health_watch_notify">小米运动健康,手表通知</string>
+    <string name="app_alias_gms">GMS,谷歌,Google Play,Play 服务</string>
     <string name="app_alias_huanji">小米换机,换机</string>
     <string name="app_alias_market_store">小米应用商店,应用商店</string>
     <string name="app_alias_mediaeditor_gallery">相册,图库,图片编辑,视频编辑</string>

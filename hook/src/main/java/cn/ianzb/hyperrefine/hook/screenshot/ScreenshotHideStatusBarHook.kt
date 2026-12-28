@@ -31,6 +31,8 @@ internal object ScreenshotHideStatusBarPolicy {
     const val TOUCH_ASSISTANT_KEY = "touch_assistant_enabled"
     const val SETTLE_DELAY_MS = 80L
     const val MIN_CAPTURE_HOOK_SDK = 37
+    const val DEFAULT_DISPLAY_ID = 0
+    const val DYNAMIC_ISLAND_LAYER = "DynamicIslandWindow#"
 
     fun shouldOverrideTouchAssistant(key: String?, enabled: Boolean): Boolean =
         enabled && key == TOUCH_ASSISTANT_KEY
@@ -38,6 +40,27 @@ internal object ScreenshotHideStatusBarPolicy {
     fun shouldHookCaptureDisplay(sdkInt: Int): Boolean = sdkInt >= MIN_CAPTURE_HOOK_SDK
 
     fun shouldSendStart(enabled: Boolean, hasContext: Boolean): Boolean = enabled && hasContext
+
+    fun shouldAppendIslandLayer(
+        displayId: Int,
+        hideStatusBar: Boolean,
+        hideIsland: Boolean,
+        existingLayers: List<String>,
+    ): Boolean = displayId == DEFAULT_DISPLAY_ID &&
+        hideStatusBar &&
+        hideIsland &&
+        DYNAMIC_ISLAND_LAYER !in existingLayers
+
+    fun appendIslandLayer(
+        displayId: Int,
+        hideStatusBar: Boolean,
+        hideIsland: Boolean,
+        existingLayers: List<String>,
+    ): List<String> = if (shouldAppendIslandLayer(displayId, hideStatusBar, hideIsland, existingLayers)) {
+        existingLayers + DYNAMIC_ISLAND_LAYER
+    } else {
+        existingLayers
+    }
 
     inline fun <T> captureWithRestore(send: (Boolean) -> Boolean, settle: () -> Unit, capture: () -> T): T {
         if (!send(false)) return capture()
@@ -75,9 +98,15 @@ internal object ScreenshotHideStatusBarPolicy {
  * `DisplayCapture.captureDisplay` 前后发送开始 / 结束广播，配合系统界面侧接收器
  * 在抓屏前隐藏状态栏、抓屏后恢复。
  */
-class ScreenshotHideStatusBarHook : BaseHook() {
+class ScreenshotHideStatusBarHook(
+    private val enabledKeys: List<String> = listOf(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT),
+) : BaseHook() {
 
-    override val key: String = StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT
+    override val key: String
+        get() = enabledKeys.firstOrNull() ?: StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT
+
+    override val keys: List<String>
+        get() = enabledKeys.ifEmpty { listOf(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT) }
 
     override fun init() {
         val systemClass = findClassOrNull("android.provider.Settings\$System", target.classLoader)
@@ -95,7 +124,9 @@ class ScreenshotHideStatusBarHook : BaseHook() {
 
         safeBefore(getInt, label = "screenshot_status_bar_touch_assistant") { param ->
             val name = param.args.getOrNull(1) as? String
-            if (ScreenshotHideStatusBarPolicy.shouldOverrideTouchAssistant(name, true) && isEnabled()) {
+            if (ScreenshotHideStatusBarPolicy.shouldOverrideTouchAssistant(name, true) &&
+                isEnabled(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT)
+            ) {
                 param.setResultValue(1)
             }
         }
@@ -119,17 +150,46 @@ class ScreenshotHideStatusBarHook : BaseHook() {
 
         HookHelper.intercept(captureDisplay) { chain ->
             val context = chain.args.getOrNull(0) as? Context
-            if (!ScreenshotHideStatusBarPolicy.shouldSendStart(isEnabled(), context != null) || context == null) {
-                return@intercept chain.proceed()
+            val hideStatusBar = isEnabled(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT)
+            val hideIsland = hideStatusBar &&
+                isEnabled(StatusBarExtraKeys.HIDE_ISLAND_BEFORE_SCREENSHOT)
+            val displayId = (chain.args.getOrNull(1) as? Int) ?: -1
+
+            fun proceedCapture(): Any? {
+                val existing = (chain.args.getOrNull(3) as? Array<*>)
+                    ?.mapNotNull { it as? String }
+                    .orEmpty()
+                if (!ScreenshotHideStatusBarPolicy.shouldAppendIslandLayer(
+                        displayId = displayId,
+                        hideStatusBar = hideStatusBar,
+                        hideIsland = hideIsland,
+                        existingLayers = existing,
+                    )
+                ) {
+                    return chain.proceed()
+                }
+                val updated = ScreenshotHideStatusBarPolicy.appendIslandLayer(
+                    displayId = displayId,
+                    hideStatusBar = hideStatusBar,
+                    hideIsland = hideIsland,
+                    existingLayers = existing,
+                )
+                val args = chain.args.toTypedArray()
+                args[3] = updated.toTypedArray()
+                return chain.proceed(args)
+            }
+
+            if (!ScreenshotHideStatusBarPolicy.shouldSendStart(hideStatusBar, context != null) || context == null) {
+                return@intercept proceedCapture()
             }
             ScreenshotHideStatusBarPolicy.captureWithRestore(
                 send = { finished -> ScreenshotHideStatusBarPolicy.sendState(context, finished) },
                 settle = { SystemClock.sleep(ScreenshotHideStatusBarPolicy.SETTLE_DELAY_MS) },
-                capture = { chain.proceed() },
+                capture = { proceedCapture() },
             )
         }
     }
 
-    private fun isEnabled(): Boolean =
-        runCatching { HookPrefs.getBoolean(key, false) }.getOrDefault(false)
+    private fun isEnabled(keyName: String): Boolean =
+        runCatching { HookPrefs.getBoolean(keyName, false) }.getOrDefault(false)
 }

@@ -87,6 +87,27 @@ class RootCommandPolicyTest {
     }
 
     @Test
+    fun powerMenuRebootCommandsAreStrictlyWhitelisted() {
+        listOf("recovery", "bootloader", "fastboot", "edl").forEach { reason ->
+            assertEquals(
+                listOf("setprop sys.powerctl reboot,$reason", "reboot $reason"),
+                RootCommandPolicy.powerMenuRebootCommands(reason),
+            )
+        }
+        listOf(
+            "",
+            "REBOOT",
+            "shutdown",
+            "recovery; reboot",
+            "recovery --prompt_and_wipe_data",
+            "edl\nreboot",
+            "fastbootd",
+        ).forEach { reason ->
+            assertEquals(emptyList<String>(), RootCommandPolicy.powerMenuRebootCommands(reason))
+        }
+    }
+
+    @Test
     fun cacheDeletionCommandQuotesEveryValidatedPath() {
         val command = RootCommandPolicy.deleteDexKitCacheCommand(
             listOf("com.example.one", "com.example.one", "com.example.two"),

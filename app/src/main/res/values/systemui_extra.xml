@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="feature_power_menu">电源菜单</string>
+    <string name="power_menu_multi_function">多功能电源菜单</string>
+    <string name="power_menu_multi_function_summary">长按电源键时左右各增加一个滑条：左侧上滑进入 Recovery、下滑进入 Fastboot；右侧上滑进入 Fastbootd、下滑进入 EDL（9008 刷机模式，有变砖与数据风险，仅在了解退出方式时使用）；每次操作均需确认</string>
+</resources>

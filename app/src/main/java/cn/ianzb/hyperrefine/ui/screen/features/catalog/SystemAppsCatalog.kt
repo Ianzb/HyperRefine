@@ -9,6 +9,7 @@ import cn.ianzb.hyperrefine.hook.lbe.LbeKeys
 import cn.ianzb.hyperrefine.hook.music.MusicKeys
 import cn.ianzb.hyperrefine.hook.screenshot.ScreenshotKeys
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraKeys
+import cn.ianzb.hyperrefine.hook.securitycenter.sidebar.SidebarKeys
 import cn.ianzb.hyperrefine.hook.settings.SettingsExtraKeys
 import cn.ianzb.hyperrefine.hook.systemserver.SystemServerExtraKeys
 import cn.ianzb.hyperrefine.hook.voiceassist.VoiceAssistKeys
@@ -242,6 +243,12 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
             aliases = listOf(R.string.app_alias_health_watch_notify, R.string.app_alias_health_band_notify),
         ),
         CatalogPage(
+            id = "app.gms",
+            titleRes = R.string.app_gms_title,
+            sections = listOf(specSection(0, AppExtrasSpecs.gmsSpecs())),
+            aliases = listOf(R.string.app_alias_gms),
+        ),
+        CatalogPage(
             id = "app.community",
             titleRes = R.string.app_community_title,
             sections = appSections(AppSpecPage.Community),
@@ -302,6 +309,7 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
                     "app.sc.video",
                     "app.sc.beauty",
                     "app.sc.car",
+                    "app.sc.sidebar",
                 ),
             ),
             aliases = listOf(R.string.app_security_center_title),
@@ -527,6 +535,29 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
                     R.string.ext_sc_sec_car_relief,
                     SecurityCenterExtraKeys.CAR_SICKNESS_SETTINGS,
                     SecurityCenterExtraKeys.CAR_SICKNESS_TILE,
+                ),
+            ),
+        ),
+        CatalogPage(
+            id = "app.sc.sidebar",
+            titleRes = R.string.ext_sc_page_sidebar,
+            parentId = "app.securitycenter",
+            sections = listOf(
+                keySection(
+                    R.string.sc_sidebar_section_layout,
+                    SidebarKeys.DUAL_ROW,
+                    SidebarKeys.ICON_COUNT_MODE,
+                    SidebarKeys.ICON_COUNT_CUSTOM,
+                    SidebarKeys.COLUMN_SPACING,
+                ),
+                keySection(
+                    R.string.sc_sidebar_section_appearance,
+                    SidebarKeys.CARD_RADIUS,
+                    SidebarKeys.CAPSULE_BUTTON,
+                    SidebarKeys.CAPSULE_ADVANCED_MATERIAL,
+                    SidebarKeys.HEIGHT_SCALE,
+                    SidebarKeys.WIDTH_SCALE,
+                    SidebarKeys.ICON_SCALE,
                 ),
             ),
         ),

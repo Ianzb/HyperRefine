@@ -144,6 +144,11 @@
     <string name="app_health_disable_splash_ad_summary">跳过启动开屏广告直接进入首页</string>
     <string name="app_health_focus_notify_all_apps">扩展焦点通知</string>
     <string name="app_health_focus_notify_all_apps_summary">允许更多应用向手表和手环推送，仍受系统权限约束</string>
+    <string name="app_health_remove_watch_face_trial">解除表盘试用限制</string>
+    <string name="app_health_remove_watch_face_trial_summary">解除表盘市场的 10 分钟试用时间限制</string>
+
+    <string name="app_gms_unlock_features">解除国行 GMS 功能限制</string>
+    <string name="app_gms_unlock_features_summary">让 Google Play 服务按非国行版本识别本机，部分 Google 功能是否可用仍取决于账号、网络与已安装组件</string>
 
     <string name="app_powerkeeper_custom_refresh_rate">自定义高刷新率应用</string>
     <string name="app_powerkeeper_custom_refresh_rate_summary">让列表中的应用使用设备允许的最高刷新率</string>

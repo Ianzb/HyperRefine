@@ -17,5 +17,9 @@ class HealthLoad : BaseLoad() {
             HealthFocusNotifyWhitelistHook(),
             HookPrefs.getBoolean(HealthKeys.FOCUS_NOTIFY_ALL_APPS, false),
         )
+        initHook(
+            HealthWatchFaceTrialHook(),
+            HookPrefs.getBoolean(HealthKeys.REMOVE_WATCH_FACE_TRIAL, false),
+        )
     }
 }

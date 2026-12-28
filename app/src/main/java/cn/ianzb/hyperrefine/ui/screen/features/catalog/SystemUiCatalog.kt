@@ -14,6 +14,7 @@ import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
 import cn.ianzb.hyperrefine.hook.systemui.lockscreen.LockScreenExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.notification.NotificationExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.plugin.SuperIslandKeys
+import cn.ianzb.hyperrefine.hook.systemui.power.PowerMenuKeys
 import cn.ianzb.hyperrefine.hook.systemui.radius.CcRadiusKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconKeys
@@ -36,6 +37,7 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     KEY_VOLUME_PANEL,
                     KEY_GLASS,
                     KEY_APPEARANCE,
+                    KEY_POWER_MENU,
                 ),
             ),
         ),
@@ -50,6 +52,7 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     StatusBarExtraKeys.SINGLE_TAP_ACTION,
                     StatusBarExtraKeys.DOUBLE_TAP_ACTION,
                     StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT,
+                    StatusBarExtraKeys.HIDE_ISLAND_BEFORE_SCREENSHOT,
                 ),
             ),
         ),
@@ -246,6 +249,14 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
             parentId = KEY_SYSTEM_UI,
             sections = listOf(
                 keySection(0, KEY_WALLPAPER, KEY_CC_RADIUS),
+            ),
+        ),
+        CatalogPage(
+            id = KEY_POWER_MENU,
+            titleRes = R.string.feature_power_menu,
+            parentId = KEY_SYSTEM_UI,
+            sections = listOf(
+                keySection(0, PowerMenuKeys.MULTI_FUNCTION),
             ),
         ),
         CatalogPage(

@@ -16,6 +16,8 @@ import cn.ianzb.hyperrefine.ui.screen.features.assistant.AssistantExtraSpecs
 import cn.ianzb.hyperrefine.ui.screen.features.storage.StorageExtraSpecs
 import cn.ianzb.hyperrefine.ui.screen.features.ime.ImeExtraSpecs
 import cn.ianzb.hyperrefine.ui.screen.features.intentresolver.IntentResolverExtraSpecs
+import cn.ianzb.hyperrefine.ui.screen.features.securitycenter.SidebarSpecs
+import cn.ianzb.hyperrefine.ui.screen.features.systemui.PowerMenuSpecs
 
 /** 按领域组织的扩展功能配置项汇总。 */
 internal object DomainExtraSpecs {
@@ -37,5 +39,7 @@ internal object DomainExtraSpecs {
         addAll(StorageExtraSpecs.all())
         addAll(ImeExtraSpecs.all())
         addAll(IntentResolverExtraSpecs.all())
+        addAll(PowerMenuSpecs.all())
+        addAll(SidebarSpecs.all())
     }
 }

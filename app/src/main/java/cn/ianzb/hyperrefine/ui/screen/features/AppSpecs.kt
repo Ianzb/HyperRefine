@@ -413,6 +413,12 @@ internal object AppSpecs {
                         R.string.app_health_focus_notify_all_apps_summary,
                         listOf(HealthKeys.TARGET_PACKAGE),
                     ),
+                    switchSpec(
+                        HealthKeys.REMOVE_WATCH_FACE_TRIAL,
+                        R.string.app_health_remove_watch_face_trial,
+                        R.string.app_health_remove_watch_face_trial_summary,
+                        listOf(HealthKeys.TARGET_PACKAGE),
+                    ),
                 ),
             ),
         )

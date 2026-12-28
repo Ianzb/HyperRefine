@@ -218,7 +218,7 @@ class FeatureCatalogTest {
             ),
             groups.map { it.titleRes },
         )
-        assertEquals(listOf(6, 9, 6, 28, 4, 1), groups.map { it.rows.size })
+        assertEquals(listOf(6, 9, 6, 29, 4, 1), groups.map { it.rows.size })
         assertEquals(
             listOf(
                 KEY_SYSTEM_FRAMEWORK,
@@ -230,15 +230,15 @@ class FeatureCatalogTest {
             ),
             groups[0].rows.map { it.pageId },
         )
-        assertEquals(54, groups.sumOf { it.rows.size })
-        assertEquals(54, groups.flatMap { it.rows }.map { it.pageId }.toSet().size)
+        assertEquals(55, groups.sumOf { it.rows.size })
+        assertEquals(55, groups.flatMap { it.rows }.map { it.pageId }.toSet().size)
     }
 
     @Test
     fun homeGroupsRowsAreRootEntriesWithIcons() {
         val groups = FeatureCatalog.homeGroups
         val allRows = groups.flatMap { it.rows }
-        assertEquals(54, allRows.map { it.pageId }.distinct().size)
+        assertEquals(55, allRows.map { it.pageId }.distinct().size)
         for (group in groups) {
             for (row in group.rows) {
                 val child = FeatureCatalog[row.pageId]
@@ -268,7 +268,7 @@ class FeatureCatalogTest {
     fun appSearchEntriesReflectRowsAndAppPages() {
         val rows = FeatureCatalog.homeGroups.flatMap { it.rows }
         val expectedIds = rows.map { it.pageId } + KEY_BARRAGE
-        assertEquals(55, FeatureCatalog.appSearchEntries.size)
+        assertEquals(56, FeatureCatalog.appSearchEntries.size)
         assertEquals(expectedIds, FeatureCatalog.appSearchEntries.map { it.destination.pageId })
 
         FeatureCatalog.appSearchEntries.forEach { entry ->
@@ -331,17 +331,18 @@ class FeatureCatalogTest {
                 .flatMap { it.specs }
                 .count { it.type != OptionType.ARROW },
         )
-        assertEquals(59, FeatureCatalog.featureCountByPage["app.securitycenter"])
+        assertEquals(69, FeatureCatalog.featureCountByPage["app.securitycenter"])
         assertEquals(5, FeatureCatalog.featureCountByPage["app.sc.home"])
         assertEquals(8, FeatureCatalog.featureCountByPage["app.sc.app_list"])
         assertEquals(7, FeatureCatalog.featureCountByPage["app.sc.charge"])
         assertEquals(5, FeatureCatalog.featureCountByPage["app.sc.tips"])
         assertEquals(12, FeatureCatalog.featureCountByPage["app.sc.sec_settings"])
         assertEquals(7, FeatureCatalog.featureCountByPage["app.sc.video"])
+        assertEquals(10, FeatureCatalog.featureCountByPage["app.sc.sidebar"])
         assertEquals(21, FeatureCatalog.featureCountByPage["app.market"])
 
         val scEntry = FeatureCatalog.appSearchEntries.first { it.destination.pageId == "app.securitycenter" }
-        assertEquals(59, scEntry.featureCount)
+        assertEquals(69, scEntry.featureCount)
 
         assertEquals(2, FeatureCatalog.featureCountByPage["app.phone"])
         assertEquals(4, FeatureCatalog.featureCountByPage["app.phone_service"])
@@ -1225,6 +1226,7 @@ class FeatureCatalogTest {
             KEY_VOLUME_PANEL,
             KEY_GLASS,
             KEY_APPEARANCE,
+            KEY_POWER_MENU,
         )
         assertEquals(systemUiChildIds, systemUi.sections.single().specs.map { it.key })
         assertEquals(systemUiChildIds, FeatureCatalog.childrenOf(KEY_SYSTEM_UI).map { it.id })
@@ -1356,7 +1358,7 @@ class FeatureCatalogTest {
 
         assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), FeatureCatalog[KEY_APPEARANCE]!!.sections.single().specs.map { it.key })
         assertFalse(FeatureCatalog[KEY_APPEARANCE]!!.sections.single().isRelatedJump)
-        assertEquals(17, FeatureCatalog.CATALOG_VERSION)
+        assertEquals(18, FeatureCatalog.CATALOG_VERSION)
     }
 
     private fun sideVolumeKey(): String = PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)
@@ -1652,7 +1654,7 @@ class FeatureCatalogTest {
     fun homeGroupsFlattenScopeFirstEntriesAndKeepSystemScopeUngated() {
         val groups = FeatureCatalog.homeGroups
         assertEquals(6, groups.size)
-        assertEquals(54, groups.flatMap { it.rows }.size)
+        assertEquals(55, groups.flatMap { it.rows }.size)
         assertTrue(groups.all { it.rows.isNotEmpty() })
         assertEquals(KEY_SYSTEM_FRAMEWORK, groups.first().rows.first().pageId)
         assertTrue(FeatureCatalog.isHomeEntry(KEY_SYSTEM_FRAMEWORK))
@@ -2023,6 +2025,7 @@ class FeatureCatalogTest {
                 StatusBarExtraKeys.SINGLE_TAP_ACTION,
                 StatusBarExtraKeys.DOUBLE_TAP_ACTION,
                 StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT,
+                StatusBarExtraKeys.HIDE_ISLAND_BEFORE_SCREENSHOT,
             ),
             sectionOf(KEY_STATUS_BAR_ROOT, StatusBarExtraKeys.SINGLE_TAP_ACTION).specs.map { it.key },
         )

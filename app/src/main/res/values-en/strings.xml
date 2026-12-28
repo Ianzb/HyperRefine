@@ -1097,6 +1097,7 @@
     <string name="app_theme_wallpaper_title">Themes &amp; wallpapers</string>
     <string name="app_wallet_title">Xiaomi Wallet</string>
     <string name="app_health_title">Mi Fitness</string>
+    <string name="app_gms_title">Google services</string>
     <string name="app_community_title">Xiaomi Community</string>
     <string name="app_game_center_title">Game Center</string>
     <string name="app_backup_title">Local backup</string>
@@ -1125,6 +1126,7 @@
     <string name="app_alias_downloads_download">downloads,downloader</string>
     <string name="app_alias_health_band_notify">band notifications,fitness</string>
     <string name="app_alias_health_watch_notify">mi fitness,watch notifications</string>
+    <string name="app_alias_gms">GMS,Google,Google Play,Play services</string>
     <string name="app_alias_huanji">mi mover,phone transfer</string>
     <string name="app_alias_market_store">app store,mi app store</string>
     <string name="app_alias_mediaeditor_gallery">gallery,photos,photo editor,video editor</string>

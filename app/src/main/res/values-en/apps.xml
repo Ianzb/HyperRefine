@@ -144,6 +144,11 @@
     <string name="app_health_disable_splash_ad_summary">Skips the splash ad and opens the home screen directly.</string>
     <string name="app_health_focus_notify_all_apps">Extended focus notifications</string>
     <string name="app_health_focus_notify_all_apps_summary">Lets more apps push focus notifications to watches and bands; system permissions still apply.</string>
+    <string name="app_health_remove_watch_face_trial">Remove watch face trial limit</string>
+    <string name="app_health_remove_watch_face_trial_summary">Removes the 10-minute trial time limit in the watch face store.</string>
+
+    <string name="app_gms_unlock_features">Unlock GMS feature restrictions</string>
+    <string name="app_gms_unlock_features_summary">Makes Google Play services identify this device as a non-mainland-China build; feature availability still depends on your account, network and installed components.</string>
 
     <string name="app_powerkeeper_custom_refresh_rate">Custom high refresh rate apps</string>
     <string name="app_powerkeeper_custom_refresh_rate_summary">Runs apps in the list at the highest refresh rate allowed by the device.</string>

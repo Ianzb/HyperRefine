@@ -47,6 +47,7 @@ private val licenseDocuments = linkedMapOf(
     "HyperRefine · AGPL-3.0-only" to "LICENSE",
     "Apache-2.0" to "Apache-2.0.txt",
     "GNU GPL v3" to "GPL-3.0.txt",
+    "GNU AGPL v3" to "AGPL-3.0-or-later.txt",
     "nativehook · LGPL-3.0-only" to "LGPL-3.0-only.txt",
     "DexKit Core · LGPL v3" to "DexKit-Core.txt",
     "HyperBackground · MIT" to "MIT-HyperBackground.txt",
@@ -222,6 +223,12 @@ private val licenseSections: List<LicenseSection> = listOf(
                 "-",
                 "GPL-3.0，状态栏图标视觉资源（ic_stat_sys_*）、手机管家与权限管理净化、音乐、浏览器、应用商店、安装器、系统应用增强、分享面板、状态栏动作、通知增强、锁屏与运营商标签、融合设备中心及超级岛等部分功能逻辑适配；资源与适用文件保留原始版权与许可声明",
                 "https://github.com/HowieHChen/XiaomiHelper",
+            ),
+            LibraryInfo(
+                "HyperChanger",
+                "-",
+                "AGPL-3.0-or-later，电源菜单滑条与手机管家侧边栏扩展功能移植；适用文件保留上游版权与许可声明",
+                "https://github.com/ColdP/HyperChanger",
             ),
             LibraryInfo(
                 "HyperLight",

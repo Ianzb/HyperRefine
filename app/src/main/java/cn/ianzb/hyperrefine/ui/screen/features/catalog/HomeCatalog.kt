@@ -117,6 +117,7 @@ internal fun homeCatalogGroups(): List<CatalogHomeGroup> = listOf(
             CatalogAppRow("app.gamecenter", R.string.app_game_center_title, "com.miui.securityadd"),
             CatalogAppRow("app.wallet", R.string.app_wallet_title, "com.mipay.wallet"),
             CatalogAppRow("app.health", R.string.app_health_title, "com.mi.health"),
+            CatalogAppRow("app.gms", R.string.app_gms_title, "com.google.android.gms"),
             CatalogAppRow("app.community", R.string.app_community_title, "com.xiaomi.vipaccount"),
             CatalogAppRow("app.backup", R.string.app_backup_title, "com.miui.backup"),
             CatalogAppRow("app.cloudservice", R.string.app_cloudservice_title, "com.miui.cloudservice"),

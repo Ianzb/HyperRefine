@@ -9,6 +9,7 @@ import cn.ianzb.hyperrefine.hook.contacts.ContactsKeys
 import cn.ianzb.hyperrefine.hook.downloads.DownloadsKeys
 import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiKeys
 import cn.ianzb.hyperrefine.hook.fileexplorer.FileExplorerKeys
+import cn.ianzb.hyperrefine.hook.gms.GmsUnlockKeys
 import cn.ianzb.hyperrefine.hook.incallui.InCallKeys
 import cn.ianzb.hyperrefine.hook.mms.MmsKeys
 import cn.ianzb.hyperrefine.hook.music.MusicKeys
@@ -43,6 +44,10 @@ internal object AppExtrasSpecs {
 
     fun walletSpecs(): List<OptionSpec> = listOf(
         switchSpec(WalletKeys.DISABLE_SPLASH_AD, R.string.wallet_disable_splash_ad, R.string.wallet_disable_splash_ad_summary, WalletKeys.TARGET_PACKAGE),
+    )
+
+    fun gmsSpecs(): List<OptionSpec> = listOf(
+        switchSpec(GmsUnlockKeys.UNLOCK_FEATURES, R.string.app_gms_unlock_features, R.string.app_gms_unlock_features_summary, GmsUnlockKeys.TARGET_PACKAGE),
     )
 
     fun contactsSpecs(): List<OptionSpec> = listOf(

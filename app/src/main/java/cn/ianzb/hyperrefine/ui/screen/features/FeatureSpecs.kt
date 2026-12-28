@@ -78,6 +78,7 @@ const val KEY_DEVICE_CENTER_SHRINK_HIT_AREA = "device_center_shrink_hit_area"
 const val KEY_DEVICE_CENTER_CARD_GLASS = "device_center_card_glass"
 const val KEY_DEVICE_CENTER_ONE_ROW = DeviceCenterOneRowHook.KEY
 const val KEY_SHARE_TARGET_RULES = "feature_share_target_rules"
+const val KEY_POWER_MENU = "feature_power_menu"
 const val KEY_PINNED_NOTIFICATION_RULES = "feature_pinned_notification_rules"
 const val KEY_SECURITY_CENTER = "feature_security_center"
 const val KEY_DEVICE_CONNECT = "feature_device_connect"
@@ -1388,6 +1389,7 @@ private fun buildFeatureSpecs(): List<OptionSpec> {
     specs += AppExtrasSpecs.inCallSpecs()
     specs += AppExtrasSpecs.calendarSpecs()
     specs += AppExtrasSpecs.walletSpecs()
+    specs += AppExtrasSpecs.gmsSpecs()
     specs += AppExtrasSpecs.contactsSpecs()
     specs += AppExtrasSpecs.quickSearchSpecs()
     specs += AppExtrasSpecs.barrageSpecs()

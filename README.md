@@ -176,6 +176,8 @@ HyperRefine 基于个人 Android 模块开发脚手架 MiuixGuiTemplate 创建�
 
 状态栏图标自定义的预览资源（`ic_stat_sys_*`）复用自 GPL-3.0 的 [XiaomiHelper / HyperHelper](https://github.com/HowieHChen/XiaomiHelper)，部分功能逻辑亦参考其实现进行适配；原始版权与许可声明保留在[资源说明](docs/features/THIRD_PARTY_ICONS.md)与适用源码文件头。
 
+电源菜单滑条与手机管家侧边栏扩展移植自 AGPL-3.0-or-later 的 [HyperChanger](https://github.com/ColdP/HyperChanger)，适用文件保留上游版权与许可声明，相关来源与授权范围见[第三方声明](NOTICE.md)。
+
 <br>
 
 # 赞助支持

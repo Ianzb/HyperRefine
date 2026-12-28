@@ -33,4 +33,6 @@
     <string name="sb_ext_action_scroll_to_top">Scroll to top</string>
     <string name="sb_ext_sb_hide_shot">Hide status bar when taking screenshots</string>
     <string name="sb_ext_sb_hide_shot_summary">Hides the status bar during screenshots and restores it afterward.</string>
+    <string name="sb_ext_sb_hide_shot_island">Hide Super Island when taking screenshots</string>
+    <string name="sb_ext_sb_hide_shot_island_summary">Hides Super Island during screenshots as well; requires "Hide status bar when taking screenshots" to be enabled.</string>
 </resources>

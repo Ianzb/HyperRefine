@@ -33,4 +33,6 @@
     <string name="sb_ext_action_scroll_to_top">回到顶部</string>
     <string name="sb_ext_sb_hide_shot">截屏时隐藏状态栏</string>
     <string name="sb_ext_sb_hide_shot_summary">截屏时自动隐藏状态栏，截屏完成后自动恢复显示</string>
+    <string name="sb_ext_sb_hide_shot_island">截屏时隐藏超级岛</string>
+    <string name="sb_ext_sb_hide_shot_island_summary">截屏时同时隐藏超级岛，需先开启「截屏时隐藏状态栏」</string>
 </resources>

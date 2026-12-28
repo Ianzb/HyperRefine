@@ -34,9 +34,13 @@ class ScreenshotLoad : BaseLoad() {
             HookPrefs.getString(ScreenshotKeys.SHELL_DEVICE_CODE, ""),
         )
         initHook(ScreenshotShellDeviceCodeHook(), shellDeviceCode != null)
-        initHook(
-            ScreenshotHideStatusBarHook(),
-            HookPrefs.getBoolean(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT, false),
-        )
+        val hideBeforeScreenshot = HookPrefs.getBoolean(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT, false)
+        val hideIslandBeforeScreenshot = hideBeforeScreenshot &&
+            HookPrefs.getBoolean(StatusBarExtraKeys.HIDE_ISLAND_BEFORE_SCREENSHOT, false)
+        val screenshotHideKeys = buildList {
+            if (hideBeforeScreenshot) add(StatusBarExtraKeys.HIDE_BEFORE_SCREENSHOT)
+            if (hideIslandBeforeScreenshot) add(StatusBarExtraKeys.HIDE_ISLAND_BEFORE_SCREENSHOT)
+        }
+        initHook(ScreenshotHideStatusBarHook(screenshotHideKeys), hideBeforeScreenshot)
     }
 }

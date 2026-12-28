@@ -53,6 +53,7 @@ import cn.ianzb.hyperrefine.hook.contentextension.ContentExtensionLoad
 import cn.ianzb.hyperrefine.hook.community.CommunityLoad
 import cn.ianzb.hyperrefine.hook.creation.CreationLoad
 import cn.ianzb.hyperrefine.hook.guardprovider.GuardProviderLoad
+import cn.ianzb.hyperrefine.hook.gms.GmsUnlockLoad
 import cn.ianzb.hyperrefine.hook.health.HealthLoad
 import cn.ianzb.hyperrefine.hook.huanji.HuanjiLoad
 import cn.ianzb.hyperrefine.hook.joyose.JoyoseLoad
@@ -78,6 +79,7 @@ import cn.ianzb.hyperrefine.hook.home.HomeRotationAppearanceLoad
 import cn.ianzb.hyperrefine.hook.misettings.MiSettingsRefreshRateLoad
 import cn.ianzb.hyperrefine.hook.powerkeeper.PowerKeeperGmsDozeLoad
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterExtraLoad
+import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterSidebarLoad
 import cn.ianzb.hyperrefine.hook.securitycenter.SecurityCenterToolboxLoad
 import cn.ianzb.hyperrefine.hook.securitycenter.CarSicknessSettingsExtraLoad
 import cn.ianzb.hyperrefine.hook.settings.MoreNotificationPrefsLoad
@@ -176,6 +178,7 @@ object HookEntryRegistry {
         ContentExtensionLoad(),
         CreationLoad(),
         GuardProviderLoad(),
+        GmsUnlockLoad(),
         HealthLoad(),
         HuanjiLoad(),
         JoyoseLoad(),
@@ -198,6 +201,7 @@ object HookEntryRegistry {
         PowerKeeperGmsDozeLoad(),
         SecurityCenterExtraLoad(),
         SecurityCenterToolboxLoad(),
+        SecurityCenterSidebarLoad(),
         CarSicknessSettingsExtraLoad(),
         MoreNotificationPrefsLoad(),
         SettingsExtraCoreLoad(),

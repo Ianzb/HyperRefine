@@ -10,6 +10,8 @@ import cn.ianzb.hyperrefine.hook.systemui.glass.CcGlassKeys
 import cn.ianzb.hyperrefine.hook.systemui.glass.CcMaterialGateHook
 import cn.ianzb.hyperrefine.hook.systemui.radius.CcRadiusHook
 import cn.ianzb.hyperrefine.hook.systemui.radius.CcRadiusKeys
+import cn.ianzb.hyperrefine.hook.systemui.power.PowerMenuKeys
+import cn.ianzb.hyperrefine.hook.systemui.power.PowerMenuSlidersHook
 import cn.ianzb.hyperrefine.hook.systemui.wallpaper.LockGlassDimHook
 import cn.ianzb.hyperrefine.hook.systemui.wallpaper.WallpaperDarkDimHook
 import cn.ianzb.hyperrefine.hook.systemui.wallpaper.WallpaperDimKeys
@@ -142,6 +144,10 @@ class SystemUiLoad : BaseLoad() {
             SplitDirectionCompatHook(),
             HookPrefs.getBoolean(SplitScreenKeys.UNLOCK_DIRECTION, false) ||
                 HookPrefs.getBoolean(SplitScreenKeys.CAPTION_BOTH_DIRECTIONS, false),
+        )
+        initHook(
+            PowerMenuSlidersHook(),
+            HookPrefs.getBoolean(PowerMenuKeys.MULTI_FUNCTION, false),
         )
         SystemUiIntentBallBridgeRuntime.onPackageLoaded(target)
     }

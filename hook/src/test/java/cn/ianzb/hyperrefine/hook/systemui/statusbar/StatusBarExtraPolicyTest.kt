@@ -137,6 +137,42 @@ class StatusBarExtraPolicyTest {
     }
 
     @Test
+    fun screenshotIslandLayerOnlyAppendsWhenBothSwitchesEnabledOnDefaultDisplay() {
+        val existing = listOf("StatusBar")
+        assertTrue(
+            ScreenshotHideStatusBarPolicy.shouldAppendIslandLayer(
+                0,
+                hideStatusBar = true,
+                hideIsland = true,
+                existingLayers = existing,
+            ),
+        )
+        assertEquals(
+            listOf("StatusBar", ScreenshotHideStatusBarPolicy.DYNAMIC_ISLAND_LAYER),
+            ScreenshotHideStatusBarPolicy.appendIslandLayer(0, true, true, existing),
+        )
+        assertFalse(ScreenshotHideStatusBarPolicy.shouldAppendIslandLayer(0, true, false, existing))
+        assertFalse(ScreenshotHideStatusBarPolicy.shouldAppendIslandLayer(0, false, true, existing))
+        assertFalse(ScreenshotHideStatusBarPolicy.shouldAppendIslandLayer(1, true, true, existing))
+        assertFalse(
+            ScreenshotHideStatusBarPolicy.shouldAppendIslandLayer(
+                0,
+                true,
+                true,
+                listOf(ScreenshotHideStatusBarPolicy.DYNAMIC_ISLAND_LAYER),
+            ),
+        )
+        assertEquals(
+            existing,
+            ScreenshotHideStatusBarPolicy.appendIslandLayer(0, true, false, existing),
+        )
+        assertEquals(
+            listOf(ScreenshotHideStatusBarPolicy.DYNAMIC_ISLAND_LAYER),
+            ScreenshotHideStatusBarPolicy.appendIslandLayer(0, true, true, emptyList()),
+        )
+    }
+
+    @Test
     fun screenshotRestoreOnlyTouchesOriginalValidSurfaceInstance() {
         val original = Any()
         val replacement = Any()

@@ -7,6 +7,7 @@ object StatusBarExtraKeys {
     const val SINGLE_TAP_ACTION = "statusbar_single_tap_action"
     const val DOUBLE_TAP_ACTION = "statusbar_double_tap_action"
     const val HIDE_BEFORE_SCREENSHOT = "statusbar_hide_before_screenshot"
+    const val HIDE_ISLAND_BEFORE_SCREENSHOT = "statusbar_hide_island_before_screenshot"
 
     const val ACTION_DEFAULT = "default"
     const val ACTION_DISABLED = "disabled"

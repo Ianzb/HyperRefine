@@ -1,5 +1,7 @@
 package cn.ianzb.hyperrefine.xposed
 
+import cn.ianzb.hyperrefine.hook.systemui.power.PowerMenuPolicy
+
 /**
  * Root 命令的纯 Kotlin 输入校验与命令构造策略。
  *
@@ -62,6 +64,20 @@ object RootCommandPolicy {
         if (processNames.isEmpty() || processNames.size > 16) return null
         if (processNames.any { !isValidProcessName(it) }) return null
         return "pidof " + processNames.joinToString(" ") { shellQuote(it) }
+    }
+
+    /**
+     * 电源菜单特殊重启命令（仅白名单内的重启原因）。
+     *
+     * 优先通过 `sys.powerctl` 交给 init 按原因重启，失败时回退到 `reboot <reason>`；
+     * 其余任意输入一律拒绝，不拼接原始文本。
+     */
+    fun powerMenuRebootCommands(reason: String): List<String> {
+        if (!PowerMenuPolicy.isValidReason(reason)) return emptyList()
+        return listOf(
+            "setprop sys.powerctl reboot,$reason",
+            "reboot $reason",
+        )
     }
 
     fun deleteDexKitCacheCommand(packages: List<String>, cacheDirName: String): String? {

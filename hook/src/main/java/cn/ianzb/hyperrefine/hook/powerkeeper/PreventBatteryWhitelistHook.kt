@@ -38,7 +38,10 @@ class PreventBatteryWhitelistHook : BaseHook() {
     private var addWhitelistMethod: Method? = null
     private var contextField: Field? = null
     private var getNoRestrictAppsMethod: Method? = null
+    private var systemWhitelistExceptIdleMethod: Method? = null
+    private var userWhitelistMethod: Method? = null
     private val queryFailureLogged = AtomicBoolean(false)
+    private val removeQueryFailureLogged = AtomicBoolean(false)
 
     override fun initDexKit(): Boolean {
         val method = requiredMember<Method>("device_idle_add_whitelist") { bridge ->
@@ -213,6 +216,14 @@ class PreventBatteryWhitelistHook : BaseHook() {
                 removeMethod.parameterCount == 1
         ) { "$tag: unexpected removePowerSaveWhitelistApp signature" }
         removeMethod.isAccessible = true
+        systemWhitelistExceptIdleMethod = idleControllerClass
+            .methodOrNull("getSystemPowerWhitelistExceptIdle")
+            ?.takeIf { it.isStringArrayGetter() }
+            ?.apply { isAccessible = true }
+        userWhitelistMethod = idleControllerClass
+            .methodOrNull("getUserPowerWhitelist")
+            ?.takeIf { it.isStringArrayGetter() }
+            ?.apply { isAccessible = true }
         val adapterClass = findClassOrNull(COMMON_ADAPTER_CLASS, loader)
             ?: throw IllegalStateException("$tag: $COMMON_ADAPTER_CLASS not found")
         val method = adapterClass.methodsNamed("removePowerSaveWhitelistApps").firstOrNull { candidate ->
@@ -232,12 +243,22 @@ class PreventBatteryWhitelistHook : BaseHook() {
                 if (controller == null || !idleControllerClass.isInstance(controller) || packages == null) {
                     return@hookBefore
                 }
+                val removable = if (packages.isEmpty()) {
+                    emptyList()
+                } else {
+                    PreventBatteryWhitelistPolicy.selectRemovablePackages(
+                        packages = packages,
+                        systemWhitelistExceptIdle = queryWhitelist(controller, systemWhitelistExceptIdleMethod),
+                        userWhitelist = queryWhitelist(controller, userWhitelistMethod),
+                    )
+                }
                 var failure: Throwable? = null
-                for (pkg in packages) {
+                for (pkg in removable) {
                     try {
                         removeMethod.invoke(controller, pkg)
                     } catch (t: Throwable) {
                         val cause = if (t is InvocationTargetException) t.cause ?: t else t
+                        if (isSystemWhitelistedRejection(cause)) continue
                         val existing = failure
                         if (existing == null) {
                             failure = cause
@@ -254,6 +275,29 @@ class PreventBatteryWhitelistHook : BaseHook() {
         }
     }
 
+    private fun Method.isStringArrayGetter(): Boolean =
+        !Modifier.isStatic(modifiers) &&
+            parameterCount == 0 &&
+            returnType == Array<String>::class.java
+
+    private fun queryWhitelist(controller: Any, method: Method?): Set<String> {
+        method ?: return emptySet()
+        return try {
+            val values = method.invoke(controller) as? Array<*> ?: return emptySet()
+            values.filterIsInstance<String>().filterTo(HashSet()) { it.isNotBlank() }
+        } catch (t: Throwable) {
+            if (removeQueryFailureLogged.compareAndSet(false, true)) {
+                HookHelper.log("$tag: whitelist lookup failed", t)
+            }
+            emptySet()
+        }
+    }
+
+    /** 兜底识别系统白名单拒绝，查询不可用时也不把预期拒绝记为安装失败。 */
+    private fun isSystemWhitelistedRejection(cause: Throwable): Boolean =
+        cause is UnsupportedOperationException &&
+            cause.message == SYSTEM_WHITELISTED_REMOVE_MESSAGE
+
     private companion object {
         const val DEVICE_IDLE_CONTROLLER_CLASS =
             "com.miui.powerkeeper.controller.DeviceIdleController"
@@ -263,5 +307,6 @@ class PreventBatteryWhitelistHook : BaseHook() {
         const val IDEVICE_IDLE_CONTROLLER_CLASS = "android.os.IDeviceIdleController"
         const val USER_CONFIGURE_HELPER_CLASS = "com.miui.powerkeeper.provider.UserConfigureHelper"
         const val DESKCLOCK_PACKAGE = "com.android.deskclock"
+        const val SYSTEM_WHITELISTED_REMOVE_MESSAGE = "Cannot remove system whitelisted app"
     }
 }

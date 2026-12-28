@@ -66,4 +66,41 @@ class PreventBatteryWhitelistPolicyTest {
             PreventBatteryWhitelistPolicy.selectAllowedPackages(emptyList(), setOf("any")),
         )
     }
+
+    @Test
+    fun removeFilterSkipsSystemExceptIdlePackagesOutsideUserWhitelist() {
+        assertEquals(
+            listOf("com.example.user", "com.example.both"),
+            PreventBatteryWhitelistPolicy.selectRemovablePackages(
+                packages = listOf(
+                    "com.example.user",
+                    "com.android.system",
+                    "com.example.both",
+                    "  ",
+                ),
+                systemWhitelistExceptIdle = setOf("com.android.system", "com.example.both"),
+                userWhitelist = setOf("com.example.both"),
+            ),
+        )
+    }
+
+    @Test
+    fun removeFilterKeepsAllPackagesWhenSystemWhitelistIsEmpty() {
+        assertEquals(
+            listOf("com.example.a", "com.example.b"),
+            PreventBatteryWhitelistPolicy.selectRemovablePackages(
+                packages = listOf("com.example.a", "com.example.b"),
+                systemWhitelistExceptIdle = emptySet(),
+                userWhitelist = emptySet(),
+            ),
+        )
+        assertEquals(
+            emptyList<String>(),
+            PreventBatteryWhitelistPolicy.selectRemovablePackages(
+                packages = emptyList(),
+                systemWhitelistExceptIdle = setOf("com.android.system"),
+                userWhitelist = emptySet(),
+            ),
+        )
+    }
 }

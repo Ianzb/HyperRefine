@@ -17,7 +17,7 @@
 | 分类 | 上游 CapsuleBar 能力 | 本模块实现 | 结论与说明 |
 |---|---|---|---|
 | 视觉形态 | 经典胶囊 / 开放圆环；电池百分比、电量数字随背景反色、充电动画、低电外框、省电模式强调色、VPN 着色、填充层 | `CircularStatusView` 自绘两种形态与全部状态元素；`CapsuleBarMath` 负责信号点阵/网络制式换算 | **完整支持**。关闭“强调色”模式时退回状态栏 tint |
-| 信号与网络 | 单卡单行、双卡双行（SIM1 上 / SIM2 下）、无卡保留 4 个暗点；5G 5 点、4G 及其他 4 点；Wi-Fi 亮/暗、流量双箭头、Wi-Fi 与移动数据槽位选择 | `CapsuleBarMath.resolveActiveCellularGen`、`litDotCount`、`resolveNetGen`；`CapsuleState` 读取 Telephony/Wi-Fi/Connectivity 回调与广播 | **完整支持**。无 SIM 时保留暗点；当前数据卡取自系统 data slot |
+| 信号与网络 | 单卡单行、双卡双行（SIM1 上 / SIM2 下）、无卡保留 4 个暗点；5G 5 点、4G 及其他 4 点；Wi-Fi 亮/暗、流量双箭头、Wi-Fi 与移动数据槽位选择 | `CapsuleBarMath.resolveActiveCellularGen`、`litDotCount`、`resolveNetGen`；`CapsuleState` 读取 Telephony/Wi-Fi/Connectivity 回调与广播，`CapsuleNetworkTracker` 按 Network 分别维护 Wi-Fi 与蜂窝在线集合及 Wi-Fi 信号等级 | **完整支持**。无 SIM 时保留暗点；当前数据卡取自系统 data slot |
 | 蜂窝显示 | 信号点阵样式 `icon` / 制式文字 `gen` | `statusbar_capsule_cell_display` 下拉 | **完整支持** |
 | 布局 | 整体缩放 60%–150%；水平偏移、垂直偏移、内部间距、左侧图标水平位置；填充开关/颜色/透明度 0–100 | `SCALE`、`OFFSET_X`、`OFFSET_Y`、`INNER_GAP`、`LEFT_ICON_OFFSET`、`FILL_ENABLED`、`FILL_COLOR`、`FILL_ALPHA` | **完整支持**。X 范围为 `-24..24` dp（上游 README 标 ±36dp，实现与滑条以源码 `-24..24` 为准）；Y `-12..12` dp；内部间距设置值 `-12..8` dp，渲染统一偏移 −2 dp，按网络图标与电量数字实际宽度、描边内边距与最小安全间隙计算，负值可收紧到互不重叠；左侧图标水平位置 `-6..6` dp，渲染统一偏移 −2 dp（设置值 0 对应向左 2 dp），只平移胶囊外侧左侧的状态栏图标容器（`MiuiStatusIconContainer`），正值向右、负值向左；胶囊水平偏移移动胶囊自身，正值把胶囊右缘限制在宿主右边界内且不移动左侧图标组，负值同步左移外侧左侧图标组保持间距、避免重叠 |
 | 颜色 | 配色模式 莫奈 `monet` / 自定义 `custom` / 关闭强调色 `off`；自定义充电、低电量、省电模式、VPN 四色；默认使用自定义配色 | `COLOR_MODE`、`CUSTOM_*_COLOR`；取色对话框支持十六进制、10 个预设与 HSV 滑条 | **完整支持**。莫奈取色读取 `system_accent1_*` 资源；关闭强调色时退回状态栏 tint |
@@ -98,6 +98,7 @@
 | `CapsuleBarMath.kt` | 信号格、制式、双卡、点阵数量、圆环间距、胶囊外侧左侧图标偏移的 dp→px 换算、胶囊水平偏移位移分配与右边界钳制等纯计算 |
 | `CapsuleBarSlots.kt` | 四类宿主（HOME / KEYGUARD / QS / QS_FAKE）精确类名映射、沿 superclass 与祖先链定位、胶囊 tag 与电池/图标容器识别 |
 | `CapsuleState.kt` | 电池、省电、Wi-Fi、移动网络、双卡、VPN 等事件订阅与快照推送；关闭时解绑 |
+| `CapsuleNetworkTracker.kt` | 按 Network 分别维护 Wi-Fi 在线集合与信号等级、蜂窝在线集合（纯 JVM 可测）；集合为空才判定离线，旧网络 `onLost` 不会清除新网络 `onAvailable` 建立的连接；Wi-Fi 信号等级只接受已记录网络的回调 |
 | `CircularStatusView.kt` | 胶囊/圆环自绘、状态元素、配色/填充/缩放/偏移；默认按布局方向向屏幕内侧光学收进 1dp，再叠加用户水平/垂直偏移；水平偏移移动胶囊自身，负偏移生成左侧图标组同步左移量，正偏移按托管会话给出的宿主右边界钳制；按动作与触感开关统一触发触感，抑制系统默认长按震动避免重复或关闭后仍震动；胶囊内部间距按图标/电量实际宽度与安全间隙计算；电量数字统一字号并按字形实际墨迹边界垂直居中；Wi-Fi 图标底部圆点较弧线中心略上移；预览与运行时共用 |
 | `CapsuleHaptics.kt` | 手势处理与触感触发/系统长按震动抑制的纯决策逻辑 |
 | `CapsuleGestureExecutor.kt` | 15 种手势动作执行；固定开关动作与指定快捷磁贴优先调用 `CapsuleTileBridge` 的官方活体磁贴点击路径，固定动作仅在磁贴处于 RESUMED 监听态时走官方点击，未命中、未监听或失败时回退直接系统 API；回退时统一经 `CapsuleFallbackPolicy` 检查写入返回值（含 `putInt` 等 Settings 写入）与异常，写入失败直接提示失败，成功触发后再按同一状态确认机制轮询真实系统状态，无法确认时使用中性提示；官方点击与回退操作的新手势都会使上一次反馈轮询与上一次 Toast 失效 |
@@ -123,6 +124,7 @@
 | `CapsuleActionFeedbackTest.kt`（test） | 官方磁贴反馈回归：初始状态未知不推断成功、稳定变化确认、状态振荡与无变化在硬截止时间结束、不可读状态不确认、连续操作令上一次反馈令牌失效 |
 | `CapsuleFallbackPolicyTest.kt`（test） | 系统 API 回退回归：`putInt`/写入返回 false 报告失败且不读取状态、写入抛异常报告失败并回调错误、成功写入等待两次稳定确认后才提示已开启/已关闭、未知初始状态/状态不可读/未变化/振荡均在截止时间以中性文案结束 |
 | `CapsuleTileStateTest.kt`（test） | 活体磁贴状态与监听态读取回归：State getter/字段兼容、不可读/不可用/异常归一为未知；`isListening()` 与 `isDestroyed()` 正常/缺失/错误类型/参数不匹配/抛错及 null 的 fail-closed 判定 |
+| `CapsuleNetworkTrackerTest.kt`（test） | 网络状态回归：热点重拨时新蜂窝网络先 `onAvailable`、旧网络后 `onLost` 仍保持移动数据在线；Wi-Fi 优先与回落蜂窝；未知或已丢失网络的信号等级回调被忽略；Wi-Fi 切换保持在线直到最后一个网络丢失；连接时信号等级下限为 1 |
 
 接线：`SystemUiLoad.initHook(CapsuleBarHook(), true)`（常驻安装，内部按偏好启停）。`StatusBarIconRuntime` 仅在电池组件处理处调用 `CapsuleBarCoordinator.isBatteryControlled`，避免显隐或几何变换作用到作为胶囊宿主的电池视图；其他图标槽位的显隐、排序、条件与布局全部继续由 `StatusBarIconRuntime` 按用户设置处理。
 
@@ -163,7 +165,7 @@
 ### 自动验证与静态核对
 
 - Debug APK 构建通过（`./gradlew assembleDebug --offline --console=plain`）。JDK 25 下 `:hook:testDebugUnitTest` 与 `:app:testDebugUnitTest` 全部通过；`git diff --check` 通过。
-- 胶囊单元测试覆盖配置读写与范围回退、宿主位置映射、数学与几何布局、外部左侧图标偏移、胶囊水平偏移位移分配与右边界钳制、裁剪链与事务回滚、触感、磁贴捕获/调用/状态读取、官方点击反馈与系统 API 回退、手电筒回调状态机、勿扰 `INTERRUPTION_FILTER_UNKNOWN` 处理及隐藏兼容键。通知图标数量回归覆盖 `mMaxIcons`、`mMaxStaticIcons`、`mInject.showNotificationIcons` 三字段校验与原生基线捕获。
+- 胶囊单元测试覆盖配置读写与范围回退、宿主位置映射、数学与几何布局、外部左侧图标偏移、胶囊水平偏移位移分配与右边界钳制、裁剪链与事务回滚、触感、磁贴捕获/调用/状态读取、官方点击反馈与系统 API 回退、手电筒回调状态机、勿扰 `INTERRUPTION_FILTER_UNKNOWN` 处理、按 Network 维护网络状态（含热点重拨时新蜂窝网络先可用、旧网络后丢失及迟到回调）及隐藏兼容键。通知图标数量回归覆盖 `mMaxIcons`、`mMaxStaticIcons`、`mInject.showNotificationIcons` 三字段校验与原生基线捕获。
 - 只读反编译核对基于目标 HyperOS 4 设备 SystemUI：四类宿主的 `battery` / `statusIcons` 资源 id、`MiuiStatusBatteryContainer` 先测量电池再右对齐布局的顺序、`MiuiStatusIconContainer` 不写容器级 `translationX`、`MiuiBatteryMeterView` 的三个原生子字段与 measure/layout/tint 签名、`ControlCenterFakeStatusIcons` 过渡宿主；快捷磁贴的 `click(Expandable)` / `handleClick`、`isListening()`（生命周期处于 RESUMED）、`isDestroyed()`、`handleSetListeningInternal` 的首个/末个监听器切换语义，`MiuiQSHostAdapter.getTiles`、`sysui_qs_tiles` 配置与系统磁贴的官方 Spec 映射。反编译证据表明控制中心收起后磁贴停止监听且缓存状态陈旧，因此固定动作只在磁贴处于 RESUMED 监听态且未销毁时走官方点击，其余情况回退直接系统 API。
 
 ### 手机验收与回归清单
@@ -184,5 +186,6 @@
 12. 胶囊颜色选择对话框三按钮排版正常，操作 Toast 文案自然；收起控制中心后连续点击手电筒等固定开关动作，每次都能按真实状态切换并同步对应磁贴状态。
 13. 调整胶囊左侧图标水平位置时，只有胶囊外侧左侧的状态栏图标组左右平移，胶囊与电池位置不变；关闭胶囊或对应场景后图标组恢复原位。
 14. 将胶囊水平偏移向右调大时，胶囊自身右移并在达到宿主右边界时停止，右侧不被裁切，外侧左侧图标组保持不动；向左调大时胶囊自身与外侧左侧图标组同步左移、间距保持不变且不重叠，左侧内容不被控制中心顶栏或状态栏容器裁切。
+15. 移动数据下开启个人热点后，胶囊左侧仍显示移动数据图标而不是灰色 Wi-Fi 占位符；关闭热点后图标保持正常，不出现断网闪烁。
 
 折叠屏、多用户、主题切换、SystemUI 重建、控制中心完全展开时的动画同步及其他系统版本仍需单独验证。

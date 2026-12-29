@@ -214,16 +214,13 @@ class CapsuleState {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         connectivity = cm
         val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
-        val wifiUp = BooleanArray(1)
-        val wifiLvl = intArrayOf(4)
-        val cellUp = BooleanArray(1)
+        val networkTracker = CapsuleNetworkTracker<Network>()
 
         val applyNetIcon = Runnable {
-            val onWifi = wifiUp[0]
-            val onCell = !onWifi && cellUp[0]
-            snapWifiConn = onWifi
-            snapCellActive = onCell
-            snapWifiLevel = if (onWifi) maxOf(1, wifiLvl[0]) else 0
+            val status = networkTracker.status()
+            snapWifiConn = status.wifiConnected
+            snapCellActive = status.cellularDataActive
+            snapWifiLevel = status.wifiLevel
             notifyChanged()
         }
 
@@ -231,25 +228,25 @@ class CapsuleState {
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
         addNetworkCallback(cm, wifiReq, object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                wifiUp[0] = true
+                networkTracker.onWifiAvailable(network)
                 applyNetIcon.run()
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                wifiUp[0] = true
                 val rssi = caps.signalStrength
-                wifiLvl[0] = if (rssi != SignalStrength.INVALID && wm != null) {
-                    runCatching { wm.calculateSignalLevel(rssi) }.getOrDefault(4)
+                val level = if (rssi != SignalStrength.INVALID && wm != null) {
+                    runCatching { wm.calculateSignalLevel(rssi) }
+                        .getOrDefault(CapsuleNetworkTracker.DEFAULT_WIFI_LEVEL)
                 } else {
-                    4
+                    CapsuleNetworkTracker.DEFAULT_WIFI_LEVEL
                 }
-                applyNetIcon.run()
+                if (networkTracker.onWifiCapabilitiesChanged(network, level)) {
+                    applyNetIcon.run()
+                }
             }
 
             override fun onLost(network: Network) {
-                wifiUp[0] = false
-                wifiLvl[0] = 0
-                applyNetIcon.run()
+                if (networkTracker.onWifiLost(network)) applyNetIcon.run()
             }
         })
 
@@ -258,14 +255,13 @@ class CapsuleState {
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         addNetworkCallback(cm, cellReq, object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                cellUp[0] = true
+                networkTracker.onCellAvailable(network)
                 snapDataSlot = resolveGlobalDataSlot()
                 applyNetIcon.run()
             }
 
             override fun onLost(network: Network) {
-                cellUp[0] = false
-                applyNetIcon.run()
+                if (networkTracker.onCellLost(network)) applyNetIcon.run()
             }
         })
 

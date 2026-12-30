@@ -17,6 +17,8 @@
     <string name="sc_sidebar_icon_count_opt_custom">Custom</string>
     <string name="sc_sidebar_icon_count_custom">Custom icon count</string>
     <string name="sc_sidebar_icon_count_custom_summary">Sets how many app icons can be pinned in the sidebar (1–100).</string>
+    <string name="sc_sidebar_recent_count">Recent app count</string>
+    <string name="sc_sidebar_recent_count_summary">Sets how many recent apps appear after pinned apps (0–8); 0 hides them. Keep the default for stock behavior.</string>
     <string name="sc_sidebar_column_spacing_master">Customize two-column icon spacing</string>
     <string name="sc_sidebar_column_spacing_master_summary">Adjusts horizontal spacing between two-column app icons; works only with "Two-column app icons" enabled.</string>
     <string name="sc_sidebar_column_spacing_value">Two-column icon spacing</string>

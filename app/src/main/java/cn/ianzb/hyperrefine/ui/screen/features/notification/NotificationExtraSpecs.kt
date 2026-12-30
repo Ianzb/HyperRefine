@@ -167,6 +167,14 @@ internal object NotificationExtraSpecs {
             targetPackages = listOf(SuperIslandKeys.TARGET_PACKAGE),
         ),
         OptionSpec(
+            key = SuperIslandKeys.HEADS_UP_BLEND,
+            type = OptionType.SWITCH,
+            titleRes = R.string.ntf_ext_super_island_heads_up_blend,
+            summaryRes = R.string.ntf_ext_super_island_heads_up_blend_summary,
+            defaultBoolean = false,
+            targetPackages = listOf(SuperIslandKeys.TARGET_PACKAGE),
+        ),
+        OptionSpec(
             key = SystemServerExtraKeys.OVERLAY_NOTIFICATION_BLOCK,
             type = OptionType.SWITCH,
             titleRes = R.string.ntf_ext_overlay_notif_block,

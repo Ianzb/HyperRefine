@@ -31,6 +31,9 @@ private const val SIDEBAR_OFFSET_MAX = 64f
 private const val SIDEBAR_ICON_COUNT_CUSTOM_DEFAULT = 16
 private const val SIDEBAR_ICON_COUNT_CUSTOM_MIN = 1
 private const val SIDEBAR_ICON_COUNT_CUSTOM_MAX = 100
+internal const val SIDEBAR_RECENT_COUNT_DEFAULT = 8
+private const val SIDEBAR_RECENT_COUNT_MIN = 0
+private const val SIDEBAR_RECENT_COUNT_MAX = 8
 private val SIDEBAR_FIXED_ICON_COUNTS = setOf(6, 10, 16, 20, 30, 40)
 
 /** Normalize a percentage slider value to two decimals inside -100..100. */
@@ -63,6 +66,21 @@ fun parseIconCountCustom(value: Float): Int =
     } else {
         SIDEBAR_ICON_COUNT_CUSTOM_DEFAULT
     }
+
+/** Slider values are stored as Float; round and clamp them to a valid recent app count. */
+fun parseSidebarRecentCount(value: Float): Int =
+    if (value.isFinite()) {
+        value.roundToInt().coerceIn(SIDEBAR_RECENT_COUNT_MIN, SIDEBAR_RECENT_COUNT_MAX)
+    } else {
+        SIDEBAR_RECENT_COUNT_DEFAULT
+    }
+
+/** Pinned entries stay intact; the configured number appends recent apps after them. */
+fun sidebarRecentAppLimit(pinnedCount: Int, recentCount: Int): Int =
+    pinnedCount.coerceAtLeast(0) + parseSidebarRecentCount(recentCount.toFloat())
+
+fun readSidebarRecentCount(): Int =
+    parseSidebarRecentCount(HookPrefs.getFloat(SidebarKeys.RECENT_COUNT, SIDEBAR_RECENT_COUNT_DEFAULT.toFloat()))
 
 /** Only the target's private count comparisons consume this translated count. */
 fun sidebarNativeComparisonCount(actual: Int, limit: Int): Int = (actual + 16 - limit).coerceAtLeast(0)

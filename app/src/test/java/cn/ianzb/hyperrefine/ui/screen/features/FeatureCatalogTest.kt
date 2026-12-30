@@ -331,18 +331,18 @@ class FeatureCatalogTest {
                 .flatMap { it.specs }
                 .count { it.type != OptionType.ARROW },
         )
-        assertEquals(69, FeatureCatalog.featureCountByPage["app.securitycenter"])
+        assertEquals(70, FeatureCatalog.featureCountByPage["app.securitycenter"])
         assertEquals(5, FeatureCatalog.featureCountByPage["app.sc.home"])
         assertEquals(8, FeatureCatalog.featureCountByPage["app.sc.app_list"])
         assertEquals(7, FeatureCatalog.featureCountByPage["app.sc.charge"])
         assertEquals(5, FeatureCatalog.featureCountByPage["app.sc.tips"])
         assertEquals(12, FeatureCatalog.featureCountByPage["app.sc.sec_settings"])
         assertEquals(7, FeatureCatalog.featureCountByPage["app.sc.video"])
-        assertEquals(10, FeatureCatalog.featureCountByPage["app.sc.sidebar"])
+        assertEquals(11, FeatureCatalog.featureCountByPage["app.sc.sidebar"])
         assertEquals(21, FeatureCatalog.featureCountByPage["app.market"])
 
         val scEntry = FeatureCatalog.appSearchEntries.first { it.destination.pageId == "app.securitycenter" }
-        assertEquals(69, scEntry.featureCount)
+        assertEquals(70, scEntry.featureCount)
 
         assertEquals(2, FeatureCatalog.featureCountByPage["app.phone"])
         assertEquals(4, FeatureCatalog.featureCountByPage["app.phone_service"])
@@ -1364,7 +1364,7 @@ class FeatureCatalogTest {
 
         assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), FeatureCatalog[KEY_APPEARANCE]!!.sections.single().specs.map { it.key })
         assertFalse(FeatureCatalog[KEY_APPEARANCE]!!.sections.single().isRelatedJump)
-        assertEquals(19, FeatureCatalog.CATALOG_VERSION)
+        assertEquals(20, FeatureCatalog.CATALOG_VERSION)
     }
 
     private fun sideVolumeKey(): String = PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)
@@ -2088,6 +2088,7 @@ class FeatureCatalogTest {
                 XmsfKeys.UNLOCK_FOCUS_AUTH_WHITELIST,
                 SuperIslandKeys.NOTIFICATION_WHITELIST,
                 SuperIslandKeys.MEDIA_WHITELIST,
+                SuperIslandKeys.HEADS_UP_BLEND,
                 KEY_BARRAGE,
             ),
             sectionOf(KEY_NOTIFICATION_CENTER, SuperIslandKeys.NOTIFICATION_WHITELIST).specs.map { it.key },

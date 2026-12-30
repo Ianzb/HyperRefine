@@ -253,6 +253,8 @@ internal object FeatureSearchKeywords {
         R.string.cc_ext_hide_carrier_sim2_summary to R.string.search_kw_242,
         R.string.cc_ext_hide_carrier_hd_summary to R.string.search_kw_243,
         R.string.device_center_one_row_summary to R.string.search_kw_244,
+        R.string.sc_sidebar_recent_count_summary to R.string.search_kw_245,
+        R.string.ntf_ext_super_island_heads_up_blend_summary to R.string.search_kw_246,
     )
 
     fun resourceIdFor(summaryRes: Int): Int = resBySummary[summaryRes] ?: 0

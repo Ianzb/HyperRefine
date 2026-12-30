@@ -162,6 +162,7 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     XmsfKeys.UNLOCK_FOCUS_AUTH_WHITELIST,
                     SuperIslandKeys.NOTIFICATION_WHITELIST,
                     SuperIslandKeys.MEDIA_WHITELIST,
+                    SuperIslandKeys.HEADS_UP_BLEND,
                     KEY_BARRAGE,
                 ),
             ),

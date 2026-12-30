@@ -456,7 +456,7 @@ private data class PageScopeModel(
 
 internal object FeatureCatalog {
     const val SB_ICON_DETAIL_ID = CATALOG_SB_ICON_DETAIL_ID
-    const val CATALOG_VERSION = 19
+    const val CATALOG_VERSION = 20
 
     private val data = FeatureCatalogData()
 

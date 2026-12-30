@@ -235,6 +235,23 @@ class SidebarGeometryTest {
     }
 
     @Test
+    fun recentAppCountParsingAndLimit() {
+        assertEquals(0, parseSidebarRecentCount(0f))
+        assertEquals(0, parseSidebarRecentCount(-3f))
+        assertEquals(3, parseSidebarRecentCount(2.6f))
+        assertEquals(8, parseSidebarRecentCount(8f))
+        assertEquals(8, parseSidebarRecentCount(99f))
+        assertEquals(8, parseSidebarRecentCount(Float.NaN))
+        assertEquals(8, parseSidebarRecentCount(Float.POSITIVE_INFINITY))
+
+        assertEquals(4, sidebarRecentAppLimit(4, 0))
+        assertEquals(6, sidebarRecentAppLimit(4, 2))
+        assertEquals(12, sidebarRecentAppLimit(4, 8))
+        assertEquals(0, sidebarRecentAppLimit(-2, 0))
+        assertEquals(8, sidebarRecentAppLimit(-2, 20))
+    }
+
+    @Test
     fun normalizationClampsPercentAndOffset() {
         assertEquals(100f, normalizeSidebarPercent(150f), 0f)
         assertEquals(-100f, normalizeSidebarPercent(-150f), 0f)

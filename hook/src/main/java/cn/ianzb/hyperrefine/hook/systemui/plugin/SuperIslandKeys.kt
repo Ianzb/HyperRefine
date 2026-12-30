@@ -6,4 +6,5 @@ object SuperIslandKeys {
 
     const val NOTIFICATION_WHITELIST = "super_island_notification_whitelist"
     const val MEDIA_WHITELIST = "super_island_media_whitelist"
+    const val HEADS_UP_BLEND = "super_island_heads_up_blend"
 }

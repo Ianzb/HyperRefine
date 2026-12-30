@@ -17,6 +17,8 @@
     <string name="sc_sidebar_icon_count_opt_custom">自定义</string>
     <string name="sc_sidebar_icon_count_custom">自定义图标数量</string>
     <string name="sc_sidebar_icon_count_custom_summary">设置侧边栏可固定的应用图标数量（1–100）</string>
+    <string name="sc_sidebar_recent_count">最近常用应用数量</string>
+    <string name="sc_sidebar_recent_count_summary">设置固定应用后额外显示的最近常用应用数量（0–8），设为 0 时不显示；默认保持系统行为</string>
     <string name="sc_sidebar_column_spacing_master">自定义双列图标列间距</string>
     <string name="sc_sidebar_column_spacing_master_summary">调整双列应用图标之间的水平间距，仅在开启「双列应用图标」时生效</string>
     <string name="sc_sidebar_column_spacing_value">双列图标列间距</string>

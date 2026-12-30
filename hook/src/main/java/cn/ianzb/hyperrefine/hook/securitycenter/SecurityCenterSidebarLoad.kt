@@ -6,10 +6,13 @@ import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 import cn.ianzb.hyperrefine.hook.securitycenter.sidebar.SidebarAppearanceHook
 import cn.ianzb.hyperrefine.hook.securitycenter.sidebar.SidebarIconCountHook
 import cn.ianzb.hyperrefine.hook.securitycenter.sidebar.SidebarKeys
+import cn.ianzb.hyperrefine.hook.securitycenter.sidebar.SidebarRecentCountHook
 import cn.ianzb.hyperrefine.hook.securitycenter.sidebar.SidebarShapeHook
+import cn.ianzb.hyperrefine.hook.securitycenter.sidebar.SIDEBAR_RECENT_COUNT_DEFAULT
+import cn.ianzb.hyperrefine.hook.securitycenter.sidebar.readSidebarRecentCount
 
 /**
- * 手机管家侧边栏扩展 Load：双列布局/缩放/间距、图标数量、卡片圆角与胶囊按钮。
+ * 手机管家侧边栏扩展 Load：双列布局/缩放/间距、图标数量与最近常用应用数量、卡片圆角与胶囊按钮。
  * 各 Hook 独立安装，关闭或锚点失效时保持系统原生侧边栏。
  */
 class SecurityCenterSidebarLoad : BaseLoad() {
@@ -37,6 +40,10 @@ class SecurityCenterSidebarLoad : BaseLoad() {
         val countMode = HookPrefs.getString(SidebarKeys.ICON_COUNT_MODE, "0") ?: "0"
         if (countMode in SidebarKeys.COUNT_MODE_VALUES && countMode != "0") {
             initHook(SidebarIconCountHook(), true)
+        }
+
+        if (readSidebarRecentCount() != SIDEBAR_RECENT_COUNT_DEFAULT) {
+            initHook(SidebarRecentCountHook(), true)
         }
 
         val radiusEnabled = HookPrefs.getBoolean(SidebarKeys.CARD_RADIUS_ENABLED, false)

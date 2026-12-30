@@ -548,6 +548,7 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
                     SidebarKeys.DUAL_ROW,
                     SidebarKeys.ICON_COUNT_MODE,
                     SidebarKeys.ICON_COUNT_CUSTOM,
+                    SidebarKeys.RECENT_COUNT,
                     SidebarKeys.COLUMN_SPACING,
                 ),
                 keySection(

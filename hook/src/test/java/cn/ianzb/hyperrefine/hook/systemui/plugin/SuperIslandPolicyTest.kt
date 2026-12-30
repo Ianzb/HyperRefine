@@ -32,11 +32,35 @@ class SuperIslandPolicyTest {
         fun mediaIslandSupportMiniWindow(packageName: String): Int = packageName.length
     }
 
+    private class ExpandedBlendStub {
+        fun updateBackgroundBg(view: android.view.View, promoted: Boolean) {}
+        fun updateBackgroundBg(view: android.view.View): Unit = Unit
+
+        companion object {
+            @JvmStatic
+            fun setMiBackgroundBlendColors(view: android.view.View, colors: IntArray, strength: Float) {}
+
+            @JvmStatic
+            fun getBackgroundMaterialOpened(context: Context): Boolean = true
+        }
+    }
+
+    private class InvalidBlendStub {
+        companion object {
+            @JvmStatic
+            fun setMiBackgroundBlendColors(view: android.view.View, colors: IntArray): Unit = Unit
+
+            @JvmStatic
+            fun getBackgroundMaterialOpened(): Boolean = true
+        }
+    }
+
     @Test
     fun keyConstantsMatchExpectedStrings() {
         assertEquals("com.android.systemui", SuperIslandKeys.TARGET_PACKAGE)
         assertEquals("super_island_notification_whitelist", SuperIslandKeys.NOTIFICATION_WHITELIST)
         assertEquals("super_island_media_whitelist", SuperIslandKeys.MEDIA_WHITELIST)
+        assertEquals("super_island_heads_up_blend", SuperIslandKeys.HEADS_UP_BLEND)
     }
 
     @Test
@@ -132,5 +156,54 @@ class SuperIslandPolicyTest {
     fun overrideResultIsTrueOnlyWhenEnabled() {
         assertEquals(true, SuperIslandPolicy.overrideWhitelistResult(true))
         assertNull(SuperIslandPolicy.overrideWhitelistResult(false))
+    }
+
+    @Test
+    fun expandedBlendMethodSignaturesRequireExactShapes() {
+        val update = ExpandedBlendStub::class.java.getDeclaredMethod(
+            "updateBackgroundBg",
+            android.view.View::class.java,
+            Boolean::class.javaPrimitiveType,
+        )
+        assertTrue(SuperIslandPolicy.isUpdateBackgroundBgMethod(update))
+        assertFalse(
+            SuperIslandPolicy.isUpdateBackgroundBgMethod(
+                ExpandedBlendStub::class.java.getDeclaredMethod("updateBackgroundBg", android.view.View::class.java)
+            )
+        )
+        assertFalse(SuperIslandPolicy.isUpdateBackgroundBgMethod(null))
+
+        val valid = ExpandedBlendStub::class.java
+        val invalid = InvalidBlendStub::class.java
+        assertTrue(
+            SuperIslandPolicy.isSetBackgroundBlendColorsMethod(
+                valid.getDeclaredMethod(
+                    "setMiBackgroundBlendColors",
+                    android.view.View::class.java,
+                    IntArray::class.java,
+                    Float::class.javaPrimitiveType,
+                )
+            )
+        )
+        assertFalse(
+            SuperIslandPolicy.isSetBackgroundBlendColorsMethod(
+                invalid.getDeclaredMethod(
+                    "setMiBackgroundBlendColors",
+                    android.view.View::class.java,
+                    IntArray::class.java,
+                )
+            )
+        )
+        assertTrue(
+            SuperIslandPolicy.isGetBackgroundMaterialOpenedMethod(
+                valid.getDeclaredMethod("getBackgroundMaterialOpened", Context::class.java)
+            )
+        )
+        assertFalse(
+            SuperIslandPolicy.isGetBackgroundMaterialOpenedMethod(
+                invalid.getDeclaredMethod("getBackgroundMaterialOpened")
+            )
+        )
+        assertFalse(SuperIslandPolicy.isGetBackgroundMaterialOpenedMethod(null))
     }
 }

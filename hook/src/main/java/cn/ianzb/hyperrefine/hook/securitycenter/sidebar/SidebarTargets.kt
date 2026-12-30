@@ -69,6 +69,8 @@ internal enum class SidebarTargets(
     val allAppsMaterialHelper: String,
     val allAppsMaterialHasDockMode: Boolean,
     val allAppsViewModel: String,
+    /** Sidebar dock manager class (pinned + recent app list); null when not verified for this build. */
+    val dockManager: String?,
 ) {
     V13_6_3(
         adapter = "x7.e",
@@ -116,6 +118,7 @@ internal enum class SidebarTargets(
         allAppsMaterialHelper = "com.miui.dock.allapps.f0",
         allAppsMaterialHasDockMode = false,
         allAppsViewModel = "com.miui.dock.allapps.g0",
+        dockManager = null,
     ),
     V13_8_1(
         adapter = "w7.e",
@@ -163,6 +166,7 @@ internal enum class SidebarTargets(
         allAppsMaterialHelper = "com.miui.dock.allapps.f0",
         allAppsMaterialHasDockMode = false,
         allAppsViewModel = "com.miui.dock.allapps.g0",
+        dockManager = "y7.w",
     ),
     V14_2_1(
         adapter = "w7.e",
@@ -210,6 +214,7 @@ internal enum class SidebarTargets(
         allAppsMaterialHelper = "com.miui.dock.allapps.h0",
         allAppsMaterialHasDockMode = true,
         allAppsViewModel = "com.miui.dock.allapps.i0",
+        dockManager = null,
     );
 
     companion object {

@@ -26,6 +26,7 @@ object SidebarKeys {
     const val DUAL_ROW = PREFIX + "dual_row"
     const val ICON_COUNT_MODE = PREFIX + "icon_count_mode"      // "0" default, "6","10","16","20","30","40","custom"
     const val ICON_COUNT_CUSTOM = PREFIX + "icon_count_custom"  // slider 1..100, default 16 (stored as Float)
+    const val RECENT_COUNT = PREFIX + "recent_count"            // slider 0..8, default 8 (stored as Float)
     const val COLUMN_SPACING_ENABLED = PREFIX + "column_spacing_enabled"
     const val COLUMN_SPACING = PREFIX + "column_spacing"        // slider -32..64, default 0
     const val CARD_RADIUS_ENABLED = PREFIX + "card_radius_enabled"
@@ -45,6 +46,7 @@ object SidebarKeys {
         DUAL_ROW,
         ICON_COUNT_MODE,
         ICON_COUNT_CUSTOM,
+        RECENT_COUNT,
         COLUMN_SPACING_ENABLED,
         COLUMN_SPACING,
         CARD_RADIUS_ENABLED,

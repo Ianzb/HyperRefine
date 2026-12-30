@@ -244,4 +244,6 @@
     <string name="search_kw_242">控制中心 SIM2 运营商名称 隐藏 Control Center carrier label</string>
     <string name="search_kw_243">控制中心 HD 高清通话 图标 隐藏 HD calling badge</string>
     <string name="search_kw_244">融合设备中心 单行 3 个设备 省略号 Device Center one row</string>
+    <string name="search_kw_245">侧边栏 最近常用应用 数量 追加 Sidebar recent apps count</string>
+    <string name="search_kw_246">超级岛 展开 悬浮通知 混色 同步 Super Island heads-up blend</string>
 </resources>

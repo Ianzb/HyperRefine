@@ -4,4 +4,6 @@
     <string name="ntf_ext_super_island_notification_whitelist_summary">Lets any app show notifications on Super Island without the official allowlist.</string>
     <string name="ntf_ext_super_island_media_whitelist">Remove Super Island media mini-window limits</string>
     <string name="ntf_ext_super_island_media_whitelist_summary">Lets any media app open a mini window by pulling down from Super Island.</string>
+    <string name="ntf_ext_super_island_heads_up_blend">Match expanded Super Island blend to heads-up notifications</string>
+    <string name="ntf_ext_super_island_heads_up_blend_summary">Uses the same background blend as heads-up notifications when Super Island is expanded, in both standard and glass modes; other material styling stays unchanged.</string>
 </resources>

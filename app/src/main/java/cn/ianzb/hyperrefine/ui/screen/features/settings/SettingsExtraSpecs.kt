@@ -164,6 +164,15 @@ internal object SettingsExtraSpecs {
             targetPackages = listOf("com.android.settings"),
         ),
         OptionSpec(
+            key = SettingsExtraKeys.OTG_KEEP_ALIVE,
+            type = OptionType.SWITCH,
+            titleRes = R.string.set_ext_set_otg_keep_alive,
+            summaryRes = R.string.set_ext_set_otg_keep_alive_summary,
+            defaultBoolean = false,
+            showStatus = true,
+            targetPackages = listOf("com.android.settings"),
+        ),
+        OptionSpec(
             key = DeviceNameBypassKeys.MASTER,
             type = OptionType.SWITCH,
             titleRes = R.string.set_ext_devname_master,

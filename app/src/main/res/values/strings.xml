@@ -1322,6 +1322,7 @@
     <string name="app_mgmt_section_install">安装与来源</string>
     <string name="app_mgmt_section_protected">应用保护</string>
     <string name="network_connection_section_main">网络连接与加速</string>
+    <string name="network_connection_section_usb_otg">USB 与 OTG</string>
     <string name="other_system_section_global">全局显示与提醒</string>
     <string name="home_layout_section">布局与外观</string>
     <string name="home_drawer_section">抽屉标题</string>

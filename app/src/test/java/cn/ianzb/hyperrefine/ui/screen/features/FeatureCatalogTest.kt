@@ -1312,7 +1312,7 @@ class FeatureCatalogTest {
 
         val network = FeatureCatalog[KEY_NETWORK_COMMUNICATION]!!
         assertEquals(KEY_SYSTEM_FRAMEWORK, network.parentId)
-        assertEquals(2, network.sections.size)
+        assertEquals(3, network.sections.size)
         assertEquals(
             listOf(
                 KEY_FIVE_G,
@@ -1327,6 +1327,12 @@ class FeatureCatalogTest {
             listOf(DeviceNameBypassKeys.MASTER, DeviceNameBypassKeys.SETTINGS_SIDE, DeviceNameBypassKeys.SERVER_SIDE),
             network.sections[1].specs.map { it.key },
         )
+        assertEquals(R.string.network_connection_section_usb_otg, network.sections[2].titleRes)
+        assertEquals(
+            listOf(SettingsExtraKeys.OTG_KEEP_ALIVE),
+            network.sections[2].specs.map { it.key },
+        )
+        assertEquals(KEY_NETWORK_COMMUNICATION, FeatureCatalog.ownerOf(SettingsExtraKeys.OTG_KEEP_ALIVE)?.id)
         assertEquals("app.nfc", FeatureCatalog.ownerOf(NfcKeys.DISABLE_SOUND)?.id)
         assertEquals("app.phone_service", FeatureCatalog.ownerOf(PhoneKeys.NETWORK_MODE_MENU)?.id)
 
@@ -1358,7 +1364,7 @@ class FeatureCatalogTest {
 
         assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), FeatureCatalog[KEY_APPEARANCE]!!.sections.single().specs.map { it.key })
         assertFalse(FeatureCatalog[KEY_APPEARANCE]!!.sections.single().isRelatedJump)
-        assertEquals(18, FeatureCatalog.CATALOG_VERSION)
+        assertEquals(19, FeatureCatalog.CATALOG_VERSION)
     }
 
     private fun sideVolumeKey(): String = PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)

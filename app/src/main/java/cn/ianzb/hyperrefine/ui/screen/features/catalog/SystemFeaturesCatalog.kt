@@ -217,6 +217,10 @@ internal fun systemFeaturesPages(f: CatalogSectionFactory): List<CatalogPage> = 
                     DeviceNameBypassKeys.SETTINGS_SIDE,
                     DeviceNameBypassKeys.SERVER_SIDE,
                 ),
+                keySection(
+                    R.string.network_connection_section_usb_otg,
+                    SettingsExtraKeys.OTG_KEEP_ALIVE,
+                ),
             ),
             aliases = listOf(R.string.feature_network_communication),
         ),

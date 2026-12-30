@@ -1322,6 +1322,7 @@
     <string name="app_mgmt_section_install">Installation &amp; sources</string>
     <string name="app_mgmt_section_protected">App protection</string>
     <string name="network_connection_section_main">Network &amp; acceleration</string>
+    <string name="network_connection_section_usb_otg">USB &amp; OTG</string>
     <string name="other_system_section_global">Global display &amp; alerts</string>
     <string name="home_layout_section">Layout &amp; appearance</string>
     <string name="home_drawer_section">Drawer titles</string>

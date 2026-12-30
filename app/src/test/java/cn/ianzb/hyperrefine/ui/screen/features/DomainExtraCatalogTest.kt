@@ -267,6 +267,7 @@ class DomainExtraCatalogTest {
         assertEquals("app.settings", ownerId(SettingsExtraKeys.DEV_FREEZER_SHOW))
         assertEquals(KEY_SECURITY_PRIVACY, ownerId(SettingsExtraKeys.A11Y_DIRECT_PAGE))
         assertEquals(KEY_SECURITY_PRIVACY, ownerId(SettingsExtraKeys.A11Y_AUTO_GRANT))
+        assertEquals(KEY_NETWORK_COMMUNICATION, ownerId(SettingsExtraKeys.OTG_KEEP_ALIVE))
         assertEquals("app.settings", ownerId(SettingsExtraKeys.GOOGLE_HEADER_SHOW))
 
         assertEquals("app.screenshot", ownerId(SystemServerExtraKeys.SCREENSHOT_CHORD_NO_DELAY))

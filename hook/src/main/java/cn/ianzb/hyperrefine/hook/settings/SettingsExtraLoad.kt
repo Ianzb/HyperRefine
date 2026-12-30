@@ -79,5 +79,9 @@ class SettingsExtraLoad : BaseLoad() {
             AccessibilityAutoGrantHook(),
             HookPrefs.getBoolean(SettingsExtraKeys.A11Y_AUTO_GRANT, false),
         )
+        initHook(
+            OtgKeepAliveHook(),
+            HookPrefs.getBoolean(SettingsExtraKeys.OTG_KEEP_ALIVE, false),
+        )
     }
 }

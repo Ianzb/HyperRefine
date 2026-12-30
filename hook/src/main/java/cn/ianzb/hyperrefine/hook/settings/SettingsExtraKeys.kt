@@ -21,6 +21,8 @@ object SettingsExtraKeys {
 
     const val NEVER_SCREEN_TIMEOUT = "settings_never_screen_timeout"
 
+    const val OTG_KEEP_ALIVE = "settings_otg_keep_alive"
+
     const val ENTRY_AUTO_UI_MODE = "settings_entry_auto_ui_mode"
     const val ENTRY_NOVELTY_HAPTIC = "settings_entry_novelty_haptic"
     const val ENTRY_HYPER_AI = "settings_entry_hyper_ai"

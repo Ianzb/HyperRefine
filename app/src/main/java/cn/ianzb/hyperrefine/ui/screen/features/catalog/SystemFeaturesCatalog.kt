@@ -5,6 +5,7 @@ import cn.ianzb.hyperrefine.hook.connect.BluetoothHighestSampleRateHook
 import cn.ianzb.hyperrefine.hook.connect.ConnectKeys
 import cn.ianzb.hyperrefine.hook.connect.MirrorKeys
 import cn.ianzb.hyperrefine.hook.externalstorage.ExternalStorageExtraKeys
+import cn.ianzb.hyperrefine.hook.keyboard.KeyboardKeys
 import cn.ianzb.hyperrefine.hook.milink.MiLinkKeys
 import cn.ianzb.hyperrefine.hook.misettings.MiSettingsExtraKeys
 import cn.ianzb.hyperrefine.hook.mishare.MiShareKeys
@@ -41,6 +42,7 @@ internal fun systemFeaturesPages(f: CatalogSectionFactory): List<CatalogPage> = 
                     KEY_PACKAGE_SERVICE,
                     KEY_NETWORK_COMMUNICATION,
                     KEY_SECURITY_PRIVACY,
+                    KEY_KEYBOARD_ASSISTANT,
                 ),
             ),
         ),
@@ -256,6 +258,38 @@ internal fun systemFeaturesPages(f: CatalogSectionFactory): List<CatalogPage> = 
                 ),
             ),
             aliases = listOf(R.string.feature_security_privacy),
+        ),
+        CatalogPage(
+            id = KEY_KEYBOARD_ASSISTANT,
+            titleRes = R.string.keyboard_assistant_title,
+            parentId = KEY_SYSTEM_FRAMEWORK,
+            sections = listOf(
+                keySection(
+                    R.string.keyboard_assistant_section_scope,
+                    KeyboardKeys.ENABLED,
+                    KeyboardKeys.APPS,
+                ),
+                keySection(
+                    R.string.keyboard_assistant_section_keys,
+                    KeyboardKeys.MODE,
+                    KeyboardKeys.ALL_SHORTCUTS,
+                ),
+                keySection(
+                    R.string.keyboard_assistant_section_input,
+                    KeyboardKeys.AUTO_IME,
+                    KeyboardKeys.IME,
+                    KeyboardKeys.IME_ONCE,
+                ),
+                keySection(
+                    R.string.keyboard_assistant_section_notice,
+                    KeyboardKeys.NOTIFY,
+                    KeyboardKeys.NOTIFY_OPEN,
+                    KeyboardKeys.NOTIFY_SWITCHED,
+                    KeyboardKeys.NOTIFY_DISMISS,
+                    KeyboardKeys.NOTIFY_TITLE,
+                ),
+            ),
+            aliases = listOf(R.string.keyboard_assistant_alias),
         ),
         CatalogPage(
             id = KEY_SYSTEM_UPDATER,

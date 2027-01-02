@@ -180,6 +180,8 @@ HyperRefine 基于个人 Android 模块开发脚手架 MiuixGuiTemplate 创建�
 
 相机与相册编辑功能适配及传奇一瞬预览资源参考并适配自 AGPL-3.0 的 [HyperMax](https://github.com/LDS-XiaoYe/HyperMax)，相关来源与授权范围见[第三方声明](NOTICE.md)。
 
+HyperOS 键盘助手（物理键盘快捷键接管、输入法自动切换与恢复、提示通知及推荐应用目录）适配自 GPL-3.0-only 的 [HMQYHM/HyperOSKeyboardFix](https://github.com/HMQYHM/HyperOSKeyboardFix)（1.6.0），适用文件保留上游版权与许可声明，相关来源与授权范围见[第三方声明](NOTICE.md)与[功能说明](docs/features/KEYBOARD_ASSISTANT.md)。
+
 iOS 液态玻璃底栏相关组件基于 miuix 示例并改编自 Apache-2.0 的 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)，适用文件保留版权、SPDX 与来源注释，相关范围见[第三方声明](NOTICE.md)。
 
 <br>

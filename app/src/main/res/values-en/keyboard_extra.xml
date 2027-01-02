@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keyboard_assistant_title">Keyboard assistant</string>
+    <string name="keyboard_assistant_alias">HyperOS keyboard assistant</string>
+    <string name="keyboard_assistant_section_scope">Scope and apps</string>
+    <string name="keyboard_assistant_section_keys">Key handling</string>
+    <string name="keyboard_assistant_section_input">Input switching</string>
+    <string name="keyboard_assistant_section_notice">Notifications</string>
+    <string name="keyboard_assistant_enabled">Enable keyboard assistant</string>
+    <string name="keyboard_assistant_enabled_summary">Takes over physical keyboard shortcuts and can switch input methods for allowlisted apps; restart the device after changing this.</string>
+    <string name="keyboard_assistant_apps">App allowlist</string>
+    <string name="keyboard_assistant_mode">Key handling mode</string>
+    <string name="keyboard_assistant_mode_summary">Compatibility mode stops the system from intercepting shortcuts; direct mode sends physical keyboard input straight to the app.</string>
+    <string name="keyboard_assistant_mode_compatibility">Compatibility mode</string>
+    <string name="keyboard_assistant_mode_direct">Direct mode</string>
+    <string name="keyboard_assistant_all_shortcuts">Take over all shortcuts (compatibility mode)</string>
+    <string name="keyboard_assistant_all_shortcuts_summary">Also takes over Alt, Ctrl, Meta, function keys and shortcut combinations in compatibility mode; has no effect in direct mode.</string>
+    <string name="keyboard_assistant_auto_ime">Switch input method in allowlisted apps</string>
+    <string name="keyboard_assistant_auto_ime_summary">Switches to the target input method when an allowlisted app opens and restores the previous one after leaving.</string>
+    <string name="keyboard_assistant_ime">Target input method</string>
+    <string name="keyboard_assistant_ime_summary">Choose which enabled input method to use in allowlisted apps.</string>
+    <string name="keyboard_assistant_ime_once">Switch once per app visit</string>
+    <string name="keyboard_assistant_ime_once_summary">Switches automatically only once per visit and stops after a manual switch.</string>
+    <string name="keyboard_assistant_notify">Show notifications</string>
+    <string name="keyboard_assistant_notify_summary">Shows notifications when entering an allowlisted app or switching input methods; allow notifications for HyperRefine in system settings.</string>
+    <string name="keyboard_assistant_notify_open">Notify when entering an allowlisted app</string>
+    <string name="keyboard_assistant_notify_open_summary">Shows a notification when an allowlisted app comes to the foreground.</string>
+    <string name="keyboard_assistant_notify_switched">Notify when switching input methods</string>
+    <string name="keyboard_assistant_notify_switched_summary">Shows a notification after switching to the target input method.</string>
+    <string name="keyboard_assistant_notify_dismiss">Dismiss notifications automatically</string>
+    <string name="keyboard_assistant_notify_dismiss_summary">Notifications collapse automatically after about 4 seconds.</string>
+    <string name="keyboard_assistant_notify_title">Custom notification title</string>
+    <string name="keyboard_assistant_notify_title_summary">Leave blank to use the default title, Keyboard assistant.</string>
+    <string name="keyboard_assistant_notice_opened">Entered a keyboard assistant allowlisted app</string>
+    <string name="keyboard_assistant_notice_switched">Switched to the target input method</string>
+    <string name="keyboard_assistant_recommend_apps">Add recommended remote control and streaming apps (%1$d)</string>
+</resources>

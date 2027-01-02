@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- 键盘助手进入白名单应用与切换输入法的提示通知。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -107,6 +109,10 @@
             android:name=".xposed.PowerMenuRebootReceiver"
             android:exported="true"
             tools:ignore="ExportedReceiver" />
+        <!-- 键盘助手提示通知。接收 system_server 定向广播，不对外暴露。 -->
+        <receiver
+            android:name=".keyboard.KeyboardNoticeReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

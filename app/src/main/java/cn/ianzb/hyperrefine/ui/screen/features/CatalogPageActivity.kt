@@ -33,6 +33,7 @@ import cn.ianzb.hyperrefine.LocaleHelper
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.camera.CameraKeys
 import cn.ianzb.hyperrefine.hook.connect.ConnectKeys
+import cn.ianzb.hyperrefine.hook.keyboard.KeyboardKeys
 import cn.ianzb.hyperrefine.hook.mediaeditor.MediaEditorKeys
 import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
@@ -43,7 +44,10 @@ import cn.ianzb.hyperrefine.ui.component.AppSectionCard
 import cn.ianzb.hyperrefine.ui.component.AppTopAppBarIconAction
 import cn.ianzb.hyperrefine.ui.component.QuickActionsAction
 import cn.ianzb.hyperrefine.ui.component.SubPageScaffold
+import cn.ianzb.hyperrefine.ui.component.pref.HookPackageListCard
 import cn.ianzb.hyperrefine.ui.component.pref.HookOptionView
+import cn.ianzb.hyperrefine.ui.component.pref.KeyboardImePickerRow
+import cn.ianzb.hyperrefine.ui.component.pref.KeyboardRecommendedAppsRow
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import cn.ianzb.hyperrefine.ui.component.pref.HookSectionCard
 import cn.ianzb.hyperrefine.ui.component.pref.LocalOptionAvailability
@@ -259,6 +263,13 @@ internal fun CatalogSectionCard(
                     }
                     MediaEditorKeys.MONOPAN_TEST, MediaEditorKeys.MONOPAN_RENDER -> {
                         M3ActionRow(spec, rememberOptionEnabled(spec), optionModifier(spec))
+                    }
+                    KeyboardKeys.APPS -> {
+                        HookPackageListCard(spec, optionModifier(spec))
+                        KeyboardRecommendedAppsRow(spec)
+                    }
+                    KeyboardKeys.IME -> {
+                        KeyboardImePickerRow(spec, optionModifier(spec))
                     }
                     else -> HookOptionView(
                         spec = spec,

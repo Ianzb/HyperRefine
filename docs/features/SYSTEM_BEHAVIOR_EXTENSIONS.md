@@ -1,6 +1,6 @@
 # 系统行为扩展配置
 
-本篇记录跨系统框架、系统界面与系统应用各页归并的一组扩展配置的行为、页面归属、Hook 接线、风险边界与验证范围。其中 10 个系统框架服务端安装/签名开关见 [`PACKAGE_MANAGER_SERVICE.md`](PACKAGE_MANAGER_SERVICE.md)，系统应用「设置」页的「显示 Google 入口」（`settings_google_header_show`）见 [`SYSTEM_APPS.md`](SYSTEM_APPS.md)，既有状态栏图标详情与图标排序体系见 [`STATUSBAR_ICON_CUSTOMIZATION.md`](STATUSBAR_ICON_CUSTOMIZATION.md)，输入法玻璃材质见 [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md)，桌面原生模板、长按菜单与平板底栏功能见 [`HOME_DRAWER_TITLES.md`](HOME_DRAWER_TITLES.md)。下文按当前页面与分区列出其余域配置键，并登记「默认使用小窗打开」4 项配置在系统框架与传送门之间的跨页联动边界。
+本篇记录跨系统框架、系统界面与系统应用各页归并的一组扩展配置的行为、页面归属、Hook 接线、风险边界与验证范围。其中 10 个系统框架服务端安装/签名开关见 [`PACKAGE_MANAGER_SERVICE.md`](PACKAGE_MANAGER_SERVICE.md)，系统应用「设置」页的「显示 Google 入口」（`settings_google_header_show`）见 [`SYSTEM_APPS.md`](SYSTEM_APPS.md)，既有状态栏图标详情与图标排序体系见 [`STATUSBAR_ICON_CUSTOMIZATION.md`](STATUSBAR_ICON_CUSTOMIZATION.md)，输入法玻璃材质见 [`SOGOU_IME_GLASS.md`](SOGOU_IME_GLASS.md)，键盘助手见 [`KEYBOARD_ASSISTANT.md`](KEYBOARD_ASSISTANT.md)，桌面原生模板、长按菜单与平板底栏功能见 [`HOME_DRAWER_TITLES.md`](HOME_DRAWER_TITLES.md)。下文按当前页面与分区列出其余域配置键，并登记「默认使用小窗打开」4 项配置在系统框架与传送门之间的跨页联动边界。
 
 所有开关默认关闭；带预勾选子开关的功能（完整输入法列表、自定义媒体音量阶数、后台剪贴板白名单以外的跨进程总开关类：Google Play 服务联网、设备名称敏感词校验）采用「总开关默认关闭 + 子开关 `dependsOn` 总开关且自身默认勾选」结构，总开关未开启时子开关灰显且不挂载对应 Hook。
 

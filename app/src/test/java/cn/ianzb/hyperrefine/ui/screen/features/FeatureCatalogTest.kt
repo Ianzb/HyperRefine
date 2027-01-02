@@ -13,6 +13,7 @@ import cn.ianzb.hyperrefine.hook.downloadsui.DownloadsUiKeys
 import cn.ianzb.hyperrefine.hook.home.HomeExtraKeys
 import cn.ianzb.hyperrefine.hook.home.HomeKeys
 import cn.ianzb.hyperrefine.hook.intentresolver.IntentResolverKeys
+import cn.ianzb.hyperrefine.hook.keyboard.KeyboardKeys
 import cn.ianzb.hyperrefine.hook.mishare.MiShareKeys
 import cn.ianzb.hyperrefine.hook.misettings.MiSettingsExtraKeys
 import cn.ianzb.hyperrefine.hook.market.MarketKeys
@@ -1250,6 +1251,7 @@ class FeatureCatalogTest {
             KEY_PACKAGE_SERVICE,
             KEY_NETWORK_COMMUNICATION,
             KEY_SECURITY_PRIVACY,
+            KEY_KEYBOARD_ASSISTANT,
         )
         assertEquals(frameworkChildIds, framework.sections.single().specs.map { it.key })
         assertEquals(frameworkChildIds, FeatureCatalog.childrenOf(KEY_SYSTEM_FRAMEWORK).map { it.id })
@@ -1401,7 +1403,120 @@ class FeatureCatalogTest {
 
         assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), FeatureCatalog[KEY_APPEARANCE]!!.sections.first().specs.map { it.key })
         assertFalse(FeatureCatalog[KEY_APPEARANCE]!!.sections.first().isRelatedJump)
-        assertEquals(22, FeatureCatalog.CATALOG_VERSION)
+        assertEquals(23, FeatureCatalog.CATALOG_VERSION)
+    }
+
+    @Test
+    fun keyboardAssistantPageKeepsMigrationContract() {
+        val page = FeatureCatalog[KEY_KEYBOARD_ASSISTANT]!!
+        assertEquals(KEY_SYSTEM_FRAMEWORK, page.parentId)
+        assertEquals(R.string.keyboard_assistant_title, page.titleRes)
+        assertEquals(listOf(R.string.keyboard_assistant_alias), page.aliases)
+        assertEquals(
+            listOf(
+                R.string.keyboard_assistant_section_scope,
+                R.string.keyboard_assistant_section_keys,
+                R.string.keyboard_assistant_section_input,
+                R.string.keyboard_assistant_section_notice,
+            ),
+            page.sections.map { it.titleRes },
+        )
+        val sectionKeys = page.sections.map { section -> section.specs.map { it.key } }
+        assertEquals(
+            listOf(
+                listOf(KeyboardKeys.ENABLED, KeyboardKeys.APPS),
+                listOf(KeyboardKeys.MODE, KeyboardKeys.ALL_SHORTCUTS),
+                listOf(KeyboardKeys.AUTO_IME, KeyboardKeys.IME, KeyboardKeys.IME_ONCE),
+                listOf(
+                    KeyboardKeys.NOTIFY,
+                    KeyboardKeys.NOTIFY_OPEN,
+                    KeyboardKeys.NOTIFY_SWITCHED,
+                    KeyboardKeys.NOTIFY_DISMISS,
+                    KeyboardKeys.NOTIFY_TITLE,
+                ),
+            ),
+            sectionKeys,
+        )
+        assertEquals(12, FeatureCatalog.featureCountByPage[KEY_KEYBOARD_ASSISTANT])
+        assertEquals(emptyList<String>(), FeatureCatalog.pageAvailabilityPackages(KEY_KEYBOARD_ASSISTANT))
+        assertEquals(listOf("system"), FeatureCatalog.requiredScopePackages(KEY_KEYBOARD_ASSISTANT))
+
+        val byKey = page.sections.flatMap { it.specs }.associateBy { it.key }
+        assertEquals(12, byKey.size)
+        for ((key, spec) in byKey) {
+            assertEquals("$key target packages", listOf("system"), spec.targetPackages)
+            if (key != KeyboardKeys.APPS) {
+                assertTrue("$key summary missing", spec.summaryRes != 0)
+            }
+            if (key != KeyboardKeys.ENABLED) {
+                assertNotNull("$key must depend on the master switch chain", spec.dependsOn)
+            }
+        }
+        byKey.getValue(KeyboardKeys.ENABLED).let {
+            assertEquals(OptionType.SWITCH, it.type)
+            assertFalse(it.defaultBoolean)
+            assertTrue(it.showStatus)
+        }
+        byKey.getValue(KeyboardKeys.APPS).let {
+            assertEquals(OptionType.PACKAGE_LIST, it.type)
+            assertEquals(KeyboardKeys.ENABLED, it.dependsOn)
+        }
+        byKey.getValue(KeyboardKeys.MODE).let {
+            assertEquals(OptionType.DROPDOWN, it.type)
+            assertEquals(KeyboardKeys.MODE_COMPATIBILITY, it.defaultString)
+            assertEquals(
+                listOf(KeyboardKeys.MODE_COMPATIBILITY, KeyboardKeys.MODE_DIRECT),
+                it.entryValues,
+            )
+            assertEquals(2, it.entryResIds.size)
+            assertEquals(KeyboardKeys.ENABLED, it.dependsOn)
+        }
+        byKey.getValue(KeyboardKeys.ALL_SHORTCUTS).let {
+            assertEquals(OptionType.SWITCH, it.type)
+            assertTrue(it.defaultBoolean)
+            assertEquals(KeyboardKeys.ENABLED, it.dependsOn)
+        }
+        byKey.getValue(KeyboardKeys.AUTO_IME).let {
+            assertFalse(it.defaultBoolean)
+            assertEquals(KeyboardKeys.ENABLED, it.dependsOn)
+        }
+        byKey.getValue(KeyboardKeys.IME).let {
+            assertEquals(OptionType.TEXT, it.type)
+            assertEquals("", it.defaultString)
+            assertEquals(KeyboardKeys.AUTO_IME, it.dependsOn)
+        }
+        byKey.getValue(KeyboardKeys.IME_ONCE).let {
+            assertFalse(it.defaultBoolean)
+            assertEquals(KeyboardKeys.AUTO_IME, it.dependsOn)
+        }
+        byKey.getValue(KeyboardKeys.NOTIFY).let {
+            assertTrue(it.defaultBoolean)
+            assertEquals(KeyboardKeys.ENABLED, it.dependsOn)
+        }
+        for (key in listOf(
+            KeyboardKeys.NOTIFY_OPEN,
+            KeyboardKeys.NOTIFY_SWITCHED,
+            KeyboardKeys.NOTIFY_DISMISS,
+        )) {
+            val spec = byKey.getValue(key)
+            assertTrue("$key default", spec.defaultBoolean)
+            assertEquals("$key dependency", KeyboardKeys.NOTIFY, spec.dependsOn)
+        }
+        byKey.getValue(KeyboardKeys.NOTIFY_TITLE).let {
+            assertEquals(OptionType.TEXT, it.type)
+            assertEquals("", it.defaultString)
+            assertEquals(KeyboardKeys.NOTIFY, it.dependsOn)
+        }
+        for (key in byKey.keys) {
+            assertEquals(KEY_KEYBOARD_ASSISTANT, FeatureCatalog.ownerOf(key)?.id)
+            assertEquals(KEY_KEYBOARD_ASSISTANT, FeatureCatalog.destinationFor(key)?.pageId)
+            assertEquals(key, FeatureCatalog.destinationFor(key)?.searchTarget)
+        }
+        assertEquals(
+            KEY_KEYBOARD_ASSISTANT,
+            FeatureCatalog.destinationFor(KEY_KEYBOARD_ASSISTANT)?.pageId,
+        )
+        assertNull(FeatureCatalog.destinationFor(KEY_KEYBOARD_ASSISTANT)?.searchTarget)
     }
 
     private fun sideVolumeKey(): String = PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)

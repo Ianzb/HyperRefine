@@ -21,6 +21,7 @@ import cn.ianzb.hyperrefine.hook.fido.FidoLoad
 import cn.ianzb.hyperrefine.hook.home.HomeLoad
 import cn.ianzb.hyperrefine.hook.intentresolver.IntentResolverLoad
 import cn.ianzb.hyperrefine.hook.incallui.InCallLoad
+import cn.ianzb.hyperrefine.hook.keyboard.KeyboardAssistantLoad
 import cn.ianzb.hyperrefine.hook.misound.MiSoundLoad
 import cn.ianzb.hyperrefine.hook.miuix.MiuixAppLoad
 import cn.ianzb.hyperrefine.hook.notification.NotificationLoad
@@ -216,6 +217,7 @@ object HookEntryRegistry {
         DeviceNameServerExtraLoad(),
         FullImeServerLoad(),
         GmsDozeServerLoad(),
+        KeyboardAssistantLoad(),
         ProtectedAppsExtraLoad(),
         ServerDisplayWindowExtraLoad(),
         ServerFreeformExtraLoad(),

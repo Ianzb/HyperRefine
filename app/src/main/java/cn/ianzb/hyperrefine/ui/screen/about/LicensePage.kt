@@ -48,6 +48,7 @@ private val licenseDocuments = linkedMapOf(
     "Apache-2.0" to "Apache-2.0.txt",
     "GNU GPL v3" to "GPL-3.0.txt",
     "GNU AGPL v3" to "AGPL-3.0-or-later.txt",
+    "HyperOS 键盘助手 · GPL-3.0-only" to "HyperOSKeyboardFix.txt",
     "nativehook · LGPL-3.0-only" to "LGPL-3.0-only.txt",
     "DexKit Core · LGPL v3" to "DexKit-Core.txt",
     "HyperBackground · MIT" to "MIT-HyperBackground.txt",
@@ -247,6 +248,12 @@ private val licenseSections: List<LicenseSection> = listOf(
                 "-",
                 "AGPL-3.0-or-later，电源菜单滑条与手机管家侧边栏扩展功能移植；适用文件保留上游版权与许可声明",
                 "https://github.com/ColdP/HyperChanger",
+            ),
+            LibraryInfo(
+                "HyperOS Keyboard Fix",
+                "1.6.0",
+                "GPL-3.0-only，物理键盘快捷键接管、输入法自动切换与恢复、提示通知及推荐应用目录适配；适用文件保留上游版权与 GPL v3 声明",
+                "https://github.com/HMQYHM/HyperOSKeyboardFix",
             ),
             LibraryInfo(
                 "HyperMax",

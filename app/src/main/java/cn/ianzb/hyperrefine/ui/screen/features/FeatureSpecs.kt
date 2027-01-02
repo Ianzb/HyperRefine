@@ -66,6 +66,7 @@ const val KEY_APP_FONT = "feature_app_font"
 const val KEY_TOP_BAR_BLUR = "feature_top_bar_blur"
 const val KEY_VOICE_TRIGGER = "feature_voice_trigger"
 const val KEY_IME = "feature_ime"
+const val KEY_KEYBOARD_ASSISTANT = "feature_keyboard_assistant"
 const val KEY_WINDOW_MANAGER = "feature_window_manager"
 const val KEY_GLASS = "feature_glass"
 const val KEY_VOLUME_BAR_LAYOUT = "feature_volume_bar_layout"
@@ -295,6 +296,11 @@ private fun buildFeatureSpecs(): List<OptionSpec> {
             key = KEY_SECURITY_PRIVACY,
             type = OptionType.ARROW,
             titleRes = R.string.feature_permission_privacy_title,
+        ),
+        OptionSpec(
+            key = KEY_KEYBOARD_ASSISTANT,
+            type = OptionType.ARROW,
+            titleRes = R.string.keyboard_assistant_title,
         ),
         OptionSpec(
             key = KEY_VOLUME_PANEL,

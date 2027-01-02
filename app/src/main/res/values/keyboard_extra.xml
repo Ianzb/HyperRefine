@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keyboard_assistant_title">键盘助手</string>
+    <string name="keyboard_assistant_alias">HyperOS 键盘助手</string>
+    <string name="keyboard_assistant_section_scope">启用与应用范围</string>
+    <string name="keyboard_assistant_section_keys">按键策略</string>
+    <string name="keyboard_assistant_section_input">输入衔接</string>
+    <string name="keyboard_assistant_section_notice">提示通知</string>
+    <string name="keyboard_assistant_enabled">启用键盘助手</string>
+    <string name="keyboard_assistant_enabled_summary">接管白名单应用的物理键盘快捷键，并按需自动切换输入法；更改后需重启设备</string>
+    <string name="keyboard_assistant_apps">应用白名单</string>
+    <string name="keyboard_assistant_mode">按键处理方式</string>
+    <string name="keyboard_assistant_mode_summary">兼容模式阻止系统拦截快捷键，直通模式让物理键盘输入直接送达应用</string>
+    <string name="keyboard_assistant_mode_compatibility">兼容模式</string>
+    <string name="keyboard_assistant_mode_direct">直通模式</string>
+    <string name="keyboard_assistant_all_shortcuts">接管全部快捷键（兼容模式）</string>
+    <string name="keyboard_assistant_all_shortcuts_summary">兼容模式下同时接管 Alt、Ctrl、Meta、功能键及组合快捷键；直通模式下不生效</string>
+    <string name="keyboard_assistant_auto_ime">进入白名单应用时切换输入法</string>
+    <string name="keyboard_assistant_auto_ime_summary">打开白名单应用时自动切换到目标输入法，离开后恢复原输入法</string>
+    <string name="keyboard_assistant_ime">目标输入法</string>
+    <string name="keyboard_assistant_ime_summary">从已启用的输入法中选择进入白名单应用时使用的输入法</string>
+    <string name="keyboard_assistant_ime_once">每次进入仅切换一次</string>
+    <string name="keyboard_assistant_ime_once_summary">同一应用停留期间只自动切换一次，手动切换后不再自动切回</string>
+    <string name="keyboard_assistant_notify">显示通知</string>
+    <string name="keyboard_assistant_notify_summary">显示进入白名单应用和切换输入法时的通知；需在系统设置中允许 HyperRefine 发送通知</string>
+    <string name="keyboard_assistant_notify_open">进入白名单应用时通知</string>
+    <string name="keyboard_assistant_notify_open_summary">进入白名单应用时发送提示通知</string>
+    <string name="keyboard_assistant_notify_switched">切换输入法时通知</string>
+    <string name="keyboard_assistant_notify_switched_summary">自动切换到目标输入法后发送提示通知</string>
+    <string name="keyboard_assistant_notify_dismiss">自动收起通知</string>
+    <string name="keyboard_assistant_notify_dismiss_summary">通知显示约 4 秒后自动收起</string>
+    <string name="keyboard_assistant_notify_title">自定义通知标题</string>
+    <string name="keyboard_assistant_notify_title_summary">留空时使用默认标题「键盘助手」</string>
+    <string name="keyboard_assistant_notice_opened">已进入键盘助手白名单应用</string>
+    <string name="keyboard_assistant_notice_switched">已切换至目标输入法</string>
+    <string name="keyboard_assistant_recommend_apps">添加推荐的远程控制和串流应用（%1$d）</string>
+</resources>

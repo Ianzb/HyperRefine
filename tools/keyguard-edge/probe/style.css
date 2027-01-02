@@ -1,0 +1,4 @@
+:root { color-scheme: light dark; font: 15px/1.6 system-ui; }
+body { min-width: 248px; max-width: 340px; margin: 16px; }
+ul { padding: 0; list-style: none; }
+button { width: 100%; min-height: 48px; font: inherit; }

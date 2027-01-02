@@ -1,5 +1,5 @@
 /*
- * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 126828eb62ae2d790998d7edfafb99d06b9943c6.
+ * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 7b8a0b8f779f585f10773902127f5c60f2e1ed93.
  * Copyright (c) 2026 MOUAJMD, MIT License (see LICENSES/MIT-CapsuleBar.txt).
  * Modified for HyperRefine: session-based runtime. Every verified native host owns a CapsuleHostSession;
  * the capsule lives inside the native battery view, so visibility, animation and tint follow the host.
@@ -19,6 +19,7 @@ object CapsuleBarRuntime {
 
     private const val TAG = "CapsuleBar runtime"
     private const val PREFS_DEBOUNCE_MS = 80L
+    private const val DOUBLE_TAP_WINDOW_MS = 300L
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -34,6 +35,7 @@ object CapsuleBarRuntime {
 
     private var installed = false
     private var announcedMask = 0
+    private var pendingSingleTap: Runnable? = null
 
     @Volatile
     private var tileBridgeNeeded: Boolean = false
@@ -81,6 +83,7 @@ object CapsuleBarRuntime {
     }
 
     private fun applyConfigLocked(newConfig: CapsuleConfig) {
+        cancelPendingSingleTap()
         enabled = newConfig.enabled
         config = newConfig
         tileBridgeNeeded = newConfig.needsTileBridge
@@ -90,6 +93,9 @@ object CapsuleBarRuntime {
                 runCatching { session.deactivate() }
                     .onFailure { HookHelper.log("$TAG deactivate ${session.location} failed", it) }
             }
+            refreshPluginSessionsLocked()
+            CapsuleSlotIconManager.restoreAll()
+            CapsuleShadeGlide.onStateChanged()
             unbindState()
             CapsuleTileBridge.clearRecords()
             refreshActiveMask()
@@ -101,12 +107,36 @@ object CapsuleBarRuntime {
         } else if (!tilePickerNeeded) {
             CapsuleTileBridge.unregisterTileReceiver()
         }
+        state.setDualCellBattery(newConfig.dualCellBattery)
         ensureStateBound()
         state.onChanged = { dispatchState() }
         for (session in CapsuleHostManager.sessionsSnapshot()) {
             applySessionLocked(session)
         }
+        refreshPluginSessionsLocked()
+        CapsuleSlotIconManager.syncAll(config)
+        resyncActiveNativeSlotsLocked()
+        CapsuleShadeGlide.onStateChanged()
         refreshActiveMask()
+    }
+
+    private fun refreshPluginSessionsLocked() {
+        for (session in CapsuleHostManager.pluginSessionsSnapshot()) {
+            runCatching { session.updateConfig(config, state) }
+                .onFailure { HookHelper.log("$TAG plugin header apply config failed", it) }
+        }
+    }
+
+    /** 插件胶囊卸载时可能恢复其容器内的原生子视图，需要让仍生效的原生会话重新折叠槽位。 */
+    private fun resyncActiveNativeSlotsLocked() {
+        if (!enabled) return
+        for (session in CapsuleHostManager.sessionsSnapshot()) {
+            if (!session.isTakeoverActive()) continue
+            runCatching {
+                session.applyState(state)
+                CapsuleSlotIconManager.syncContainer(session.iconContainer, config)
+            }.onFailure { HookHelper.log("$TAG native slot resync failed", it) }
+        }
     }
 
     private fun applySessionLocked(session: CapsuleHostSession) {
@@ -131,13 +161,42 @@ object CapsuleBarRuntime {
             if (enabled) {
                 ensureStateBound()
                 applySessionLocked(session)
+                refreshPluginSessionsLocked()
+                resyncActiveNativeSlotsLocked()
             }
+            CapsuleShadeGlide.onStateChanged()
             refreshActiveMask()
         }
     }
 
     fun onSessionDetached(session: CapsuleHostSession) {
         runOnMain {
+            refreshPluginSessionsLocked()
+            CapsuleSlotIconManager.syncAll(config)
+            CapsuleShadeGlide.onHostDetached()
+            refreshActiveMask()
+        }
+    }
+
+    fun onPluginHeaderAttached(session: CapsulePluginHeaderSession) {
+        runOnMain {
+            if (enabled) {
+                ensureStateBound()
+                state.onChanged = { dispatchState() }
+                runCatching { session.updateConfig(config, state) }
+                    .onFailure { HookHelper.log("$TAG plugin header attach apply failed", it) }
+                CapsuleSlotIconManager.syncAll(config)
+            } else {
+                runCatching { session.updateConfig(config, state) }
+                    .onFailure { HookHelper.log("$TAG plugin header idle unmount failed", it) }
+            }
+            refreshActiveMask()
+        }
+    }
+
+    fun onPluginHeadersChanged() {
+        runOnMain {
+            refreshPluginSessionsLocked()
             refreshActiveMask()
         }
     }
@@ -155,39 +214,94 @@ object CapsuleBarRuntime {
         CapsuleHostManager.sessionsSnapshot().forEach { session ->
             if (session.isTakeoverActive()) session.applyState(state)
         }
+        CapsuleHostManager.pluginSessionsSnapshot().forEach { session ->
+            if (session.isMounted()) session.applyState(state)
+        }
     }
 
+    /** 单击与双击手势分发：配置双击时延迟 [DOUBLE_TAP_WINDOW_MS] 判断第二次点击。 */
     fun handleTap(context: Context?) {
         val cfg = config
-        if (cfg.tapAction == CapsuleBarKeys.ACTION_NONE) return
-        runCatching {
-            CapsuleGestureExecutor.execute(
+        if (!cfg.hasDoubleTapAction) {
+            cancelPendingSingleTap()
+            runCapsuleAction(context, cfg.tapAction, cfg.tapTileSpec, cfg.tapTileLabel, cfg.toastEnabled, "tap")
+            return
+        }
+        val pending = pendingSingleTap
+        if (pending != null) {
+            mainHandler.removeCallbacks(pending)
+            pendingSingleTap = null
+            runCapsuleAction(
                 context,
-                cfg.tapAction,
-                cfg.tapTileSpec.ifBlank { cfg.tapTileLabel },
+                cfg.doubleTapAction,
+                cfg.doubleTapTileSpec,
+                cfg.doubleTapTileLabel,
                 cfg.toastEnabled,
+                "double tap",
             )
-        }.onFailure { HookHelper.log("$TAG tap action failed", it) }
+            return
+        }
+        val single = Runnable {
+            pendingSingleTap = null
+            val latest = config
+            runCapsuleAction(
+                context,
+                latest.tapAction,
+                latest.tapTileSpec,
+                latest.tapTileLabel,
+                latest.toastEnabled,
+                "tap",
+            )
+        }
+        pendingSingleTap = single
+        mainHandler.postDelayed(single, DOUBLE_TAP_WINDOW_MS)
     }
 
     fun handleLongPress(context: Context?): Boolean {
+        cancelPendingSingleTap()
         val cfg = config
-        if (cfg.longPressAction == CapsuleBarKeys.ACTION_NONE) return false
+        if (!cfg.hasLongPressAction) return false
+        runCapsuleAction(
+            context,
+            cfg.longPressAction,
+            cfg.longPressTileSpec,
+            cfg.longPressTileLabel,
+            cfg.toastEnabled,
+            "long press",
+        )
+        return true
+    }
+
+    private fun cancelPendingSingleTap() {
+        pendingSingleTap?.let { mainHandler.removeCallbacks(it) }
+        pendingSingleTap = null
+    }
+
+    private fun runCapsuleAction(
+        context: Context?,
+        action: String,
+        tileSpec: String,
+        tileLabel: String,
+        showToast: Boolean,
+        kind: String,
+    ) {
+        if (action == CapsuleBarKeys.ACTION_NONE) return
         runCatching {
             CapsuleGestureExecutor.execute(
                 context,
-                cfg.longPressAction,
-                cfg.longPressTileSpec.ifBlank { cfg.longPressTileLabel },
-                cfg.toastEnabled,
+                action,
+                tileSpec.ifBlank { tileLabel },
+                showToast,
             )
-        }.onFailure { HookHelper.log("$TAG long press action failed", it) }
-        return true
+        }.onFailure { HookHelper.log("$TAG $kind action failed", it) }
     }
 
     // ---------------- internals ----------------
 
     private fun ensureStateBound() {
-        val context = CapsuleHostManager.sessionsSnapshot().firstOrNull()?.host?.context ?: return
+        val context = CapsuleHostManager.sessionsSnapshot().firstOrNull()?.host?.context
+            ?: CapsuleHostManager.pluginSessionsSnapshot().firstOrNull()?.target?.context
+            ?: return
         runCatching { CapsuleTileBridge.ensureTileReceiver(context) }
             .onFailure { HookHelper.log("$TAG tile receiver ensure failed", it) }
         runCatching { state.bind(context) }

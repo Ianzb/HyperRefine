@@ -38,26 +38,59 @@ class BrowserPackageHook : BaseHook() {
     }
 
     private fun hookHyperAiInstallCheck(loader: ClassLoader) {
-        val knownChecks = listOf(
-            "vha" to "K",
-            "sa9" to "K",
-            "com.xiaomi.aicr.copydirect.util.SmartPasswordUtils" to "isInstallForApp",
-            "b59" to "A",
-            "c59" to "A",
-            "i26" to "A",
+        val candidates = listOf(
+            "com.xiaomi.aicr.copydirect.util.SmartPasswordUtils",
+            "b59",
+            "c59",
+            "i26",
+            "vha",
+            "sa9",
         )
-        for ((className, name) in knownChecks) {
+        var hookedAny = false
+        for (className in candidates) {
             val owner = Reflect.findClassIfExists(className, loader) ?: continue
-            val method = Reflect.findMethodIfExists(owner, name, Context::class.java, String::class.java) ?: continue
-            if (method.returnType != java.lang.Boolean.TYPE) continue
+            if (hookInstallCheckMethods(owner, className) > 0) hookedAny = true
+        }
+        if (!hookedAny) {
+            HookHelper.log("$tag: HyperAI install check not found in candidate classes")
+        }
+    }
+
+    private fun hookInstallCheckMethods(owner: Class<*>, className: String): Int {
+        var hooked = 0
+        for (methodName in listOf("isInstallForApp", "A")) {
+            val method = runCatching {
+                Reflect.findMethodIfExists(owner, methodName, Context::class.java, String::class.java)
+            }.getOrNull() ?: continue
+            if (hookInstallCheck(owner, className, method)) hooked++
+        }
+        if (hooked > 0) return hooked
+
+        val discovered = owner.declaredMethods.filter { method ->
+            method.returnType == java.lang.Boolean.TYPE &&
+                method.parameterTypes.size == 2 &&
+                method.parameterTypes[0] == Context::class.java &&
+                method.parameterTypes[1] == String::class.java
+        }
+        for (method in discovered) {
+            if (hookInstallCheck(owner, className, method)) hooked++
+        }
+        return hooked
+    }
+
+    private fun hookInstallCheck(owner: Class<*>, className: String, method: java.lang.reflect.Method): Boolean =
+        runCatching {
             HookHelper.hookBefore(method) { param ->
                 if (XiaomiBrowserPackages.isBrowser(param.args.getOrNull(1) as? String)) {
                     param.setResultValue(true)
                 }
             }
             HookHelper.log("$tag: HyperAI install check installed on $className.${method.name}")
+            true
+        }.getOrElse {
+            HookHelper.log("$tag: HyperAI install check hook failed on $className.${method.name}", it)
+            false
         }
-    }
 
     private fun hookInfoQuery(
         pmClass: Class<*>,

@@ -58,6 +58,7 @@ class BrowserNotificationHook : BaseHook() {
 
         val context = BrowserCompat.currentApplication() ?: return
         val browser = BrowserDefaultResolver.resolve(context) ?: return
+        if (!browser.isDefault || XiaomiBrowserPackages.isBrowser(browser.packageName)) return
         BrowserCompat.replaceNotificationIcon(notification, context, browser.packageName)
     }
 

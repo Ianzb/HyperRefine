@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewParent
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -22,6 +23,7 @@ object CapsuleHostManager {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val hostSessions = WeakHashMap<View, CapsuleHostSession>()
+    private val pluginSessions = WeakHashMap<View, CapsulePluginHeaderSession>()
     private val batterySessions = WeakHashMap<View, CapsuleHostSession>()
     private val sessionCache = WeakHashMap<View, CapsuleHostSession>()
     private val idCache = ConcurrentHashMap<String, Int>()
@@ -71,6 +73,77 @@ object CapsuleHostManager {
     fun requestLayoutForBattery(battery: View?) {
         val session = battery?.let { batterySessions[it] } ?: return
         session.requestLayout()
+    }
+
+    // ---------------- control center plugin header ----------------
+
+    fun onPluginHeaderReady(target: ViewGroup?) {
+        if (target == null) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            attachPluginLocked(target)
+        } else {
+            mainHandler.post { attachPluginLocked(target) }
+        }
+    }
+
+    fun onPluginHeaderDetachedUnder(root: View?) {
+        if (root == null) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            detachPluginUnderLocked(root)
+        } else {
+            mainHandler.post { detachPluginUnderLocked(root) }
+        }
+    }
+
+    fun pluginSessionsSnapshot(): List<CapsulePluginHeaderSession> {
+        if (pluginSessions.isEmpty()) return emptyList()
+        val result = ArrayList<CapsulePluginHeaderSession>(pluginSessions.size)
+        for (session in pluginSessions.values) {
+            if (!session.isDestroyed()) result.add(session)
+        }
+        return result
+    }
+
+    fun pluginHeaderContainersSnapshot(): List<ViewGroup> =
+        pluginSessionsSnapshot().filter { it.isMounted() }.map { it.target }
+
+    /** 控制中心原生宿主（QS / QS_FAKE）是否已经接管胶囊。 */
+    fun hasActiveQsCapsule(): Boolean = sessionsSnapshot().any { session ->
+        (session.location == CapsuleLocation.QS || session.location == CapsuleLocation.QS_FAKE) &&
+            session.isTakeoverActive()
+    }
+
+    fun hasMountedPluginSessionExcept(session: CapsulePluginHeaderSession): Boolean =
+        pluginSessions.values.any { it !== session && it.isMounted() }
+
+    private fun attachPluginLocked(target: ViewGroup) {
+        pluginSessions[target]?.let { existing ->
+            if (!existing.isDestroyed()) {
+                CapsuleBarRuntime.onPluginHeaderAttached(existing)
+                return
+            }
+            pluginSessions.remove(target)
+        }
+        if (!target.isAttachedToWindow) return
+        val session = CapsulePluginHeaderSession(target)
+        pluginSessions[target] = session
+        HookHelper.log("$TAG plugin header registered: " + target.javaClass.simpleName)
+        CapsuleBarRuntime.onPluginHeaderAttached(session)
+    }
+
+    private fun detachPluginUnderLocked(root: View) {
+        val doomed = ArrayList<CapsulePluginHeaderSession>()
+        for (session in pluginSessions.values) {
+            if (session.target === root || isDescendant(root, session.target)) doomed.add(session)
+        }
+        for (session in doomed) removePluginLocked(session)
+    }
+
+    private fun removePluginLocked(session: CapsulePluginHeaderSession) {
+        if (pluginSessions[session.target] === session) pluginSessions.remove(session.target)
+        session.destroy()
+        HookHelper.log("$TAG plugin header detached: " + session.target.javaClass.simpleName)
+        CapsuleBarRuntime.onPluginHeadersChanged()
     }
 
     fun sessionsSnapshot(): List<CapsuleHostSession> {

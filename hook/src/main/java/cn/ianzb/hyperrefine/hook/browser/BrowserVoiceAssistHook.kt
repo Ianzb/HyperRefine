@@ -46,13 +46,27 @@ class BrowserVoiceAssistHook : BaseHook() {
     }
 
     private fun rewriteBrowserIntent(intent: Intent, context: Context): Boolean {
-        if (intent.action != Intent.ACTION_VIEW) return false
-        val targetsBrowser = XiaomiBrowserPackages.isBrowser(intent.`package`) ||
-            XiaomiBrowserPackages.isBrowser(intent.component?.packageName)
-        if (!targetsBrowser) return false
+        val targetPackage = intent.`package`
+        val targetComponentPackage = intent.component?.packageName
+        val xiaomiTarget = XiaomiBrowserPackages.isBrowser(targetPackage) ||
+            XiaomiBrowserPackages.isBrowser(targetComponentPackage)
+        val miWeb = BrowserUrlRecovery.isMiBrowserWebIntent(intent)
+        if (!xiaomiTarget && !miWeb) return false
 
-        val recovered = BrowserUrlRecovery.recoverForRedirect(intent) ?: return false
+        val defaultPackage = BrowserDefaultResolver.resolve(context)
+            ?.takeIf { it.isDefault }?.packageName
+        val defaultTarget = miWeb && defaultPackage != null &&
+            (targetPackage == defaultPackage || targetComponentPackage == defaultPackage)
+        if (!xiaomiTarget && !defaultTarget) return false
+
+        // 目标是默认浏览器但 URI 仍是 mibrowser 时，只从当前 URI 取地址，避免串用历史缓存。
+        val recovered = if (defaultTarget) {
+            BrowserUrlRecovery.recoverFromMiScheme(intent)
+        } else {
+            BrowserUrlRecovery.recoverForRedirect(intent)
+        } ?: return false
         if (!BrowserDefaultResolver.isWebTarget(recovered.scheme, recovered.host)) return false
+
         val browser = BrowserDefaultResolver.resolve(context) ?: return false
         val replacement = BrowserDefaultResolver.redirectIntent(recovered, browser, intent.flags)
         intent.action = replacement.action

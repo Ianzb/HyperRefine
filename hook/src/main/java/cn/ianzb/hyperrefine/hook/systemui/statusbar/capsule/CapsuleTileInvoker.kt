@@ -1,5 +1,5 @@
 /*
- * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 126828eb62ae2d790998d7edfafb99d06b9943c6.
+ * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 7b8a0b8f779f585f10773902127f5c60f2e1ed93.
  * Copyright (c) 2026 MOUAJMD, MIT License (see LICENSES/MIT-CapsuleBar.txt).
  * Modified for HyperRefine: tile clicks are reported from the real reflection invocation result (direct call on
  * the main thread, bounded wait when called from a background thread) instead of returning true after posting.

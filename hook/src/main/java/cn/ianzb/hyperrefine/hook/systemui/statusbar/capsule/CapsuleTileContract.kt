@@ -1,5 +1,5 @@
 /*
- * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 126828eb62ae2d790998d7edfafb99d06b9943c6.
+ * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 7b8a0b8f779f585f10773902127f5c60f2e1ed93.
  * Copyright (c) 2026 MOUAJMD, MIT License (see LICENSES/MIT-CapsuleBar.txt).
  * Modified for HyperRefine: pure tile list contract shared by the SystemUI bridge and the in-app picker.
  */
@@ -44,16 +44,37 @@ object CapsuleTileContract {
     fun usesOfficialTile(action: String?): Boolean =
         action == CapsuleBarKeys.ACTION_QS_TILE || OFFICIAL_TILE_SPECS.containsKey(action)
 
-    /** 启用胶囊且任一手势需要活体磁贴（固定开关官方路径或指定快捷磁贴）时缓存磁贴。 */
+    /** 兼容旧签名：未包含双击手势。 */
     fun needsTileBridge(enabled: Boolean, tapAction: String?, longPressAction: String?): Boolean =
-        enabled && (usesOfficialTile(tapAction) || usesOfficialTile(longPressAction))
+        needsTileBridge(enabled, tapAction, null, longPressAction)
+
+    /** 启用胶囊且任一手势需要活体磁贴（固定开关官方路径或指定快捷磁贴）时缓存磁贴。 */
+    fun needsTileBridge(
+        enabled: Boolean,
+        tapAction: String?,
+        doubleTapAction: String?,
+        longPressAction: String?,
+    ): Boolean = enabled && (
+        usesOfficialTile(tapAction) ||
+            usesOfficialTile(doubleTapAction) ||
+            usesOfficialTile(longPressAction)
+        )
+
+    /** 兼容旧签名：未包含双击手势。 */
+    fun needsTilePicker(enabled: Boolean, tapAction: String?, longPressAction: String?): Boolean =
+        needsTilePicker(enabled, tapAction, null, longPressAction)
 
     /** 只有配置了用户指定快捷磁贴手势时才需要列表选择器广播接收器。 */
-    fun needsTilePicker(enabled: Boolean, tapAction: String?, longPressAction: String?): Boolean =
-        enabled && (
-            tapAction == CapsuleBarKeys.ACTION_QS_TILE ||
-                longPressAction == CapsuleBarKeys.ACTION_QS_TILE
-            )
+    fun needsTilePicker(
+        enabled: Boolean,
+        tapAction: String?,
+        doubleTapAction: String?,
+        longPressAction: String?,
+    ): Boolean = enabled && (
+        tapAction == CapsuleBarKeys.ACTION_QS_TILE ||
+            doubleTapAction == CapsuleBarKeys.ACTION_QS_TILE ||
+            longPressAction == CapsuleBarKeys.ACTION_QS_TILE
+        )
 
     /** `custom(pkg/.Class)` 形态的规格生成占位文案；其他形态原样返回。 */
     fun fallbackLabel(spec: String): String {

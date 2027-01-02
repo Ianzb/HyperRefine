@@ -1,6 +1,7 @@
 package cn.ianzb.hyperrefine.hook.browser
 
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Bundle
 import org.json.JSONArray
 import org.json.JSONObject
@@ -12,9 +13,10 @@ import java.util.IdentityHashMap
  * HyperAI 复制直达（Copy Direct）改写（独立实现，思路参考 Fxxk-MiBrowser，MIT）。
  *
  * - 改写 `ActionCoreProvider` 返回的 `copyDirectData.intentUri` 与 UI 元数据，改投默认浏览器；
- * - 改写渲染用 `CueData` 里的目标包名 / 文案。
+ *   未设置默认浏览器时留空包名，交由系统选择器处理，并使用本地化通用名称；
+ * - 改写渲染用 `CueData` 里的目标包名 / 文案 / 图标字段。
  *
- * 图标因 HyperAI 仅识别内置标识表，改由渲染层替换（见 [BrowserCopyDirectHook]）。
+ * 图标因 HyperAI 仅识别内置标识表，渲染层仍会按需替换为真实浏览器图标（见 [BrowserCopyDirectHook]）。
  */
 object BrowserCopyDirect {
 
@@ -54,11 +56,12 @@ object BrowserCopyDirect {
 
             val context = BrowserCompat.currentApplication() ?: return false
             val browser = BrowserDefaultResolver.resolve(context) ?: return false
-            if (!browser.isDefault || XiaomiBrowserPackages.isBrowser(browser.packageName)) return false
+            if (XiaomiBrowserPackages.isBrowser(browser.packageName)) return false
             val label = BrowserCompat.defaultBrowserLabel(context) ?: browser.packageName
 
             intent.component = null
-            intent.setPackage(browser.packageName)
+            // 无默认浏览器时留空包名，点击后弹出系统选择器。
+            intent.setPackage(if (browser.isDefault) browser.packageName else null)
             copyDirect.put("intentUri", intent.toUri(Intent.URI_INTENT_SCHEME))
             rewriteMetadata(copyDirect, browser.packageName, label)
 
@@ -78,11 +81,9 @@ object BrowserCopyDirect {
             for (key in value.keys().asSequence().toList()) {
                 val child = value.opt(key)
                 if (child is String) {
-                    val rewritten = rewriteString(child, browserPkg, label)
-                    if (rewritten != child) {
-                        value.put(key, rewritten)
-                        changes++
-                    }
+                    val (rewritten, count) = rewriteMetadataString(key, child, browserPkg, label)
+                    if (count > 0) value.put(key, rewritten)
+                    changes += count
                 } else {
                     changes += rewriteMetadata(child, browserPkg, label)
                 }
@@ -94,11 +95,10 @@ object BrowserCopyDirect {
             for (index in 0 until value.length()) {
                 val child = value.opt(index)
                 if (child is String) {
-                    val rewritten = rewriteString(child, browserPkg, label)
-                    if (rewritten != child) {
-                        value.put(index, rewritten)
-                        changes++
-                    }
+                    val (rewritten, count) =
+                        rewriteMetadataString(index.toString(), child, browserPkg, label)
+                    if (count > 0) value.put(index, rewritten)
+                    changes += count
                 } else {
                     changes += rewriteMetadata(child, browserPkg, label)
                 }
@@ -108,9 +108,80 @@ object BrowserCopyDirect {
         else -> 0
     }
 
-    /** 递归改写已渲染的 CueData（目标包名 / 文案）。返回改动数。 */
-    fun rewriteCueData(cueData: Any, browserPkg: String, label: String): Int =
-        rewriteObject(cueData, browserPkg, label, IdentityHashMap(), 0)
+    private fun rewriteMetadataString(
+        key: String,
+        original: String,
+        browserPkg: String,
+        label: String,
+    ): Pair<String, Int> {
+        val trimmed = original.trim()
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            runCatching {
+                val nested = JSONObject(original)
+                val changes = rewriteMetadata(nested, browserPkg, label)
+                if (changes > 0) return nested.toString() to changes
+            }
+        } else if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+            runCatching {
+                val nested = JSONArray(original)
+                val changes = rewriteMetadata(nested, browserPkg, label)
+                if (changes > 0) return nested.toString() to changes
+            }
+        }
+
+        var rewritten = original
+        var changes = 0
+        val metadataKey = key.lowercase().let { normalized ->
+            normalized.contains("package") ||
+                normalized.contains("target") ||
+                normalized.contains("apk") ||
+                normalized.contains("icon") ||
+                normalized.contains("resource") ||
+                normalized.contains("intent") ||
+                normalized.contains("app")
+        }
+        for (xiaomiPkg in XiaomiBrowserPackages.BROWSER) {
+            val updated = when {
+                rewritten == xiaomiPkg -> browserPkg
+                metadataKey -> rewritten.replace(xiaomiPkg, browserPkg)
+                else -> rewritten
+                    .replace(";package=$xiaomiPkg;", ";package=$browserPkg;")
+                    .replace("android.resource://$xiaomiPkg/", "android.resource://$browserPkg/")
+            }
+            if (updated != rewritten) {
+                changes++
+                rewritten = updated
+            }
+        }
+
+        val textKey = key.lowercase().let { normalized ->
+            normalized.contains("title") ||
+                normalized.contains("text") ||
+                normalized.contains("description") ||
+                normalized.contains("label") ||
+                normalized.contains("name") ||
+                normalized.contains("browser") ||
+                normalized.contains("app")
+        }
+        if (textKey) {
+            for (xiaomiLabel in BROWSER_LABELS) {
+                val updated = rewritten.replace(xiaomiLabel, label)
+                if (updated != rewritten) {
+                    changes++
+                    rewritten = updated
+                }
+            }
+        }
+        return rewritten to changes
+    }
+
+    /** 递归改写已渲染的 CueData（目标包名 / 文案 / 图标字段）。返回改动数。 */
+    fun rewriteCueData(
+        cueData: Any,
+        browserPkg: String,
+        label: String,
+        browserIcon: Icon? = null,
+    ): Int = rewriteObject(cueData, browserPkg, label, browserIcon, IdentityHashMap(), 0)
 
     fun isCopyDirectCueData(cueData: Any): Boolean =
         instanceFields(cueData.javaClass).any { field ->
@@ -122,6 +193,7 @@ object BrowserCopyDirect {
         value: Any,
         browserPkg: String,
         label: String,
+        browserIcon: Icon?,
         visited: IdentityHashMap<Any, Boolean>,
         depth: Int,
     ): Int {
@@ -138,8 +210,17 @@ object BrowserCopyDirect {
                         val rewritten = rewriteString(child, browserPkg, label)
                         if (rewritten != child && runCatching { field.set(value, rewritten) }.isSuccess) changes++
                     }
+                    is Icon -> {
+                        if (browserIcon != null && field.name.contains("icon", ignoreCase = true) &&
+                            runCatching { field.set(value, browserIcon) }.isSuccess
+                        ) {
+                            changes++
+                        }
+                    }
                     is Number, is Boolean, is Char -> Unit
-                    else -> changes += rewriteObject(child, browserPkg, label, visited, depth + 1)
+                    else -> changes += rewriteObject(
+                        child, browserPkg, label, browserIcon, visited, depth + 1
+                    )
                 }
             }
         } finally {

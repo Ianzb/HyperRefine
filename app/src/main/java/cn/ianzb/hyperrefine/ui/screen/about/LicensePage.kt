@@ -53,6 +53,7 @@ private val licenseDocuments = linkedMapOf(
     "DexKit Core · LGPL v3" to "DexKit-Core.txt",
     "HyperBackground · MIT" to "MIT-HyperBackground.txt",
     "CapsuleBar · MIT" to "MIT-CapsuleBar.txt",
+    "Fxxk-MiBrowser · MIT" to "MIT-Fxxk-MiBrowser.txt",
     "commonmark-java · BSD-2-Clause" to "BSD-2-Clause-commonmark.txt",
 )
 
@@ -191,8 +192,8 @@ private val licenseSections: List<LicenseSection> = listOf(
             ),
             LibraryInfo(
                 "Fxxk-MiBrowser",
-                "-",
-                "MIT，浏览器跳转修复思路参考（未复用其代码）",
+                "v1.3.2",
+                "MIT，浏览器跳转修复思路参考（独立实现）",
                 "https://github.com/DuhMatt/Fxxk-MiBrowser",
             ),
             LibraryInfo(
@@ -221,7 +222,7 @@ private val licenseSections: List<LicenseSection> = listOf(
             ),
             LibraryInfo(
                 "CapsuleBar",
-                "126828e",
+                "7b8a0b8",
                 "MIT，状态栏胶囊功能移植与修改",
                 "https://github.com/MOUAJMD/CapsuleBar",
             ),

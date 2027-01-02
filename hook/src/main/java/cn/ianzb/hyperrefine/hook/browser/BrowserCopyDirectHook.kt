@@ -55,9 +55,10 @@ class BrowserCopyDirectHook : BaseHook() {
             val value = param.args.getOrNull(0) ?: return@hookBefore
             val context = BrowserCompat.currentApplication() ?: return@hookBefore
             val browser = BrowserDefaultResolver.resolve(context) ?: return@hookBefore
-            if (!browser.isDefault || XiaomiBrowserPackages.isBrowser(browser.packageName)) return@hookBefore
+            if (XiaomiBrowserPackages.isBrowser(browser.packageName)) return@hookBefore
             val label = BrowserCompat.defaultBrowserLabel(context) ?: browser.packageName
-            BrowserCopyDirect.rewriteCueData(value, browser.packageName, label)
+            val icon = if (browser.isDefault) BrowserCompat.appIcon(context, browser.packageName) else null
+            BrowserCopyDirect.rewriteCueData(value, browser.packageName, label, icon)
         }
     }
 
@@ -81,7 +82,7 @@ class BrowserCopyDirectHook : BaseHook() {
         if (!text.contains("打开")) return
         val context = textView.context ?: return
         val browser = BrowserDefaultResolver.resolve(context) ?: return
-        if (!browser.isDefault || XiaomiBrowserPackages.isBrowser(browser.packageName)) return
+        if (XiaomiBrowserPackages.isBrowser(browser.packageName)) return
         val label = BrowserCompat.defaultBrowserLabel(context) ?: browser.packageName
         if (!text.contains(label, ignoreCase = true)) return
 
@@ -112,6 +113,7 @@ class BrowserCopyDirectHook : BaseHook() {
     private fun defaultBrowserDrawable(textView: TextView): Drawable? {
         val context = textView.context ?: return null
         val browser = BrowserDefaultResolver.resolve(context) ?: return null
+        if (!browser.isDefault) return null
         return runCatching { context.packageManager.getApplicationIcon(browser.packageName) }.getOrNull()
     }
 

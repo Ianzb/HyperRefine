@@ -27,6 +27,12 @@ class BrowserLoad : BaseLoad() {
         if (!HookPrefs.getBoolean(BrowserKeys.MASTER, false)) return
         val pkg = target.packageName
 
+        if (pkg == BrowserKeys.PKG_AI_ENGINE ||
+            pkg == BrowserKeys.PKG_VOICE_ASSIST ||
+            pkg == BrowserKeys.PKG_AI_VISION
+        ) {
+            target.classLoader?.let { BrowserUrlSourceHooks.install(it, pkg) }
+        }
         if (HookPrefs.getBoolean(BrowserKeys.INTENT_INTERCEPT, true)) {
             initHook(BrowserFrameworkHook(), true)
         }

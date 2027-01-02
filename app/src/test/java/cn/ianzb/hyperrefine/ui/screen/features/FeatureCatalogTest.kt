@@ -1403,7 +1403,7 @@ class FeatureCatalogTest {
 
         assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), FeatureCatalog[KEY_APPEARANCE]!!.sections.first().specs.map { it.key })
         assertFalse(FeatureCatalog[KEY_APPEARANCE]!!.sections.first().isRelatedJump)
-        assertEquals(23, FeatureCatalog.CATALOG_VERSION)
+        assertEquals(24, FeatureCatalog.CATALOG_VERSION)
     }
 
     @Test

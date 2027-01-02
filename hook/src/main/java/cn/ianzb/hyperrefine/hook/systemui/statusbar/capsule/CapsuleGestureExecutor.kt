@@ -1,5 +1,5 @@
 /*
- * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 126828eb62ae2d790998d7edfafb99d06b9943c6.
+ * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 7b8a0b8f779f585f10773902127f5c60f2e1ed93.
  * Copyright (c) 2026 MOUAJMD, MIT License (see LICENSES/MIT-CapsuleBar.txt).
  * Modified for HyperRefine: fixed toggle actions try the live Control Center tile's official click path before
  * falling back to direct system APIs; dropped the InputManager KEYCODE_SYSRQ fallback for screenshot (no input
@@ -16,16 +16,20 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.location.LocationManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
+import android.os.UserHandle
 import android.os.SystemClock
 import android.provider.Settings
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import android.view.KeyEvent
 import android.widget.Toast
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 
@@ -83,6 +87,7 @@ object CapsuleGestureExecutor {
                     CapsuleBarKeys.ACTION_POWER_SAVE -> fallback = togglePowerSave(context)
                     CapsuleBarKeys.ACTION_WIFI -> fallback = toggleWifi(context)
                     CapsuleBarKeys.ACTION_BLUETOOTH -> fallback = toggleBluetooth(context)
+                    CapsuleBarKeys.ACTION_LOCATION -> fallback = toggleLocation(context)
                     CapsuleBarKeys.ACTION_FLASHLIGHT -> fallback = toggleFlashlight(context, token, showToast)
                     CapsuleBarKeys.ACTION_AUTO_ROTATE -> fallback = toggleAutoRotate(context)
                     CapsuleBarKeys.ACTION_DND -> fallback = toggleDnd(context)
@@ -90,6 +95,7 @@ object CapsuleGestureExecutor {
                     CapsuleBarKeys.ACTION_AIRPLANE -> fallback = toggleAirplaneMode(context)
                     CapsuleBarKeys.ACTION_LOCK_SCREEN -> msg = lockScreen(context)
                     CapsuleBarKeys.ACTION_SCREENSHOT -> msg = takeScreenshot(context)
+                    CapsuleBarKeys.ACTION_MEDIA_PLAY_PAUSE -> msg = toggleMediaPlayPause(context)
                     CapsuleBarKeys.ACTION_EXPAND_NOTIF -> {
                         expandStatusBar(context, false)
                         msg = null
@@ -280,6 +286,82 @@ object CapsuleGestureExecutor {
             },
             onError = { HookHelper.log("$TAG power_save failed", it) },
         )
+    }
+
+    private fun readLocationEnabled(context: Context, lm: LocationManager?): Boolean? {
+        if (lm != null) {
+            try {
+                return lm.isLocationEnabled
+            } catch (_: Throwable) {
+            }
+        }
+        return try {
+            Settings.Secure.getInt(context.contentResolver, Settings.Secure.LOCATION_MODE, 0) != 0
+        } catch (t: Throwable) {
+            HookHelper.log("$TAG location read failed", t)
+            null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun toggleLocation(context: Context): CapsuleFallbackAction {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val before = readLocationEnabled(context, lm)
+            ?: return CapsuleFallbackAction.Message("切换定位失败")
+        val target = !before
+        return CapsuleFallbackPolicy.afterWrite(
+            label = "定位",
+            beforeActive = before,
+            write = {
+                var ok = false
+                if (lm != null) {
+                    try {
+                        val m = LocationManager::class.java.getMethod(
+                            "setLocationEnabledForUser",
+                            Boolean::class.javaPrimitiveType,
+                            UserHandle::class.java,
+                        )
+                        m.invoke(lm, target, Process.myUserHandle())
+                        ok = true
+                    } catch (t: Throwable) {
+                        HookHelper.log("$TAG location setLocationEnabledForUser failed", t)
+                    }
+                }
+                if (!ok) {
+                    val mode = if (target) Settings.Secure.LOCATION_MODE_HIGH_ACCURACY
+                    else Settings.Secure.LOCATION_MODE_OFF
+                    ok = try {
+                        Settings.Secure.putInt(context.contentResolver, Settings.Secure.LOCATION_MODE, mode)
+                    } catch (t: Throwable) {
+                        HookHelper.log("$TAG location fallback failed", t)
+                        false
+                    }
+                }
+                ok
+            },
+            readActive = { readLocationEnabled(context, lm) },
+            onError = { HookHelper.log("$TAG location failed", it) },
+        )
+    }
+
+    /**
+     * 媒体播放 / 暂停：仅使用 AudioManager 派发媒体按键，不依赖 InputManager 输入注入。
+     * 派发成功时不额外弹 Toast，避免每次切换都打扰；失败返回中性失败提示。
+     */
+    private fun toggleMediaPlayPause(context: Context): String? {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return "无法访问音频服务"
+        return try {
+            val now = SystemClock.uptimeMillis()
+            val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0)
+            val up = KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0)
+            am.dispatchMediaKeyEvent(down)
+            am.dispatchMediaKeyEvent(up)
+            null
+        } catch (t: Throwable) {
+            HookHelper.log("$TAG media_play_pause failed", t)
+            "媒体控制触发失败"
+        }
     }
 
     private fun wifiManager(context: Context): WifiManager? =

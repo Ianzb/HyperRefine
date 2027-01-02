@@ -8,13 +8,14 @@ import cn.ianzb.hyperrefine.prefs.OptionType
 
 const val KEY_STATUS_BAR_CAPSULE = "feature_statusbar_capsule"
 
-/** 与 [Keys.ACTION_VALUES] 顺序一致的 15 个动作文案资源。 */
+/** 与 [Keys.ACTION_VALUES] 顺序一致的 17 个动作文案资源。 */
 internal val ACTION_LABEL_RES: List<Int> = listOf(
     R.string.capsule_action_none,
     R.string.capsule_action_mobile_data,
     R.string.capsule_action_power_save,
     R.string.capsule_action_wifi,
     R.string.capsule_action_bluetooth,
+    R.string.capsule_action_location,
     R.string.capsule_action_flashlight,
     R.string.capsule_action_auto_rotate,
     R.string.capsule_action_dnd,
@@ -22,14 +23,33 @@ internal val ACTION_LABEL_RES: List<Int> = listOf(
     R.string.capsule_action_airplane,
     R.string.capsule_action_lock_screen,
     R.string.capsule_action_screenshot,
+    R.string.capsule_action_media_play_pause,
     R.string.capsule_action_expand_notif,
     R.string.capsule_action_expand_qs,
     R.string.capsule_action_qs_tile,
 )
 
+/** 与 [Keys.SLOT_VALUES] 顺序一致的槽位文案资源。 */
+internal val SLOT_LABEL_RES: List<Int> = listOf(
+    R.string.capsule_slot_net,
+    R.string.capsule_slot_battery,
+    R.string.capsule_slot_bluetooth,
+    R.string.capsule_slot_nfc,
+    R.string.capsule_slot_wattage,
+    R.string.capsule_slot_ringer,
+    R.string.capsule_slot_alarm,
+    R.string.capsule_slot_location,
+    R.string.capsule_slot_dnd,
+    R.string.capsule_slot_hotspot,
+    R.string.capsule_slot_temp,
+    R.string.capsule_slot_airplane,
+    R.string.capsule_slot_net_speed,
+)
+
 /** 使用自定义取色对话框渲染的配置键。 */
 internal val CAPSULE_COLOR_KEYS: Set<String> = setOf(
     Keys.CUSTOM_CHARGE_COLOR,
+    Keys.CUSTOM_FAST_CHARGE_COLOR,
     Keys.CUSTOM_LOW_BATT_COLOR,
     Keys.CUSTOM_POWER_SAVE_COLOR,
     Keys.CUSTOM_VPN_COLOR,
@@ -40,17 +60,39 @@ internal val CAPSULE_COLOR_KEYS: Set<String> = setOf(
 internal val CAPSULE_VISIBLE_OPTION_KEYS: List<String> = listOf(
     Keys.ENABLED,
     Keys.STYLE,
+    Keys.ADAPTIVE_WIDTH,
+    Keys.CAPSULE_ITEMS,
+    Keys.CAPSULE_MAX_ITEMS,
+    Keys.CAPSULE_SEPARATOR_DOT,
     Keys.CELL_DISPLAY,
+    Keys.SHOW_WIFI_ICON,
+    Keys.SHOW_SIGNAL_DOTS,
+    Keys.SINGLE_DATA_SIM,
+    Keys.NO_SIM_BOTTOM_BATTERY,
     Keys.FILL_ENABLED,
     Keys.FILL_COLOR,
     Keys.FILL_ALPHA,
+    Keys.RING_CENTER_ITEM,
+    Keys.RING_SHAPE_MODE,
+    Keys.RING_CHARGE_LIGHTNING,
+    Keys.RING_BOLT_POS,
+    Keys.RING_OUTER_INFO,
+    Keys.RING_OUTER_SIDE,
     Keys.SCALE,
+    Keys.CONTENT_SCALE_PCT,
+    Keys.ICON_SCALE_PCT,
+    Keys.FONT_WEIGHT,
     Keys.OFFSET_X,
     Keys.OFFSET_Y,
     Keys.INNER_GAP,
     Keys.LEFT_ICON_OFFSET,
+    Keys.ANTI_BURN_IN,
+    Keys.CHARGING_WAVY_PROGRESS,
+    Keys.DUAL_CELL_BATTERY,
+    Keys.SHADE_GLIDE_ANIM,
     Keys.COLOR_MODE,
     Keys.CUSTOM_CHARGE_COLOR,
+    Keys.CUSTOM_FAST_CHARGE_COLOR,
     Keys.CUSTOM_LOW_BATT_COLOR,
     Keys.LOW_BATT_THRESHOLD,
     Keys.CUSTOM_POWER_SAVE_COLOR,
@@ -59,15 +101,18 @@ internal val CAPSULE_VISIBLE_OPTION_KEYS: List<String> = listOf(
     Keys.SHOW_QS_HEADER,
     Keys.TAP_ACTION,
     Keys.TAP_TILE_SPEC,
+    Keys.DOUBLE_TAP_ACTION,
+    Keys.DOUBLE_TAP_TILE_SPEC,
     Keys.LONG_PRESS_ACTION,
     Keys.LONG_PRESS_TILE_SPEC,
     Keys.HAPTIC_ENABLED,
     Keys.TOAST_ENABLED,
 )
 
-/** 上游 CapsuleBar 遗留的磁贴标签键：不单独展示，执行时由 [Keys.TAP_TILE_SPEC] 为空回退使用。 */
+/** 上游 CapsuleBar 遗留的磁贴标签键：不单独展示，执行时由目标磁贴 Spec 为空回退使用。 */
 internal val CAPSULE_HIDDEN_COMPAT_KEYS: List<String> = listOf(
     Keys.TAP_TILE_LABEL,
+    Keys.DOUBLE_TAP_TILE_LABEL,
     Keys.LONG_PRESS_TILE_LABEL,
 )
 
@@ -82,6 +127,8 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
         min: Int,
         max: Int,
         unit: Int,
+        step: Float = 1f,
+        dependsOn: String = Keys.ENABLED,
     ) = OptionSpec(
         key = key,
         type = OptionType.SLIDER,
@@ -91,21 +138,30 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
         defaultFloat = default.toFloat(),
         sliderMin = min.toFloat(),
         sliderMax = max.toFloat(),
-        sliderStep = 1f,
+        sliderStep = step,
         sliderDecimals = 0,
         sliderUnitRes = unit,
         targetPackages = target,
-        dependsOn = Keys.ENABLED,
+        dependsOn = dependsOn,
+        dependsOnValues = if (dependsOn == Keys.STYLE) setOf(Keys.STYLE_RING) else emptySet(),
     )
 
-    fun toggle(key: String, title: Int, summary: Int, default: Boolean) = OptionSpec(
+    fun toggle(
+        key: String,
+        title: Int,
+        summary: Int,
+        default: Boolean,
+        dependsOn: String = Keys.ENABLED,
+        dependsOnValues: Set<String> = emptySet(),
+    ) = OptionSpec(
         key = key,
         type = OptionType.SWITCH,
         titleRes = title,
         summaryRes = summary,
         defaultBoolean = default,
         targetPackages = target,
-        dependsOn = Keys.ENABLED,
+        dependsOn = dependsOn,
+        dependsOnValues = dependsOnValues,
     )
 
     fun dropdown(
@@ -115,6 +171,8 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
         default: String,
         entryResIds: List<Int>,
         entryValues: List<String>,
+        dependsOn: String = Keys.ENABLED,
+        dependsOnValues: Set<String> = emptySet(),
     ) = OptionSpec(
         key = key,
         type = OptionType.DROPDOWN,
@@ -124,7 +182,8 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
         entryResIds = entryResIds,
         entryValues = entryValues,
         targetPackages = target,
-        dependsOn = Keys.ENABLED,
+        dependsOn = dependsOn,
+        dependsOnValues = dependsOnValues,
     )
 
     fun customColor(key: String, title: Int, summary: Int, defaultHex: String) = OptionSpec(
@@ -136,6 +195,14 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
         targetPackages = target,
         dependsOn = Keys.COLOR_MODE,
         dependsOnValues = setOf(Keys.COLOR_MODE_CUSTOM),
+    )
+
+    val ringOnly = setOf(Keys.STYLE_RING)
+    val outerInfoVisible = setOf(
+        Keys.RING_OUTER_INFO_POWER_TEMP,
+        Keys.RING_OUTER_INFO_BATT_POWER,
+        Keys.RING_OUTER_INFO_POWER,
+        Keys.RING_OUTER_INFO_TEMP,
     )
 
     return listOf(
@@ -160,9 +227,47 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
             listOf(R.string.capsule_style_capsule, R.string.capsule_style_ring),
             listOf(Keys.STYLE_CAPSULE, Keys.STYLE_RING),
         ),
+        toggle(
+            Keys.ADAPTIVE_WIDTH, R.string.capsule_adaptive_width,
+            R.string.capsule_adaptive_width_summary, Keys.DEFAULT_ADAPTIVE_WIDTH,
+        ),
+        OptionSpec(
+            key = Keys.CAPSULE_ITEMS,
+            type = OptionType.ARROW,
+            titleRes = R.string.capsule_items,
+            summaryRes = R.string.capsule_items_summary,
+            defaultString = Keys.DEFAULT_CAPSULE_ITEMS,
+            targetPackages = target,
+            dependsOn = Keys.ENABLED,
+        ),
+        slider(
+            Keys.CAPSULE_MAX_ITEMS, R.string.capsule_capsule_max_items,
+            R.string.capsule_capsule_max_items_summary,
+            Keys.DEFAULT_CAPSULE_MAX_ITEMS, Keys.MIN_CAPSULE_ITEMS, Keys.MAX_CAPSULE_MAX_ITEMS, 0,
+        ),
+        toggle(
+            Keys.CAPSULE_SEPARATOR_DOT, R.string.capsule_capsule_separator_dot,
+            R.string.capsule_capsule_separator_dot_summary, Keys.DEFAULT_CAPSULE_SEPARATOR_DOT,
+        ),
         slider(
             Keys.SCALE, R.string.capsule_scale, R.string.capsule_scale_summary,
             Keys.DEFAULT_SCALE, Keys.MIN_SCALE, Keys.MAX_SCALE, R.string.capsule_unit_percent,
+        ),
+        slider(
+            Keys.CONTENT_SCALE_PCT, R.string.capsule_content_scale_pct,
+            R.string.capsule_content_scale_pct_summary,
+            Keys.DEFAULT_CONTENT_SCALE_PCT, Keys.MIN_CONTENT_SCALE, Keys.MAX_CONTENT_SCALE,
+            R.string.capsule_unit_percent,
+        ),
+        slider(
+            Keys.ICON_SCALE_PCT, R.string.capsule_icon_scale_pct,
+            R.string.capsule_icon_scale_pct_summary,
+            Keys.DEFAULT_ICON_SCALE_PCT, Keys.MIN_CONTENT_SCALE, Keys.MAX_CONTENT_SCALE,
+            R.string.capsule_unit_percent,
+        ),
+        slider(
+            Keys.FONT_WEIGHT, R.string.capsule_font_weight, R.string.capsule_font_weight_summary,
+            Keys.DEFAULT_FONT_WEIGHT, Keys.MIN_FONT_WEIGHT, Keys.MAX_FONT_WEIGHT, 0, step = 100f,
         ),
         slider(
             Keys.OFFSET_X, R.string.capsule_offset_x, R.string.capsule_offset_x_summary,
@@ -189,6 +294,73 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
             listOf(Keys.CELL_DISPLAY_ICON, Keys.CELL_DISPLAY_GEN),
         ),
         toggle(
+            Keys.SHOW_WIFI_ICON, R.string.capsule_show_wifi_icon,
+            R.string.capsule_show_wifi_icon_summary, Keys.DEFAULT_SHOW_WIFI_ICON,
+        ),
+        toggle(
+            Keys.SHOW_SIGNAL_DOTS, R.string.capsule_show_signal_dots,
+            R.string.capsule_show_signal_dots_summary, Keys.DEFAULT_SHOW_SIGNAL_DOTS,
+        ),
+        toggle(
+            Keys.SINGLE_DATA_SIM, R.string.capsule_single_data_sim,
+            R.string.capsule_single_data_sim_summary, Keys.DEFAULT_SINGLE_DATA_SIM,
+        ),
+        toggle(
+            Keys.NO_SIM_BOTTOM_BATTERY, R.string.capsule_no_sim_bottom_battery,
+            R.string.capsule_no_sim_bottom_battery_summary, Keys.DEFAULT_NO_SIM_BOTTOM_BATTERY,
+        ),
+        dropdown(
+            Keys.RING_CENTER_ITEM, R.string.capsule_ring_center_item,
+            R.string.capsule_ring_center_item_summary,
+            Keys.DEFAULT_RING_CENTER_ITEM,
+            SLOT_LABEL_RES + R.string.capsule_slot_none,
+            Keys.SLOT_VALUES + Keys.SLOT_NONE,
+            dependsOn = Keys.STYLE, dependsOnValues = ringOnly,
+        ),
+        dropdown(
+            Keys.RING_SHAPE_MODE, R.string.capsule_ring_shape_mode,
+            R.string.capsule_ring_shape_mode_summary,
+            Keys.DEFAULT_RING_SHAPE_MODE,
+            listOf(R.string.capsule_ring_shape_open, R.string.capsule_ring_shape_round),
+            Keys.RING_SHAPE_VALUES,
+            dependsOn = Keys.STYLE, dependsOnValues = ringOnly,
+        ),
+        toggle(
+            Keys.RING_CHARGE_LIGHTNING, R.string.capsule_ring_charge_lightning,
+            R.string.capsule_ring_charge_lightning_summary, Keys.DEFAULT_RING_CHARGE_LIGHTNING,
+            dependsOn = Keys.STYLE, dependsOnValues = ringOnly,
+        ),
+        dropdown(
+            Keys.RING_BOLT_POS, R.string.capsule_ring_bolt_pos,
+            R.string.capsule_ring_bolt_pos_summary,
+            Keys.DEFAULT_RING_BOLT_POS,
+            listOf(R.string.capsule_ring_bolt_top, R.string.capsule_ring_bolt_left, R.string.capsule_ring_bolt_right),
+            Keys.RING_BOLT_POS_VALUES,
+            dependsOn = Keys.STYLE, dependsOnValues = ringOnly,
+        ),
+        dropdown(
+            Keys.RING_OUTER_INFO, R.string.capsule_ring_outer_info,
+            R.string.capsule_ring_outer_info_summary,
+            Keys.DEFAULT_RING_OUTER_INFO,
+            listOf(
+                R.string.capsule_ring_outer_info_none,
+                R.string.capsule_ring_outer_info_power_temp,
+                R.string.capsule_ring_outer_info_batt_power,
+                R.string.capsule_ring_outer_info_power,
+                R.string.capsule_ring_outer_info_temp,
+            ),
+            Keys.RING_OUTER_INFO_VALUES,
+            dependsOn = Keys.STYLE, dependsOnValues = ringOnly,
+        ),
+        dropdown(
+            Keys.RING_OUTER_SIDE, R.string.capsule_ring_outer_side,
+            R.string.capsule_ring_outer_side_summary,
+            Keys.DEFAULT_RING_OUTER_SIDE,
+            listOf(R.string.capsule_ring_outer_side_left, R.string.capsule_ring_outer_side_right),
+            Keys.RING_OUTER_SIDE_VALUES,
+            dependsOn = Keys.RING_OUTER_INFO, dependsOnValues = outerInfoVisible,
+        ),
+        toggle(
             Keys.FILL_ENABLED, R.string.capsule_fill_enabled, R.string.capsule_fill_enabled_summary,
             Keys.DEFAULT_FILL_ENABLED,
         ),
@@ -206,19 +378,40 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
             Keys.DEFAULT_FILL_ALPHA, Keys.MIN_FILL_ALPHA, Keys.MAX_FILL_ALPHA,
             R.string.capsule_unit_percent,
         ).copy(dependsOn = Keys.FILL_ENABLED),
+        toggle(
+            Keys.ANTI_BURN_IN, R.string.capsule_anti_burn_in,
+            R.string.capsule_anti_burn_in_summary, Keys.DEFAULT_ANTI_BURN_IN,
+        ),
+        toggle(
+            Keys.CHARGING_WAVY_PROGRESS, R.string.capsule_charging_wavy_progress,
+            R.string.capsule_charging_wavy_progress_summary, Keys.DEFAULT_CHARGING_WAVY_PROGRESS,
+        ),
+        toggle(
+            Keys.DUAL_CELL_BATTERY, R.string.capsule_dual_cell_battery,
+            R.string.capsule_dual_cell_battery_summary, Keys.DEFAULT_DUAL_CELL_BATTERY,
+        ),
+        toggle(
+            Keys.SHADE_GLIDE_ANIM, R.string.capsule_shade_glide_anim,
+            R.string.capsule_shade_glide_anim_summary, Keys.DEFAULT_SHADE_GLIDE_ANIM,
+        ),
         dropdown(
             Keys.COLOR_MODE, R.string.capsule_color_mode, R.string.capsule_color_mode_summary,
             Keys.DEFAULT_COLOR_MODE,
             listOf(
                 R.string.capsule_color_mode_monet,
+                R.string.capsule_color_mode_pixel_monet,
                 R.string.capsule_color_mode_custom,
                 R.string.capsule_color_mode_off,
             ),
-            listOf(Keys.COLOR_MODE_MONET, Keys.COLOR_MODE_CUSTOM, Keys.COLOR_MODE_OFF),
+            Keys.COLOR_MODE_VALUES,
         ),
         customColor(
             Keys.CUSTOM_CHARGE_COLOR, R.string.capsule_color_charge,
             R.string.capsule_color_charge_summary, Keys.DEFAULT_CUSTOM_CHARGE_COLOR,
+        ),
+        customColor(
+            Keys.CUSTOM_FAST_CHARGE_COLOR, R.string.capsule_custom_fast_charge_color,
+            R.string.capsule_custom_fast_charge_color_summary, Keys.DEFAULT_CUSTOM_FAST_CHARGE_COLOR,
         ),
         customColor(
             Keys.CUSTOM_LOW_BATT_COLOR, R.string.capsule_color_low_batt,
@@ -231,6 +424,12 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
         customColor(
             Keys.CUSTOM_VPN_COLOR, R.string.capsule_color_vpn,
             R.string.capsule_color_vpn_summary, Keys.DEFAULT_CUSTOM_VPN_COLOR,
+        ),
+        slider(
+            Keys.LOW_BATT_THRESHOLD, R.string.capsule_low_batt_threshold,
+            R.string.capsule_low_batt_threshold_summary,
+            Keys.DEFAULT_LOW_BATT_THRESHOLD, Keys.MIN_LOW_BATT_THRESHOLD, Keys.MAX_LOW_BATT_THRESHOLD,
+            R.string.capsule_unit_percent,
         ),
         toggle(
             Keys.SHOW_LOCKSCREEN, R.string.capsule_show_lockscreen,
@@ -255,6 +454,21 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
             dependsOnValues = setOf(Keys.ACTION_QS_TILE),
         ),
         dropdown(
+            Keys.DOUBLE_TAP_ACTION, R.string.capsule_double_tap_action,
+            R.string.capsule_double_tap_action_summary,
+            Keys.DEFAULT_DOUBLE_TAP_ACTION, ACTION_LABEL_RES, Keys.ACTION_VALUES,
+        ),
+        OptionSpec(
+            key = Keys.DOUBLE_TAP_TILE_SPEC,
+            type = OptionType.TEXT,
+            titleRes = R.string.capsule_double_tap_tile_spec,
+            summaryRes = R.string.capsule_double_tap_tile_spec_summary,
+            defaultString = Keys.DEFAULT_DOUBLE_TAP_TILE_SPEC,
+            targetPackages = target,
+            dependsOn = Keys.DOUBLE_TAP_ACTION,
+            dependsOnValues = setOf(Keys.ACTION_QS_TILE),
+        ),
+        dropdown(
             Keys.LONG_PRESS_ACTION, R.string.capsule_long_press_action,
             R.string.capsule_long_press_action_summary,
             Keys.DEFAULT_LONG_PRESS_ACTION, ACTION_LABEL_RES, Keys.ACTION_VALUES,
@@ -276,12 +490,6 @@ internal fun capsuleFeatureSpecs(): List<OptionSpec> {
         toggle(
             Keys.TOAST_ENABLED, R.string.capsule_toast_enabled,
             R.string.capsule_toast_enabled_summary, Keys.DEFAULT_TOAST_ENABLED,
-        ),
-        slider(
-            Keys.LOW_BATT_THRESHOLD, R.string.capsule_low_batt_threshold,
-            R.string.capsule_low_batt_threshold_summary,
-            Keys.DEFAULT_LOW_BATT_THRESHOLD, Keys.MIN_LOW_BATT_THRESHOLD, Keys.MAX_LOW_BATT_THRESHOLD,
-            R.string.capsule_unit_percent,
         ),
     )
 }

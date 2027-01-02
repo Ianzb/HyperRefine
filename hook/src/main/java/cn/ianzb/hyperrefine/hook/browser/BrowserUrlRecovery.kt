@@ -106,7 +106,8 @@ object BrowserUrlRecovery {
         return recent()
     }
 
-    private fun recoverFromMiScheme(intent: Intent): Uri? {
+    /** 仅从当前 Intent 的 mi/mibrowser URI（及 extras）恢复地址，不使用历史缓存。 */
+    fun recoverFromMiScheme(intent: Intent): Uri? {
         val data = intent.data ?: return null
         for (key in arrayOf("url", "web_url", "query", "q", "link", "target_url", "text")) {
             val value = runCatching { data.getQueryParameter(key) }.getOrNull()?.trim()
@@ -135,6 +136,13 @@ object BrowserUrlRecovery {
             }
         }
         return null
+    }
+
+    /** 是否为携带非空 `web_url` 的 `mibrowser://` 网页意图。 */
+    fun isMiBrowserWebIntent(intent: Intent): Boolean {
+        val data = intent.data ?: return false
+        if (!data.scheme.equals("mibrowser", ignoreCase = true)) return false
+        return !runCatching { data.getQueryParameter("web_url") }.getOrNull().isNullOrBlank()
     }
 
     private fun recoverFromIntentScheme(intent: Intent): Uri? {

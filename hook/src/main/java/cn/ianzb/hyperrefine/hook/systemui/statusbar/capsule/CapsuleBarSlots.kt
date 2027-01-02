@@ -1,5 +1,5 @@
 /*
- * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 126828eb62ae2d790998d7edfafb99d06b9943c6.
+ * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 7b8a0b8f779f585f10773902127f5c60f2e1ed93.
  * Copyright (c) 2026 MOUAJMD, MIT License (see LICENSES/MIT-CapsuleBar.txt).
  * Modified for HyperRefine: strict per-host classification for the four verified HyperOS 4 hosts,
  * shared view predicates and fail-closed unknown-host handling.
@@ -90,6 +90,11 @@ object CapsuleBarSlots {
 
     fun capsuleTag(location: CapsuleLocation): String =
         CAPSULE_TAG_PREFIX + location.name.lowercase(Locale.US)
+
+    /** 控制中心插件顶栏的独立胶囊标签。 */
+    fun pluginHeaderTag(): String = CAPSULE_TAG_PREFIX + "plugin_header"
+
+    fun isPluginHeaderCapsule(view: View?): Boolean = view?.tag == pluginHeaderTag()
 
     fun isMiuiBatteryView(view: View?): Boolean =
         hasClassInHierarchy(view, "com.android.systemui.statusbar.views.MiuiBatteryMeterView")

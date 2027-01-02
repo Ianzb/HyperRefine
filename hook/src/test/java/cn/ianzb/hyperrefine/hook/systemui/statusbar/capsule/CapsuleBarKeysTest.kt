@@ -8,7 +8,7 @@ import org.junit.Test
 class CapsuleBarKeysTest {
 
     @Test fun allKeysAreUniquePrefixedAndExcludeEnabled() {
-        assertEquals(26, CapsuleBarKeys.ALL.size)
+        assertEquals(51, CapsuleBarKeys.ALL.size)
         assertEquals(CapsuleBarKeys.ALL.size, CapsuleBarKeys.ALL.toSet().size)
         assertFalse(CapsuleBarKeys.ENABLED in CapsuleBarKeys.ALL)
         assertEquals(CapsuleBarKeys.PREFIX + "enabled", CapsuleBarKeys.ENABLED)
@@ -20,8 +20,8 @@ class CapsuleBarKeysTest {
     }
 
     @Test fun actionValuesAndLabelsStayInSync() {
-        assertEquals(15, CapsuleBarKeys.ACTION_VALUES.size)
-        assertEquals(15, CapsuleBarKeys.ACTION_LABELS.size)
+        assertEquals(17, CapsuleBarKeys.ACTION_VALUES.size)
+        assertEquals(17, CapsuleBarKeys.ACTION_LABELS.size)
         assertEquals(CapsuleBarKeys.ACTION_VALUES.size, CapsuleBarKeys.ACTION_VALUES.toSet().size)
         assertTrue(CapsuleBarKeys.ACTION_LABELS.all { it.isNotBlank() })
         assertTrue(CapsuleBarKeys.ACTION_LABELS.all { it in CapsuleBarKeys.ACTION_LABELS.toSet() })
@@ -99,4 +99,47 @@ class CapsuleBarKeysTest {
         assertEquals(CapsuleBarKeys.MAX_LOW_BATT_THRESHOLD, CapsuleBarKeys.clampThreshold(51))
         assertEquals(25, CapsuleBarKeys.clampThreshold(25))
     }
+    @Test fun newEnumsAndClampsCoverUpstreamOptions() {
+        assertEquals(
+            listOf("monet", "pixel_monet", "custom", "off"),
+            CapsuleBarKeys.COLOR_MODE_VALUES,
+        )
+        assertEquals(listOf("open", "round"), CapsuleBarKeys.RING_SHAPE_VALUES)
+        assertEquals(listOf("top", "left", "right"), CapsuleBarKeys.RING_BOLT_POS_VALUES)
+        assertEquals(listOf("left", "right"), CapsuleBarKeys.RING_OUTER_SIDE_VALUES)
+        assertEquals(13, CapsuleBarKeys.SLOT_VALUES.size)
+        assertEquals(CapsuleBarKeys.SLOT_VALUES.size, CapsuleBarKeys.SLOT_LABELS.size)
+        assertEquals(5, CapsuleBarKeys.RING_OUTER_INFO_VALUES.size)
+        assertEquals(CapsuleBarKeys.RING_SHAPE_OPEN, CapsuleBarKeys.ringShapeOf("invalid"))
+        assertEquals(CapsuleBarKeys.RING_SHAPE_ROUND, CapsuleBarKeys.ringShapeOf("round"))
+        assertEquals(CapsuleBarKeys.RING_BOLT_LEFT, CapsuleBarKeys.ringBoltPosOf("left"))
+        assertEquals(CapsuleBarKeys.RING_OUTER_INFO_TEMP, CapsuleBarKeys.ringOuterInfoOf("temp"))
+        assertEquals(CapsuleBarKeys.RING_OUTER_SIDE_RIGHT, CapsuleBarKeys.ringOuterSideOf("right"))
+
+        assertEquals(CapsuleBarKeys.MIN_CONTENT_SCALE, CapsuleBarKeys.clampContentScale(1))
+        assertEquals(CapsuleBarKeys.MAX_CONTENT_SCALE, CapsuleBarKeys.clampContentScale(999))
+        assertEquals(105, CapsuleBarKeys.clampContentScale(105))
+        assertEquals(400, CapsuleBarKeys.clampFontWeight(100))
+        assertEquals(900, CapsuleBarKeys.clampFontWeight(1200))
+        assertEquals(700, CapsuleBarKeys.clampFontWeight(731))
+        assertEquals(800, CapsuleBarKeys.clampFontWeight(750))
+        assertEquals(2, CapsuleBarKeys.clampMaxItems(0))
+        assertEquals(8, CapsuleBarKeys.clampMaxItems(99))
+    }
+
+    @Test fun capsuleItemsParseDeduplicatesTruncatesAndFallsBack() {
+        assertEquals(listOf("net", "battery"), CapsuleBarKeys.parseCapsuleItems(null, 5))
+        assertEquals(listOf("bluetooth", "net"), CapsuleBarKeys.parseCapsuleItems("bluetooth", 5))
+        assertEquals(listOf("battery", "net"), CapsuleBarKeys.parseCapsuleItems("battery,net", 5))
+        assertEquals(
+            listOf("nfc", "alarm"),
+            CapsuleBarKeys.parseCapsuleItems("nfc,alarm,nfc,bluetooth", 2),
+        )
+        assertEquals("nfc,alarm", CapsuleBarKeys.joinCapsuleItems(listOf("nfc", "alarm")))
+        assertEquals(CapsuleBarKeys.DEFAULT_CAPSULE_ITEMS, CapsuleBarKeys.joinCapsuleItems(emptyList()))
+        assertTrue(CapsuleBarKeys.isValidSlot("net_speed"))
+        assertFalse(CapsuleBarKeys.isValidSlot("unknown"))
+        assertEquals("上下行网速", CapsuleBarKeys.slotLabel("net_speed"))
+    }
+
 }

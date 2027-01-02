@@ -8,7 +8,7 @@
 |---|---|---|
 | 状态栏图标自定义 | [`STATUSBAR_ICON_CUSTOMIZATION.md`](STATUSBAR_ICON_CUSTOMIZATION.md) | 改图标显示条件、布局、图标样式、时钟 / 网速 / 通知参数或排序 |
 | 状态栏功能 | [`STATUSBAR_PORT.md`](STATUSBAR_PORT.md) | 查 Wi‑Fi / 移动网络活动隐藏、网络类型隐藏、双排堆叠信号的行为与边界 |
-| 状态栏胶囊（CapsuleBar） | [`STATUSBAR_CAPSULE.md`](STATUSBAR_CAPSULE.md) | 改胶囊外观 / 颜色 / 填充 / 显示场景 / 手势与快捷磁贴，或核对上游对照与验证范围 |
+| 状态栏胶囊（CapsuleBar） | [`STATUSBAR_CAPSULE.md`](STATUSBAR_CAPSULE.md) | 改胶囊外观 / 显示项 / 圆环 / 动效 / 颜色 / 显示场景 / 手势与快捷磁贴、插件顶栏与槽位图标协调，或核对上游对照与验证范围 |
 | 通知功能 | [`NOTIFICATION_PORT.md`](NOTIFICATION_PORT.md) | 改通知卡片、HUN、锁屏通知、重要度与侧滑裁切相关行为 |
 | 壁纸压暗 | [`WALLPAPER_DARK_DIM.md`](WALLPAPER_DARK_DIM.md) | 改桌面 / 锁屏分别压暗、息屏玻璃跟随压暗 |
 | 负一屏出行助手卡片玻璃 | [`ASSISTANT_TRAVEL_GLASS.md`](ASSISTANT_TRAVEL_GLASS.md) | 改出行 / 授权卡片玻璃、能力判定或深浅色重应用 |

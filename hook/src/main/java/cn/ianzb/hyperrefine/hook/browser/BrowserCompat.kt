@@ -23,16 +23,27 @@ object BrowserCompat {
 
     fun currentProcessName(): String? = runCatching { Application.getProcessName() }.getOrNull()
 
+    /** 无默认浏览器时使用本地化通用名称；有默认浏览器时取其应用名。 */
     fun defaultBrowserLabel(context: Context): String? {
         val info = BrowserDefaultResolver.resolve(context) ?: return null
-        if (!info.isDefault) return null
+        if (!info.isDefault) return genericBrowserLabel(context)
         return runCatching {
             val ai = context.packageManager.getApplicationInfo(
                 info.packageName, PackageManager.ApplicationInfoFlags.of(0L)
             )
             context.packageManager.getApplicationLabel(ai).toString()
-        }.getOrNull()
+        }.getOrNull() ?: info.packageName
     }
+
+    fun genericBrowserLabel(context: Context): String {
+        val language = runCatching {
+            context.resources.configuration.locales[0].language
+        }.getOrNull() ?: java.util.Locale.getDefault().language
+        return if (language == "zh") "浏览器" else "Browser"
+    }
+
+    fun isUsableTarget(info: BrowserDefaultResolver.BrowserInfo?): Boolean =
+        info != null && !XiaomiBrowserPackages.isBrowser(info.packageName)
 
     fun appIcon(context: Context, pkgName: String): Icon? {
         val drawable = runCatching { context.packageManager.getApplicationIcon(pkgName) }.getOrNull() ?: return null

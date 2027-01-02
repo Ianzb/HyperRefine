@@ -278,4 +278,82 @@ class CapsuleConfigReaderTest {
             true,
         )
     }
+
+    @Test fun extendedFieldsReadNormalizeAndFallback() {
+        val keys = CapsuleBarKeys
+        val config = CapsuleConfigReader.read(
+            MapSource(
+                booleans = mapOf(
+                    keys.ENABLED to true,
+                    keys.ADAPTIVE_WIDTH to false,
+                    keys.CAPSULE_SEPARATOR_DOT to false,
+                    keys.RING_CHARGE_LIGHTNING to true,
+                    keys.SHOW_WIFI_ICON to false,
+                    keys.SHOW_SIGNAL_DOTS to false,
+                    keys.SINGLE_DATA_SIM to true,
+                    keys.NO_SIM_BOTTOM_BATTERY to true,
+                    keys.ANTI_BURN_IN to false,
+                    keys.CHARGING_WAVY_PROGRESS to true,
+                    keys.DUAL_CELL_BATTERY to true,
+                    keys.SHADE_GLIDE_ANIM to true,
+                ),
+                strings = mapOf(
+                    keys.STYLE to keys.STYLE_RING,
+                    keys.CAPSULE_ITEMS to "bogus,battery,bluetooth,battery",
+                    keys.RING_CENTER_ITEM to "invalid-slot",
+                    keys.RING_SHAPE_MODE to keys.RING_SHAPE_ROUND,
+                    keys.RING_BOLT_POS to keys.RING_BOLT_LEFT,
+                    keys.RING_OUTER_INFO to keys.RING_OUTER_INFO_TEMP,
+                    keys.RING_OUTER_SIDE to keys.RING_OUTER_SIDE_RIGHT,
+                    keys.COLOR_MODE to keys.COLOR_MODE_PIXEL_MONET,
+                    keys.CUSTOM_FAST_CHARGE_COLOR to "#1122AA",
+                    keys.DOUBLE_TAP_ACTION to keys.ACTION_LOCATION,
+                    keys.DOUBLE_TAP_TILE_SPEC to "custom(com.example/.Double)",
+                    keys.DOUBLE_TAP_TILE_LABEL to "legacy-double",
+                    keys.LONG_PRESS_ACTION to keys.ACTION_MEDIA_PLAY_PAUSE,
+                ),
+                ints = mapOf(
+                    keys.CONTENT_SCALE_PCT to 999,
+                    keys.ICON_SCALE_PCT to 30,
+                    keys.FONT_WEIGHT to 745,
+                    keys.CAPSULE_MAX_ITEMS to 3,
+                ),
+            )
+        )
+        assertTrue(config.enabled)
+        assertFalse(config.adaptiveWidth)
+        assertFalse(config.capsuleSeparatorDot)
+        assertTrue(config.ringChargeLightning)
+        assertFalse(config.showWifiIcon)
+        assertFalse(config.showSignalDots)
+        assertTrue(config.singleDataSim)
+        assertTrue(config.noSimBottomBattery)
+        assertFalse(config.antiBurnIn)
+        assertTrue(config.chargingWavyProgress)
+        assertTrue(config.dualCellBattery)
+        assertTrue(config.shadeGlideAnim)
+        assertEquals(3, config.capsuleMaxItems)
+        assertEquals("battery,bluetooth", config.capsuleItems)
+        assertEquals(listOf("battery", "bluetooth"), config.visibleCapsuleItems)
+        assertEquals(keys.DEFAULT_RING_CENTER_ITEM, config.ringCenterItem)
+        assertTrue(config.isRoundRing)
+        assertEquals(keys.RING_BOLT_LEFT, config.ringBoltPos)
+        assertEquals(keys.RING_OUTER_INFO_TEMP, config.ringOuterInfo)
+        assertEquals(keys.RING_OUTER_SIDE_RIGHT, config.ringOuterSide)
+        assertTrue(config.hasRingOuterInfo)
+        assertTrue(config.isPixelMonetMode)
+        assertEquals(0xFF1122AA.toInt(), config.customFastChargeColor)
+        assertEquals(keys.MAX_CONTENT_SCALE, config.contentScalePercent)
+        assertEquals(keys.MIN_CONTENT_SCALE, config.iconScalePercent)
+        assertEquals(700, config.fontWeight)
+        assertEquals(keys.ACTION_LOCATION, config.doubleTapAction)
+        assertEquals("custom(com.example/.Double)", config.doubleTapTileSpec)
+        assertEquals("legacy-double", config.doubleTapTileLabel)
+        assertTrue(config.hasDoubleTapAction)
+        assertTrue(config.hasAnyGesture)
+        assertFalse(config.needsTileBridge)
+        assertFalse(config.needsTilePicker)
+        assertEquals(keys.ACTION_MEDIA_PLAY_PAUSE, config.longPressAction)
+        assertTrue(config.hasLongPressAction)
+    }
 }

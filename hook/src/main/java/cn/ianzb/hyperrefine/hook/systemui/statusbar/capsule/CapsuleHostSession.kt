@@ -40,6 +40,8 @@ class CapsuleHostSession(
 
     fun isDestroyed(): Boolean = destroyed
 
+    fun capsuleViewOrNull(): CircularStatusView? = if (destroyed) null else capsuleView
+
     fun updateConfig(cfg: CapsuleConfig) {
         if (destroyed) return
         externalIconOffsetDp = CapsuleBarKeys.clampLeftIconOffset(cfg.leftIconOffsetDp)
@@ -76,6 +78,8 @@ class CapsuleHostSession(
                 return false
             }
         if (!takeover.activate(takeoverTarget) { syncTintFromFields() }) return false
+        runCatching { CapsuleSlotIconManager.syncContainer(iconContainer, CapsuleBarRuntime.config) }
+            .onFailure { HookHelper.log("CapsuleBar session slot sync failed @ $location", it) }
         HookHelper.log(
             "CapsuleBar session activated @ $location host=$hostClassName " +
                 "battery=$batteryClassName icons=$containerClassName"
@@ -87,6 +91,8 @@ class CapsuleHostSession(
         if (destroyed && !takeover.isActive()) return
         if (takeover.deactivate(takeoverTarget)) {
             capsuleView?.applyHorizontalTranslationLimit(Float.POSITIVE_INFINITY)
+            runCatching { CapsuleSlotIconManager.restoreContainer(iconContainer) }
+                .onFailure { HookHelper.log("CapsuleBar session slot restore failed @ $location", it) }
             HookHelper.log("CapsuleBar session deactivated @ $location")
         }
     }
@@ -94,6 +100,7 @@ class CapsuleHostSession(
     fun destroy() {
         if (destroyed) return
         deactivate()
+        runCatching { CapsuleSlotIconManager.restoreContainer(iconContainer) }
         resetExternalIconOffset()
         capsuleView = null
         destroyed = true

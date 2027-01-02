@@ -1,5 +1,5 @@
 /*
- * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 126828eb62ae2d790998d7edfafb99d06b9943c6.
+ * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 7b8a0b8f779f585f10773902127f5c60f2e1ed93.
  * Copyright (c) 2026 MOUAJMD, MIT License (see LICENSES/MIT-CapsuleBar.txt).
  * Modified for HyperRefine: single event-driven snapshot source with bind/unbind lifecycle, no 2s VPN polling,
  * and main-thread coalesced change notification.
@@ -15,6 +15,11 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.media.AudioManager
+import android.net.TrafficStats
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
@@ -28,6 +33,7 @@ import android.telephony.TelephonyCallback
 import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import android.view.View
+import cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule.CapsuleBarKeys as Keys
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import java.lang.reflect.Method
 
@@ -60,6 +66,27 @@ class CapsuleState {
     @Volatile var snapSim1NetGen = "4G"
     @Volatile var snapSim2NetGen = "4G"
     @Volatile var snapDataSlot = -1
+
+    @Volatile var snapBtOn = false
+    @Volatile var snapBtConnected = false
+    @Volatile var snapNfcOn = false
+    @Volatile var snapRingerMode = AudioManager.RINGER_MODE_NORMAL
+    @Volatile var snapPowerWatts = -1f
+    @Volatile var snapAlarmOn = false
+    @Volatile var snapLocationOn = false
+    @Volatile var snapDndOn = false
+    @Volatile var snapHotspotOn = false
+    @Volatile var snapBatteryTempC = 0f
+    @Volatile var snapAirplaneOn = false
+    @Volatile var snapRxBps = 0L
+    @Volatile var snapTxBps = 0L
+
+    private var dualCellBattery = false
+    private var lastVoltageMv = 0
+    private var lastRawCurrent = 0L
+    private var currentIsMicroAmps: Boolean? = null
+    private var currentNowSupported = false
+    private var telemetryRunnable: Runnable? = null
 
     private val receivers = mutableListOf<BroadcastReceiver>()
     private val networkCallbacks = mutableListOf<ConnectivityManager.NetworkCallback>()
@@ -98,6 +125,19 @@ class CapsuleState {
         if (v.sim1NetGen != snapSim1NetGen) { v.sim1NetGen = snapSim1NetGen; changed = true }
         if (v.sim2NetGen != snapSim2NetGen) { v.sim2NetGen = snapSim2NetGen; changed = true }
         if (v.dataSlot != snapDataSlot) { v.dataSlot = snapDataSlot; changed = true }
+        if (v.btOn != snapBtOn) { v.btOn = snapBtOn; changed = true }
+        if (v.btConnected != snapBtConnected) { v.btConnected = snapBtConnected; changed = true }
+        if (v.nfcOn != snapNfcOn) { v.nfcOn = snapNfcOn; changed = true }
+        if (v.ringerMode != snapRingerMode) { v.ringerMode = snapRingerMode; changed = true }
+        if (v.powerWatts != snapPowerWatts) { v.powerWatts = snapPowerWatts; changed = true }
+        if (v.alarmOn != snapAlarmOn) { v.alarmOn = snapAlarmOn; changed = true }
+        if (v.locationOn != snapLocationOn) { v.locationOn = snapLocationOn; changed = true }
+        if (v.dndOn != snapDndOn) { v.dndOn = snapDndOn; changed = true }
+        if (v.hotspotOn != snapHotspotOn) { v.hotspotOn = snapHotspotOn; changed = true }
+        if (v.batteryTempC != snapBatteryTempC) { v.batteryTempC = snapBatteryTempC; changed = true }
+        if (v.airplaneOn != snapAirplaneOn) { v.airplaneOn = snapAirplaneOn; changed = true }
+        if (v.rxBps != snapRxBps) { v.rxBps = snapRxBps; changed = true }
+        if (v.txBps != snapTxBps) { v.txBps = snapTxBps; changed = true }
         if (changed) v.postInvalidate()
     }
 
@@ -153,14 +193,57 @@ class CapsuleState {
             receivers.clear()
             appContext = null
         }
+        telemetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        telemetryRunnable = null
         mainHandler.removeCallbacksAndMessages(null)
         notifyPosted = false
+    }
+
+    /** 双电芯机型功率翻倍/还原；仅在配置变更时调用。 */
+    private fun readPowerSave(context: Context, pm: PowerManager): Boolean {
+        val aosp = runCatching { pm.isPowerSaveMode }.getOrDefault(false)
+        if (aosp) return true
+        return runCatching {
+            android.provider.Settings.System.getInt(
+                context.contentResolver,
+                "POWER_SAVE_MODE_OPEN",
+                0,
+            ) == 1
+        }.getOrDefault(false)
+    }
+
+    fun setDualCellBattery(enabled: Boolean) {
+        if (dualCellBattery == enabled) return
+        dualCellBattery = enabled
+        if (bound) {
+            // 绑定期间按当前真实电流重新计算，避免在已乘 2 的读数上再次翻倍。
+            val liveWatts = readBatteryPowerWatts(null)
+            if (kotlin.math.abs(liveWatts - snapPowerWatts) > 0.05f) {
+                snapPowerWatts = liveWatts
+                notifyChanged()
+            }
+        } else if (snapPowerWatts > 0.05f) {
+            snapPowerWatts = if (enabled) snapPowerWatts * 2f else snapPowerWatts * 0.5f
+            notifyChanged()
+        }
     }
 
     private fun registerReceiver(ctx: Context, receiver: BroadcastReceiver, filter: IntentFilter): Intent? =
         runCatching { ctx.registerReceiver(receiver, filter) }
             .onSuccess { receivers += receiver }
             .getOrNull()
+
+    private fun registerExportedReceiver(ctx: Context, receiver: BroadcastReceiver, filter: IntentFilter) {
+        val result = runCatching {
+            ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+            true
+        }
+        if (result.getOrDefault(false)) {
+            receivers += receiver
+        } else {
+            registerReceiver(ctx, receiver, filter)
+        }
+    }
 
     private fun addNetworkCallback(
         cm: ConnectivityManager,
@@ -197,17 +280,19 @@ class CapsuleState {
         val sticky = registerReceiver(context, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         if (sticky != null) applyBatteryIntent(sticky)
 
-        // 1.5 省电模式
+        // 1.5 省电模式（同时兼容 AOSP PowerManager 与 MIUI/HyperOS POWER_SAVE_MODE_OPEN）
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (pm != null) {
-            snapPowerSave = pm.isPowerSaveMode
+            snapPowerSave = readPowerSave(context, pm)
             val powerSaveReceiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context, intent: Intent) {
-                    snapPowerSave = pm.isPowerSaveMode
+                    snapPowerSave = readPowerSave(context, pm)
                     notifyChanged()
                 }
             }
-            registerReceiver(context, powerSaveReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+            val powerSaveFilter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            powerSaveFilter.addAction("miui.intent.action.POWER_SAVE_MODE_CHANGED")
+            registerReceiver(context, powerSaveReceiver, powerSaveFilter)
         }
 
         // 2. Wi-Fi 与移动数据
@@ -340,16 +425,356 @@ class CapsuleState {
             registerReceiver(context, simReceiver, filter)
             tracker.refreshSubscriptions()
         }
+
+        bindStatusIcons(context)
+    }
+
+    private fun bindStatusIcons(context: Context) {
+        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+
+        fun refreshBluetooth() {
+            runCatching {
+                val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                val adapter = bm?.adapter ?: BluetoothAdapter.getDefaultAdapter()
+                val on = adapter?.isEnabled == true
+                var connected = false
+                if (on && adapter != null) {
+                    val profiles = intArrayOf(
+                        BluetoothProfile.A2DP,
+                        BluetoothProfile.HEADSET,
+                        4, // HID_HOST
+                        BluetoothProfile.GATT,
+                        21, // HEARING_AID
+                        22, // LE_AUDIO
+                    )
+                    for (profile in profiles) {
+                        runCatching {
+                            if (adapter.getProfileConnectionState(profile) ==
+                                BluetoothProfile.STATE_CONNECTED
+                            ) {
+                                connected = true
+                            }
+                        }
+                        if (connected) break
+                    }
+                    if (!connected && bm != null) {
+                        for (profile in intArrayOf(BluetoothProfile.GATT, BluetoothProfile.GATT_SERVER)) {
+                            runCatching {
+                                if (!bm.getConnectedDevices(profile).isNullOrEmpty()) connected = true
+                            }
+                            if (connected) break
+                        }
+                    }
+                    if (!connected) {
+                        runCatching {
+                            val method = android.bluetooth.BluetoothDevice::class.java
+                                .getMethod("isConnected")
+                            val bonded = adapter.bondedDevices
+                            if (bonded != null) {
+                                for (device in bonded) {
+                                    if (runCatching { method.invoke(device) as? Boolean }
+                                            .getOrNull() == true
+                                    ) {
+                                        connected = true
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (snapBtOn != on || snapBtConnected != connected) {
+                    snapBtOn = on
+                    snapBtConnected = connected
+                    notifyChanged()
+                }
+            }.onFailure { HookHelper.log("CapsuleBar bluetooth snapshot failed", it) }
+        }
+
+        fun refreshNfc() {
+            val enabled = runCatching {
+                android.nfc.NfcAdapter.getDefaultAdapter(context)?.isEnabled == true
+            }.getOrDefault(false)
+            if (snapNfcOn != enabled) {
+                snapNfcOn = enabled
+                notifyChanged()
+            }
+        }
+
+        fun refreshRinger() {
+            val mode = runCatching {
+                (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.ringerMode
+            }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL
+            if (snapRingerMode != mode) {
+                snapRingerMode = mode
+                notifyChanged()
+            }
+        }
+
+        fun refreshExtraStatus() {
+            var changed = false
+            val alarm = runCatching {
+                (context.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager)
+                    ?.nextAlarmClock != null
+            }.getOrDefault(false)
+            if (alarm != snapAlarmOn) { snapAlarmOn = alarm; changed = true }
+
+            val location = runCatching {
+                (context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager)
+                    ?.isLocationEnabled == true
+            }.getOrDefault(false)
+            if (location != snapLocationOn) { snapLocationOn = location; changed = true }
+
+            val dnd = runCatching {
+                val filter = (context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager)
+                    ?.currentInterruptionFilter
+                    ?: android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+                filter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL &&
+                    filter != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+            }.getOrDefault(false)
+            if (dnd != snapDndOn) { snapDndOn = dnd; changed = true }
+
+            val airplane = runCatching {
+                Settings.Global.getInt(
+                    context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0
+                ) != 0
+            }.getOrDefault(false)
+            if (airplane != snapAirplaneOn) { snapAirplaneOn = airplane; changed = true }
+
+            val hotspot = runCatching {
+                if (wm == null) return@runCatching false
+                val enabled = runCatching {
+                    wm.javaClass.getMethod("isWifiApEnabled").invoke(wm) as? Boolean
+                }.getOrNull()
+                if (enabled != null) enabled
+                else (wm.javaClass.getMethod("getWifiApState").invoke(wm) as? Int) == 13
+            }.getOrDefault(false)
+            if (hotspot != snapHotspotOn) { snapHotspotOn = hotspot; changed = true }
+            if (changed) notifyChanged()
+        }
+
+        refreshBluetooth()
+        refreshNfc()
+        refreshRinger()
+        refreshExtraStatus()
+
+        runCatching {
+            val btFilter = IntentFilter().apply {
+                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+                addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
+                addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED)
+                addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            }
+            registerExportedReceiver(context, object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent) = refreshBluetooth()
+            }, btFilter)
+        }
+        runCatching {
+            val nfcFilter = IntentFilter(android.nfc.NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
+            registerExportedReceiver(context, object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent) = refreshNfc()
+            }, nfcFilter)
+        }
+        runCatching {
+            val ringerFilter = IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            registerExportedReceiver(context, object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent) = refreshRinger()
+            }, ringerFilter)
+        }
+        runCatching {
+            val extraFilter = IntentFilter().apply {
+                addAction(android.app.AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
+                addAction(android.location.LocationManager.PROVIDERS_CHANGED_ACTION)
+                addAction(android.location.LocationManager.MODE_CHANGED_ACTION)
+                addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+                addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+                addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
+            }
+            registerExportedReceiver(context, object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent) = refreshExtraStatus()
+            }, extraFilter)
+        }
+
+        // 实时网速与功耗采样：仅在胶囊绑定期间启用，解绑时移除。
+        val prevRx = longArrayOf(TrafficStats.getTotalRxBytes())
+        val prevTx = longArrayOf(TrafficStats.getTotalTxBytes())
+        val prevTimeMs = longArrayOf(android.os.SystemClock.elapsedRealtime())
+        val poll = object : Runnable {
+            override fun run() {
+                if (!bound) return
+                val nowMs = android.os.SystemClock.elapsedRealtime()
+                val dtMs = maxOf(1L, nowMs - prevTimeMs[0])
+                val curRx = TrafficStats.getTotalRxBytes()
+                val curTx = TrafficStats.getTotalTxBytes()
+                var changed = false
+                if (curRx >= 0L && prevRx[0] >= 0L && curRx >= prevRx[0]) {
+                    val rxBps = ((curRx - prevRx[0]) * 1000L) / dtMs
+                    if (rxBps != snapRxBps) { snapRxBps = rxBps; changed = true }
+                }
+                if (curTx >= 0L && prevTx[0] >= 0L && curTx >= prevTx[0]) {
+                    val txBps = ((curTx - prevTx[0]) * 1000L) / dtMs
+                    if (txBps != snapTxBps) { snapTxBps = txBps; changed = true }
+                }
+                prevRx[0] = curRx
+                prevTx[0] = curTx
+                prevTimeMs[0] = nowMs
+
+                val liveW = readLivePowerWatts()
+                if (kotlin.math.abs(liveW - snapPowerWatts) > 0.05f ||
+                    (liveW == 0f && snapPowerWatts != 0f)
+                ) {
+                    snapPowerWatts = liveW
+                    changed = true
+                }
+                if (changed) notifyChanged()
+                mainHandler.postDelayed(this, 1500L)
+            }
+        }
+        telemetryRunnable = poll
+        mainHandler.postDelayed(poll, 1500L)
     }
 
     private fun applyBatteryIntent(intent: Intent) {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         if (level >= 0 && scale > 0) snapBattery = (level * 100) / scale
-        snapCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
+        snapCharging = resolveIsCharging(intent)
+        lastVoltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, lastVoltageMv)
+        val rawTemp = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+        if (rawTemp > 0) snapBatteryTempC = rawTemp / 10f
+        snapPowerWatts = readBatteryPowerWatts(intent)
     }
+
+    private fun resolveIsCharging(intent: Intent?): Boolean {
+        if (intent == null) return false
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        return status == BatteryManager.BATTERY_STATUS_CHARGING && plugged != 0
+    }
+
+    private fun readSysfsLong(path: String): Long {
+        var reader: java.io.BufferedReader? = null
+        try {
+            reader = java.io.BufferedReader(java.io.FileReader(path))
+            return reader.readLine()?.trim()?.toLongOrNull() ?: Long.MIN_VALUE
+        } catch (_: Throwable) {
+            return Long.MIN_VALUE
+        } finally {
+            runCatching { reader?.close() }
+        }
+    }
+
+    private fun normalizeVoltageMv(rawV: Long): Int {
+        if (rawV <= 0L || rawV == Long.MIN_VALUE) return 0
+        return when {
+            rawV > 100000L -> (rawV / 1000L).toInt()
+            rawV < 100L -> (rawV * 1000L).toInt()
+            else -> rawV.toInt()
+        }
+    }
+
+    private fun normalizeCurrentMa(rawCurrent: Long, charging: Boolean, voltageMv: Int): Float {
+        if (rawCurrent == Long.MIN_VALUE || rawCurrent == Int.MIN_VALUE.toLong() || rawCurrent == 0L) {
+            return 0f
+        }
+        val absCurrent = kotlin.math.abs(rawCurrent).toFloat()
+        if (currentIsMicroAmps == true) return absCurrent / 1000f
+        if (kotlin.math.abs(rawCurrent) > 50000L) {
+            currentIsMicroAmps = true
+            return absCurrent / 1000f
+        }
+        if (!charging) {
+            var estWattsAsMa = if (voltageMv > 0) (absCurrent * voltageMv) / 1_000_000f else 0f
+            if (dualCellBattery) estWattsAsMa *= 2f
+            if (estWattsAsMa > 20f || absCurrent > 5000f) {
+                currentIsMicroAmps = true
+                return absCurrent / 1000f
+            }
+        }
+        return absCurrent
+    }
+
+    private fun readCurrentMaWithFallback(charging: Boolean, voltageMv: Int): Float {
+        val ctx = appContext
+        var sawValidZero = false
+        if (ctx != null) {
+            runCatching {
+                val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+                if (bm != null) {
+                    val now = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+                    if (now != Int.MIN_VALUE) {
+                        if (now != 0) {
+                            currentNowSupported = true
+                            lastRawCurrent = now.toLong()
+                            return normalizeCurrentMa(now.toLong(), charging, voltageMv)
+                        }
+                        sawValidZero = true
+                        if (currentNowSupported) {
+                            lastRawCurrent = 0L
+                            return 0f
+                        }
+                    }
+                    val avg = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
+                    if (avg != Int.MIN_VALUE) {
+                        if (avg != 0) {
+                            lastRawCurrent = avg.toLong()
+                            return normalizeCurrentMa(avg.toLong(), charging, voltageMv)
+                        }
+                        sawValidZero = true
+                    }
+                }
+            }
+        }
+        for (path in arrayOf(
+            "/sys/class/power_supply/battery/current_now",
+            "/sys/class/power_supply/bms/current_now",
+            "/sys/class/power_supply/battery/current_avg",
+        )) {
+            val raw = readSysfsLong(path)
+            if (raw != Long.MIN_VALUE) {
+                if (raw != 0L) {
+                    lastRawCurrent = raw
+                    return normalizeCurrentMa(raw, charging, voltageMv)
+                }
+                sawValidZero = true
+            }
+        }
+        if (sawValidZero) {
+            lastRawCurrent = 0L
+            return 0f
+        }
+        return -1f
+    }
+
+    private fun resolveVoltageMvWithFallback(intentVoltage: Int): Int {
+        val mv = normalizeVoltageMv(intentVoltage.toLong())
+        if (mv in 2500..20000) return mv
+        for (path in arrayOf(
+            "/sys/class/power_supply/battery/voltage_now",
+            "/sys/class/power_supply/bms/voltage_now",
+        )) {
+            val fb = normalizeVoltageMv(readSysfsLong(path))
+            if (fb in 2500..20000) return fb
+        }
+        return 0
+    }
+
+    private fun readBatteryPowerWatts(intent: Intent?): Float {
+        val voltageMv = resolveVoltageMvWithFallback(
+            intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: lastVoltageMv
+        )
+        if (voltageMv <= 0) return snapPowerWatts
+        val charging = if (intent != null) resolveIsCharging(intent) else snapCharging
+        val currentMa = readCurrentMaWithFallback(charging, voltageMv)
+        if (currentMa < 0f) return snapPowerWatts
+        if (currentMa == 0f) return 0f
+        var watts = (currentMa * voltageMv) / 1_000_000f
+        if (dualCellBattery) watts *= 2f
+        if (watts >= 360f) return snapPowerWatts
+        return if (watts > 0.05f) watts else 0f
+    }
+
+    private fun readLivePowerWatts(): Float = readBatteryPowerWatts(null)
 
     @SuppressLint("MissingPermission")
     private inner class SignalTracker(

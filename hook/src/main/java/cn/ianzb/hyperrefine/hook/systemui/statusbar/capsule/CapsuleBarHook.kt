@@ -1,8 +1,9 @@
 /*
- * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 126828eb62ae2d790998d7edfafb99d06b9943c6.
+ * Adapted from CapsuleBar (https://github.com/MOUAJMD/CapsuleBar), commit 7b8a0b8f779f585f10773902127f5c60f2e1ed93.
  * Copyright (c) 2026 MOUAJMD, MIT License (see LICENSES/MIT-CapsuleBar.txt).
- * Modified for HyperRefine: only the four verified HyperOS 4 hosts are hooked; the capsule is hosted inside
- * MiuiBatteryMeterView and uses the native battery tint/measure/layout callbacks. Unknown hosts are skipped.
+ * Modified for HyperRefine: the four verified HyperOS 4 hosts keep the capsule inside MiuiBatteryMeterView
+ * with native battery tint/measure/layout callbacks; the control center plugin header uses a standalone
+ * session via PluginLoader, and unknown hosts stay fail-closed.
  */
 package cn.ianzb.hyperrefine.hook.systemui.statusbar.capsule
 
@@ -10,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
+import cn.ianzb.hyperrefine.hook.systemui.PluginLoader
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarGuard
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import cn.ianzb.hyperrefine.hook.xposed.HookParam
@@ -38,6 +40,7 @@ class CapsuleBarHook : BaseHook() {
         hits += hookBatterySession(cl, guard)
         hits += hookBatteryContainer(cl, guard)
         hits += hookStatusIconContainers(cl, guard)
+        hits += hookPluginHeader(cl, guard)
 
         runCatching { CapsuleTileBridge.installHooks(cl) }
             .onFailure { HookHelper.log("$tag: tile bridge install failed", it) }
@@ -137,11 +140,22 @@ class CapsuleBarHook : BaseHook() {
         var hits = 0
         for (method in cls.declaredMethods) {
             if (method.isSynthetic || Modifier.isAbstract(method.modifiers)) continue
-            if (method.name != "onMeasure" || method.parameterCount != 2) continue
-            if (hookMethodBefore(method, guard) { p ->
-                    CapsuleHostManager.onBatteryContainerMeasure(p.thisObject as? View)
-                }
-            ) hits++
+            if (method.name == "onMeasure" && method.parameterCount == 2) {
+                if (hookMethodBefore(method, guard) { p ->
+                        CapsuleHostManager.onBatteryContainerMeasure(p.thisObject as? View)
+                    }
+                ) hits++
+            } else if (method.name == "setIsHideBattery" && method.parameterCount >= 1 &&
+                method.parameterTypes[0] == Boolean::class.javaPrimitiveType
+            ) {
+                if (hookMethodBefore(method, guard) { p ->
+                        val container = p.thisObject as? View ?: return@hookMethodBefore
+                        if (p.args.getOrNull(0) != true) return@hookMethodBefore
+                        val session = CapsuleHostManager.sessionForView(container) ?: return@hookMethodBefore
+                        if (session.isTakeoverActive()) p.setArg(0, false)
+                    }
+                ) hits++
+            }
         }
         if (hits > 0) HookHelper.log("$tag: battery container hooked hits=$hits")
         return hits
@@ -164,10 +178,27 @@ class CapsuleBarHook : BaseHook() {
                         CapsuleBarCoordinator.onContainerLayout(group)
                     }
                 ) hits++
+            } else if (method.name == "onViewAdded" && method.parameterCount == 1) {
+                if (hookMethodAfter(method, guard) { p ->
+                        val group = p.thisObject as? ViewGroup ?: return@hookMethodAfter
+                        CapsuleSlotIconManager.syncContainer(group, CapsuleBarRuntime.config)
+                    }
+                ) hits++
             }
         }
         if (hits > 0) HookHelper.log("$tag: status icon container hooked hits=$hits")
         return hits
+    }
+
+    // ---------------- control center plugin header ----------------
+
+    private fun hookPluginHeader(cl: ClassLoader, guard: StatusBarGuard): Int {
+        CapsulePluginHeaderHook.install(cl, guard)
+        // 控制中心插件顶栏类位于 MIUISystemUIPlugin 独立 ClassLoader，需经 PluginLoader 捕获后再安装。
+        PluginLoader.register("capsule_plugin_header", cl) { pluginCl ->
+            CapsulePluginHeaderHook.install(pluginCl, guard)
+        }
+        return 0
     }
 
     // ---------------- helpers ----------------

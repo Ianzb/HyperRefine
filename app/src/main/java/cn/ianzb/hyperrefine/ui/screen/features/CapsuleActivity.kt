@@ -1,6 +1,7 @@
 package cn.ianzb.hyperrefine.ui.screen.features
 
 import android.graphics.Color as AndroidColor
+import android.media.AudioManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,6 +65,9 @@ import cn.ianzb.hyperrefine.ui.component.pref.rememberOptionEnabled
 import cn.ianzb.hyperrefine.ui.util.LocalSubPageScrollBehavior
 import cn.ianzb.hyperrefine.ui.util.claimPagerSwipe
 import cn.ianzb.hyperrefine.ui.util.pageScrollModifiers
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.preference.CheckboxLocation
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.basic.HsvHueSlider
 import top.yukonga.miuix.kmp.basic.HsvSaturationSlider
 import top.yukonga.miuix.kmp.basic.HsvValueSlider
@@ -90,21 +94,47 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
     )
     val appearanceKeys = listOf(
         CapsuleBarKeys.STYLE,
+        CapsuleBarKeys.ADAPTIVE_WIDTH,
+        CapsuleBarKeys.CAPSULE_ITEMS,
+        CapsuleBarKeys.CAPSULE_MAX_ITEMS,
+        CapsuleBarKeys.CAPSULE_SEPARATOR_DOT,
         CapsuleBarKeys.CELL_DISPLAY,
+        CapsuleBarKeys.SHOW_WIFI_ICON,
+        CapsuleBarKeys.SHOW_SIGNAL_DOTS,
+        CapsuleBarKeys.SINGLE_DATA_SIM,
+        CapsuleBarKeys.NO_SIM_BOTTOM_BATTERY,
         CapsuleBarKeys.FILL_ENABLED,
         CapsuleBarKeys.FILL_COLOR,
         CapsuleBarKeys.FILL_ALPHA,
     )
     val sizePositionKeys = listOf(
         CapsuleBarKeys.SCALE,
+        CapsuleBarKeys.CONTENT_SCALE_PCT,
+        CapsuleBarKeys.ICON_SCALE_PCT,
+        CapsuleBarKeys.FONT_WEIGHT,
         CapsuleBarKeys.OFFSET_X,
         CapsuleBarKeys.OFFSET_Y,
         CapsuleBarKeys.INNER_GAP,
         CapsuleBarKeys.LEFT_ICON_OFFSET,
     )
+    val ringKeys = listOf(
+        CapsuleBarKeys.RING_CENTER_ITEM,
+        CapsuleBarKeys.RING_SHAPE_MODE,
+        CapsuleBarKeys.RING_CHARGE_LIGHTNING,
+        CapsuleBarKeys.RING_BOLT_POS,
+        CapsuleBarKeys.RING_OUTER_INFO,
+        CapsuleBarKeys.RING_OUTER_SIDE,
+    )
+    val effectsKeys = listOf(
+        CapsuleBarKeys.ANTI_BURN_IN,
+        CapsuleBarKeys.CHARGING_WAVY_PROGRESS,
+        CapsuleBarKeys.DUAL_CELL_BATTERY,
+        CapsuleBarKeys.SHADE_GLIDE_ANIM,
+    )
     val colorKeys = listOf(
         CapsuleBarKeys.COLOR_MODE,
         CapsuleBarKeys.CUSTOM_CHARGE_COLOR,
+        CapsuleBarKeys.CUSTOM_FAST_CHARGE_COLOR,
         CapsuleBarKeys.CUSTOM_LOW_BATT_COLOR,
         CapsuleBarKeys.LOW_BATT_THRESHOLD,
         CapsuleBarKeys.CUSTOM_POWER_SAVE_COLOR,
@@ -117,6 +147,8 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
     val gestureKeys = listOf(
         CapsuleBarKeys.TAP_ACTION,
         CapsuleBarKeys.TAP_TILE_SPEC,
+        CapsuleBarKeys.DOUBLE_TAP_ACTION,
+        CapsuleBarKeys.DOUBLE_TAP_TILE_SPEC,
         CapsuleBarKeys.LONG_PRESS_ACTION,
         CapsuleBarKeys.LONG_PRESS_TILE_SPEC,
     )
@@ -126,6 +158,8 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
     )
     val appearanceSection = HookSection(R.string.capsule_section_appearance, appearanceKeys.map(::spec))
     val sizePositionSection = HookSection(R.string.capsule_section_size_position, sizePositionKeys.map(::spec))
+    val ringSection = HookSection(R.string.capsule_section_ring, ringKeys.map(::spec))
+    val effectsSection = HookSection(R.string.capsule_section_effects, effectsKeys.map(::spec))
     val colorSection = HookSection(R.string.capsule_section_colors, colorKeys.map(::spec))
     val sceneSection = HookSection(R.string.capsule_section_scene, sceneKeys.map(::spec))
     val gestureSection = HookSection(R.string.capsule_section_gestures, gestureKeys.map(::spec))
@@ -135,6 +169,8 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
         previewSection,
         appearanceSection,
         sizePositionSection,
+        ringSection,
+        effectsSection,
         colorSection,
         sceneSection,
         gestureSection,
@@ -180,6 +216,8 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
         listOf(
             appearanceSection,
             sizePositionSection,
+            ringSection,
+            effectsSection,
             colorSection,
             sceneSection,
             gestureSection,
@@ -195,9 +233,18 @@ internal fun CapsuleContent(contentPadding: PaddingValues) {
                                 onClick = { colorDialogKey = option.key },
                                 modifier = optionModifier,
                             )
+                            CapsuleBarKeys.CAPSULE_ITEMS -> CapsuleItemsPreference(
+                                spec = option,
+                                modifier = optionModifier,
+                            )
                             CapsuleBarKeys.TAP_TILE_SPEC -> CapsuleTilePreference(
                                 spec = option,
                                 labelKey = CapsuleBarKeys.TAP_TILE_LABEL,
+                                modifier = optionModifier,
+                            )
+                            CapsuleBarKeys.DOUBLE_TAP_TILE_SPEC -> CapsuleTilePreference(
+                                spec = option,
+                                labelKey = CapsuleBarKeys.DOUBLE_TAP_TILE_LABEL,
                                 modifier = optionModifier,
                             )
                             CapsuleBarKeys.LONG_PRESS_TILE_SPEC -> CapsuleTilePreference(
@@ -519,6 +566,182 @@ private val previewScenarios: List<CapsulePreviewScenario> = listOf(
     ),
 )
 
+@Composable
+private fun CapsuleItemsPreference(
+    spec: OptionSpec,
+    modifier: Modifier = Modifier,
+) {
+    val enabled = rememberOptionEnabled(spec)
+    val maxItems = CapsuleBarKeys.clampMaxItems(
+        ConfigState.int(CapsuleBarKeys.CAPSULE_MAX_ITEMS, CapsuleBarKeys.DEFAULT_CAPSULE_MAX_ITEMS)
+    )
+    val items = CapsuleBarKeys.parseCapsuleItems(
+        ConfigState.string(spec.key, spec.defaultString),
+        maxItems,
+    )
+    val names = ArrayList<String>()
+    for (id in items) {
+        val index = CapsuleBarKeys.SLOT_VALUES.indexOf(id)
+        if (index >= 0) names.add(stringResource(SLOT_LABEL_RES[index]))
+    }
+    val summary = stringResource(
+        R.string.capsule_items_summary_value,
+        items.size,
+        maxItems,
+        names.joinToString("、"),
+    )
+    var showDialog by remember { mutableStateOf(false) }
+    AppArrowPreference(
+        title = stringResource(spec.titleRes),
+        summary = summary,
+        onClick = { if (enabled) showDialog = true },
+        enabled = enabled,
+        modifier = modifier,
+    )
+    if (showDialog) {
+        CapsuleItemsDialog(spec = spec, maxItems = maxItems, onDismiss = { showDialog = false })
+    }
+}
+
+@Composable
+private fun CapsuleItemsDialog(
+    spec: OptionSpec,
+    maxItems: Int,
+    onDismiss: () -> Unit,
+) {
+    val minItems = CapsuleBarKeys.MIN_CAPSULE_ITEMS
+    var selected by remember(spec) {
+        mutableStateOf(
+            CapsuleBarKeys.parseCapsuleItems(
+                ConfigState.string(spec.key, spec.defaultString),
+                maxItems,
+            )
+        )
+    }
+    var orderMode by remember { mutableStateOf(false) }
+    AppDialog(
+        show = true,
+        title = stringResource(if (orderMode) R.string.capsule_items_order else spec.titleRes),
+        summary = stringResource(
+            if (orderMode) R.string.capsule_items_order_summary else spec.summaryRes,
+        ),
+        onDismissRequest = onDismiss,
+    ) {
+        if (!orderMode) {
+            val ordered = selected + CapsuleBarKeys.SLOT_VALUES.filter { it !in selected }
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                GlassCard(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    ) {
+                        for (id in ordered) {
+                            val index = CapsuleBarKeys.SLOT_VALUES.indexOf(id)
+                            if (index < 0) continue
+                            val checked = id in selected
+                            CheckboxPreference(
+                                title = stringResource(SLOT_LABEL_RES[index]),
+                                checked = checked,
+                                onCheckedChange = {
+                                    if (checked) {
+                                        if (selected.size > minItems) selected = selected - id
+                                    } else if (selected.size < maxItems) {
+                                        selected = selected + id
+                                    }
+                                },
+                                enabled = if (checked) selected.size > minItems else selected.size < maxItems,
+                                checkboxLocation = CheckboxLocation.End,
+                            )
+                        }
+                    }
+                }
+            }
+            AppDialogButtonRow {
+                AppDialogButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                AppDialogButton(
+                    text = stringResource(R.string.capsule_items_order),
+                    onClick = { orderMode = true },
+                    modifier = Modifier.weight(1f),
+                    enabled = selected.size > 1,
+                )
+                AppDialogButton(
+                    text = stringResource(R.string.action_confirm),
+                    onClick = {
+                        ConfigState.set(spec.key, CapsuleBarKeys.joinCapsuleItems(selected))
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f),
+                    primary = true,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                selected.forEachIndexed { index, id ->
+                    val slotIndex = CapsuleBarKeys.SLOT_VALUES.indexOf(id)
+                    if (slotIndex < 0) return@forEachIndexed
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MiuixText(
+                            text = stringResource(SLOT_LABEL_RES[slotIndex]),
+                            style = MiuixTheme.textStyles.body1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val upEnabled = index > 0
+                        MiuixText(
+                            text = stringResource(R.string.capsule_items_move_up),
+                            style = MiuixTheme.textStyles.body2,
+                            color = if (upEnabled) MiuixTheme.colorScheme.primary
+                            else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier
+                                .clickable(enabled = upEnabled) {
+                                    val list = selected.toMutableList()
+                                    val moved = list.removeAt(index)
+                                    list.add(index - 1, moved)
+                                    selected = list
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                        val downEnabled = index < selected.size - 1
+                        MiuixText(
+                            text = stringResource(R.string.capsule_items_move_down),
+                            style = MiuixTheme.textStyles.body2,
+                            color = if (downEnabled) MiuixTheme.colorScheme.primary
+                            else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier
+                                .clickable(enabled = downEnabled) {
+                                    val list = selected.toMutableList()
+                                    val moved = list.removeAt(index)
+                                    list.add(index + 1, moved)
+                                    selected = list
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+            AppDialogButtonRow {
+                AppDialogButton(
+                    text = stringResource(R.string.capsule_items_order_done),
+                    onClick = { orderMode = false },
+                    modifier = Modifier.weight(1f),
+                    primary = true,
+                )
+            }
+        }
+    }
+}
+
 private object AppCapsulePrefsSource : CapsulePrefsSource {
     override fun boolean(key: String, default: Boolean): Boolean = ConfigState.bool(key, default)
     override fun string(key: String, default: String): String = ConfigState.string(key, default)
@@ -557,6 +780,7 @@ private fun CapsulePreviewCard() {
                     AndroidView(
                         factory = { ctx ->
                             CircularStatusView(ctx).apply {
+                                isPreviewMode = true
                                 hasGestureActive = false
                                 hasTapAction = false
                                 hasLongPressAction = false
@@ -565,9 +789,11 @@ private fun CapsulePreviewCard() {
                             }
                         },
                         update = { view ->
+                            view.isPreviewMode = true
                             view.applyVisualConfig(cfg)
                             view.hasGestureActive = false
                             view.hasTapAction = false
+                            view.hasDoubleTapAction = false
                             view.hasLongPressAction = false
                             view.isClickable = false
                             view.isLongClickable = false
@@ -587,6 +813,19 @@ private fun CapsulePreviewCard() {
                             view.isPowerSaveMode = scenario.powerSave
                             view.vpnOnWifi = scenario.vpnOnWifi
                             view.vpnCellularSlot = -1
+                            view.btOn = true
+                            view.btConnected = false
+                            view.nfcOn = false
+                            view.ringerMode = AudioManager.RINGER_MODE_NORMAL
+                            view.powerWatts = if (scenario.charging) 18f else 3.5f
+                            view.alarmOn = false
+                            view.locationOn = false
+                            view.dndOn = false
+                            view.hotspotOn = false
+                            view.batteryTempC = 31.5f
+                            view.airplaneOn = false
+                            view.rxBps = 1_280_000L
+                            view.txBps = 180_000L
                             view.setChargingState(scenario.charging)
                             view.updateTint(clockColor.toArgb())
                             view.invalidate()

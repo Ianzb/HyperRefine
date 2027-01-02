@@ -11,7 +11,8 @@
 | AndroidLiquidGlass 液态玻璃底栏组件 | [Apache-2.0](LICENSES/Apache-2.0.txt)，来源 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)；适用文件位于 `ui/component/liquid` 与 `ui/component/animation`，保留版权、SPDX 与来源注释 |
 | 移植自 HyperConnectToolkit 的设备互联逻辑 | [Apache-2.0](LICENSES/Apache-2.0.txt)，[上游项目](https://github.com/silverpoetry/HyperConnectToolkit)，适用文件在 `hook/connect` 下以移植注释标记 |
 | 顶栏渐变中的 HyperBackground 实现 | [MIT](LICENSES/MIT-HyperBackground.txt)，Copyright (c) 2026 HyperBackground contributors，来源 [Solomonstery/HyperBackground](https://github.com/Solomonstery/HyperBackground)；修改与来源见 `TopBarGradientHook.kt` |
-| 状态栏胶囊（CapsuleBar） | [MIT](LICENSES/MIT-CapsuleBar.txt)，Copyright (c) 2026 MOUAJMD，来源 [MOUAJMD/CapsuleBar](https://github.com/MOUAJMD/CapsuleBar)（commit `126828e`）；修改与来源见 `hook/systemui/statusbar/capsule` 各文件头 |
+| 状态栏胶囊（CapsuleBar） | [MIT](LICENSES/MIT-CapsuleBar.txt)，Copyright (c) 2026 MOUAJMD，来源 [MOUAJMD/CapsuleBar](https://github.com/MOUAJMD/CapsuleBar)（commit `7b8a0b8`，v9.0 及 PR #13）；修改与来源见 `hook/systemui/statusbar/capsule` 各文件头 |
+| 浏览器跳转修复思路参考（Fxxk-MiBrowser） | [MIT](LICENSES/MIT-Fxxk-MiBrowser.txt)，Copyright (c) 2026 DuhMatt，来源 [DuhMatt/Fxxk-MiBrowser](https://github.com/DuhMatt/Fxxk-MiBrowser)（v1.3.2）；本项目为独立实现，来源注释见 `hook/browser` 各文件头 |
 | 妙享桌面增强（自由浮窗 / 下拉最小化 / 投屏刷新率） | 非开源，经酷安 @ayyya 评论区作者授权移植；适用文件位于 `hook/connect` 下相关实现并保留来源注释 |
 | 复刻与适配的功能逻辑 | [AGPL-3.0](LICENSE)，来源 [HyperCeiler](https://github.com/ReChronoRain/HyperCeiler)（commit `a4c8ccd1d`），Copyright (C) 2023-2026 HyperCeiler Contributions；适用文件保留来源说明与 AGPL v3 声明 |
 | 电源菜单滑条与手机管家侧边栏扩展 | [AGPL-3.0-or-later](LICENSES/AGPL-3.0-or-later.txt)，来源 [HyperChanger](https://github.com/ColdP/HyperChanger)，Copyright 2026 btm_m；适用文件在 `hook/systemui/power` 与 `hook/securitycenter/sidebar` 下保留上游版权、许可与修改说明 |

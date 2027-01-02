@@ -142,7 +142,6 @@
     <string name="search_kw_140">放宽外部存储目录不可选限制 Relax blocked storage folder selection</string>
     <string name="search_kw_141">AOD</string>
     <string name="search_kw_142">AOD</string>
-    <string name="search_kw_143">放行远程动画权限 Allow App vault remote animations</string>
     <string name="search_kw_144">URL</string>
     <string name="search_kw_145">Xiaomi</string>
     <string name="search_kw_146">小爱识屏 Xiaomi Hyper XiaoAi screen recognition</string>
@@ -209,7 +208,6 @@
     <string name="search_kw_207">隐藏小窗顶部三点按钮 Hide mini window three-dot handle</string>
     <string name="search_kw_208">高度自动</string>
     <string name="search_kw_209">高度</string>
-    <string name="search_kw_210">上滑合并强制反向 Reverse merged swipe-up return animations</string>
     <string name="search_kw_211">输入法侧切换列表补全 Complete switcher list in input method</string>
     <string name="search_kw_212">投屏刷新率请求 Cast refresh-rate request</string>
     <string name="search_kw_213">电量与性能白名单放行 Battery and performance whitelist exemption</string>

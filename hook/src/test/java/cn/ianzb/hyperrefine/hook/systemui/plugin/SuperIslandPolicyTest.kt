@@ -41,6 +41,9 @@ class SuperIslandPolicyTest {
             fun setMiBackgroundBlendColors(view: android.view.View, colors: IntArray, strength: Float) {}
 
             @JvmStatic
+            fun clearMiBackgroundBlendColorCompat(view: android.view.View): Boolean = true
+
+            @JvmStatic
             fun getBackgroundMaterialOpened(context: Context): Boolean = true
         }
     }
@@ -51,8 +54,30 @@ class SuperIslandPolicyTest {
             fun setMiBackgroundBlendColors(view: android.view.View, colors: IntArray): Unit = Unit
 
             @JvmStatic
+            fun clearMiBackgroundBlendColorCompat(view: android.view.View, flag: Boolean): Boolean = true
+
+            @JvmStatic
             fun getBackgroundMaterialOpened(): Boolean = true
         }
+    }
+
+    private class InstanceClearStub {
+        fun clearMiBackgroundBlendColorCompat(view: android.view.View): Boolean = true
+    }
+
+    private class BigIslandStyleStub {
+        companion object {
+            @JvmStatic
+            fun setMiViewBlurModeCompat(view: android.view.View, mode: Int): Boolean = true
+
+            @JvmStatic
+            fun clearBionicsMaterial(view: android.view.View) {}
+        }
+    }
+
+    private class InstanceBigIslandStyleStub {
+        fun setMiViewBlurModeCompat(view: android.view.View, mode: Int): Boolean = true
+        fun clearBionicsMaterial(view: android.view.View): Unit = Unit
     }
 
     @Test
@@ -195,6 +220,29 @@ class SuperIslandPolicyTest {
             )
         )
         assertTrue(
+            SuperIslandPolicy.isClearBackgroundBlendColorMethod(
+                valid.getDeclaredMethod("clearMiBackgroundBlendColorCompat", android.view.View::class.java)
+            )
+        )
+        assertFalse(
+            SuperIslandPolicy.isClearBackgroundBlendColorMethod(
+                invalid.getDeclaredMethod(
+                    "clearMiBackgroundBlendColorCompat",
+                    android.view.View::class.java,
+                    Boolean::class.javaPrimitiveType,
+                )
+            )
+        )
+        assertFalse(
+            SuperIslandPolicy.isClearBackgroundBlendColorMethod(
+                InstanceClearStub::class.java.getDeclaredMethod(
+                    "clearMiBackgroundBlendColorCompat",
+                    android.view.View::class.java,
+                )
+            )
+        )
+        assertFalse(SuperIslandPolicy.isClearBackgroundBlendColorMethod(null))
+        assertTrue(
             SuperIslandPolicy.isGetBackgroundMaterialOpenedMethod(
                 valid.getDeclaredMethod("getBackgroundMaterialOpened", Context::class.java)
             )
@@ -205,5 +253,67 @@ class SuperIslandPolicyTest {
             )
         )
         assertFalse(SuperIslandPolicy.isGetBackgroundMaterialOpenedMethod(null))
+    }
+
+    @Test
+    fun bigIslandStyleMethodSignaturesRequireStaticExactShapes() {
+        val valid = BigIslandStyleStub::class.java
+        val invalid = InstanceBigIslandStyleStub::class.java
+        assertTrue(
+            SuperIslandPolicy.isSetViewBlurModeMethod(
+                valid.getDeclaredMethod(
+                    "setMiViewBlurModeCompat",
+                    android.view.View::class.java,
+                    Int::class.javaPrimitiveType,
+                )
+            )
+        )
+        assertFalse(
+            SuperIslandPolicy.isSetViewBlurModeMethod(
+                invalid.getDeclaredMethod(
+                    "setMiViewBlurModeCompat",
+                    android.view.View::class.java,
+                    Int::class.javaPrimitiveType,
+                )
+            )
+        )
+        assertFalse(SuperIslandPolicy.isSetViewBlurModeMethod(null))
+
+        assertTrue(
+            SuperIslandPolicy.isClearBionicsMaterialMethod(
+                valid.getDeclaredMethod("clearBionicsMaterial", android.view.View::class.java)
+            )
+        )
+        assertFalse(
+            SuperIslandPolicy.isClearBionicsMaterialMethod(
+                invalid.getDeclaredMethod("clearBionicsMaterial", android.view.View::class.java)
+            )
+        )
+        assertFalse(SuperIslandPolicy.isClearBionicsMaterialMethod(null))
+    }
+
+    @Test
+    fun bigIslandStateNamesMatchExplicitClasses() {
+        assertTrue(
+            SuperIslandPolicy.isBigIslandStateName(
+                "miui.systemui.dynamicisland.event.DynamicIslandState\$BigIsland"
+            )
+        )
+        assertTrue(
+            SuperIslandPolicy.isBigIslandStateName(
+                "miui.systemui.dynamicisland.event.DynamicIslandState\$ShowOnceBigIsland"
+            )
+        )
+        assertFalse(
+            SuperIslandPolicy.isBigIslandStateName(
+                "miui.systemui.dynamicisland.event.DynamicIslandState\$Expanded"
+            )
+        )
+        assertFalse(
+            SuperIslandPolicy.isBigIslandStateName(
+                "miui.systemui.dynamicisland.event.DynamicIslandState\$BigIslandExtra"
+            )
+        )
+        assertFalse(SuperIslandPolicy.isBigIslandStateName(null))
     }
 }

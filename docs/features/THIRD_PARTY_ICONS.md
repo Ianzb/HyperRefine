@@ -4,7 +4,7 @@
 [XiaomiHelper / HyperHelper](https://github.com/HowieHChen/XiaomiHelper)，
 用于设置页中本机 SystemUI 资源不可用时的预览回退，不参与 SystemUI 运行时绘制。系统素材仅在设备本地读取，不随模块分发。
 
-- 原项目许可证为 GNU General Public License v3.0，保留[许可证全文](../../LICENSES/GPL-3.0.txt)。已核对的资源文件未明确授予后续版本选择权。
+- 原项目许可证为 GNU General Public License v3.0；适配源码文件头保留 GPL-3.0-or-later 声明，资源按 GPL-3.0 处理（已核对资源文件未明确授予后续版本选择权），保留[许可证全文](../../LICENSES/GPL-3.0.txt)。
 - 上游资源保留 GPL v3 声明，项目代码适用其各自的许可。组合按 GPL v3 与 AGPL v3 §13 处理。
 - 本地改动：仅调整资源文件名以匹配本模块组件 ID，不修改图形语义。新增图标时须同步本文件与应用内
   「关于 → 第三方许可证与致谢」中的 XiaomiHelper 条目。

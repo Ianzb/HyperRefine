@@ -169,6 +169,7 @@
   - `Fixed` + AArch64 `TBZ/TBNZ` 结构掩码（`0xfff8_001f`）：`expected` 必须为 `TBZ`/`TBNZ`，`replacement` 必须为 `NOP` 或另一条 `TBZ`/`TBNZ`，且掩码期望位不得与 `expected` 相同；
   - `Fixed` + `B.cond` 结构掩码（`0xff00_001f`）：`expected` 必须为 `B.cond`，掩码期望位不得与 `expected` 相同；
   - `Fixed` + `BL` 结构掩码（`0xfc00_0000`）：`expected` 必须为 `BL`，掩码期望位不得与 `expected` 相同；
+  - `Fixed` + AArch64 未缩放偏移结构掩码（`0xffe0_0fff`）：`expected` 必须为未缩放 `LDUR`/`STUR`（`(expected & 0x3b20_0000) == 0x3800_0000`），`replacement` 为固定完整指令，不得依赖被通配的 imm9 位，且掩码期望位不得与 `expected` 相同；
   - `RetargetBranch { source_offset }` + 精确掩码或 AArch64 未缩放偏移结构掩码（`0xffe0_0fff`）：`replacement` 必须为立即数为 0 的分支基值；运行期读取位于命中地址 + `source_offset` 的原始指令（`TBZ`/`TBNZ` imm14、`B.cond` imm19、`B`/`BL` imm26），按 `(source_offset - patch.offset) / 4` 重定位字偏移并重新编码到分支基值，同时校验源位移与目标位移范围；`source_offset` 必须对齐且落在模板内；
   - `BranchToOffset { target_offset }` + 精确掩码：`replacement` 必须为立即数为 0 的分支基值（`B` / `BL` / `B.cond` / `TBZ` / `TBNZ`）；`target_offset` 必须对齐、落在模板内且不等于 `patch.offset`；运行期按 `(target_offset - patch.offset) / 4` 从补丁位置编码跳转到模板内目标指令的分支，位移越界或替换值等于当前字一律拒绝；
   - `CopyBitsFrom { source_offset, copy_mask }`：`copy_mask` 非零；`replacement` 不得占用 `copy_mask` 中的位；非精确 `expected_mask` 不得与 `copy_mask` 重叠；运行期把源指令在 `copy_mask` 内的位复制到 `replacement` 空位；`source_offset` 必须对齐且落在模板内。

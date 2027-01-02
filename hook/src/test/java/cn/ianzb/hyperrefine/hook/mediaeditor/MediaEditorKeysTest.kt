@@ -15,6 +15,8 @@ class MediaEditorKeysTest {
             listOf(
                 "b3_mediaeditor_unlock_aigc",
                 "b3_mediaeditor_unlock_min_crop",
+                "b3_mediaeditor_palette_editor",
+                "b3_mediaeditor_local_monopan",
                 "b3_mediaeditor_custom_watermark_enable",
                 "b3_mediaeditor_custom_watermark_brand",
                 "b3_mediaeditor_custom_watermark_model",

@@ -77,6 +77,23 @@ class OtgKeepAlivePolicyTest {
     }
 
     @Test
+    fun refreshDoesNotReenableOrCreateNode() {
+        val dir = Files.createTempDirectory("hyperrefine-otg-refresh").toFile()
+        try {
+            val node = File(dir, "cc_toggle")
+            assertTrue(runCatching { OtgKeepAliveNode.writeEnabled(node) }.isFailure)
+            assertFalse(node.exists())
+            node.writeText("0")
+            assertFalse(OtgKeepAliveNode.writeEnabled(node))
+            assertEquals("0", node.readText())
+            File(dir, "otg_ui_support").mkdir()
+            assertFalse(OtgKeepAliveNode.isOtgSupported(node))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun supportNodeRulesAndReadWriteRoundTrip() {
         val dir = Files.createTempDirectory("hyperrefine-otg-support").toFile()
         try {

@@ -63,6 +63,48 @@ object NativeHomeBridge {
     private external fun nativeGetUnlockTabletDockRecentsStatus(): Int
 
     @JvmStatic
+    private external fun nativeSetShortcutHideAppDetails(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetShortcutHideAppDetailsStatus(): Int
+
+    @JvmStatic
+    private external fun nativeSetShortcutHideUninstall(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetShortcutHideUninstallStatus(): Int
+
+    @JvmStatic
+    private external fun nativeSetShortcutHideSmallWindow(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetShortcutHideSmallWindowStatus(): Int
+
+    @JvmStatic
+    private external fun nativeSetShortcutHideSplitScreen(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetShortcutHideSplitScreenStatus(): Int
+
+    @JvmStatic
+    private external fun nativeSetShortcutHideIconSize(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetShortcutHideIconSizeStatus(): Int
+
+    @JvmStatic
+    private external fun nativeSetShortcutHideEdit(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetShortcutHideEditStatus(): Int
+
+    @JvmStatic
+    private external fun nativeSetShortcutHideDelete(enabled: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeGetShortcutHideDeleteStatus(): Int
+
+    @JvmStatic
     fun setHideWorldCirculate(enabled: Boolean): Int {
         if (!NativeHookHelper.isLoaded("nativehook")) {
             HookHelper.log("NativeHomeBridge: nativehook not loaded")
@@ -205,6 +247,153 @@ object NativeHomeBridge {
         if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
         return runCatching { nativeGetUnlockTabletDockRecentsStatus() }.getOrElse { t ->
             HookHelper.log("NativeHomeBridge: nativeGetUnlockTabletDockRecentsStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setShortcutHideAppDetails(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetShortcutHideAppDetails(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetShortcutHideAppDetails failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getShortcutHideAppDetailsStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetShortcutHideAppDetailsStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetShortcutHideAppDetailsStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setShortcutHideUninstall(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetShortcutHideUninstall(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetShortcutHideUninstall failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getShortcutHideUninstallStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetShortcutHideUninstallStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetShortcutHideUninstallStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setShortcutHideSmallWindow(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetShortcutHideSmallWindow(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetShortcutHideSmallWindow failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getShortcutHideSmallWindowStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetShortcutHideSmallWindowStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetShortcutHideSmallWindowStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setShortcutHideSplitScreen(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetShortcutHideSplitScreen(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetShortcutHideSplitScreen failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getShortcutHideSplitScreenStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetShortcutHideSplitScreenStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetShortcutHideSplitScreenStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setShortcutHideIconSize(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetShortcutHideIconSize(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetShortcutHideIconSize failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getShortcutHideIconSizeStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetShortcutHideIconSizeStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetShortcutHideIconSizeStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setShortcutHideEdit(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetShortcutHideEdit(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetShortcutHideEdit failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getShortcutHideEditStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetShortcutHideEditStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetShortcutHideEditStatus failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun setShortcutHideDelete(enabled: Boolean): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) {
+            HookHelper.log("NativeHomeBridge: nativehook not loaded")
+            return STATUS_BRIDGE_UNAVAILABLE
+        }
+        return runCatching { nativeSetShortcutHideDelete(enabled) }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeSetShortcutHideDelete failed", t)
+            STATUS_BRIDGE_UNAVAILABLE
+        }
+    }
+
+    @JvmStatic
+    fun getShortcutHideDeleteStatus(): Int {
+        if (!NativeHookHelper.isLoaded("nativehook")) return STATUS_BRIDGE_UNAVAILABLE
+        return runCatching { nativeGetShortcutHideDeleteStatus() }.getOrElse { t ->
+            HookHelper.log("NativeHomeBridge: nativeGetShortcutHideDeleteStatus failed", t)
             STATUS_BRIDGE_UNAVAILABLE
         }
     }

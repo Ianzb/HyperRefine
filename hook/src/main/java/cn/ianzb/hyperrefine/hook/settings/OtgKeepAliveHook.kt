@@ -4,7 +4,8 @@ import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.rule.HookSkippedException
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
 import java.io.File
-import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -53,14 +54,17 @@ internal object OtgKeepAliveNode {
     /** 同目录存在 `otg_ui_support` 时要求其为 1；旧平台没有该节点时视为可尝试。 */
     fun isOtgSupported(toggleNode: File): Boolean {
         val support = File(toggleNode.parentFile, "otg_ui_support")
-        if (!support.isFile) return true
-        return runCatching { support.readText().trim() == "1" }.getOrDefault(true)
+        if (Files.notExists(support.toPath())) return true
+        return runCatching { support.isFile && support.readText().trim() == "1" }.getOrDefault(false)
     }
 
     fun readEnabled(toggleNode: File): Boolean = toggleNode.readText().trim() == "1"
 
-    fun writeEnabled(toggleNode: File) {
-        FileOutputStream(toggleNode, false).use { it.write(ENABLED_BYTES) }
+    fun writeEnabled(toggleNode: File): Boolean {
+        // 采样和实际刷新之间，用户可能已关闭 OTG。禁止重建消失的节点。
+        if (!readEnabled(toggleNode)) return false
+        Files.write(toggleNode.toPath(), ENABLED_BYTES, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)
+        return true
     }
 }
 
@@ -85,7 +89,12 @@ class OtgKeepAliveHook : BaseHook() {
             throw HookSkippedException("otg_ui_support is not enabled")
         }
         if (!started.compareAndSet(false, true)) return
-        OtgKeepAliveRuntime(node).start()
+        try {
+            OtgKeepAliveRuntime(node).start()
+        } catch (failure: Throwable) {
+            started.set(false)
+            throw failure
+        }
         HookHelper.log("$tag: keep-alive thread started on ${node.path}")
     }
 
@@ -129,12 +138,13 @@ private class OtgKeepAliveRuntime(private val node: File) {
                 val step = OtgKeepAlivePolicy.step(nowMs(), lastRefreshMs, enabled)
                 if (step.shouldWrite) {
                     try {
-                        OtgKeepAliveNode.writeEnabled(node)
-                        if (!firstWriteLogged) {
+                        val refreshed = OtgKeepAliveNode.writeEnabled(node)
+                        lastRefreshMs = if (refreshed) step.nextLastRefreshMs else 0L
+                        if (refreshed && !firstWriteLogged) {
                             firstWriteLogged = true
                             HookHelper.log("OtgKeepAliveHook: cc_toggle refreshed")
                         }
-                        if (writeFailureLogged) {
+                        if (refreshed && writeFailureLogged) {
                             writeFailureLogged = false
                             HookHelper.log("OtgKeepAliveHook: cc_toggle refresh recovered")
                         }
@@ -144,8 +154,9 @@ private class OtgKeepAliveRuntime(private val node: File) {
                             HookHelper.log("OtgKeepAliveHook: refresh cc_toggle failed", t)
                         }
                     }
+                } else {
+                    lastRefreshMs = step.nextLastRefreshMs
                 }
-                lastRefreshMs = step.nextLastRefreshMs
             }
 
             try {

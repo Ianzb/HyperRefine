@@ -544,21 +544,27 @@ internal fun systemAppsPages(f: CatalogSectionFactory): List<CatalogPage> = with
             parentId = "app.securitycenter",
             sections = listOf(
                 keySection(
-                    R.string.sc_sidebar_section_layout,
-                    SidebarKeys.DUAL_ROW,
+                    R.string.sc_sidebar_section_apps,
                     SidebarKeys.ICON_COUNT_MODE,
                     SidebarKeys.ICON_COUNT_CUSTOM,
                     SidebarKeys.RECENT_COUNT,
+                ),
+                keySection(
+                    R.string.sc_sidebar_section_layout,
+                    SidebarKeys.DUAL_ROW,
                     SidebarKeys.COLUMN_SPACING,
+                ),
+                keySection(
+                    R.string.sc_sidebar_section_size,
+                    SidebarKeys.HEIGHT_SCALE,
+                    SidebarKeys.WIDTH_SCALE,
+                    SidebarKeys.ICON_SCALE,
                 ),
                 keySection(
                     R.string.sc_sidebar_section_appearance,
                     SidebarKeys.CARD_RADIUS,
                     SidebarKeys.CAPSULE_BUTTON,
                     SidebarKeys.CAPSULE_ADVANCED_MATERIAL,
-                    SidebarKeys.HEIGHT_SCALE,
-                    SidebarKeys.WIDTH_SCALE,
-                    SidebarKeys.ICON_SCALE,
                 ),
             ),
         ),

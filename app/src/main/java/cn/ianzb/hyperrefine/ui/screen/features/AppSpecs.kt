@@ -78,8 +78,67 @@ internal object AppSpecs {
     fun sections(page: AppSpecPage): List<HookSection> = when (page) {
         AppSpecPage.Camera -> listOf(
             HookSection(
+                titleRes = R.string.app_section_camera_palette,
+                specs = listOf(
+                    switchSpec(
+                        CameraKeys.PALETTE_CAMERA,
+                        R.string.app_camera_palette_camera,
+                        R.string.app_camera_palette_camera_summary,
+                        listOf(CameraKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_camera_leica,
+                specs = listOf(
+                    switchSpec(
+                        CameraKeys.CAMERA_LEICA_UI,
+                        R.string.app_camera_leica_ui,
+                        R.string.app_camera_leica_ui_summary,
+                        listOf(CameraKeys.TARGET_PACKAGE),
+                    ),
+                    switchSpec(
+                        CameraKeys.CAMERA_LEICA_VIBRANT,
+                        R.string.app_camera_leica_vibrant,
+                        R.string.app_camera_leica_vibrant_summary,
+                        listOf(CameraKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_camera_legendary,
+                specs = listOf(
+                    switchSpec(
+                        CameraKeys.CAMERA_LEGENDARY_MOMENT,
+                        R.string.app_camera_legendary_moment,
+                        R.string.app_camera_legendary_moment_summary,
+                        listOf(CameraKeys.TARGET_PACKAGE, MediaEditorKeys.TARGET_PACKAGE),
+                    ),
+                    OptionSpec(
+                        key = CameraKeys.M10R_DOWNLOAD,
+                        type = OptionType.ARROW,
+                        titleRes = R.string.m10r_download,
+                        summaryRes = R.string.m10r_download_desc,
+                        targetPackages = listOf(CameraKeys.TARGET_PACKAGE),
+                        dependsOn = CameraKeys.CAMERA_LEGENDARY_MOMENT,
+                    ),
+                    OptionSpec(
+                        key = CameraKeys.M10R_UNINSTALL,
+                        type = OptionType.ARROW,
+                        titleRes = R.string.m10r_uninstall,
+                        targetPackages = listOf(CameraKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+            HookSection(
                 titleRes = R.string.app_section_camera_watermark,
                 specs = listOf(
+                    switchSpec(
+                        CameraKeys.CAMERA_WATERMARK_UNLOCK,
+                        R.string.app_camera_watermark_unlock,
+                        R.string.app_camera_watermark_unlock_summary,
+                        listOf(CameraKeys.TARGET_PACKAGE),
+                    ),
                     switchSpec(
                         CameraKeys.CUSTOM_WATERMARK_ENABLE,
                         R.string.app_camera_custom_watermark_enable,
@@ -100,16 +159,27 @@ internal object AppSpecs {
                         CameraKeys.TARGET_PACKAGE,
                         CameraKeys.CUSTOM_WATERMARK_ENABLE,
                     ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_camera_enhance,
+                specs = listOf(
                     switchSpec(
-                        CameraKeys.FORCE_CLOUD_WATERMARK,
-                        R.string.app_camera_force_cloud_watermark,
-                        R.string.app_camera_force_cloud_watermark_summary,
+                        CameraKeys.CAMERA_HIDE_COMPOSITION_GUIDE,
+                        R.string.app_camera_hide_composition_guide,
+                        R.string.app_camera_hide_composition_guide_summary,
+                        listOf(CameraKeys.TARGET_PACKAGE),
+                    ),
+                    switchSpec(
+                        CameraKeys.CAMERA_MODE_EDIT_UNLOCK,
+                        R.string.app_camera_mode_edit_unlock,
+                        R.string.app_camera_mode_edit_unlock_summary,
                         listOf(CameraKeys.TARGET_PACKAGE),
                     ),
                 ),
             ),
             HookSection(
-                titleRes = R.string.app_section_camera_quality,
+                titleRes = R.string.app_section_camera_advanced,
                 specs = listOf(
                     switchSpec(
                         CameraKeys.UNLOCK_ULTRA_QUALITY,
@@ -117,11 +187,6 @@ internal object AppSpecs {
                         R.string.app_camera_unlock_ultra_quality_summary,
                         listOf(CameraKeys.TARGET_PACKAGE),
                     ),
-                ),
-            ),
-            HookSection(
-                titleRes = R.string.app_section_camera_capture,
-                specs = listOf(
                     switchSpec(
                         CameraKeys.ENABLE_LAB,
                         R.string.app_camera_enable_lab,
@@ -137,8 +202,93 @@ internal object AppSpecs {
                     ),
                 ),
             ),
+            HookSection(
+                titleRes = R.string.app_section_camera_hidden_mode,
+                specs = listOf(
+                    cameraModeSwitch(
+                        CameraKeys.UNLOCK_MODE_AI_WATERMARK,
+                        R.string.app_camera_unlock_mode_ai_watermark,
+                        R.string.app_camera_unlock_mode_ai_watermark_summary,
+                    ),
+                    cameraModeSwitch(
+                        CameraKeys.UNLOCK_MODE_NIGHT,
+                        R.string.app_camera_unlock_mode_night,
+                        R.string.app_camera_unlock_mode_night_summary,
+                    ),
+                    cameraModeSwitch(
+                        CameraKeys.UNLOCK_MODE_MOON,
+                        R.string.app_camera_unlock_mode_moon,
+                        R.string.app_camera_unlock_mode_moon_summary,
+                    ),
+                    cameraModeSwitch(
+                        CameraKeys.UNLOCK_MODE_STREET,
+                        R.string.app_camera_unlock_mode_street,
+                        R.string.app_camera_unlock_mode_street_summary,
+                    ),
+                    cameraModeSwitch(
+                        CameraKeys.UNLOCK_MODE_CINEMATIC,
+                        R.string.app_camera_unlock_mode_cinematic,
+                        R.string.app_camera_unlock_mode_cinematic_summary,
+                    ),
+                    cameraModeSwitch(
+                        CameraKeys.UNLOCK_MODE_POLAROID,
+                        R.string.app_camera_unlock_mode_polaroid,
+                        R.string.app_camera_unlock_mode_polaroid_summary,
+                    ),
+                    cameraModeSwitch(
+                        CameraKeys.UNLOCK_MODE_PIXEL,
+                        R.string.app_camera_unlock_mode_pixel,
+                        R.string.app_camera_unlock_mode_pixel_summary,
+                    ),
+                    cameraModeSwitch(
+                        CameraKeys.UNLOCK_MODE_DOC,
+                        R.string.app_camera_unlock_mode_doc,
+                        R.string.app_camera_unlock_mode_doc_summary,
+                    ),
+                    cameraModeSwitch(
+                        CameraKeys.UNLOCK_MODE_CLONE,
+                        R.string.app_camera_unlock_mode_clone,
+                        R.string.app_camera_unlock_mode_clone_summary,
+                    ),
+                    cameraModeSwitch(
+                        CameraKeys.UNLOCK_MODE_ID_PHOTO,
+                        R.string.app_camera_unlock_mode_id_photo,
+                        R.string.app_camera_unlock_mode_id_photo_summary,
+                    ),
+                ),
+            ),
         )
         AppSpecPage.MediaEditor -> listOf(
+            HookSection(
+                titleRes = R.string.app_section_mediaeditor_palette,
+                specs = listOf(
+                    switchSpec(
+                        MediaEditorKeys.PALETTE_EDITOR,
+                        R.string.app_mediaeditor_palette_editor,
+                        R.string.app_mediaeditor_palette_editor_summary,
+                        listOf(MediaEditorKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
+            HookSection(
+                titleRes = R.string.app_section_mediaeditor_m3,
+                specs = listOf(
+                    OptionSpec(
+                        key = MediaEditorKeys.MONOPAN_TEST,
+                        type = OptionType.ARROW,
+                        titleRes = R.string.app_mediaeditor_monopan_test,
+                        summaryRes = R.string.app_mediaeditor_monopan_test_summary,
+                        targetPackages = listOf(MediaEditorKeys.TARGET_PACKAGE),
+                    ),
+                    OptionSpec(
+                        key = MediaEditorKeys.MONOPAN_RENDER,
+                        type = OptionType.ARROW,
+                        titleRes = R.string.app_mediaeditor_monopan_render,
+                        summaryRes = R.string.app_mediaeditor_monopan_render_summary,
+                        targetPackages = listOf(MediaEditorKeys.TARGET_PACKAGE),
+                    ),
+                ),
+            ),
             HookSection(
                 titleRes = R.string.app_section_mediaeditor_editing,
                 specs = listOf(
@@ -1157,6 +1307,17 @@ internal object AppSpecs {
         )
     }
 
+
+    private fun cameraModeSwitch(
+        key: String,
+        titleRes: Int,
+        summaryRes: Int,
+    ): OptionSpec = switchSpec(
+        key,
+        titleRes,
+        summaryRes,
+        listOf(CameraKeys.TARGET_PACKAGE),
+    )
 
     private fun switchSpec(
         key: String,

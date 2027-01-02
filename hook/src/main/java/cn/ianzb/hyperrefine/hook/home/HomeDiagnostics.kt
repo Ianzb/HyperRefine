@@ -16,7 +16,7 @@ internal data class HomeFeatureDiagnostic(
 )
 
 internal object HomeDiagnosticFormatter {
-    const val MAX_LENGTH = 1200
+    const val MAX_LENGTH = 2400
 
     fun format(
         version: String,
@@ -46,7 +46,7 @@ internal object HomeDiagnosticFormatter {
 /**
  * 桌面进程启动与开关切换时的诊断快照。
  *
- * 记录目标版本、进程号、模块文件指纹、七个开关偏好与原生真实状态，配合原生库写入的
+ * 记录目标版本、进程号、模块文件指纹、全部十四项开关偏好与原生真实状态，配合原生库写入的
  * 固定路径诊断文件，可在桌面异常退出后核对当时是否启用了原生补丁及补丁布局。
  */
 internal object HomeDiagnostics {
@@ -80,6 +80,41 @@ internal object HomeDiagnostics {
                 "share_app",
                 HomeKeys.LONG_PRESS_SHARE_APP,
                 NativeHomeBridge::getShareAppStatus,
+            ),
+            feature(
+                "hide_app_details",
+                HomeKeys.SHORTCUT_HIDE_APP_DETAILS,
+                NativeHomeBridge::getShortcutHideAppDetailsStatus,
+            ),
+            feature(
+                "hide_uninstall",
+                HomeKeys.SHORTCUT_HIDE_UNINSTALL,
+                NativeHomeBridge::getShortcutHideUninstallStatus,
+            ),
+            feature(
+                "hide_small_window",
+                HomeKeys.SHORTCUT_HIDE_SMALL_WINDOW,
+                NativeHomeBridge::getShortcutHideSmallWindowStatus,
+            ),
+            feature(
+                "hide_split_screen",
+                HomeKeys.SHORTCUT_HIDE_SPLIT_SCREEN,
+                NativeHomeBridge::getShortcutHideSplitScreenStatus,
+            ),
+            feature(
+                "hide_icon_size",
+                HomeKeys.SHORTCUT_HIDE_ICON_SIZE,
+                NativeHomeBridge::getShortcutHideIconSizeStatus,
+            ),
+            feature(
+                "hide_edit",
+                HomeKeys.SHORTCUT_HIDE_EDIT,
+                NativeHomeBridge::getShortcutHideEditStatus,
+            ),
+            feature(
+                "hide_delete",
+                HomeKeys.SHORTCUT_HIDE_DELETE,
+                NativeHomeBridge::getShortcutHideDeleteStatus,
             ),
             feature(
                 "shortcut_glass",

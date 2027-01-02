@@ -41,7 +41,7 @@
     <string name="set_ext_set_never_timeout">Never lock screen</string>
     <string name="set_ext_set_never_timeout_summary">Allows selecting Never for screen timeout; keeping the screen on increases power use and burn-in risk.</string>
     <string name="set_ext_set_otg_keep_alive">Keep OTG on</string>
-    <string name="set_ext_set_otg_keep_alive_summary">Keeps OTG enabled so it won\'t turn off after 10 minutes of inactivity; increases power use; restart Settings to apply.</string>
+    <string name="set_ext_set_otg_keep_alive_summary">Prevent the 10-minute idle timeout. May increase power use. Restart Settings to apply.</string>
     <string name="set_ext_set_overlay_direct">Direct overlay permission</string>
     <string name="set_ext_set_overlay_direct_summary">Opens the specific app\'s overlay permission toggle directly when requested.</string>
     <string name="set_ext_set_unknown_source_direct">Direct install unknown apps permission</string>

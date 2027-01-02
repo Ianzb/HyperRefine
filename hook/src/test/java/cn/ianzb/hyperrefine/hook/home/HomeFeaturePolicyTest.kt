@@ -35,6 +35,13 @@ class HomeFeaturePolicyTest {
             HomeKeys.HIDE_REPORT_TEXT,
             HomeKeys.LONG_PRESS_SHARE_APP,
             HomeKeys.SHORTCUT_MENU_SOFT_GLASS,
+            HomeKeys.SHORTCUT_HIDE_APP_DETAILS,
+            HomeKeys.SHORTCUT_HIDE_UNINSTALL,
+            HomeKeys.SHORTCUT_HIDE_SMALL_WINDOW,
+            HomeKeys.SHORTCUT_HIDE_SPLIT_SCREEN,
+            HomeKeys.SHORTCUT_HIDE_ICON_SIZE,
+            HomeKeys.SHORTCUT_HIDE_EDIT,
+            HomeKeys.SHORTCUT_HIDE_DELETE,
         )
         for (key in commonKeys) {
             assertFalse(HomeFeaturePolicy.isTabletOnly(key))
@@ -48,12 +55,21 @@ class HomeFeaturePolicyTest {
 
     @Test
     fun hookDeclarationsCarryDistinctKeysAndExpectedDeviceScope() {
+        val shortcutHooks = listOf(
+            HomeShortcutHideHook(HomeKeys.SHORTCUT_HIDE_APP_DETAILS, "快捷菜单隐藏应用信息入口"),
+            HomeShortcutHideHook(HomeKeys.SHORTCUT_HIDE_UNINSTALL, "快捷菜单隐藏卸载入口"),
+            HomeShortcutHideHook(HomeKeys.SHORTCUT_HIDE_SMALL_WINDOW, "快捷菜单隐藏小窗入口"),
+            HomeShortcutHideHook(HomeKeys.SHORTCUT_HIDE_SPLIT_SCREEN, "快捷菜单隐藏分屏入口"),
+            HomeShortcutHideHook(HomeKeys.SHORTCUT_HIDE_ICON_SIZE, "快捷菜单隐藏图标大小入口"),
+            HomeShortcutHideHook(HomeKeys.SHORTCUT_HIDE_EDIT, "快捷菜单隐藏编辑入口"),
+            HomeShortcutHideHook(HomeKeys.SHORTCUT_HIDE_DELETE, "快捷菜单隐藏删除入口"),
+        )
         val hooks = listOf(
             HomeShareAppHook(),
             HomeShortcutMenuSoftGlassHook(),
             HomeTabletDockAppsHook(),
             HomeTabletDockRecentsHook(),
-        )
+        ) + shortcutHooks
         assertEquals(hooks.map { it.key }.toSet().size, hooks.size)
         assertEquals(
             listOf(
@@ -61,9 +77,17 @@ class HomeFeaturePolicyTest {
                 HomeKeys.SHORTCUT_MENU_SOFT_GLASS,
                 HomeKeys.TABLET_DOCK_UNLOCK_APPS,
                 HomeKeys.TABLET_DOCK_UNLOCK_RECENTS,
+                HomeKeys.SHORTCUT_HIDE_APP_DETAILS,
+                HomeKeys.SHORTCUT_HIDE_UNINSTALL,
+                HomeKeys.SHORTCUT_HIDE_SMALL_WINDOW,
+                HomeKeys.SHORTCUT_HIDE_SPLIT_SCREEN,
+                HomeKeys.SHORTCUT_HIDE_ICON_SIZE,
+                HomeKeys.SHORTCUT_HIDE_EDIT,
+                HomeKeys.SHORTCUT_HIDE_DELETE,
             ),
             hooks.map { it.key },
         )
+        assertEquals(7, shortcutHooks.map { it.key }.toSet().size)
         hooks.forEach {
             assertEquals("nativehook", it.libraryName)
             assertFalse(it.required)
@@ -73,6 +97,9 @@ class HomeFeaturePolicyTest {
         assertNull(hooks[1].deviceScope)
         assertEquals(setOf(DeviceType.PAD), hooks[2].deviceScope)
         assertEquals(setOf(DeviceType.PAD), hooks[3].deviceScope)
+        for (index in 4 until hooks.size) {
+            assertNull(hooks[index].deviceScope)
+        }
         assertEquals(9, HomeFeaturePolicy.TABLET_DOCK_FIXED_LIMIT)
         assertEquals(5, HomeFeaturePolicy.TABLET_DOCK_RECENT_LIMIT)
     }

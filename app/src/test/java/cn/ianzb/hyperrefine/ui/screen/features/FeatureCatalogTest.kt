@@ -2,6 +2,8 @@ package cn.ianzb.hyperrefine.ui.screen.features
 
 import cn.ianzb.hyperrefine.R
 import cn.ianzb.hyperrefine.hook.aod.AodKeys
+import cn.ianzb.hyperrefine.hook.camera.CameraKeys
+import cn.ianzb.hyperrefine.hook.mediaeditor.MediaEditorKeys
 import cn.ianzb.hyperrefine.hook.connect.BluetoothHighestSampleRateHook
 import cn.ianzb.hyperrefine.hook.device.DeviceType
 import cn.ianzb.hyperrefine.hook.downloads.DownloadsKeys
@@ -45,6 +47,8 @@ import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
 import cn.ianzb.hyperrefine.hook.voicetrigger.VoiceTriggerKeys
 import cn.ianzb.hyperrefine.prefs.OptionSpec
+import cn.ianzb.hyperrefine.hook.systemui.power.PowerMenuKeys
+import cn.ianzb.hyperrefine.hook.securitycenter.sidebar.SidebarKeys
 import cn.ianzb.hyperrefine.prefs.OptionType
 import cn.ianzb.hyperrefine.ui.component.pref.HookSection
 import org.junit.Assert.assertEquals
@@ -542,8 +546,8 @@ class FeatureCatalogTest {
         assertNotNull(page)
         assertEquals(KEY_SYSTEM_UI, page!!.parentId)
         assertEquals(
-            listOf(KEY_WALLPAPER, KEY_CC_RADIUS),
-            page.sections.single().specs.map { it.key },
+            listOf(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), listOf(PowerMenuKeys.MULTI_FUNCTION)),
+            page.sections.map { section -> section.specs.map { it.key } },
         )
         assertEquals(KEY_APPEARANCE, FeatureCatalog[KEY_WALLPAPER]?.parentId)
         assertEquals(KEY_APPEARANCE, FeatureCatalog[KEY_CC_RADIUS]?.parentId)
@@ -764,33 +768,56 @@ class FeatureCatalogTest {
         val home = FeatureCatalog[KEY_MULTITASK_HOME]!!
         assertEquals(R.string.feature_system_home_title, home.titleRes)
         assertNull(home.parentId)
-        assertEquals(3, home.sections.size)
+        assertEquals(4, home.sections.size)
         assertEquals(0, home.sections[0].titleRes)
         assertEquals(
             listOf(
                 HomeExtraKeys.APPEARANCE,
                 HomeExtraKeys.ALLOW_ROTATION,
                 HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD,
-                HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE,
-                HomeKeys.HIDE_REPORT_TEXT,
             ),
             home.sections[0].specs.map { it.key },
         )
-        assertEquals(R.string.home_section_long_press_menu, home.sections[1].titleRes)
+        assertEquals(KEY_HOME_LONG_PRESS, home.sections[1].specs.single().key)
+        assertEquals(
+            listOf(HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE, HomeKeys.HIDE_REPORT_TEXT),
+            home.sections[2].specs.map { it.key },
+        )
+        val menu = FeatureCatalog[KEY_HOME_LONG_PRESS]!!
+        assertEquals(KEY_MULTITASK_HOME, menu.parentId)
+        assertEquals(9, FeatureCatalog.featureCountByPage[KEY_HOME_LONG_PRESS])
+        assertEquals(listOf("com.miui.home"), FeatureCatalog.requiredScopePackages(KEY_HOME_LONG_PRESS))
         assertEquals(
             listOf(
                 HomeKeys.LONG_PRESS_SHARE_APP,
                 HomeKeys.SHORTCUT_MENU_SOFT_GLASS,
             ),
-            home.sections[1].specs.map { it.key },
+            menu.sections.first().specs.map { it.key },
         )
-        assertEquals(R.string.home_section_tablet_dock, home.sections[2].titleRes)
+        val hidden = menu.sections.last()
+        assertEquals(R.string.home_section_shortcut_hide, hidden.titleRes)
+        assertTrue(hidden.specs.all { it.showStatus && !it.defaultBoolean })
+        assertEquals(
+            listOf(
+                HomeKeys.SHORTCUT_HIDE_APP_DETAILS,
+                HomeKeys.SHORTCUT_HIDE_UNINSTALL,
+                HomeKeys.SHORTCUT_HIDE_SMALL_WINDOW,
+                HomeKeys.SHORTCUT_HIDE_SPLIT_SCREEN,
+                HomeKeys.SHORTCUT_HIDE_ICON_SIZE,
+                HomeKeys.SHORTCUT_HIDE_EDIT,
+                HomeKeys.SHORTCUT_HIDE_DELETE,
+            ),
+            hidden.specs.map { it.key },
+        )
+        assertEquals(7, hidden.specs.size)
+        assertEquals(16, FeatureCatalog.featureCountByPage[KEY_MULTITASK_HOME])
+        assertEquals(R.string.home_section_tablet_dock, home.sections[3].titleRes)
         assertEquals(
             listOf(
                 HomeKeys.TABLET_DOCK_UNLOCK_APPS,
                 HomeKeys.TABLET_DOCK_UNLOCK_RECENTS,
             ),
-            home.sections[2].specs.map { it.key },
+            home.sections[3].specs.map { it.key },
         )
         assertEquals(listOf("com.miui.home"), FeatureCatalog.requiredScopePackages(KEY_MULTITASK_HOME))
 
@@ -804,8 +831,19 @@ class FeatureCatalogTest {
         )
         assertEquals("app.mishare", FeatureCatalog.ownerOf(MiShareKeys.NO_AUTO_TURN_OFF)?.id)
 
+        val sidebar = FeatureCatalog["app.sc.sidebar"]!!
+        assertEquals(
+            listOf(
+                listOf(SidebarKeys.ICON_COUNT_MODE, SidebarKeys.ICON_COUNT_CUSTOM, SidebarKeys.RECENT_COUNT),
+                listOf(SidebarKeys.DUAL_ROW, SidebarKeys.COLUMN_SPACING),
+                listOf(SidebarKeys.HEIGHT_SCALE, SidebarKeys.WIDTH_SCALE, SidebarKeys.ICON_SCALE),
+                listOf(SidebarKeys.CARD_RADIUS, SidebarKeys.CAPSULE_BUTTON, SidebarKeys.CAPSULE_ADVANCED_MATERIAL),
+            ),
+            sidebar.sections.map { section -> section.specs.map { it.key } },
+        )
         val appearance = FeatureCatalog[KEY_APPEARANCE]!!
-        assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), appearance.sections.single().specs.map { it.key })
+        assertEquals(PowerMenuKeys.MULTI_FUNCTION, appearance.sections.last().specs.single().key)
+        assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), appearance.sections.first().specs.map { it.key })
     }
 
     @Test
@@ -1226,7 +1264,6 @@ class FeatureCatalogTest {
             KEY_VOLUME_PANEL,
             KEY_GLASS,
             KEY_APPEARANCE,
-            KEY_POWER_MENU,
         )
         assertEquals(systemUiChildIds, systemUi.sections.single().specs.map { it.key })
         assertEquals(systemUiChildIds, FeatureCatalog.childrenOf(KEY_SYSTEM_UI).map { it.id })
@@ -1362,9 +1399,9 @@ class FeatureCatalogTest {
         assertTrue(FeatureCatalog.isHomeEntry(KEY_PACKAGE_INSTALLER))
         assertEquals(KEY_SECURITY_PRIVACY, FeatureCatalog[KEY_PASSKEY]?.parentId)
 
-        assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), FeatureCatalog[KEY_APPEARANCE]!!.sections.single().specs.map { it.key })
-        assertFalse(FeatureCatalog[KEY_APPEARANCE]!!.sections.single().isRelatedJump)
-        assertEquals(20, FeatureCatalog.CATALOG_VERSION)
+        assertEquals(listOf(KEY_WALLPAPER, KEY_CC_RADIUS), FeatureCatalog[KEY_APPEARANCE]!!.sections.first().specs.map { it.key })
+        assertFalse(FeatureCatalog[KEY_APPEARANCE]!!.sections.first().isRelatedJump)
+        assertEquals(22, FeatureCatalog.CATALOG_VERSION)
     }
 
     private fun sideVolumeKey(): String = PercentLocation.entryKey(PercentLocation.SIDE_VOLUME)
@@ -2147,5 +2184,112 @@ class FeatureCatalogTest {
             setOf(DeviceType.PAD, DeviceType.FOLD),
             specsByKey[SplitScreenKeys.UNLOCK_DIRECTION]?.deviceScope,
         )
+    }
+
+    @Test
+    fun cameraAndMediaEditorUseScenarioSectionsAndIndependentUnlocks() {
+        val camera = FeatureCatalog["app.camera"]!!
+        assertEquals(
+            listOf(
+                R.string.app_section_camera_palette,
+                R.string.app_section_camera_leica,
+                R.string.app_section_camera_legendary,
+                R.string.app_section_camera_watermark,
+                R.string.app_section_camera_enhance,
+                R.string.app_section_camera_advanced,
+                R.string.app_section_camera_hidden_mode,
+            ),
+            camera.sections.map { it.titleRes },
+        )
+        val cameraKeys = camera.sections.flatMap { it.specs }.map { it.key }
+        assertEquals(
+            listOf(
+                CameraKeys.PALETTE_CAMERA,
+                CameraKeys.CAMERA_LEICA_UI,
+                CameraKeys.CAMERA_LEICA_VIBRANT,
+                CameraKeys.CAMERA_LEGENDARY_MOMENT,
+                CameraKeys.M10R_DOWNLOAD,
+                CameraKeys.M10R_UNINSTALL,
+                CameraKeys.CAMERA_WATERMARK_UNLOCK,
+                CameraKeys.CUSTOM_WATERMARK_ENABLE,
+                CameraKeys.CUSTOM_WATERMARK_BRAND,
+                CameraKeys.CUSTOM_WATERMARK_MODEL,
+                CameraKeys.CAMERA_HIDE_COMPOSITION_GUIDE,
+                CameraKeys.CAMERA_MODE_EDIT_UNLOCK,
+                CameraKeys.UNLOCK_ULTRA_QUALITY,
+                CameraKeys.ENABLE_LAB,
+                CameraKeys.UNLOCK_EYE_TRACKING,
+                CameraKeys.UNLOCK_MODE_AI_WATERMARK,
+                CameraKeys.UNLOCK_MODE_NIGHT,
+                CameraKeys.UNLOCK_MODE_MOON,
+                CameraKeys.UNLOCK_MODE_STREET,
+                CameraKeys.UNLOCK_MODE_CINEMATIC,
+                CameraKeys.UNLOCK_MODE_POLAROID,
+                CameraKeys.UNLOCK_MODE_PIXEL,
+                CameraKeys.UNLOCK_MODE_DOC,
+                CameraKeys.UNLOCK_MODE_CLONE,
+                CameraKeys.UNLOCK_MODE_ID_PHOTO,
+            ),
+            cameraKeys,
+        )
+        val legendary = specsByKey[CameraKeys.CAMERA_LEGENDARY_MOMENT]!!
+        assertEquals(
+            listOf(CameraKeys.TARGET_PACKAGE, MediaEditorKeys.TARGET_PACKAGE),
+            legendary.targetPackages,
+        )
+        assertFalse(legendary.defaultBoolean)
+        assertEquals(
+            CameraKeys.CAMERA_LEGENDARY_MOMENT,
+            specsByKey[CameraKeys.M10R_DOWNLOAD]?.dependsOn,
+        )
+        assertEquals(OptionType.ARROW, specsByKey[CameraKeys.M10R_UNINSTALL]?.type)
+        assertEquals(CameraKeys.ENABLE_LAB, specsByKey[CameraKeys.UNLOCK_EYE_TRACKING]?.dependsOn)
+        val newSwitches = cameraKeys.filter { key ->
+            key.startsWith("b3_camera_") && key !in setOf(
+                CameraKeys.CAMERA_LEGENDARY_MOMENT,
+                CameraKeys.CUSTOM_WATERMARK_ENABLE,
+                CameraKeys.CUSTOM_WATERMARK_BRAND,
+                CameraKeys.CUSTOM_WATERMARK_MODEL,
+                CameraKeys.UNLOCK_ULTRA_QUALITY,
+                CameraKeys.ENABLE_LAB,
+                CameraKeys.UNLOCK_EYE_TRACKING,
+                CameraKeys.M10R_DOWNLOAD,
+                CameraKeys.M10R_UNINSTALL,
+            )
+        }
+        assertEquals(16, newSwitches.size)
+        newSwitches.forEach { key ->
+            val spec = specsByKey[key]!!
+            assertFalse("$key must default off", spec.defaultBoolean)
+            assertEquals(CameraKeys.TARGET_PACKAGE, spec.targetPackages.single())
+        }
+        assertEquals(
+            null,
+            specsByKey[CameraKeys.LEGACY_FORCE_CLOUD_WATERMARK],
+        )
+
+        val editor = FeatureCatalog["app.mediaeditor"]!!
+        assertEquals(
+            listOf(
+                R.string.app_section_mediaeditor_palette,
+                R.string.app_section_mediaeditor_m3,
+                R.string.app_section_mediaeditor_editing,
+                R.string.app_section_mediaeditor_watermark,
+                R.string.app_section_mediaeditor_frames,
+                R.string.app_section_mediaeditor_disney,
+            ),
+            editor.sections.map { it.titleRes },
+        )
+        assertEquals(
+            listOf(MediaEditorKeys.PALETTE_EDITOR),
+            editor.sections[0].specs.map { it.key },
+        )
+        assertEquals(
+            listOf(MediaEditorKeys.MONOPAN_TEST, MediaEditorKeys.MONOPAN_RENDER),
+            editor.sections[1].specs.map { it.key },
+        )
+        assertTrue(editor.sections[1].specs.all { it.type == OptionType.ARROW })
+        assertFalse(specsByKey[MediaEditorKeys.PALETTE_EDITOR]!!.defaultBoolean)
+        assertEquals(null, specsByKey[MediaEditorKeys.LOCAL_MONOPAN])
     }
 }

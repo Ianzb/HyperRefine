@@ -1,25 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="hme_ext_hide_report">Hide report entry</string>
-    <string name="hme_ext_hide_report_summary">Hides the app abuse reporting entry in some uninstall dialogs; other options and the uninstall flow stay unchanged.</string>
-    <string name="hme_ext_home_appearance">Independent Home screen appearance</string>
+    <string name="hme_ext_hide_report">Hide report option on uninstall</string>
+    <string name="hme_ext_hide_report_summary">Only affects supported uninstall dialogs.</string>
+    <string name="hme_ext_home_appearance">Home screen theme</string>
     <string name="hme_ext_home_appearance_opt_0">Follow system (default)</string>
     <string name="hme_ext_home_appearance_opt_1">Light</string>
     <string name="hme_ext_home_appearance_opt_2">Dark</string>
-    <string name="hme_ext_home_appearance_summary">Sets a separate light or dark theme for Home; colors of some Home elements may not follow.</string>
+    <string name="hme_ext_home_appearance_summary">Choose a theme for Home. Some elements still follow the system.</string>
     <string name="hme_ext_home_rotation">Home rotation</string>
-    <string name="hme_ext_home_rotation_summary">Lets Home rotate with system orientation; some devices or landscape layouts may not adapt well.</string>
+    <string name="hme_ext_home_rotation_summary">Follow device rotation. Landscape layouts may vary by device.</string>
     <string name="home_section_long_press_menu">Long-press menu</string>
+    <string name="home_section_shortcut_hide">Hide menu items</string>
     <string name="home_section_tablet_dock">Tablet dock</string>
     <string name="home_long_press_share_app">Share app</string>
-    <string name="home_long_press_share_app_summary">Adds a Share app entry to the app long-press menu and sends the APK through the system share sheet; split apps share the base APK only.</string>
-    <string name="home_shortcut_menu_soft_glass">Soft glass shortcut menu</string>
-    <string name="home_shortcut_menu_soft_glass_summary">Uses the desktop soft-glass background for app shortcut menus; keeps the stock look when unsupported or blur is off.</string>
-    <string name="home_tablet_dock_unlock_apps">Unlock dock app limit</string>
-    <string name="home_tablet_dock_unlock_apps_summary">Allows up to 9 pinned apps in the tablet dock while keeping the stock icon size and spacing.</string>
-    <string name="home_tablet_dock_unlock_recents">Unlock dock recent app limit</string>
-    <string name="home_tablet_dock_unlock_recents_summary">Shows up to 5 recent apps in the tablet dock while keeping the stock ordering, deduplication, and icon updates.</string>
+    <string name="home_long_press_share_app_summary">Share the APK via the system share sheet. Only the base APK is sent for split apps.</string>
+    <string name="home_shortcut_hide_app_details">Hide app info</string>
+    <string name="home_shortcut_hide_uninstall">Hide uninstall</string>
+    <string name="home_shortcut_hide_small_window">Hide small window</string>
+    <string name="home_shortcut_hide_split_screen">Hide split screen</string>
+    <string name="home_shortcut_hide_icon_size">Hide icon size</string>
+    <string name="home_shortcut_hide_edit">Hide edit</string>
+    <string name="home_shortcut_hide_delete">Hide delete</string>
+    <string name="home_shortcut_menu_soft_glass">Soft glass background</string>
+    <string name="home_shortcut_menu_soft_glass_summary">Keeps the original background when blur is unavailable.</string>
+    <string name="home_tablet_dock_unlock_apps">Pin more apps</string>
+    <string name="home_tablet_dock_unlock_apps_summary">Pin up to 9 apps.</string>
+    <string name="home_tablet_dock_unlock_recents">Show more recent apps</string>
+    <string name="home_tablet_dock_unlock_recents_summary">Show up to 5 recent apps.</string>
     <string name="home_share_app_chooser_title">Share app</string>
     <string name="home_share_app_missing">App not found or its APK cannot be read</string>
     <string name="home_share_app_unavailable">Unable to open system share</string>
+    <string name="home_long_press_entry_summary">Share apps, change the background and hide actions.</string>
+    <string name="home_shortcut_also_widgets">Also hides this action on widgets.</string>
 </resources>

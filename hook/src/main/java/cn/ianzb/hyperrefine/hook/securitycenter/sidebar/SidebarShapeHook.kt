@@ -72,7 +72,15 @@ class SidebarShapeHook(
             logOnce("Could not identify sidebar shape targets (${SidebarTargets.diagnose(loader)})", it)
             return
         }
-        cardTypes = setOf(NEWBOX + "p0", targets.gameMainView, targets.brightnessView, targets.allAppsPanel)
+        val dockType = runCatching { resolveDockType(loader) }
+            .onFailure { logOnce("Could not resolve sidebar dock layout", it) }
+            .getOrNull()
+        cardTypes = setOfNotNull(
+            dockType?.name,
+            targets.gameMainView,
+            targets.brightnessView,
+            targets.allAppsPanel,
+        )
         attempt("native card outlines") {
             hook(
                 loader.loadClass("com.miui.common.utils.n")
@@ -246,11 +254,29 @@ class SidebarShapeHook(
         }
     }
 
+    private fun resolveDockType(loader: ClassLoader): Class<*> {
+        val turbo = loader.loadClass(NEWBOX + "TurboLayout")
+        val dock = turbo.getDeclaredMethod("getDockLayout").returnType
+        require(FrameLayout::class.java.isAssignableFrom(dock)) {
+            "Unexpected sidebar dock layout type: ${dock.name}"
+        }
+        return dock
+    }
+
     private fun installCapsule(loader: ClassLoader) = attempt("capsule button") {
-        val dock = loader.loadClass(NEWBOX + "p0")
+        val dock = resolveDockType(loader)
         val bottom = dock.getDeclaredField("l").apply { isAccessible = true }
+        require(ImageView::class.java.isAssignableFrom(bottom.type)) {
+            "Unexpected sidebar bottom icon field ${dock.name}.l: ${bottom.type.name}"
+        }
         val recycler = dock.getDeclaredField("i").apply { isAccessible = true }
+        require(View::class.java.isAssignableFrom(recycler.type)) {
+            "Unexpected sidebar icon list field ${dock.name}.i: ${recycler.type.name}"
+        }
         val left = dock.getDeclaredField("b").apply { isAccessible = true }
+        require(left.type == Boolean::class.javaPrimitiveType || left.type == Boolean::class.javaObjectType) {
+            "Unexpected sidebar direction field ${dock.name}.b: ${left.type.name}"
+        }
 
         fun style(owner: Any, refresh: Boolean) {
             val button = bottom.get(owner) as? ImageView ?: return
@@ -281,26 +307,34 @@ class SidebarShapeHook(
             }
         }
 
-        listOf(targets.dockInitBottomMethod, targets.dockBottomIconMethod, targets.dockBottomMaterialMethod)
-            .forEach { name ->
-                hook(dock.getDeclaredMethod(name), "capsule:$name") { chain ->
-                    val result = chain.proceed()
-                    val owner = chain.thisObject
-                    if (owner != null) {
-                        attempt("capsule style refresh") { style(owner, true) }
-                    }
-                    result
+        val refreshMethods = listOf(
+            targets.dockInitBottomMethod,
+            targets.dockBottomIconMethod,
+            targets.dockBottomMaterialMethod,
+        ).map { name ->
+            dock.getDeclaredMethod(name).also { method ->
+                require(method.parameterCount == 0 && method.returnType == Void.TYPE) {
+                    "Unexpected sidebar capsule refresh method ${dock.name}.$name"
                 }
             }
-        // p0 inherits this implementation. Limit the framework hook to this exact host class.
-        hook(
-            FrameLayout::class.java.getDeclaredMethod(
-                "onMeasure",
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-            ),
-            "capsule-measure",
-        ) { chain ->
+        }
+        val measure = FrameLayout::class.java.getDeclaredMethod(
+            "onMeasure",
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+        )
+        refreshMethods.forEach { method ->
+            hook(method, "capsule:${method.name}") { chain ->
+                val result = chain.proceed()
+                val owner = chain.thisObject
+                if (owner != null) {
+                    attempt("capsule style refresh") { style(owner, true) }
+                }
+                result
+            }
+        }
+        // The dock layout inherits this implementation. Limit the framework hook to this exact host class.
+        hook(measure, "capsule-measure") { chain ->
             if (chain.thisObject?.javaClass != dock) return@hook chain.proceed()
             val owner = chain.thisObject as? FrameLayout ?: return@hook chain.proceed()
             attempt("capsule measured bounds") {

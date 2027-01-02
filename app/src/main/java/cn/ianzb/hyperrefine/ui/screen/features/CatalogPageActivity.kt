@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.dp
 import cn.ianzb.hyperrefine.AppSettings
 import cn.ianzb.hyperrefine.LocaleHelper
 import cn.ianzb.hyperrefine.R
+import cn.ianzb.hyperrefine.hook.camera.CameraKeys
 import cn.ianzb.hyperrefine.hook.connect.ConnectKeys
+import cn.ianzb.hyperrefine.hook.mediaeditor.MediaEditorKeys
 import cn.ianzb.hyperrefine.hook.status.HookStatusTargets
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarIconRegistry
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarKeys
@@ -49,6 +51,7 @@ import cn.ianzb.hyperrefine.ui.component.pref.LocalOptionUnavailableReason
 import cn.ianzb.hyperrefine.ui.component.pref.LocalSearchTarget
 import cn.ianzb.hyperrefine.ui.component.pref.SEARCH_TARGET_EXTRA
 import cn.ianzb.hyperrefine.ui.component.pref.normalizeSearchTarget
+import cn.ianzb.hyperrefine.ui.component.pref.rememberOptionEnabled
 import cn.ianzb.hyperrefine.ui.component.pref.SearchLandingLazyColumn
 import cn.ianzb.hyperrefine.ui.icons.SettingsOutlineIcon
 import cn.ianzb.hyperrefine.ui.screen.subpage.AppSubPage
@@ -250,12 +253,20 @@ internal fun CatalogSectionCard(
     HookSectionCard(section, modifier = sectionModifier) {
         section.specs.forEach { spec ->
             CatalogOptionAvailabilityScope(spec) {
-                HookOptionView(
-                    spec = spec,
-                    modifier = optionModifier(spec),
-                    onArrowClick = { onArrowClick(spec) },
-                    isRelatedJump = section.isRelatedJump,
-                )
+                when (spec.key) {
+                    CameraKeys.M10R_DOWNLOAD, CameraKeys.M10R_UNINSTALL -> {
+                        M10rModelPackRow(spec, rememberOptionEnabled(spec), optionModifier(spec))
+                    }
+                    MediaEditorKeys.MONOPAN_TEST, MediaEditorKeys.MONOPAN_RENDER -> {
+                        M3ActionRow(spec, rememberOptionEnabled(spec), optionModifier(spec))
+                    }
+                    else -> HookOptionView(
+                        spec = spec,
+                        modifier = optionModifier(spec),
+                        onArrowClick = { onArrowClick(spec) },
+                        isRelatedJump = section.isRelatedJump,
+                    )
+                }
             }
         }
     }

@@ -36,10 +36,27 @@ internal object SuperIslandPolicy {
     const val MEDIA_ISLAND_SUPPORT_MINI_WINDOW = "mediaIslandSupportMiniWindow"
 
     const val ISLAND_CONTENT_CLASS = "miui.systemui.dynamicisland.window.content.DynamicIslandBaseContentView"
+    const val ISLAND_UPDATER_CLASS = "miui.systemui.dynamicisland.anim.ui.animator.IslandPropertyUpdater"
+    const val UPDATER_VIEW_FIELD = "view"
+    const val ISLAND_ANIM_PROPERTIES_CLASS = "miui.systemui.dynamicisland.anim.model.IslandAnimProperties"
+    const val ISLAND_STATE_CLASS = "miui.systemui.dynamicisland.event.DynamicIslandState"
+    const val BIG_ISLAND_STATE_CLASS = "$ISLAND_STATE_CLASS\$BigIsland"
+    const val SHOW_ONCE_BIG_ISLAND_STATE_CLASS = "$ISLAND_STATE_CLASS\$ShowOnceBigIsland"
     const val UPDATE_BACKGROUND_BG = "updateBackgroundBg"
+    const val UPDATE_CONTAINER = "updateContainer"
+    const val GET_STATE = "getState"
+    const val GET_CONTAINER = "getContainer"
+    const val GET_FAKE_CONTAINER = "getFakeContainer"
     const val BLUR_COMPAT_CLASS = "miui.systemui.util.MiBlurCompat"
+    const val BACKGROUND_STYLE_CLASS = "miui.systemui.util.MiBackgroundStyle"
     const val SET_BACKGROUND_BLEND_COLORS = "setMiBackgroundBlendColors"
+    const val CLEAR_BACKGROUND_BLEND_COLOR = "clearMiBackgroundBlendColorCompat"
     const val GET_BACKGROUND_MATERIAL_OPENED = "getBackgroundMaterialOpened"
+    const val SET_VIEW_BLUR_MODE = "setMiViewBlurModeCompat"
+    const val CLEAR_BIONICS_MATERIAL = "clearBionicsMaterial"
+    const val BIONICS_ACTIVE = "isBionicsActive"
+    const val PLUGIN_DRAWABLE_R_CLASS = "miui.systemui.dynamicisland.R\$drawable"
+    const val DEFAULT_ISLAND_BACKGROUND = "dynamic_island_background"
     const val BASE_SYSTEMUI_PACKAGE = "com.android.systemui"
     const val HEADS_UP_COLOR_1 = "notification_element_blend_headsUp_color_1"
     const val HEADS_UP_COLOR_2 = "notification_element_blend_headsUp_color_2"
@@ -51,6 +68,8 @@ internal object SuperIslandPolicy {
     const val PARAM_VIEW = "android.view.View"
     const val PARAM_INT_ARRAY = "[I"
     const val PARAM_FLOAT = "float"
+    const val PARAM_INT = "int"
+    const val PARAM_FRAME_LAYOUT = "android.widget.FrameLayout"
     const val RETURN_BOOLEAN = "boolean"
     const val RETURN_VOID = "void"
 
@@ -126,6 +145,16 @@ internal object SuperIslandPolicy {
             RETURN_VOID,
         )
 
+    fun isClearBackgroundBlendColorMethod(method: Method?): Boolean = method != null &&
+        Modifier.isPublic(method.modifiers) &&
+        Modifier.isStatic(method.modifiers) &&
+        isMethodSignature(
+            method,
+            CLEAR_BACKGROUND_BLEND_COLOR,
+            listOf(PARAM_VIEW),
+            RETURN_BOOLEAN,
+        )
+
     fun isGetBackgroundMaterialOpenedMethod(method: Method?): Boolean = method != null &&
         Modifier.isPublic(method.modifiers) &&
         Modifier.isStatic(method.modifiers) &&
@@ -135,4 +164,27 @@ internal object SuperIslandPolicy {
             listOf(PARAM_CONTEXT),
             RETURN_BOOLEAN,
         )
+
+    fun isSetViewBlurModeMethod(method: Method?): Boolean = method != null &&
+        Modifier.isPublic(method.modifiers) &&
+        Modifier.isStatic(method.modifiers) &&
+        isMethodSignature(
+            method,
+            SET_VIEW_BLUR_MODE,
+            listOf(PARAM_VIEW, PARAM_INT),
+            RETURN_BOOLEAN,
+        )
+
+    fun isClearBionicsMaterialMethod(method: Method?): Boolean = method != null &&
+        Modifier.isPublic(method.modifiers) &&
+        Modifier.isStatic(method.modifiers) &&
+        isMethodSignature(
+            method,
+            CLEAR_BIONICS_MATERIAL,
+            listOf(PARAM_VIEW),
+            RETURN_VOID,
+        )
+
+    fun isBigIslandStateName(name: String?): Boolean =
+        name == BIG_ISLAND_STATE_CLASS || name == SHOW_ONCE_BIG_ISLAND_STATE_CLASS
 }

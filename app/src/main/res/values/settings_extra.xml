@@ -41,7 +41,7 @@
     <string name="set_ext_set_never_timeout">允许永不锁屏</string>
     <string name="set_ext_set_never_timeout_summary">在自动锁屏时间中可选「永不」，屏幕常亮会增加耗电与烧屏风险</string>
     <string name="set_ext_set_otg_keep_alive">阻止 OTG 自动关闭</string>
-    <string name="set_ext_set_otg_keep_alive_summary">保持 OTG 开启状态，避免 10 分钟未使用后自动关闭；会增加耗电，需重启设置生效</string>
+    <string name="set_ext_set_otg_keep_alive_summary">避免闲置 10 分钟后关闭，可能增加耗电。重启设置后生效</string>
     <string name="set_ext_set_overlay_direct">悬浮窗权限直达</string>
     <string name="set_ext_set_overlay_direct_summary">应用请求悬浮窗权限时直接打开该应用的授权开关页</string>
     <string name="set_ext_set_unknown_source_direct">安装未知应用权限直达</string>

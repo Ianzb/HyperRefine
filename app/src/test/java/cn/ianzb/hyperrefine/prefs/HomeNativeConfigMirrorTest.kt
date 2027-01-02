@@ -982,7 +982,7 @@ class HomeNativeConfigMirrorTest {
     }
 
     @Test
-    fun renderIncludesAllSevenNativeKeysAndRoundTripsParse() {
+    fun renderIncludesAllFourteenNativeKeysAndRoundTripsParse() {
         val content = HomeNativeConfigMirror.render(
             enabled = true,
             updatedAt = 42L,
@@ -992,6 +992,13 @@ class HomeNativeConfigMirrorTest {
             shortcutGlass = true,
             dockFixedApps = true,
             dockRecentApps = true,
+            hideAppDetails = true,
+            hideUninstall = true,
+            hideSmallWindow = true,
+            hideSplitScreen = true,
+            hideIconSize = true,
+            hideEdit = true,
+            hideDelete = true,
         )
         listOf(
             "home_hide_recents_world_circulate",
@@ -1001,12 +1008,26 @@ class HomeNativeConfigMirrorTest {
             "home_shortcut_menu_soft_glass",
             "home_tablet_dock_unlock_apps",
             "home_tablet_dock_unlock_recents",
+            "home_shortcut_hide_app_details",
+            "home_shortcut_hide_uninstall",
+            "home_shortcut_hide_small_window",
+            "home_shortcut_hide_split_screen",
+            "home_shortcut_hide_icon_size",
+            "home_shortcut_hide_edit",
+            "home_shortcut_hide_delete",
         ).forEach { key ->
             assertTrue("$key=1", content.contains("$key=1\n"))
         }
         assertEquals(
             HomeNativeConfigMirror.MirrorVersion(
                 42L,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
                 true,
                 true,
                 true,
@@ -1024,6 +1045,13 @@ class HomeNativeConfigMirrorTest {
             "home_shortcut_menu_soft_glass",
             "home_tablet_dock_unlock_apps",
             "home_tablet_dock_unlock_recents",
+            "home_shortcut_hide_app_details",
+            "home_shortcut_hide_uninstall",
+            "home_shortcut_hide_small_window",
+            "home_shortcut_hide_split_screen",
+            "home_shortcut_hide_icon_size",
+            "home_shortcut_hide_edit",
+            "home_shortcut_hide_delete",
         ).forEach { key ->
             assertTrue("$key=0", defaults.contains("$key=0\n"))
         }
@@ -1044,6 +1072,13 @@ class HomeNativeConfigMirrorTest {
         assertFalse(parsed.shortcutGlass)
         assertFalse(parsed.dockFixedApps)
         assertFalse(parsed.dockRecentApps)
+        assertFalse(parsed.hideAppDetails)
+        assertFalse(parsed.hideUninstall)
+        assertFalse(parsed.hideSmallWindow)
+        assertFalse(parsed.hideSplitScreen)
+        assertFalse(parsed.hideIconSize)
+        assertFalse(parsed.hideEdit)
+        assertFalse(parsed.hideDelete)
     }
 
     @Test
@@ -1053,6 +1088,13 @@ class HomeNativeConfigMirrorTest {
             "home_shortcut_menu_soft_glass",
             "home_tablet_dock_unlock_apps",
             "home_tablet_dock_unlock_recents",
+            "home_shortcut_hide_app_details",
+            "home_shortcut_hide_uninstall",
+            "home_shortcut_hide_small_window",
+            "home_shortcut_hide_split_screen",
+            "home_shortcut_hide_icon_size",
+            "home_shortcut_hide_edit",
+            "home_shortcut_hide_delete",
         )
         for ((index, key) in newKeys.withIndex()) {
             assertNull(
@@ -1069,6 +1111,13 @@ class HomeNativeConfigMirrorTest {
                 parsed.shortcutGlass,
                 parsed.dockFixedApps,
                 parsed.dockRecentApps,
+                parsed.hideAppDetails,
+                parsed.hideUninstall,
+                parsed.hideSmallWindow,
+                parsed.hideSplitScreen,
+                parsed.hideIconSize,
+                parsed.hideEdit,
+                parsed.hideDelete,
             )
             assertTrue(values[index])
             assertEquals(1, values.count { it })
@@ -1158,6 +1207,147 @@ class HomeNativeConfigMirrorTest {
     }
 
     @Test
+    fun shortcutHideKeyTogglesAdvanceVersionAndSteadyStateIsReused() {
+        val base = HomeNativeConfigMirror.planSync(
+            desiredEnabled = false,
+            nowMs = 1_000L,
+            persisted = null,
+            existingLocalContent = null,
+        )
+        val basePersisted = HomeNativeConfigMirror.MirrorVersion(base.updatedAt, base.enabled)
+        val changedPlans = listOf(
+            "home_shortcut_hide_app_details" to HomeNativeConfigMirror.planSync(
+                desiredEnabled = false,
+                nowMs = 1_000L,
+                persisted = basePersisted,
+                existingLocalContent = base.content,
+                storedUpdatedAt = base.updatedAt,
+                desiredHideAppDetails = true,
+            ),
+            "home_shortcut_hide_uninstall" to HomeNativeConfigMirror.planSync(
+                desiredEnabled = false,
+                nowMs = 1_000L,
+                persisted = basePersisted,
+                existingLocalContent = base.content,
+                storedUpdatedAt = base.updatedAt,
+                desiredHideUninstall = true,
+            ),
+            "home_shortcut_hide_small_window" to HomeNativeConfigMirror.planSync(
+                desiredEnabled = false,
+                nowMs = 1_000L,
+                persisted = basePersisted,
+                existingLocalContent = base.content,
+                storedUpdatedAt = base.updatedAt,
+                desiredHideSmallWindow = true,
+            ),
+            "home_shortcut_hide_split_screen" to HomeNativeConfigMirror.planSync(
+                desiredEnabled = false,
+                nowMs = 1_000L,
+                persisted = basePersisted,
+                existingLocalContent = base.content,
+                storedUpdatedAt = base.updatedAt,
+                desiredHideSplitScreen = true,
+            ),
+            "home_shortcut_hide_icon_size" to HomeNativeConfigMirror.planSync(
+                desiredEnabled = false,
+                nowMs = 1_000L,
+                persisted = basePersisted,
+                existingLocalContent = base.content,
+                storedUpdatedAt = base.updatedAt,
+                desiredHideIconSize = true,
+            ),
+            "home_shortcut_hide_edit" to HomeNativeConfigMirror.planSync(
+                desiredEnabled = false,
+                nowMs = 1_000L,
+                persisted = basePersisted,
+                existingLocalContent = base.content,
+                storedUpdatedAt = base.updatedAt,
+                desiredHideEdit = true,
+            ),
+            "home_shortcut_hide_delete" to HomeNativeConfigMirror.planSync(
+                desiredEnabled = false,
+                nowMs = 1_000L,
+                persisted = basePersisted,
+                existingLocalContent = base.content,
+                storedUpdatedAt = base.updatedAt,
+                desiredHideDelete = true,
+            ),
+        )
+        for ((key, changed) in changedPlans) {
+            assertEquals(base.updatedAt + 1L, changed.updatedAt)
+            assertTrue(changed.persistVersion)
+            assertTrue(changed.localWriteNeeded)
+            assertFalse(changed.reusedVersion)
+            assertTrue("$key=1", changed.content.contains("$key=1\n"))
+        }
+
+        val all = HomeNativeConfigMirror.planSync(
+            desiredEnabled = false,
+            nowMs = 1_000L,
+            persisted = basePersisted,
+            existingLocalContent = base.content,
+            storedUpdatedAt = base.updatedAt,
+            desiredHideAppDetails = true,
+            desiredHideUninstall = true,
+            desiredHideSmallWindow = true,
+            desiredHideSplitScreen = true,
+            desiredHideIconSize = true,
+            desiredHideEdit = true,
+            desiredHideDelete = true,
+        )
+        assertEquals(base.updatedAt + 1L, all.updatedAt)
+        assertTrue(all.persistVersion)
+        assertTrue(all.localWriteNeeded)
+        val parsed = HomeNativeConfigMirror.parseExistingVersion(all.content)!!
+        assertTrue(parsed.hideAppDetails)
+        assertTrue(parsed.hideUninstall)
+        assertTrue(parsed.hideSmallWindow)
+        assertTrue(parsed.hideSplitScreen)
+        assertTrue(parsed.hideIconSize)
+        assertTrue(parsed.hideEdit)
+        assertTrue(parsed.hideDelete)
+
+        val steady = HomeNativeConfigMirror.planSync(
+            desiredEnabled = false,
+            nowMs = 2_000L,
+            persisted = parsed,
+            existingLocalContent = all.content,
+            storedUpdatedAt = all.updatedAt,
+            desiredHideAppDetails = true,
+            desiredHideUninstall = true,
+            desiredHideSmallWindow = true,
+            desiredHideSplitScreen = true,
+            desiredHideIconSize = true,
+            desiredHideEdit = true,
+            desiredHideDelete = true,
+        )
+        assertEquals(all.updatedAt, steady.updatedAt)
+        assertTrue(steady.reusedVersion)
+        assertFalse(steady.persistVersion)
+        assertFalse(steady.localWriteNeeded)
+
+        val toggledOff = HomeNativeConfigMirror.planSync(
+            desiredEnabled = false,
+            nowMs = 1_000L,
+            persisted = parsed,
+            existingLocalContent = all.content,
+            storedUpdatedAt = all.updatedAt,
+            desiredHideAppDetails = true,
+            desiredHideUninstall = true,
+            desiredHideSmallWindow = true,
+            desiredHideSplitScreen = true,
+            desiredHideIconSize = true,
+            desiredHideEdit = true,
+            desiredHideDelete = false,
+        )
+        assertEquals(all.updatedAt + 1L, toggledOff.updatedAt)
+        assertFalse(toggledOff.hideDelete)
+        assertFalse(toggledOff.reusedVersion)
+        assertTrue(toggledOff.persistVersion)
+        assertTrue(toggledOff.content.contains("home_shortcut_hide_delete=0\n"))
+    }
+
+    @Test
     fun tabletDockMirrorIsForcedOffOnPhoneAndFold() {
         val phone = HomeNativeConfigMirror.resolveDesiredTarget(
             enabled = true,
@@ -1168,11 +1358,25 @@ class HomeNativeConfigMirrorTest {
             dockFixedAppsPref = true,
             dockRecentAppsPref = true,
             device = cn.ianzb.hyperrefine.hook.device.DeviceType.PHONE,
+            hideAppDetails = true,
+            hideUninstall = true,
+            hideSmallWindow = true,
+            hideSplitScreen = true,
+            hideIconSize = true,
+            hideEdit = true,
+            hideDelete = true,
         )
         assertTrue(phone.shareApp)
         assertTrue(phone.shortcutGlass)
         assertFalse(phone.dockFixedApps)
         assertFalse(phone.dockRecentApps)
+        assertTrue(phone.hideAppDetails)
+        assertTrue(phone.hideUninstall)
+        assertTrue(phone.hideSmallWindow)
+        assertTrue(phone.hideSplitScreen)
+        assertTrue(phone.hideIconSize)
+        assertTrue(phone.hideEdit)
+        assertTrue(phone.hideDelete)
 
         val fold = HomeNativeConfigMirror.resolveDesiredTarget(
             enabled = false,
@@ -1183,9 +1387,23 @@ class HomeNativeConfigMirrorTest {
             dockFixedAppsPref = true,
             dockRecentAppsPref = true,
             device = cn.ianzb.hyperrefine.hook.device.DeviceType.FOLD,
+            hideAppDetails = true,
+            hideUninstall = true,
+            hideSmallWindow = true,
+            hideSplitScreen = true,
+            hideIconSize = true,
+            hideEdit = true,
+            hideDelete = true,
         )
         assertFalse(fold.dockFixedApps)
         assertFalse(fold.dockRecentApps)
+        assertTrue(fold.hideAppDetails)
+        assertTrue(fold.hideUninstall)
+        assertTrue(fold.hideSmallWindow)
+        assertTrue(fold.hideSplitScreen)
+        assertTrue(fold.hideIconSize)
+        assertTrue(fold.hideEdit)
+        assertTrue(fold.hideDelete)
 
         val pad = HomeNativeConfigMirror.resolveDesiredTarget(
             enabled = true,
@@ -1196,11 +1414,25 @@ class HomeNativeConfigMirrorTest {
             dockFixedAppsPref = true,
             dockRecentAppsPref = true,
             device = cn.ianzb.hyperrefine.hook.device.DeviceType.PAD,
+            hideAppDetails = true,
+            hideUninstall = true,
+            hideSmallWindow = true,
+            hideSplitScreen = true,
+            hideIconSize = true,
+            hideEdit = true,
+            hideDelete = true,
         )
         assertTrue(pad.shareApp)
         assertTrue(pad.shortcutGlass)
         assertTrue(pad.dockFixedApps)
         assertTrue(pad.dockRecentApps)
+        assertTrue(pad.hideAppDetails)
+        assertTrue(pad.hideUninstall)
+        assertTrue(pad.hideSmallWindow)
+        assertTrue(pad.hideSplitScreen)
+        assertTrue(pad.hideIconSize)
+        assertTrue(pad.hideEdit)
+        assertTrue(pad.hideDelete)
         val padOff = HomeNativeConfigMirror.resolveDesiredTarget(
             enabled = false,
             drawerTitles = false,
@@ -1213,6 +1445,13 @@ class HomeNativeConfigMirrorTest {
         )
         assertFalse(padOff.dockFixedApps)
         assertFalse(padOff.dockRecentApps)
+        assertFalse(padOff.hideAppDetails)
+        assertFalse(padOff.hideUninstall)
+        assertFalse(padOff.hideSmallWindow)
+        assertFalse(padOff.hideSplitScreen)
+        assertFalse(padOff.hideIconSize)
+        assertFalse(padOff.hideEdit)
+        assertFalse(padOff.hideDelete)
     }
 }
 

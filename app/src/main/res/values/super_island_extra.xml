@@ -4,6 +4,6 @@
     <string name="ntf_ext_super_island_notification_whitelist_summary">允许任意应用在超级岛显示通知，无需官方白名单授权</string>
     <string name="ntf_ext_super_island_media_whitelist">解除超级岛媒体小窗限制</string>
     <string name="ntf_ext_super_island_media_whitelist_summary">允许任意媒体应用从超级岛下拉打开小窗</string>
-    <string name="ntf_ext_super_island_heads_up_blend">展开超级岛混色同步悬浮通知</string>
-    <string name="ntf_ext_super_island_heads_up_blend_summary">展开超级岛时使用与普通悬浮通知一致的背景混色（普通材质与玻璃模式均生效），其余材质样式保持系统原有</string>
+    <string name="ntf_ext_super_island_heads_up_blend">同步悬浮通知混色</string>
+    <string name="ntf_ext_super_island_heads_up_blend_summary">大岛和展开态沿用悬浮通知的背景混色，支持普通和玻璃材质</string>
 </resources>

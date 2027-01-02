@@ -23,6 +23,7 @@ class HomeLoad : BaseLoad() {
         HomeDrawerTitlesRuntime.onPackageLoaded(target)
         HomeHideReportTextRuntime.onPackageLoaded(target)
         HomeShareAppRuntime.onPackageLoaded(target)
+        HomeShortcutHideRuntimes.onPackageLoaded(target)
         HomeShortcutGlassRuntime.onPackageLoaded(target)
         HomeTabletDockAppsRuntime.onPackageLoaded(target)
         HomeTabletDockRecentsRuntime.onPackageLoaded(target)
@@ -82,6 +83,72 @@ private object HomeShareAppRuntime {
     )
 
     fun onPackageLoaded(target: PackageTarget) = runtime.onPackageLoaded(target)
+}
+
+/** 快捷菜单隐藏系统按钮的运行期控制。 */
+private object HomeShortcutHideRuntimes {
+    private val runtimes = listOf(
+        HomeNativeFeatureRuntime(
+            tag = "HomeShortcutHideAppDetails",
+            hook = HomeShortcutHideHook(
+                key = HomeKeys.SHORTCUT_HIDE_APP_DETAILS,
+                description = "快捷菜单隐藏应用信息入口",
+            ),
+            setNative = NativeHomeBridge::setShortcutHideAppDetails,
+        ),
+        HomeNativeFeatureRuntime(
+            tag = "HomeShortcutHideUninstall",
+            hook = HomeShortcutHideHook(
+                key = HomeKeys.SHORTCUT_HIDE_UNINSTALL,
+                description = "快捷菜单隐藏卸载入口",
+            ),
+            setNative = NativeHomeBridge::setShortcutHideUninstall,
+        ),
+        HomeNativeFeatureRuntime(
+            tag = "HomeShortcutHideSmallWindow",
+            hook = HomeShortcutHideHook(
+                key = HomeKeys.SHORTCUT_HIDE_SMALL_WINDOW,
+                description = "快捷菜单隐藏小窗入口",
+            ),
+            setNative = NativeHomeBridge::setShortcutHideSmallWindow,
+        ),
+        HomeNativeFeatureRuntime(
+            tag = "HomeShortcutHideSplitScreen",
+            hook = HomeShortcutHideHook(
+                key = HomeKeys.SHORTCUT_HIDE_SPLIT_SCREEN,
+                description = "快捷菜单隐藏分屏入口",
+            ),
+            setNative = NativeHomeBridge::setShortcutHideSplitScreen,
+        ),
+        HomeNativeFeatureRuntime(
+            tag = "HomeShortcutHideIconSize",
+            hook = HomeShortcutHideHook(
+                key = HomeKeys.SHORTCUT_HIDE_ICON_SIZE,
+                description = "快捷菜单隐藏图标大小入口",
+            ),
+            setNative = NativeHomeBridge::setShortcutHideIconSize,
+        ),
+        HomeNativeFeatureRuntime(
+            tag = "HomeShortcutHideEdit",
+            hook = HomeShortcutHideHook(
+                key = HomeKeys.SHORTCUT_HIDE_EDIT,
+                description = "快捷菜单隐藏编辑入口",
+            ),
+            setNative = NativeHomeBridge::setShortcutHideEdit,
+        ),
+        HomeNativeFeatureRuntime(
+            tag = "HomeShortcutHideDelete",
+            hook = HomeShortcutHideHook(
+                key = HomeKeys.SHORTCUT_HIDE_DELETE,
+                description = "快捷菜单隐藏删除入口",
+            ),
+            setNative = NativeHomeBridge::setShortcutHideDelete,
+        ),
+    )
+
+    fun onPackageLoaded(target: PackageTarget) {
+        runtimes.forEach { it.onPackageLoaded(target) }
+    }
 }
 
 /** 快捷菜单柔光玻璃背景的运行期控制。 */

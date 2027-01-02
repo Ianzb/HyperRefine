@@ -9,6 +9,14 @@ import cn.ianzb.hyperrefine.hook.systemui.power.PowerMenuPolicy
 import cn.ianzb.hyperrefine.hook.systemui.power.PowerMenuRebootContract
 import cn.ianzb.hyperrefine.prefs.PrefsStore
 
+internal fun trustedPowerMenuSender(
+    ordered: Boolean,
+    senderUid: Int,
+    senderPackage: String?,
+    uidPackages: Collection<String>?,
+): Boolean = ordered && senderPackage == PowerMenuRebootContract.SOURCE_PACKAGE &&
+    HookStatusTrustPolicy.verifiedSource(senderUid, uidPackages, senderPackage) == senderPackage
+
 /**
  * 电源菜单特殊重启的 Root 桥接接收器（App 侧）。
  *
@@ -24,23 +32,30 @@ class PowerMenuRebootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != PowerMenuRebootContract.ACTION_REBOOT_REQUEST) return
 
-        val rawReason = intent.getStringExtra(PowerMenuRebootContract.EXTRA_REASON)
+        // 先验证系统提供的调用身份，再解析外部 extras。共享 UID 不能替代实际发送包名。
+        if (!isOrderedBroadcast) return
         val senderUid = runCatching { sentFromUid }.getOrDefault(-1)
+        val senderPackage = runCatching { sentFromPackage }.getOrNull()
+        if (senderPackage != PowerMenuRebootContract.SOURCE_PACKAGE) {
+            setResultCode(PowerMenuRebootContract.RESULT_REJECTED)
+            return
+        }
         val senderPackages = if (senderUid >= 0) {
             runCatching { context.packageManager.getPackagesForUid(senderUid)?.toList() }.getOrNull()
         } else {
             null
         }
-        val source = HookStatusTrustPolicy.verifiedSource(
-            senderUid = senderUid,
-            senderPackages = senderPackages,
-            declaredSource = intent.getStringExtra(PowerMenuRebootContract.EXTRA_SOURCE_PACKAGE),
-        )
-        if (source != PowerMenuRebootContract.SOURCE_PACKAGE ||
-            rawReason == null ||
-            !PowerMenuPolicy.isValidReason(rawReason)
-        ) {
-            Log.w(TAG, "rejected reboot request: source=$source reason=$rawReason uid=$senderUid")
+        if (!trustedPowerMenuSender(isOrderedBroadcast, senderUid, senderPackage, senderPackages)) {
+            setResultCode(PowerMenuRebootContract.RESULT_REJECTED)
+            return
+        }
+        val rawReason = runCatching {
+            if (intent.getStringExtra(PowerMenuRebootContract.EXTRA_SOURCE_PACKAGE) == senderPackage) {
+                intent.getStringExtra(PowerMenuRebootContract.EXTRA_REASON)
+            } else null
+        }.getOrNull()
+        if (rawReason == null || !PowerMenuPolicy.isValidReason(rawReason)) {
+            Log.w(TAG, "rejected invalid reboot request")
             setResultCode(PowerMenuRebootContract.RESULT_REJECTED)
             return
         }

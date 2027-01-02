@@ -14,12 +14,8 @@ internal fun experimentalPages(f: CatalogSectionFactory): List<CatalogPage> = wi
             sections = listOf(
                 keySection(
                     R.string.assistant_section_anim,
-                    cn.ianzb.hyperrefine.hook.assistant.AssistantKeys.MASK_ALPHA_ZERO,
-                    cn.ianzb.hyperrefine.hook.assistant.AssistantKeys.FORCE_REVERSE_MERGE,
-                    cn.ianzb.hyperrefine.hook.assistant.AssistantKeys.MASK_BUFFER,
-                    cn.ianzb.hyperrefine.hook.assistant.AssistantKeys.OPEN_ANIM,
-                    cn.ianzb.hyperrefine.hook.assistant.AssistantKeys.RETURN_FLIGHT,
-                    cn.ianzb.hyperrefine.hook.assistant.AssistantKeys.REMOTE_ANIM_PERMISSION,
+                    AssistantKeys.OPEN_ANIM,
+                    AssistantKeys.RETURN_FLIGHT,
                 ),
                 keySection(R.string.assistant_section_glass, cn.ianzb.hyperrefine.hook.assistant.AssistantKeys.TRAVEL_GLASS),
                 keySection(

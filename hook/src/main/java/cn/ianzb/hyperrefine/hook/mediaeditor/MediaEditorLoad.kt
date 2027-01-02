@@ -7,13 +7,19 @@ import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
 /**
  * 媒体编辑进程 hook 注册入口。
  *
- * 全部开关默认关闭；主开关关闭时不安装对应 hook。
+ * 用户可见功能开关默认关闭；本地 M3 渲染协议由传奇一瞬等功能按需调用，始终挂载。
  */
 class MediaEditorLoad : BaseLoad() {
 
     override val targetPackages: List<String> = listOf(MediaEditorKeys.TARGET_PACKAGE)
+    override val requiresAttachedApplication: Boolean = true
 
     override fun onPackageLoaded(target: PackageTarget) {
+        initHook(
+            EditorPaletteHook(),
+            HookPrefs.getBoolean(MediaEditorKeys.PALETTE_EDITOR, false),
+        )
+        initHook(LocalMonopanHook(), true)
         initHook(
             UnlockAigcHook(),
             HookPrefs.getBoolean(MediaEditorKeys.UNLOCK_AIGC, false),

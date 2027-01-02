@@ -71,6 +71,8 @@ internal enum class SidebarTargets(
     val allAppsViewModel: String,
     /** Sidebar dock manager class (pinned + recent app list); null when not verified for this build. */
     val dockManager: String?,
+    /** Build-specific class that disambiguates entries sharing adapter and all-apps panel. */
+    val probeClass: String? = null,
 ) {
     V13_6_3(
         adapter = "x7.e",
@@ -167,6 +169,56 @@ internal enum class SidebarTargets(
         allAppsMaterialHasDockMode = false,
         allAppsViewModel = "com.miui.dock.allapps.g0",
         dockManager = "y7.w",
+        probeClass = "qq.j",
+    ),
+    V13_8_0_PAD(
+        adapter = "w7.e",
+        adapterCreateHolder = "H",
+        video = "gb.p",
+        videoMaterialMethod = "t",
+        conversation = "r8.i",
+        conversationMaterialMethod = "E",
+        gameMainView = "com.miui.gamebooster.windowmanager.newbox.z1",
+        brightnessView = "com.miui.gamebooster.windowmanager.newbox.w1",
+        material = "rq",
+        materialGlassCheck = "u",
+        bloom = "a",
+        displayUtils = "t4",
+        displayPortraitMethod = "M",
+        applicationGetter = "B",
+        blurPassWindowMethod = "k",
+        item = "z7.i",
+        app = "z7.c",
+        shortcut = "b8.c",
+        turboInitMethod = "C",
+        turboFixedParamsMethod = "v",
+        turboIsLeftMethod = "G",
+        turboMaterialRefreshMethod = "S",
+        turboFinalBackgroundMethod = null,
+        turboApplyGlassMethod = null,
+        turboApplyShadowMethod = null,
+        turboUtils = "com.miui.gamebooster.windowmanager.newbox.y2",
+        utilsContentHeight = "c",
+        utilsToolboxHeight = null,
+        utilsLayoutHeight = "e",
+        utilsLayoutHeightWithArg = "f",
+        utilsAnimWidth = "g",
+        utilsMaxHeight = "i",
+        animHeightWithViewGroup = false,
+        dockInitBottomMethod = "s",
+        dockInitListMethod = "t",
+        dockBottomMaterialMethod = "L",
+        dockBottomIconMethod = "M",
+        sidebarWrapper = "com.miui.dock.sidebar.p",
+        allAppsPanel = "com.miui.dock.allapps.w",
+        allAppsUpdateSpecMethod = "v0",
+        allAppsSpecHelper = "com.miui.dock.allapps.x",
+        allAppsSpecData = "com.miui.dock.allapps.y",
+        allAppsMaterialHelper = "com.miui.dock.allapps.f0",
+        allAppsMaterialHasDockMode = false,
+        allAppsViewModel = "com.miui.dock.allapps.g0",
+        dockManager = "y7.w",
+        probeClass = "rq.g",
     ),
     V14_2_1(
         adapter = "w7.e",
@@ -229,7 +281,11 @@ internal enum class SidebarTargets(
             val dock = turbo.getDeclaredMethod("getDockLayout").returnType
             val adapterName = dock.getDeclaredField("d").type.name
             val appsPanelName = turbo.getDeclaredMethod("getAppsLayout").returnType.name
-            val matches = entries.filter { it.adapter == adapterName && it.allAppsPanel == appsPanelName }
+            val matches = entries.filter { entry ->
+                entry.adapter == adapterName && entry.allAppsPanel == appsPanelName &&
+                    (entry.probeClass == null ||
+                        runCatching { loader.loadClass(entry.probeClass) }.isSuccess)
+            }
             check(matches.size == 1) {
                 "Unsupported sidebar target: adapter=$adapterName, allAppsPanel=$appsPanelName, matches=${matches.map { it.name }}"
             }

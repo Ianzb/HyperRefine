@@ -37,7 +37,6 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     KEY_VOLUME_PANEL,
                     KEY_GLASS,
                     KEY_APPEARANCE,
-                    KEY_POWER_MENU,
                 ),
             ),
         ),
@@ -198,13 +197,12 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                     HomeExtraKeys.APPEARANCE,
                     HomeExtraKeys.ALLOW_ROTATION,
                     HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD,
+                ),
+                keySection(0, KEY_HOME_LONG_PRESS),
+                keySection(
+                    R.string.home_section_behavior,
                     HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE,
                     HomeKeys.HIDE_REPORT_TEXT,
-                ),
-                keySection(
-                    R.string.home_section_long_press_menu,
-                    HomeKeys.LONG_PRESS_SHARE_APP,
-                    HomeKeys.SHORTCUT_MENU_SOFT_GLASS,
                 ),
                 keySection(
                     R.string.home_section_tablet_dock,
@@ -217,6 +215,24 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
                 R.string.home_layout_page_title,
                 R.string.home_drawer_page_title,
                 R.string.home_recents_page_title,
+            ),
+        ),
+        CatalogPage(
+            id = KEY_HOME_LONG_PRESS,
+            titleRes = R.string.home_section_long_press_menu,
+            parentId = KEY_MULTITASK_HOME,
+            sections = listOf(
+                keySection(0, HomeKeys.LONG_PRESS_SHARE_APP, HomeKeys.SHORTCUT_MENU_SOFT_GLASS),
+                keySection(
+                    R.string.home_section_shortcut_hide,
+                    HomeKeys.SHORTCUT_HIDE_APP_DETAILS,
+                    HomeKeys.SHORTCUT_HIDE_UNINSTALL,
+                    HomeKeys.SHORTCUT_HIDE_SMALL_WINDOW,
+                    HomeKeys.SHORTCUT_HIDE_SPLIT_SCREEN,
+                    HomeKeys.SHORTCUT_HIDE_ICON_SIZE,
+                    HomeKeys.SHORTCUT_HIDE_EDIT,
+                    HomeKeys.SHORTCUT_HIDE_DELETE,
+                ),
             ),
         ),
         CatalogPage(
@@ -250,14 +266,7 @@ internal fun systemUiPages(f: CatalogSectionFactory): List<CatalogPage> = with(f
             parentId = KEY_SYSTEM_UI,
             sections = listOf(
                 keySection(0, KEY_WALLPAPER, KEY_CC_RADIUS),
-            ),
-        ),
-        CatalogPage(
-            id = KEY_POWER_MENU,
-            titleRes = R.string.feature_power_menu,
-            parentId = KEY_SYSTEM_UI,
-            sections = listOf(
-                keySection(0, PowerMenuKeys.MULTI_FUNCTION),
+                keySection(R.string.feature_power_menu, PowerMenuKeys.MULTI_FUNCTION),
             ),
         ),
         CatalogPage(

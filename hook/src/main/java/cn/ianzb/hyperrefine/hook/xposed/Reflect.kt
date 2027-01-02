@@ -70,6 +70,41 @@ object Reflect {
     fun findClassIfExists(name: String, classLoader: ClassLoader? = null): Class<*>? =
         runCatching { findClass(name, classLoader) }.getOrNull()
 
+    /**
+     * 依次用 libxposed 提供的加载器、线程上下文、当前 Application 与系统加载器尝试加载目标类。
+     *
+     * 部分应用的类分布在独立拆分包类加载器或自定义 ClassLoader 中，只用一个加载器会抛
+     * `ClassNotFoundException`。
+     */
+    @android.annotation.SuppressLint("PrivateApi")
+    fun loadTargetClass(name: String, classLoader: ClassLoader?): Class<*> {
+        val candidates = buildList {
+            classLoader?.let(::add)
+            Thread.currentThread().contextClassLoader?.let(::add)
+            runCatching {
+                Class.forName("android.app.ActivityThread")
+                    .getMethod("currentApplication")
+                    .invoke(null)
+                    ?.javaClass
+                    ?.classLoader
+                    ?.let(::add)
+            }
+            ClassLoader.getSystemClassLoader()?.let(::add)
+        }
+        var last: Throwable? = null
+        val tried = ArrayList<String>(candidates.size)
+        for (candidate in candidates) {
+            try {
+                return Class.forName(name, false, candidate)
+            } catch (t: Throwable) {
+                last = t
+                tried += candidate.javaClass.simpleName + "@" +
+                    Integer.toHexString(System.identityHashCode(candidate))
+            }
+        }
+        throw ClassNotFoundException("$name via $tried", last)
+    }
+
     fun findMethod(clazz: Class<*>, name: String, vararg parameterTypes: Class<*>): Method {
         val method = clazz.getDeclaredMethod(name, *parameterTypes)
         method.isAccessible = true

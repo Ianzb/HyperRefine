@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="feature_power_menu">Power menu</string>
-    <string name="power_menu_multi_function">Multi-function power menu</string>
-    <string name="power_menu_multi_function_summary">Adds extra sliders to the power menu: swipe up or down on the left for Recovery or Fastboot, and swipe up or down on the right for Fastbootd or EDL (9008 flashing mode, with bricking and data-loss risks; use only if you know how to exit); every action requires confirmation.</string>
+    <string name="power_menu_multi_function">Extra restart options</string>
+    <string name="power_menu_multi_function_summary">Left slider: Recovery or Fastboot. Right: Fastbootd or EDL. Requires root and confirmation. EDL risks data loss or an unusable device.</string>
 </resources>

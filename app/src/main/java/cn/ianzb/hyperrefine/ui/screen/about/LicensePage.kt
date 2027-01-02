@@ -79,19 +79,19 @@ private val licenseSections: List<LicenseSection> = listOf(
         libraries = listOf(
             LibraryInfo(
                 "Miuix (compose-miuix-ui)",
-                "0.9.5-rc05",
+                "0.9.5-rc06",
                 "Apache-2.0",
                 "https://github.com/compose-miuix-ui/miuix",
             ),
             LibraryInfo(
                 "Jetpack Compose",
-                "BOM 2026.09.00",
+                "BOM 2026.12.00",
                 "Apache-2.0",
                 "https://developer.android.com/jetpack/compose",
             ),
             LibraryInfo(
                 "Compose Material3",
-                "BOM 2026.09.00",
+                "BOM 2026.12.00",
                 "Apache-2.0",
                 "https://developer.android.com/jetpack/androidx/releases/compose-material3",
             ),
@@ -103,7 +103,7 @@ private val licenseSections: List<LicenseSection> = listOf(
             ),
             LibraryInfo(
                 "commonmark-java",
-                "0.30.0",
+                "0.33.0",
                 "BSD-2-Clause",
                 "https://github.com/commonmark/commonmark-java",
             ),
@@ -114,21 +114,33 @@ private val licenseSections: List<LicenseSection> = listOf(
         libraries = listOf(
             LibraryInfo(
                 "AndroidX Core KTX",
-                "1.19.1",
+                "1.20.0",
                 "Apache-2.0",
                 "https://developer.android.com/jetpack/androidx/releases/core",
             ),
             LibraryInfo(
                 "AndroidX Activity Compose",
-                "1.13.0",
+                "1.13.1",
                 "Apache-2.0",
                 "https://developer.android.com/jetpack/androidx/releases/activity",
             ),
             LibraryInfo(
                 "AndroidX Lifecycle Runtime KTX",
-                "2.11.0",
+                "2.11.1",
                 "Apache-2.0",
                 "https://developer.android.com/jetpack/androidx/releases/lifecycle",
+            ),
+            LibraryInfo(
+                "AndroidX NavigationEvent",
+                "1.2.0",
+                "Apache-2.0",
+                "https://developer.android.com/jetpack/androidx/releases/navigationevent",
+            ),
+            LibraryInfo(
+                "AndroidX RecyclerView",
+                "1.4.0",
+                "Apache-2.0 · compileOnly",
+                "https://developer.android.com/jetpack/androidx/releases/recyclerview",
             ),
         ),
     ),
@@ -149,9 +161,9 @@ private val licenseSections: List<LicenseSection> = listOf(
             ),
             LibraryInfo(
                 "DexKit",
-                "2.3.0",
+                "2.3.1",
                 "Core: LGPL v3 · Java/Android: Apache-2.0",
-                "https://github.com/LuckyPray/DexKit/tree/2.3.0",
+                "https://github.com/LuckyPray/DexKit/tree/2.3.1",
             ),
         ),
     ),
@@ -161,7 +173,7 @@ private val licenseSections: List<LicenseSection> = listOf(
             LibraryInfo(
                 "SukiSU-Ultra",
                 "-",
-                "GPL-3.0",
+                "GPL-3.0，液态玻璃底栏交互思路参考（未复用其代码）",
                 "https://github.com/SukiSU-Ultra/SukiSU-Ultra",
             ),
             LibraryInfo(
@@ -197,7 +209,7 @@ private val licenseSections: List<LicenseSection> = listOf(
             LibraryInfo(
                 "妙享桌面增强（酷安 @ayyya）",
                 "1.10.4",
-                "非开源，妙享桌面（自由浮窗 / 下拉最小化 / 投屏刷新率）功能移植",
+                "非开源，经酷安评论区作者授权移植（自由浮窗 / 下拉最小化 / 投屏刷新率）",
                 "",
             ),
             LibraryInfo(
@@ -213,6 +225,12 @@ private val licenseSections: List<LicenseSection> = listOf(
                 "https://github.com/MOUAJMD/CapsuleBar",
             ),
             LibraryInfo(
+                "AndroidLiquidGlass",
+                "-",
+                "Apache-2.0，液态玻璃底栏组件适配；适用文件保留版权与 SPDX 声明",
+                "https://github.com/Kyant0/AndroidLiquidGlass",
+            ),
+            LibraryInfo(
                 "HyperCeiler",
                 "-",
                 "AGPL-3.0，部分功能逻辑复刻与适配；适用文件保留上游版权与许可声明",
@@ -221,7 +239,7 @@ private val licenseSections: List<LicenseSection> = listOf(
             LibraryInfo(
                 "XiaomiHelper / HyperHelper",
                 "-",
-                "GPL-3.0，状态栏图标视觉资源（ic_stat_sys_*）、手机管家与权限管理净化、音乐、浏览器、应用商店、安装器、系统应用增强、分享面板、状态栏动作、通知增强、锁屏与运营商标签、融合设备中心及超级岛等部分功能逻辑适配；资源与适用文件保留原始版权与许可声明",
+                "GPL-3.0-or-later（状态栏图标预览资源按 GPL-3.0），状态栏图标视觉资源（ic_stat_sys_*）、手机管家与权限管理净化、音乐、浏览器、应用商店、安装器、系统应用增强、分享面板、状态栏动作、通知增强、锁屏与运营商标签、融合设备中心及超级岛等部分功能逻辑适配；资源与适用文件保留原始版权与许可声明",
                 "https://github.com/HowieHChen/XiaomiHelper",
             ),
             LibraryInfo(
@@ -231,9 +249,15 @@ private val licenseSections: List<LicenseSection> = listOf(
                 "https://github.com/ColdP/HyperChanger",
             ),
             LibraryInfo(
+                "HyperMax",
+                "1.0.0-20261230",
+                "AGPL-3.0，相机与相册编辑功能适配及传奇一瞬预览资源复用；适用文件与资源保留来源声明",
+                "https://github.com/LDS-XiaoYe/HyperMax",
+            ),
+            LibraryInfo(
                 "HyperLight",
                 "-",
-                "SFG API v1 · 公开接口兼容",
+                "未声明开源许可，SFG API v1 公开接口兼容（未复用其代码）",
                 "https://github.com/KiminonawaResa/HyperLight/blob/main/HyperLight%20SFG%20API/SOFT_GLASS_API.md",
             ),
             LibraryInfo(
@@ -245,13 +269,13 @@ private val licenseSections: List<LicenseSection> = listOf(
             LibraryInfo(
                 "HyperVolume",
                 "-",
-                "仅思路参考",
+                "未声明开源许可，仅思路参考（未复用其代码）",
                 "https://github.com/Mo-SeTian/HyperVolume",
             ),
             LibraryInfo(
                 "SoundMan",
                 "-",
-                "GPL-3.0，系统界面多应用音量面板参考",
+                "GPL-3.0，系统界面多应用音量面板思路参考（未复用其代码）",
                 "https://github.com/killerprojecte/SoundMan",
             ),
         ),

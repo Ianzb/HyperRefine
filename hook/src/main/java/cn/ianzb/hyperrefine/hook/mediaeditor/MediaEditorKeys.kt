@@ -12,6 +12,11 @@ object MediaEditorKeys {
     const val UNLOCK_AIGC = PREFIX + "unlock_aigc"
     const val UNLOCK_MIN_CROP = PREFIX + "unlock_min_crop"
 
+    const val PALETTE_EDITOR = PREFIX + "palette_editor"
+    const val MONOPAN_TEST = PREFIX + "monopan_test"
+    const val MONOPAN_RENDER = PREFIX + "monopan_render"
+    const val LOCAL_MONOPAN = PREFIX + "local_monopan"
+
     const val CUSTOM_WATERMARK_ENABLE = PREFIX + "custom_watermark_enable"
     const val CUSTOM_WATERMARK_BRAND = PREFIX + "custom_watermark_brand"
     const val CUSTOM_WATERMARK_MODEL = PREFIX + "custom_watermark_model"
@@ -34,6 +39,8 @@ object MediaEditorKeys {
     val BOOLEAN_KEYS = listOf(
         UNLOCK_AIGC,
         UNLOCK_MIN_CROP,
+        PALETTE_EDITOR,
+        LOCAL_MONOPAN,
         CUSTOM_WATERMARK_ENABLE,
         UNLOCK_CUSTOM_FRAMES,
         FRAME_LEICA,
@@ -51,6 +58,8 @@ object MediaEditorKeys {
     val ALL = listOf(
         UNLOCK_AIGC,
         UNLOCK_MIN_CROP,
+        PALETTE_EDITOR,
+        LOCAL_MONOPAN,
         CUSTOM_WATERMARK_ENABLE,
         CUSTOM_WATERMARK_BRAND,
         CUSTOM_WATERMARK_MODEL,

@@ -22,7 +22,6 @@ package cn.ianzb.hyperrefine.hook.securitycenter.sidebar
 import android.content.Context
 import cn.ianzb.hyperrefine.hook.base.BaseHook
 import cn.ianzb.hyperrefine.hook.xposed.HookHelper
-import cn.ianzb.hyperrefine.hook.xposed.safeBefore
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -46,7 +45,7 @@ class SidebarRecentCountHook : BaseHook() {
     override val keys: List<String> = listOf(SidebarKeys.RECENT_COUNT)
 
     private var installed = false
-    private val pinnedBase = ThreadLocal<Int>()
+    private val reloadScope = SidebarReloadScope()
     private val loggedErrors = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
@@ -85,26 +84,35 @@ class SidebarRecentCountHook : BaseHook() {
             HookHelper.log("$tag: sidebar dock manager shape mismatch on ${managerCls.name}, skip")
             return
         }
+        installHooks(reload, append)
         installed = true
-        runCatching { installHooks(reload, append) }
-            .onFailure { logOnce("Could not install sidebar recent app limit", it) }
     }
 
     private fun installHooks(reload: Method, append: Method) {
         runCatching { reload.isAccessible = true }
         runCatching { append.isAccessible = true }
-        safeBefore(reload, "$tag.reload") { pinnedBase.remove() }
         HookHelper.deoptimize(append)
-        HookHelper.intercept(append, mode = XposedInterface.ExceptionMode.PROTECTIVE) { chain ->
-            val recentCount = readSidebarRecentCount()
-            if (recentCount >= SIDEBAR_RECENT_COUNT_DEFAULT) return@intercept chain.proceed()
+        val handle = HookHelper.intercept(reload, mode = XposedInterface.ExceptionMode.PROTECTIVE) { chain ->
             val manager = chain.thisObject ?: return@intercept chain.proceed()
-            val dockList = resolveDockList(manager) ?: return@intercept chain.proceed()
-            val baseSize = pinnedBase.get() ?: dockList.size.also { pinnedBase.set(it) }
-            val result = chain.proceed()
-            runCatching { trimDockList(dockList, sidebarRecentAppLimit(baseSize, recentCount)) }
-                .onFailure { logOnce("Could not trim recent sidebar apps", it) }
-            result
+            reloadScope.during(manager, readSidebarRecentCount()) { chain.proceed() }
+        }
+        try {
+            HookHelper.intercept(append, mode = XposedInterface.ExceptionMode.PROTECTIVE) { chain ->
+                val manager = chain.thisObject ?: return@intercept chain.proceed()
+                val list = resolveDockList(manager) ?: return@intercept chain.proceed()
+                val limit = reloadScope.limit(manager, list) ?: return@intercept chain.proceed()
+                val before = list.size
+                val result = chain.proceed()
+                runCatching {
+                    if (resolveDockList(manager) === list) {
+                        trimDockList(list, maxOf(before, limit))
+                    }
+                }.onFailure { logOnce("Could not trim recent sidebar apps", it) }
+                result
+            }
+        } catch (failure: Throwable) {
+            runCatching { handle.unhook() }.onFailure { failure.addSuppressed(it) }
+            throw failure
         }
     }
 
@@ -151,12 +159,41 @@ class SidebarRecentCountHook : BaseHook() {
     }
 
     private fun trimDockList(dockList: MutableList<*>, limit: Int) {
-        while (dockList.size > limit) {
-            dockList.removeAt(dockList.size - 1)
-        }
+        val end = dockList.size
+        if (end > limit) dockList.subList(limit, end).clear()
     }
 
     private fun logOnce(label: String, error: Throwable) {
         if (loggedErrors.add(label)) HookHelper.log("$tag: $label", error)
+    }
+}
+
+/** 两次追加只在同一管理器的同一轮重建内共享固定项数量。 */
+internal class SidebarReloadScope {
+    private class Frame(val owner: Any, val count: Int) {
+        var list: List<*>? = null
+        var limit = 0
+    }
+
+    private val current = ThreadLocal<Frame>()
+
+    fun <T> during(owner: Any, count: Int, block: () -> T): T {
+        val previous = current.get()
+        current.set(Frame(owner, count))
+        return try {
+            block()
+        } finally {
+            if (previous == null) current.remove() else current.set(previous)
+        }
+    }
+
+    fun limit(owner: Any, list: List<*>): Int? {
+        val frame = current.get() ?: return null
+        if (frame.owner !== owner || frame.count >= SIDEBAR_RECENT_COUNT_DEFAULT) return null
+        if (frame.list == null) {
+            frame.list = list
+            frame.limit = sidebarRecentAppLimit(list.size, frame.count)
+        }
+        return frame.limit.takeIf { frame.list === list }
     }
 }

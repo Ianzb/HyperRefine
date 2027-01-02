@@ -8,14 +8,17 @@
 | --- | --- |
 | Gradle Wrapper | [Apache-2.0](LICENSES/Apache-2.0.txt)，Gradle 构建工具，随源码分发 |
 | 源自 miuix 的界面组件 | [Apache-2.0](LICENSES/Apache-2.0.txt)，Copyright 2026, compose-miuix-ui contributors；适用文件保留 SPDX 与原始署名 |
+| AndroidLiquidGlass 液态玻璃底栏组件 | [Apache-2.0](LICENSES/Apache-2.0.txt)，来源 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)；适用文件位于 `ui/component/liquid` 与 `ui/component/animation`，保留版权、SPDX 与来源注释 |
 | 移植自 HyperConnectToolkit 的设备互联逻辑 | [Apache-2.0](LICENSES/Apache-2.0.txt)，[上游项目](https://github.com/silverpoetry/HyperConnectToolkit)，适用文件在 `hook/connect` 下以移植注释标记 |
-| 顶栏渐变中的 HyperBackground 实现 | [MIT](LICENSES/MIT-HyperBackground.txt)，修改与来源见 `TopBarGradientHook.kt` |
+| 顶栏渐变中的 HyperBackground 实现 | [MIT](LICENSES/MIT-HyperBackground.txt)，Copyright (c) 2026 HyperBackground contributors，来源 [Solomonstery/HyperBackground](https://github.com/Solomonstery/HyperBackground)；修改与来源见 `TopBarGradientHook.kt` |
 | 状态栏胶囊（CapsuleBar） | [MIT](LICENSES/MIT-CapsuleBar.txt)，Copyright (c) 2026 MOUAJMD，来源 [MOUAJMD/CapsuleBar](https://github.com/MOUAJMD/CapsuleBar)（commit `126828e`）；修改与来源见 `hook/systemui/statusbar/capsule` 各文件头 |
+| 妙享桌面增强（自由浮窗 / 下拉最小化 / 投屏刷新率） | 非开源，经酷安 @ayyya 评论区作者授权移植；适用文件位于 `hook/connect` 下相关实现并保留来源注释 |
 | 复刻与适配的功能逻辑 | [AGPL-3.0](LICENSE)，来源 [HyperCeiler](https://github.com/ReChronoRain/HyperCeiler)（commit `a4c8ccd1d`），Copyright (C) 2023-2026 HyperCeiler Contributions；适用文件保留来源说明与 AGPL v3 声明 |
 | 电源菜单滑条与手机管家侧边栏扩展 | [AGPL-3.0-or-later](LICENSES/AGPL-3.0-or-later.txt)，来源 [HyperChanger](https://github.com/ColdP/HyperChanger)，Copyright 2026 btm_m；适用文件在 `hook/systemui/power` 与 `hook/securitycenter/sidebar` 下保留上游版权、许可与修改说明 |
+| 相机 / 相册编辑功能适配与传奇一瞬预览资源 | [AGPL-3.0](LICENSE)，来源 [HyperMax](https://github.com/LDS-XiaoYe/HyperMax)，Copyright LDS-XiaoYe；适配与修改文件位于 `hook/camera`、`hook/mediaeditor`、`app` 侧相机 / 相册编辑实现及 `app/src/main/assets`（2027-01 修改），四份预览 / LUT 资源与上游一致，M10-R 模型包按上游发布地址分发 |
 | XiaomiHelper / HyperHelper 状态栏预览资源与功能逻辑适配 | 状态栏资源见[资源说明](docs/features/THIRD_PARTY_ICONS.md)；适配文件（SOTA 过滤、权限直达、浏览器搜索、传送门超级小爱集成与贴背屏、AIVS 目录重定向、手机管家首页与净化、权限管理剪贴板与自启动、浏览器增强、应用商店净化与标签过滤、音乐、应用安装器、电量与性能、安全守护及短信扩展、分享面板样式与目标排序、状态栏空白区域动作、通知自动展开与置顶、通知白名单、锁屏状态栏与运营商标签、融合设备中心单行设备、超级岛白名单）保留来源与 [GPL-3.0-or-later](LICENSES/GPL-3.0.txt) 声明，版权归 HowieHChen 所有。上游资源文件未在已核对文件中明确授予后续版本选择权 |
 | `hook/src/main/rust/nativehook` | [LGPL-3.0-only](LICENSES/LGPL-3.0-only.txt)，与 [GPL v3 全文](LICENSES/GPL-3.0.txt)一并提供 |
-| DexKit 2.3.0 | `Core/` 适用[上游 LGPL v3 声明](LICENSES/DexKit-Core.txt)，其他目录适用 [Apache-2.0](LICENSES/Apache-2.0.txt)。[上游版本及源码](https://github.com/LuckyPray/DexKit/tree/2.3.0) |
+| DexKit 2.3.1 | `Core/` 适用[上游 LGPL v3 声明](LICENSES/DexKit-Core.txt)，其他目录适用 [Apache-2.0](LICENSES/Apache-2.0.txt)。[上游版本及源码](https://github.com/LuckyPray/DexKit/tree/2.3.1) |
 | commonmark-java | [BSD-2-Clause 及原作者署名](LICENSES/BSD-2-Clause-commonmark.txt) |
 | Miuix、Kotlin、Kotlin Coroutines、AndroidX、libxposed API / Service | [Apache-2.0](LICENSES/Apache-2.0.txt)。依赖版本以 Gradle 解析结果为准 |
 

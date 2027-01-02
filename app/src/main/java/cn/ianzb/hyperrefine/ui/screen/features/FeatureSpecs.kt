@@ -53,6 +53,7 @@ const val KEY_NETWORK_COMMUNICATION = "feature_network_communication"
 const val KEY_SECURITY_PRIVACY = "feature_security_privacy"
 const val KEY_VOLUME_SOUND = "feature_volume_sound"
 const val KEY_MULTITASK_HOME = "feature_multitask_home"
+internal const val KEY_HOME_LONG_PRESS = "feature_home_long_press"
 const val KEY_SYSTEM_FRAMEWORK = "feature_system_framework"
 const val KEY_SYSTEM_UI = "feature_system_ui_root"
 const val KEY_VOLUME_PANEL = "feature_volume_panel"
@@ -78,7 +79,6 @@ const val KEY_DEVICE_CENTER_SHRINK_HIT_AREA = "device_center_shrink_hit_area"
 const val KEY_DEVICE_CENTER_CARD_GLASS = "device_center_card_glass"
 const val KEY_DEVICE_CENTER_ONE_ROW = DeviceCenterOneRowHook.KEY
 const val KEY_SHARE_TARGET_RULES = "feature_share_target_rules"
-const val KEY_POWER_MENU = "feature_power_menu"
 const val KEY_PINNED_NOTIFICATION_RULES = "feature_pinned_notification_rules"
 const val KEY_SECURITY_CENTER = "feature_security_center"
 const val KEY_DEVICE_CONNECT = "feature_device_connect"
@@ -156,34 +156,19 @@ private fun assistantFeatureSpecs(): List<OptionSpec> = listOf(
         experimental = true,
     ),
     OptionSpec(
-        key = AssistantKeys.MASK_ALPHA_ZERO, type = OptionType.SWITCH,
-        titleRes = R.string.assistant_mask_alpha_zero,
-        summaryRes = R.string.assistant_mask_alpha_zero_summary,
-        defaultBoolean = false, targetPackages = listOf(AssistantKeys.TARGET_PACKAGE), showStatus = true,
-    ),
-    OptionSpec(
-        key = AssistantKeys.FORCE_REVERSE_MERGE, type = OptionType.SWITCH,
-        titleRes = R.string.assistant_force_reverse_merge,
-        summaryRes = R.string.assistant_force_reverse_merge_summary,
-        defaultBoolean = false, targetPackages = listOf(AssistantKeys.TARGET_PACKAGE), showStatus = true,
-    ),
-    OptionSpec(
-        key = AssistantKeys.MASK_BUFFER, type = OptionType.SWITCH,
-        titleRes = R.string.assistant_mask_buffer,
-        summaryRes = R.string.assistant_mask_buffer_summary,
-        defaultBoolean = false, targetPackages = listOf(AssistantKeys.TARGET_PACKAGE), showStatus = true,
-    ),
-    OptionSpec(
         key = AssistantKeys.OPEN_ANIM, type = OptionType.SWITCH,
         titleRes = R.string.assistant_open_anim,
         summaryRes = R.string.assistant_open_anim_summary,
-        defaultBoolean = false, targetPackages = listOf(AssistantKeys.TARGET_PACKAGE), showStatus = true,
+        defaultBoolean = false,
+        targetPackages = listOf(AssistantKeys.TARGET_PACKAGE, AssistantKeys.TARGET_SYSTEM, AssistantKeys.TARGET_SYSTEMUI),
+        showStatus = true,
     ),
     OptionSpec(
         key = AssistantKeys.RETURN_FLIGHT, type = OptionType.SWITCH,
         titleRes = R.string.assistant_return_flight,
         summaryRes = R.string.assistant_return_flight_summary,
-        defaultBoolean = false, targetPackages = listOf(AssistantKeys.TARGET_PACKAGE),
+        defaultBoolean = false,
+        targetPackages = listOf(AssistantKeys.TARGET_PACKAGE, AssistantKeys.TARGET_SYSTEM, AssistantKeys.TARGET_SYSTEMUI),
         dependsOn = AssistantKeys.OPEN_ANIM, showStatus = true,
     ),
     OptionSpec(
@@ -191,12 +176,6 @@ private fun assistantFeatureSpecs(): List<OptionSpec> = listOf(
         titleRes = R.string.assistant_travel_glass,
         summaryRes = R.string.assistant_travel_glass_summary,
         defaultBoolean = false, targetPackages = listOf(AssistantKeys.TARGET_PACKAGE), showStatus = true,
-    ),
-    OptionSpec(
-        key = AssistantKeys.REMOTE_ANIM_PERMISSION, type = OptionType.SWITCH,
-        titleRes = R.string.assistant_remote_anim_permission,
-        summaryRes = R.string.assistant_remote_anim_permission_summary,
-        defaultBoolean = false, targetPackages = listOf(AssistantKeys.TARGET_SYSTEM), showStatus = true,
     ),
     OptionSpec(
         key = AssistantWidgetKeys.UNLOCK_WIDGET_LIMIT, type = OptionType.SWITCH,
@@ -215,6 +194,16 @@ internal fun featureSpecs(): List<OptionSpec> = declarations
 
 // Only the static declarations are shared. Availability and option values remain live.
 private val declarations by lazy { java.util.Collections.unmodifiableList(buildFeatureSpecs()) }
+
+private fun hiddenShortcut(key: String, title: Int, alsoWidgets: Boolean = false) = OptionSpec(
+    key = key,
+    type = OptionType.SWITCH,
+    titleRes = title,
+    summaryRes = if (alsoWidgets) R.string.home_shortcut_also_widgets else 0,
+    defaultBoolean = false,
+    targetPackages = listOf(HomeKeys.TARGET_PACKAGE),
+    showStatus = true,
+)
 
 private fun buildFeatureSpecs(): List<OptionSpec> {
     val systemUi = listOf("com.android.systemui")
@@ -395,6 +384,19 @@ private fun buildFeatureSpecs(): List<OptionSpec> {
             targetPackages = listOf(HomeKeys.TARGET_PACKAGE),
             showStatus = true,
         ),
+        OptionSpec(
+            key = KEY_HOME_LONG_PRESS,
+            type = OptionType.ARROW,
+            titleRes = R.string.home_section_long_press_menu,
+            summaryRes = R.string.home_long_press_entry_summary,
+        ),
+        hiddenShortcut(HomeKeys.SHORTCUT_HIDE_APP_DETAILS, R.string.home_shortcut_hide_app_details),
+        hiddenShortcut(HomeKeys.SHORTCUT_HIDE_UNINSTALL, R.string.home_shortcut_hide_uninstall),
+        hiddenShortcut(HomeKeys.SHORTCUT_HIDE_SMALL_WINDOW, R.string.home_shortcut_hide_small_window),
+        hiddenShortcut(HomeKeys.SHORTCUT_HIDE_SPLIT_SCREEN, R.string.home_shortcut_hide_split_screen),
+        hiddenShortcut(HomeKeys.SHORTCUT_HIDE_ICON_SIZE, R.string.home_shortcut_hide_icon_size),
+        hiddenShortcut(HomeKeys.SHORTCUT_HIDE_EDIT, R.string.home_shortcut_hide_edit, alsoWidgets = true),
+        hiddenShortcut(HomeKeys.SHORTCUT_HIDE_DELETE, R.string.home_shortcut_hide_delete, alsoWidgets = true),
         OptionSpec(
             key = HomeKeys.SHORTCUT_MENU_SOFT_GLASS,
             type = OptionType.SWITCH,

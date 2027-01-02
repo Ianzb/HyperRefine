@@ -1,5 +1,6 @@
 package cn.ianzb.hyperrefine.hook.home
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,12 +73,19 @@ class HomeDiagnosticsTest {
     }
 
     @Test
-    fun formatsSevenHomeFeaturesWithinRaisedBound() {
+    fun formatsFourteenHomeFeaturesWithinRaisedBound() {
         val features = listOf(
             HomeFeatureDiagnostic("world_circulate", HomeKeys.HIDE_RECENTS_WORLD_CIRCULATE, false, 5, "DISABLED"),
             HomeFeatureDiagnostic("drawer_titles", HomeKeys.SHOW_DRAWER_TITLES_IN_NO_WORD, false, 5, "DISABLED"),
             HomeFeatureDiagnostic("hide_report", HomeKeys.HIDE_REPORT_TEXT, false, 5, "DISABLED"),
             HomeFeatureDiagnostic("share_app", HomeKeys.LONG_PRESS_SHARE_APP, true, 1, "APPLIED"),
+            HomeFeatureDiagnostic("hide_app_details", HomeKeys.SHORTCUT_HIDE_APP_DETAILS, true, 1, "APPLIED"),
+            HomeFeatureDiagnostic("hide_uninstall", HomeKeys.SHORTCUT_HIDE_UNINSTALL, true, 1, "APPLIED"),
+            HomeFeatureDiagnostic("hide_small_window", HomeKeys.SHORTCUT_HIDE_SMALL_WINDOW, true, 1, "APPLIED"),
+            HomeFeatureDiagnostic("hide_split_screen", HomeKeys.SHORTCUT_HIDE_SPLIT_SCREEN, true, 1, "APPLIED"),
+            HomeFeatureDiagnostic("hide_icon_size", HomeKeys.SHORTCUT_HIDE_ICON_SIZE, true, 1, "APPLIED"),
+            HomeFeatureDiagnostic("hide_edit", HomeKeys.SHORTCUT_HIDE_EDIT, true, 1, "APPLIED"),
+            HomeFeatureDiagnostic("hide_delete", HomeKeys.SHORTCUT_HIDE_DELETE, true, 1, "APPLIED"),
             HomeFeatureDiagnostic("shortcut_glass", HomeKeys.SHORTCUT_MENU_SOFT_GLASS, true, 2, "WAITING_LIBAPP"),
             HomeFeatureDiagnostic("dock_fixed_apps", HomeKeys.TABLET_DOCK_UNLOCK_APPS, true, 3, "UNSUPPORTED_HOME_BUILD"),
             HomeFeatureDiagnostic("dock_recent_apps", HomeKeys.TABLET_DOCK_UNLOCK_RECENTS, true, 4, "PATCH_FAILED"),
@@ -89,6 +97,7 @@ class HomeDiagnosticsTest {
             module = "base.apk:12345:1700000000000",
             features = features,
         )
+        assertEquals(14, features.size)
         assertTrue(line.length <= HomeDiagnosticFormatter.MAX_LENGTH)
         assertFalse(line.endsWith("..."))
         for (feature in features) {
@@ -97,6 +106,6 @@ class HomeDiagnosticsTest {
                 line.contains("feature=${feature.name} key=${feature.key}"),
             )
         }
-        assertTrue(HomeDiagnosticFormatter.MAX_LENGTH > 480)
+        assertTrue(HomeDiagnosticFormatter.MAX_LENGTH >= 2400)
     }
 }

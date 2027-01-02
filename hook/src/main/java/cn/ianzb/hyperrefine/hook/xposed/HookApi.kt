@@ -79,9 +79,18 @@ object HookHelper {
 
     private lateinit var xposed: XposedInterface
 
+    @Volatile
+    private var moduleApkPath: String? = null
+
     fun init(module: XposedInterface) {
         xposed = module
+        moduleApkPath = runCatching { module.moduleApplicationInfo.sourceDir }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
     }
+
+    /** 模块 APK 的绝对路径；供目标进程 Hook 读取模块内 assets。 */
+    fun moduleApkPath(): String? = moduleApkPath
 
     internal fun openRemoteFile(name: String): android.os.ParcelFileDescriptor = xposed.openRemoteFile(name)
 

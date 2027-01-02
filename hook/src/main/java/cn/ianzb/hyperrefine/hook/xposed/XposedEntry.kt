@@ -1,5 +1,9 @@
 package cn.ianzb.hyperrefine.hook.xposed
 
+import android.annotation.SuppressLint
+import android.app.Application
+import android.content.Context
+import cn.ianzb.hyperrefine.hook.base.BaseLoad
 import cn.ianzb.hyperrefine.hook.base.HookEntryRegistry
 import cn.ianzb.hyperrefine.hook.base.PackageTarget
 import cn.ianzb.hyperrefine.hook.prefs.HookPrefs
@@ -50,7 +54,30 @@ class XposedEntry : XposedModule() {
             .onFailure { HookHelper.log("package ready: startup report failed", it) }
         if (target == null) return
 
-        HookEntryRegistry.loadsFor(target.packageName).forEach { load ->
+        val loads = HookEntryRegistry.loadsFor(target.packageName)
+        if (loads.any { it.requiresAttachedApplication }) {
+            installAfterApplicationAttach(target, loads)
+        } else {
+            installLoadsAndFlush(target, loads)
+        }
+    }
+
+    @SuppressLint("DiscouragedPrivateApi")
+    private fun installAfterApplicationAttach(target: PackageTarget, loads: List<BaseLoad>) {
+        var installed = false
+        runCatching {
+            HookHelper.findAndHookMethodAfter(Application::class.java, "attach", Context::class.java) { param ->
+                val context = param.args.getOrNull(0) as? Context ?: return@findAndHookMethodAfter
+                if (!installed && context.packageName == target.packageName) {
+                    installed = true
+                    installLoadsAndFlush(target.withAppContext(context), loads)
+                }
+            }
+        }.onFailure { HookHelper.log("Application.attach unavailable for ${target.packageName}", it) }
+    }
+
+    private fun installLoadsAndFlush(target: PackageTarget, loads: List<BaseLoad>) {
+        loads.forEach { load ->
             runCatching { load.onPackageReady(target) }
                 .onFailure { HookHelper.log("load failed: ${load.javaClass.simpleName} @ ${target.packageName}", it) }
         }

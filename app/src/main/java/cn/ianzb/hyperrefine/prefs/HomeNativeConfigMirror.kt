@@ -169,6 +169,13 @@ object HomeNativeConfigMirror {
     private const val KEY_SHORTCUT_GLASS = HomeKeys.SHORTCUT_MENU_SOFT_GLASS
     private const val KEY_DOCK_APPS = HomeKeys.TABLET_DOCK_UNLOCK_APPS
     private const val KEY_DOCK_RECENTS = HomeKeys.TABLET_DOCK_UNLOCK_RECENTS
+    private const val KEY_HIDE_APP_DETAILS = HomeKeys.SHORTCUT_HIDE_APP_DETAILS
+    private const val KEY_HIDE_UNINSTALL = HomeKeys.SHORTCUT_HIDE_UNINSTALL
+    private const val KEY_HIDE_SMALL_WINDOW = HomeKeys.SHORTCUT_HIDE_SMALL_WINDOW
+    private const val KEY_HIDE_SPLIT_SCREEN = HomeKeys.SHORTCUT_HIDE_SPLIT_SCREEN
+    private const val KEY_HIDE_ICON_SIZE = HomeKeys.SHORTCUT_HIDE_ICON_SIZE
+    private const val KEY_HIDE_EDIT = HomeKeys.SHORTCUT_HIDE_EDIT
+    private const val KEY_HIDE_DELETE = HomeKeys.SHORTCUT_HIDE_DELETE
     private const val KEY_DEVICE_TYPE = DeviceContext.KEY_DEVICE_TYPE
     private const val VERSION_PREFS_NAME = "hyperrefine_native_config"
     private const val VERSION_PREFS_KEY = "updated_at"
@@ -179,6 +186,13 @@ object HomeNativeConfigMirror {
     private const val VERSION_SHORTCUT_GLASS_KEY = "shortcut_glass"
     private const val VERSION_DOCK_APPS_KEY = "dock_fixed_apps"
     private const val VERSION_DOCK_RECENTS_KEY = "dock_recent_apps"
+    private const val VERSION_HIDE_APP_DETAILS_KEY = "hide_app_details"
+    private const val VERSION_HIDE_UNINSTALL_KEY = "hide_uninstall"
+    private const val VERSION_HIDE_SMALL_WINDOW_KEY = "hide_small_window"
+    private const val VERSION_HIDE_SPLIT_SCREEN_KEY = "hide_split_screen"
+    private const val VERSION_HIDE_ICON_SIZE_KEY = "hide_icon_size"
+    private const val VERSION_HIDE_EDIT_KEY = "hide_edit"
+    private const val VERSION_HIDE_DELETE_KEY = "hide_delete"
     private const val MAX_EXISTING_CONFIG_BYTES = 4096
 
     internal data class MirrorTarget(
@@ -189,6 +203,13 @@ object HomeNativeConfigMirror {
         val shortcutGlass: Boolean = false,
         val dockFixedApps: Boolean = false,
         val dockRecentApps: Boolean = false,
+        val hideAppDetails: Boolean = false,
+        val hideUninstall: Boolean = false,
+        val hideSmallWindow: Boolean = false,
+        val hideSplitScreen: Boolean = false,
+        val hideIconSize: Boolean = false,
+        val hideEdit: Boolean = false,
+        val hideDelete: Boolean = false,
     )
 
     internal data class MirrorVersion(
@@ -200,6 +221,13 @@ object HomeNativeConfigMirror {
         val shortcutGlass: Boolean = false,
         val dockFixedApps: Boolean = false,
         val dockRecentApps: Boolean = false,
+        val hideAppDetails: Boolean = false,
+        val hideUninstall: Boolean = false,
+        val hideSmallWindow: Boolean = false,
+        val hideSplitScreen: Boolean = false,
+        val hideIconSize: Boolean = false,
+        val hideEdit: Boolean = false,
+        val hideDelete: Boolean = false,
     )
 
     internal data class MirrorSyncPlan(
@@ -215,6 +243,13 @@ object HomeNativeConfigMirror {
         val shortcutGlass: Boolean = false,
         val dockFixedApps: Boolean = false,
         val dockRecentApps: Boolean = false,
+        val hideAppDetails: Boolean = false,
+        val hideUninstall: Boolean = false,
+        val hideSmallWindow: Boolean = false,
+        val hideSplitScreen: Boolean = false,
+        val hideIconSize: Boolean = false,
+        val hideEdit: Boolean = false,
+        val hideDelete: Boolean = false,
     )
 
     /**
@@ -240,6 +275,13 @@ object HomeNativeConfigMirror {
             desiredShortcutGlass: Boolean = false,
             desiredDockFixedApps: Boolean = false,
             desiredDockRecentApps: Boolean = false,
+            desiredHideAppDetails: Boolean = false,
+            desiredHideUninstall: Boolean = false,
+            desiredHideSmallWindow: Boolean = false,
+            desiredHideSplitScreen: Boolean = false,
+            desiredHideIconSize: Boolean = false,
+            desiredHideEdit: Boolean = false,
+            desiredHideDelete: Boolean = false,
         ): MirrorSyncPlan {
             val floor = maxOf(persistedUpdatedAt, currentVersion?.updatedAt ?: 0L)
             val plan = HomeNativeConfigMirror.planSync(
@@ -254,6 +296,13 @@ object HomeNativeConfigMirror {
                 desiredShortcutGlass = desiredShortcutGlass,
                 desiredDockFixedApps = desiredDockFixedApps,
                 desiredDockRecentApps = desiredDockRecentApps,
+                desiredHideAppDetails = desiredHideAppDetails,
+                desiredHideUninstall = desiredHideUninstall,
+                desiredHideSmallWindow = desiredHideSmallWindow,
+                desiredHideSplitScreen = desiredHideSplitScreen,
+                desiredHideIconSize = desiredHideIconSize,
+                desiredHideEdit = desiredHideEdit,
+                desiredHideDelete = desiredHideDelete,
             )
             currentVersion = MirrorVersion(
                 plan.updatedAt,
@@ -264,6 +313,13 @@ object HomeNativeConfigMirror {
                 plan.shortcutGlass,
                 plan.dockFixedApps,
                 plan.dockRecentApps,
+                plan.hideAppDetails,
+                plan.hideUninstall,
+                plan.hideSmallWindow,
+                plan.hideSplitScreen,
+                plan.hideIconSize,
+                plan.hideEdit,
+                plan.hideDelete,
             )
             return plan
         }
@@ -279,6 +335,13 @@ object HomeNativeConfigMirror {
                 plan.shortcutGlass,
                 plan.dockFixedApps,
                 plan.dockRecentApps,
+                plan.hideAppDetails,
+                plan.hideUninstall,
+                plan.hideSmallWindow,
+                plan.hideSplitScreen,
+                plan.hideIconSize,
+                plan.hideEdit,
+                plan.hideDelete,
             )
             persistedUpdatedAt = plan.updatedAt
         }
@@ -319,7 +382,9 @@ object HomeNativeConfigMirror {
         Log.i(
             TAG,
             "init keys=$KEY,$KEY_DRAWER,$KEY_REPORT,$KEY_SHARE_APP,$KEY_SHORTCUT_GLASS," +
-                "$KEY_DOCK_APPS,$KEY_DOCK_RECENTS",
+                "$KEY_DOCK_APPS,$KEY_DOCK_RECENTS,$KEY_HIDE_APP_DETAILS,$KEY_HIDE_UNINSTALL," +
+                "$KEY_HIDE_SMALL_WINDOW,$KEY_HIDE_SPLIT_SCREEN,$KEY_HIDE_ICON_SIZE," +
+                "$KEY_HIDE_EDIT,$KEY_HIDE_DELETE",
         )
         requestSync()
     }
@@ -348,6 +413,13 @@ object HomeNativeConfigMirror {
             storageKey != PrefsStore.key(KEY_SHORTCUT_GLASS) &&
             storageKey != PrefsStore.key(KEY_DOCK_APPS) &&
             storageKey != PrefsStore.key(KEY_DOCK_RECENTS) &&
+            storageKey != PrefsStore.key(KEY_HIDE_APP_DETAILS) &&
+            storageKey != PrefsStore.key(KEY_HIDE_UNINSTALL) &&
+            storageKey != PrefsStore.key(KEY_HIDE_SMALL_WINDOW) &&
+            storageKey != PrefsStore.key(KEY_HIDE_SPLIT_SCREEN) &&
+            storageKey != PrefsStore.key(KEY_HIDE_ICON_SIZE) &&
+            storageKey != PrefsStore.key(KEY_HIDE_EDIT) &&
+            storageKey != PrefsStore.key(KEY_HIDE_DELETE) &&
             storageKey != PrefsStore.key(KEY_DEVICE_TYPE)
         ) {
             return
@@ -381,6 +453,13 @@ object HomeNativeConfigMirror {
         dockFixedAppsPref: Boolean,
         dockRecentAppsPref: Boolean,
         device: DeviceType,
+        hideAppDetails: Boolean = false,
+        hideUninstall: Boolean = false,
+        hideSmallWindow: Boolean = false,
+        hideSplitScreen: Boolean = false,
+        hideIconSize: Boolean = false,
+        hideEdit: Boolean = false,
+        hideDelete: Boolean = false,
     ): MirrorTarget = MirrorTarget(
         enabled = enabled,
         drawerTitles = drawerTitles,
@@ -397,6 +476,13 @@ object HomeNativeConfigMirror {
             dockRecentAppsPref,
             device,
         ),
+        hideAppDetails = hideAppDetails,
+        hideUninstall = hideUninstall,
+        hideSmallWindow = hideSmallWindow,
+        hideSplitScreen = hideSplitScreen,
+        hideIconSize = hideIconSize,
+        hideEdit = hideEdit,
+        hideDelete = hideDelete,
     )
 
     private fun drainSyncRequests() {
@@ -411,6 +497,13 @@ object HomeNativeConfigMirror {
                     dockFixedAppsPref = PrefsStore.getBoolean(KEY_DOCK_APPS, false),
                     dockRecentAppsPref = PrefsStore.getBoolean(KEY_DOCK_RECENTS, false),
                     device = currentDeviceType(),
+                    hideAppDetails = PrefsStore.getBoolean(KEY_HIDE_APP_DETAILS, false),
+                    hideUninstall = PrefsStore.getBoolean(KEY_HIDE_UNINSTALL, false),
+                    hideSmallWindow = PrefsStore.getBoolean(KEY_HIDE_SMALL_WINDOW, false),
+                    hideSplitScreen = PrefsStore.getBoolean(KEY_HIDE_SPLIT_SCREEN, false),
+                    hideIconSize = PrefsStore.getBoolean(KEY_HIDE_ICON_SIZE, false),
+                    hideEdit = PrefsStore.getBoolean(KEY_HIDE_EDIT, false),
+                    hideDelete = PrefsStore.getBoolean(KEY_HIDE_DELETE, false),
                 )
             },
             sync = { target -> syncToAllCopies(target) },
@@ -435,6 +528,13 @@ object HomeNativeConfigMirror {
                 target.shortcutGlass,
                 target.dockFixedApps,
                 target.dockRecentApps,
+                target.hideAppDetails,
+                target.hideUninstall,
+                target.hideSmallWindow,
+                target.hideSplitScreen,
+                target.hideIconSize,
+                target.hideEdit,
+                target.hideDelete,
             )
         } else {
             val existingLocal = synchronized(lock) { lastLocalContent }
@@ -448,6 +548,13 @@ object HomeNativeConfigMirror {
                 target.shortcutGlass,
                 target.dockFixedApps,
                 target.dockRecentApps,
+                target.hideAppDetails,
+                target.hideUninstall,
+                target.hideSmallWindow,
+                target.hideSplitScreen,
+                target.hideIconSize,
+                target.hideEdit,
+                target.hideDelete,
             )
         }
         synchronized(lock) {
@@ -479,6 +586,13 @@ object HomeNativeConfigMirror {
         shortcutGlass: Boolean = false,
         dockFixedApps: Boolean = false,
         dockRecentApps: Boolean = false,
+        hideAppDetails: Boolean = false,
+        hideUninstall: Boolean = false,
+        hideSmallWindow: Boolean = false,
+        hideSplitScreen: Boolean = false,
+        hideIconSize: Boolean = false,
+        hideEdit: Boolean = false,
+        hideDelete: Boolean = false,
     ): String =
         "# HyperRefine native config (auto-generated)\n" +
             "version=1\n" +
@@ -489,7 +603,14 @@ object HomeNativeConfigMirror {
             "$KEY_SHARE_APP=${if (shareApp) "1" else "0"}\n" +
             "$KEY_SHORTCUT_GLASS=${if (shortcutGlass) "1" else "0"}\n" +
             "$KEY_DOCK_APPS=${if (dockFixedApps) "1" else "0"}\n" +
-            "$KEY_DOCK_RECENTS=${if (dockRecentApps) "1" else "0"}\n"
+            "$KEY_DOCK_RECENTS=${if (dockRecentApps) "1" else "0"}\n" +
+            "$KEY_HIDE_APP_DETAILS=${if (hideAppDetails) "1" else "0"}\n" +
+            "$KEY_HIDE_UNINSTALL=${if (hideUninstall) "1" else "0"}\n" +
+            "$KEY_HIDE_SMALL_WINDOW=${if (hideSmallWindow) "1" else "0"}\n" +
+            "$KEY_HIDE_SPLIT_SCREEN=${if (hideSplitScreen) "1" else "0"}\n" +
+            "$KEY_HIDE_ICON_SIZE=${if (hideIconSize) "1" else "0"}\n" +
+            "$KEY_HIDE_EDIT=${if (hideEdit) "1" else "0"}\n" +
+            "$KEY_HIDE_DELETE=${if (hideDelete) "1" else "0"}\n"
 
     internal fun parseUpdatedAt(content: String?): Long {
         if (content.isNullOrEmpty()) return 0L
@@ -518,6 +639,13 @@ object HomeNativeConfigMirror {
         var shortcutGlass: Boolean? = null
         var dockFixedApps: Boolean? = null
         var dockRecentApps: Boolean? = null
+        var hideAppDetails: Boolean? = null
+        var hideUninstall: Boolean? = null
+        var hideSmallWindow: Boolean? = null
+        var hideSplitScreen: Boolean? = null
+        var hideIconSize: Boolean? = null
+        var hideEdit: Boolean? = null
+        var hideDelete: Boolean? = null
         for (raw in content.lineSequence()) {
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) continue
@@ -560,12 +688,43 @@ object HomeNativeConfigMirror {
                     if (dockRecentApps != null) return null
                     dockRecentApps = parseConfigBool(value) ?: return null
                 }
+                KEY_HIDE_APP_DETAILS -> {
+                    if (hideAppDetails != null) return null
+                    hideAppDetails = parseConfigBool(value) ?: return null
+                }
+                KEY_HIDE_UNINSTALL -> {
+                    if (hideUninstall != null) return null
+                    hideUninstall = parseConfigBool(value) ?: return null
+                }
+                KEY_HIDE_SMALL_WINDOW -> {
+                    if (hideSmallWindow != null) return null
+                    hideSmallWindow = parseConfigBool(value) ?: return null
+                }
+                KEY_HIDE_SPLIT_SCREEN -> {
+                    if (hideSplitScreen != null) return null
+                    hideSplitScreen = parseConfigBool(value) ?: return null
+                }
+                KEY_HIDE_ICON_SIZE -> {
+                    if (hideIconSize != null) return null
+                    hideIconSize = parseConfigBool(value) ?: return null
+                }
+                KEY_HIDE_EDIT -> {
+                    if (hideEdit != null) return null
+                    hideEdit = parseConfigBool(value) ?: return null
+                }
+                KEY_HIDE_DELETE -> {
+                    if (hideDelete != null) return null
+                    hideDelete = parseConfigBool(value) ?: return null
+                }
             }
         }
         val at = updatedAt ?: return null
         if (enabled == null && drawerTitles == null && hideReport == null &&
             shareApp == null && shortcutGlass == null &&
-            dockFixedApps == null && dockRecentApps == null
+            dockFixedApps == null && dockRecentApps == null &&
+            hideAppDetails == null && hideUninstall == null &&
+            hideSmallWindow == null && hideSplitScreen == null &&
+            hideIconSize == null && hideEdit == null && hideDelete == null
         ) {
             return null
         }
@@ -578,6 +737,13 @@ object HomeNativeConfigMirror {
             shortcutGlass ?: false,
             dockFixedApps ?: false,
             dockRecentApps ?: false,
+            hideAppDetails ?: false,
+            hideUninstall ?: false,
+            hideSmallWindow ?: false,
+            hideSplitScreen ?: false,
+            hideIconSize ?: false,
+            hideEdit ?: false,
+            hideDelete ?: false,
         )
     }
 
@@ -604,6 +770,13 @@ object HomeNativeConfigMirror {
         shortcutGlass: Boolean,
         dockFixedApps: Boolean,
         dockRecentApps: Boolean,
+        hideAppDetails: Boolean,
+        hideUninstall: Boolean,
+        hideSmallWindow: Boolean,
+        hideSplitScreen: Boolean,
+        hideIconSize: Boolean,
+        hideEdit: Boolean,
+        hideDelete: Boolean,
     ): Boolean =
         this.enabled == enabled &&
             this.drawerTitles == drawerTitles &&
@@ -611,7 +784,14 @@ object HomeNativeConfigMirror {
             this.shareApp == shareApp &&
             this.shortcutGlass == shortcutGlass &&
             this.dockFixedApps == dockFixedApps &&
-            this.dockRecentApps == dockRecentApps
+            this.dockRecentApps == dockRecentApps &&
+            this.hideAppDetails == hideAppDetails &&
+            this.hideUninstall == hideUninstall &&
+            this.hideSmallWindow == hideSmallWindow &&
+            this.hideSplitScreen == hideSplitScreen &&
+            this.hideIconSize == hideIconSize &&
+            this.hideEdit == hideEdit &&
+            this.hideDelete == hideDelete
 
     private fun sameFeatureFlags(a: MirrorVersion, b: MirrorVersion): Boolean =
         a.matchesFlags(
@@ -622,6 +802,13 @@ object HomeNativeConfigMirror {
             b.shortcutGlass,
             b.dockFixedApps,
             b.dockRecentApps,
+            b.hideAppDetails,
+            b.hideUninstall,
+            b.hideSmallWindow,
+            b.hideSplitScreen,
+            b.hideIconSize,
+            b.hideEdit,
+            b.hideDelete,
         )
 
     internal fun planSync(
@@ -636,6 +823,13 @@ object HomeNativeConfigMirror {
         desiredShortcutGlass: Boolean = false,
         desiredDockFixedApps: Boolean = false,
         desiredDockRecentApps: Boolean = false,
+        desiredHideAppDetails: Boolean = false,
+        desiredHideUninstall: Boolean = false,
+        desiredHideSmallWindow: Boolean = false,
+        desiredHideSplitScreen: Boolean = false,
+        desiredHideIconSize: Boolean = false,
+        desiredHideEdit: Boolean = false,
+        desiredHideDelete: Boolean = false,
     ): MirrorSyncPlan {
         val existing = parseExistingVersion(existingLocalContent)
         val storedFloor = maxOf(
@@ -652,6 +846,13 @@ object HomeNativeConfigMirror {
                 desiredShortcutGlass,
                 desiredDockFixedApps,
                 desiredDockRecentApps,
+                desiredHideAppDetails,
+                desiredHideUninstall,
+                desiredHideSmallWindow,
+                desiredHideSplitScreen,
+                desiredHideIconSize,
+                desiredHideEdit,
+                desiredHideDelete,
             )
         val persistedMatchesDesired = persisted != null &&
             persisted.matchesFlags(
@@ -662,6 +863,13 @@ object HomeNativeConfigMirror {
                 desiredShortcutGlass,
                 desiredDockFixedApps,
                 desiredDockRecentApps,
+                desiredHideAppDetails,
+                desiredHideUninstall,
+                desiredHideSmallWindow,
+                desiredHideSplitScreen,
+                desiredHideIconSize,
+                desiredHideEdit,
+                desiredHideDelete,
             )
         val persistedReusable = persisted != null &&
             persisted.updatedAt > 0L &&
@@ -695,6 +903,13 @@ object HomeNativeConfigMirror {
             desiredShortcutGlass,
             desiredDockFixedApps,
             desiredDockRecentApps,
+            desiredHideAppDetails,
+            desiredHideUninstall,
+            desiredHideSmallWindow,
+            desiredHideSplitScreen,
+            desiredHideIconSize,
+            desiredHideEdit,
+            desiredHideDelete,
         )
         return MirrorSyncPlan(
             updatedAt = updatedAt,
@@ -712,12 +927,26 @@ object HomeNativeConfigMirror {
                 desiredShortcutGlass,
                 desiredDockFixedApps,
                 desiredDockRecentApps,
+                desiredHideAppDetails,
+                desiredHideUninstall,
+                desiredHideSmallWindow,
+                desiredHideSplitScreen,
+                desiredHideIconSize,
+                desiredHideEdit,
+                desiredHideDelete,
             ),
             localWriteNeeded = existingLocalContent != content,
             shareApp = desiredShareApp,
             shortcutGlass = desiredShortcutGlass,
             dockFixedApps = desiredDockFixedApps,
             dockRecentApps = desiredDockRecentApps,
+            hideAppDetails = desiredHideAppDetails,
+            hideUninstall = desiredHideUninstall,
+            hideSmallWindow = desiredHideSmallWindow,
+            hideSplitScreen = desiredHideSplitScreen,
+            hideIconSize = desiredHideIconSize,
+            hideEdit = desiredHideEdit,
+            hideDelete = desiredHideDelete,
         )
     }
 
@@ -736,6 +965,13 @@ object HomeNativeConfigMirror {
                     prefs.getBoolean(VERSION_SHORTCUT_GLASS_KEY, false),
                     prefs.getBoolean(VERSION_DOCK_APPS_KEY, false),
                     prefs.getBoolean(VERSION_DOCK_RECENTS_KEY, false),
+                    prefs.getBoolean(VERSION_HIDE_APP_DETAILS_KEY, false),
+                    prefs.getBoolean(VERSION_HIDE_UNINSTALL_KEY, false),
+                    prefs.getBoolean(VERSION_HIDE_SMALL_WINDOW_KEY, false),
+                    prefs.getBoolean(VERSION_HIDE_SPLIT_SCREEN_KEY, false),
+                    prefs.getBoolean(VERSION_HIDE_ICON_SIZE_KEY, false),
+                    prefs.getBoolean(VERSION_HIDE_EDIT_KEY, false),
+                    prefs.getBoolean(VERSION_HIDE_DELETE_KEY, false),
                 )
             } else {
                 null
@@ -757,6 +993,13 @@ object HomeNativeConfigMirror {
                 .putBoolean(VERSION_SHORTCUT_GLASS_KEY, plan.shortcutGlass)
                 .putBoolean(VERSION_DOCK_APPS_KEY, plan.dockFixedApps)
                 .putBoolean(VERSION_DOCK_RECENTS_KEY, plan.dockRecentApps)
+                .putBoolean(VERSION_HIDE_APP_DETAILS_KEY, plan.hideAppDetails)
+                .putBoolean(VERSION_HIDE_UNINSTALL_KEY, plan.hideUninstall)
+                .putBoolean(VERSION_HIDE_SMALL_WINDOW_KEY, plan.hideSmallWindow)
+                .putBoolean(VERSION_HIDE_SPLIT_SCREEN_KEY, plan.hideSplitScreen)
+                .putBoolean(VERSION_HIDE_ICON_SIZE_KEY, plan.hideIconSize)
+                .putBoolean(VERSION_HIDE_EDIT_KEY, plan.hideEdit)
+                .putBoolean(VERSION_HIDE_DELETE_KEY, plan.hideDelete)
                 .commit()
             if (!committed) Log.w(TAG, "config version persist not committed")
             committed
@@ -821,7 +1064,10 @@ object HomeNativeConfigMirror {
         "enabled=${target.enabled} drawerTitles=${target.drawerTitles} " +
             "hideReport=${target.hideReport} shareApp=${target.shareApp} " +
             "shortcutGlass=${target.shortcutGlass} dockFixedApps=${target.dockFixedApps} " +
-            "dockRecentApps=${target.dockRecentApps}"
+            "dockRecentApps=${target.dockRecentApps} hideAppDetails=${target.hideAppDetails} " +
+            "hideUninstall=${target.hideUninstall} hideSmallWindow=${target.hideSmallWindow} " +
+            "hideSplitScreen=${target.hideSplitScreen} hideIconSize=${target.hideIconSize} " +
+            "hideEdit=${target.hideEdit} hideDelete=${target.hideDelete}"
 
     private fun syncDeviceProtected(
         content: String,

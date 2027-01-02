@@ -1,5 +1,6 @@
 package cn.ianzb.hyperrefine.prefs
 
+import cn.ianzb.hyperrefine.hook.camera.CameraKeys
 import cn.ianzb.hyperrefine.hook.misound.AppVolumeKeys
 import cn.ianzb.hyperrefine.hook.market.MarketKeys
 import cn.ianzb.hyperrefine.hook.systemui.statusbar.StatusBarExtraKeys
@@ -38,6 +39,7 @@ object PrefsMigrations {
     private const val MARKER_SIDE_VOLUME_MODE = "migration_side_volume_mode"
     private const val MARKER_CAPSULE_INNER_GAP = "migration_capsule_inner_gap_default"
     private const val MARKER_STATUS_BAR_TAP_ACTION = "migration_status_bar_tap_action"
+    private const val MARKER_CAMERA_WATERMARK_UNLOCK = "migration_camera_watermark_unlock"
 
     /** 执行所有迁移。 */
     fun run() {
@@ -54,6 +56,23 @@ object PrefsMigrations {
         migrateCapsuleInnerGapDefault()
         migrateStatusBarTapAction()
         migrateMarketUpdatePush()
+        migrateCameraWatermarkUnlock()
+    }
+
+    /**
+     * 相机「强制云端下发水印」已由「解锁全部水印」替代：
+     * 旧开关开启且新开关尚未设置时迁移为开启，随后移除旧键。
+     */
+    private fun migrateCameraWatermarkUnlock() {
+        if (PrefsStore.getBoolean(MARKER_CAMERA_WATERMARK_UNLOCK, false)) return
+        val legacy = CameraKeys.LEGACY_FORCE_CLOUD_WATERMARK
+        if (PrefsStore.getBoolean(legacy, false)) {
+            if (!PrefsStore.getAll().containsKey(CameraKeys.CAMERA_WATERMARK_UNLOCK)) {
+                PrefsStore.put(CameraKeys.CAMERA_WATERMARK_UNLOCK, true)
+            }
+            PrefsStore.remove(legacy)
+        }
+        PrefsStore.put(MARKER_CAMERA_WATERMARK_UNLOCK, true)
     }
 
     /**

@@ -18,6 +18,9 @@ abstract class BaseLoad {
     /** 本 Load 负责的目标包名。 */
     abstract val targetPackages: List<String>
 
+    /** 等待 Application.attach 完成，供需要使用 Application 上下文与正确类加载器的应用启用。 */
+    open val requiresAttachedApplication: Boolean get() = false
+
     private val pendingHooks = mutableListOf<Pair<BaseHook, Boolean>>()
 
     private val pendingNativeHooks = mutableListOf<Pair<BaseNativeHook, Boolean>>()

@@ -17,6 +17,27 @@ object HomeKeys {
     /** 长按菜单中显示「分享应用」入口。 */
     const val LONG_PRESS_SHARE_APP = "home_long_press_share_app"
 
+    /** 长按快捷菜单隐藏「应用信息」入口。 */
+    const val SHORTCUT_HIDE_APP_DETAILS = "home_shortcut_hide_app_details"
+
+    /** 长按快捷菜单隐藏「卸载」入口。 */
+    const val SHORTCUT_HIDE_UNINSTALL = "home_shortcut_hide_uninstall"
+
+    /** 长按快捷菜单隐藏「小窗」入口。 */
+    const val SHORTCUT_HIDE_SMALL_WINDOW = "home_shortcut_hide_small_window"
+
+    /** 长按快捷菜单隐藏「分屏」入口。 */
+    const val SHORTCUT_HIDE_SPLIT_SCREEN = "home_shortcut_hide_split_screen"
+
+    /** 长按快捷菜单隐藏「图标大小」入口。 */
+    const val SHORTCUT_HIDE_ICON_SIZE = "home_shortcut_hide_icon_size"
+
+    /** 长按快捷菜单隐藏「编辑」入口。 */
+    const val SHORTCUT_HIDE_EDIT = "home_shortcut_hide_edit"
+
+    /** 长按快捷菜单隐藏「删除」入口。 */
+    const val SHORTCUT_HIDE_DELETE = "home_shortcut_hide_delete"
+
     /** 长按快捷菜单背景使用官方柔光玻璃材质。 */
     const val SHORTCUT_MENU_SOFT_GLASS = "home_shortcut_menu_soft_glass"
 

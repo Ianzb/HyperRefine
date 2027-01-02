@@ -174,9 +174,13 @@ HyperRefine 基于个人 Android 模块开发脚手架 MiuixGuiTemplate 创建�
 
 状态栏的 Wi-Fi / 移动网络活动指示器隐藏、移动网络类型隐藏与双排堆叠信号同样独立实现，参考来源统一登记在应用内致谢页；功能范围与验证见 [状态栏功能说明](docs/features/STATUSBAR_PORT.md)。
 
-状态栏图标自定义的预览资源（`ic_stat_sys_*`）复用自 GPL-3.0 的 [XiaomiHelper / HyperHelper](https://github.com/HowieHChen/XiaomiHelper)，部分功能逻辑亦参考其实现进行适配；原始版权与许可声明保留在[资源说明](docs/features/THIRD_PARTY_ICONS.md)与适用源码文件头。
+状态栏图标自定义的预览资源（`ic_stat_sys_*`）复用自 [XiaomiHelper / HyperHelper](https://github.com/HowieHChen/XiaomiHelper)（GPL-3.0-or-later，预览资源按 GPL-3.0），部分功能逻辑亦参考其实现进行适配；原始版权与许可声明保留在[资源说明](docs/features/THIRD_PARTY_ICONS.md)与适用源码文件头。
 
 电源菜单滑条与手机管家侧边栏扩展移植自 AGPL-3.0-or-later 的 [HyperChanger](https://github.com/ColdP/HyperChanger)，适用文件保留上游版权与许可声明，相关来源与授权范围见[第三方声明](NOTICE.md)。
+
+相机与相册编辑功能适配及传奇一瞬预览资源参考并适配自 AGPL-3.0 的 [HyperMax](https://github.com/LDS-XiaoYe/HyperMax)，相关来源与授权范围见[第三方声明](NOTICE.md)。
+
+iOS 液态玻璃底栏相关组件基于 miuix 示例并改编自 Apache-2.0 的 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)，适用文件保留版权、SPDX 与来源注释，相关范围见[第三方声明](NOTICE.md)。
 
 <br>
 

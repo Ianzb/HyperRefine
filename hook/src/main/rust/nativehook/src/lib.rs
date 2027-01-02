@@ -68,6 +68,13 @@ const HOME_CONFIG_SHARE_KEY: &str = "home_long_press_share_app";
 const HOME_CONFIG_SHORTCUT_GLASS_KEY: &str = "home_shortcut_menu_soft_glass";
 const HOME_CONFIG_DOCK_FIXED_KEY: &str = "home_tablet_dock_unlock_apps";
 const HOME_CONFIG_DOCK_RECENTS_KEY: &str = "home_tablet_dock_unlock_recents";
+const HOME_CONFIG_HIDE_APP_DETAILS_KEY: &str = "home_shortcut_hide_app_details";
+const HOME_CONFIG_HIDE_UNINSTALL_KEY: &str = "home_shortcut_hide_uninstall";
+const HOME_CONFIG_HIDE_SMALL_WINDOW_KEY: &str = "home_shortcut_hide_small_window";
+const HOME_CONFIG_HIDE_SPLIT_SCREEN_KEY: &str = "home_shortcut_hide_split_screen";
+const HOME_CONFIG_HIDE_ICON_SIZE_KEY: &str = "home_shortcut_hide_icon_size";
+const HOME_CONFIG_HIDE_EDIT_KEY: &str = "home_shortcut_hide_edit";
+const HOME_CONFIG_HIDE_DELETE_KEY: &str = "home_shortcut_hide_delete";
 const HOME_CONFIG_UPDATED_KEY: &str = "updated_at";
 const HOME_CONFIG_FILE: &str = "hyperrefine-native.conf";
 /// 设备保护存储中的配置：桌面 directBootAware，首次解锁前外部媒体路径不可读但此路径可读。
@@ -210,7 +217,8 @@ struct HomeFeatureSpec {
 }
 
 const HOME_FEATURE_MAX_SITES: usize = 4;
-const HOME_FEATURE_MAX_PATCHES: usize = 32;
+/// 抽屉替代布局 4 站点合计 33 条补丁，预留余量并覆盖各功能上限校验。
+const HOME_FEATURE_MAX_PATCHES: usize = 48;
 
 struct HomeFeatureState {
     enabled: AtomicBool,
@@ -1510,6 +1518,838 @@ static HOME_DOCK_RECENT_OLD_PATCHES: &[AotPatch] = &[
 },
 ];
 
+// ---- 桌面快捷菜单：分别隐藏系统按钮（独立模板窗口，非函数入口） ----
+// `ValidAppDetailsShortcutMenu`："应用详情"菜单项入口；将 false 单例判断改为恒 false 以隐藏该项。
+static HOME_HIDE_APP_DETAILS_TEMPLATE_BYTES: &[u8] = &[
+    0x01, 0x12, 0x91, 0x9a,
+    0xe2, 0x03, 0x01, 0xaa,
+    0x02, 0x00, 0x00, 0x14,
+    0xc2, 0xc2, 0x00, 0x91,
+    0xa1, 0x83, 0x5e, 0xf8,
+    0x23, 0xf0, 0x40, 0xf8,
+    0x63, 0x00, 0x00, 0xb4,
+    0xc1, 0xc2, 0x00, 0x91,
+    0x02, 0x00, 0x00, 0x14,
+    0xc1, 0x82, 0x00, 0x91,
+    0x62, 0x00, 0x20, 0x37,
+    0xe0, 0x03, 0x01, 0xaa,
+    0x02, 0x00, 0x00, 0x14,
+    0xc0, 0xc2, 0x00, 0x91,
+    0x08, 0x6f, 0xfc, 0x17,
+    0xc0, 0xc2, 0x00, 0x91,
+    0x06, 0x6f, 0xfc, 0x17,
+];
+static HOME_HIDE_APP_DETAILS_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 14: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 16: 0xfc000000 volatile
+];
+static HOME_HIDE_APP_DETAILS_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 36,
+        expected: 0x910082c1,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100c2c1, // add x1,x22,#0x20 -> add x1,x22,#0x30 (false)
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// `ValidUninstallShortcutMenu`："卸载"菜单项入口；返回路径末尾恒改为 false 单例以隐藏该项。
+static HOME_HIDE_UNINSTALL_TEMPLATE_BYTES: &[u8] = &[
+    0xe2, 0x03, 0x01, 0xaa,
+    0xa1, 0x03, 0x5f, 0xf8,
+    0xf1, 0x26, 0x80, 0xd2,
+    0x43, 0x68, 0x71, 0xb8,
+    0x63, 0x80, 0x1c, 0x8b,
+    0x81, 0x00, 0x20, 0x37,
+    0x61, 0x00, 0x7c, 0xd2,
+    0xe0, 0x03, 0x01, 0xaa,
+    0x02, 0x00, 0x00, 0x14,
+    0xc0, 0xc2, 0x00, 0x91,
+    0xa3, 0x6e, 0xfc, 0x17,
+    0xfd, 0x79, 0xbf, 0xa9,
+    0xfd, 0x03, 0x0f, 0xaa,
+    0xef, 0x01, 0x04, 0xd1,
+];
+static HOME_HIDE_UNINSTALL_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 10: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_HIDE_UNINSTALL_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 24,
+        expected: 0xd27c0061,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100c2c1, // eor x1,x3,#0x10 -> add x1,x22,#0x30 (false)
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// `ValidSmallWindowShortcutMenu`："小窗"菜单项入口；小窗判断与运行态检查调用点均恒改为 false 单例。
+static HOME_HIDE_SMALL_WINDOW_TEMPLATE_BYTES: &[u8] = &[
+    0x21, 0xd8, 0x47, 0xf9,
+    0xa0, 0x83, 0x1d, 0xf8,
+    0x4c, 0x0f, 0x09, 0x94,
+    0xa1, 0x83, 0x5d, 0xf8,
+    0xe2, 0x03, 0x00, 0xaa,
+    0x64, 0x3b, 0x40, 0xf9,
+    0xff, 0xc1, 0xb1, 0x97,
+    0xc0, 0x82, 0x00, 0x91,
+    0x86, 0x71, 0xfc, 0x17,
+    0xa1, 0x03, 0x5f, 0xf8,
+    0xa2, 0x83, 0x5e, 0xf8,
+    0xa3, 0x03, 0x5e, 0xf8,
+    0x02, 0x00, 0x00, 0x94,
+    0x81, 0x71, 0xfc, 0x17,
+    0xfd, 0x79, 0xbf, 0xa9,
+];
+static HOME_HIDE_SMALL_WINDOW_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0x03, 0xc0, 0xff, // word 0: 0xffc003ff volatile
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 2: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 6: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 8: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 13: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_HIDE_SMALL_WINDOW_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 28,
+        expected: 0x910082c0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100c2c0, // add x0,x22,#0x20 -> add x0,x22,#0x30 (false)
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 48,
+        expected: 0x94000000,
+        expected_mask: A64_BL_STRUCT_MASK,
+        replacement: 0x9100c2c0, // bl _checkRunningStateCondition -> add x0,x22,#0x30 (false)
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// `ValidMultipleSmallWindowShortcutMenu`："分屏/多小窗"菜单项入口；两处分支返回值恒改为 false 单例。
+static HOME_HIDE_SPLIT_SCREEN_TEMPLATE_BYTES: &[u8] = &[
+    0xa1, 0x03, 0x5e, 0xf8,
+    0xe2, 0x03, 0x00, 0xaa,
+    0x64, 0x3b, 0x40, 0xf9,
+    0x27, 0xc5, 0xb1, 0x97,
+    0xa1, 0x03, 0x5f, 0xf8,
+    0x61, 0x00, 0x20, 0x37,
+    0xc0, 0x82, 0x00, 0x91,
+    0x02, 0x00, 0x00, 0x14,
+    0xa0, 0x83, 0x5e, 0xf8,
+    0xaa, 0x74, 0xfc, 0x17,
+    0x80, 0x17, 0x09, 0x94,
+    0xfd, 0x79, 0xbf, 0xa9,
+];
+static HOME_HIDE_SPLIT_SCREEN_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 3: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 9: 0xfc000000 volatile
+    0x00, 0x00, 0x00, 0xfc, // word 10: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_HIDE_SPLIT_SCREEN_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 24,
+        expected: 0x910082c0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100c2c0, // add x0,x22,#0x20 -> add x0,x22,#0x30 (false)
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 32,
+        expected: 0xf85e83a0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100c2c0, // ldur x0,[x29,#-0x18] -> add x0,x22,#0x30 (false)
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// `ValidAppIconSizeShortcutMenu`："图标大小"菜单项入口；返回路径末尾恒改为 false 单例以隐藏该项。
+static HOME_HIDE_ICON_SIZE_TEMPLATE_BYTES: &[u8] = &[
+    0xd0, 0x82, 0x00, 0x91,
+    0x3f, 0x00, 0x10, 0x6b,
+    0x41, 0x01, 0x00, 0x54,
+    0xa1, 0x03, 0x5f, 0xf8,
+    0x01, 0x01, 0x20, 0x36,
+    0xa1, 0x03, 0x5d, 0xf8,
+    0xa2, 0x83, 0x5d, 0xf8,
+    0x5f, 0x00, 0x01, 0x6b,
+    0x80, 0x00, 0x00, 0x54,
+    0x61, 0x00, 0x7c, 0xd2,
+    0xe0, 0x03, 0x01, 0xaa,
+    0x02, 0x00, 0x00, 0x14,
+    0xc0, 0xc2, 0x00, 0x91,
+    0x59, 0x70, 0xfc, 0x17,
+    0xfd, 0x79, 0xbf, 0xa9,
+];
+static HOME_HIDE_ICON_SIZE_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 13: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_HIDE_ICON_SIZE_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 36,
+        expected: 0xd27c0061,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100c2c1, // eor x1,x3,#0x10 -> add x1,x22,#0x30 (false)
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// `ValidEditShortcutMenuItem`："编辑"菜单项窗口起始 1 字位于前一函数末尾，补丁位于本函数返回路径，与分享功能补丁无重叠。
+static HOME_HIDE_EDIT_TEMPLATE_BYTES: &[u8] = &[
+    0x19, 0x6e, 0xfc, 0x17,
+    0xfd, 0x79, 0xbf, 0xa9,
+    0xfd, 0x03, 0x0f, 0xaa,
+    0xef, 0xe1, 0x00, 0xd1,
+    0xb6, 0x83, 0x1f, 0xf8,
+    0xa1, 0x03, 0x1f, 0xf8,
+    0xf0, 0x03, 0x02, 0xaa,
+    0xe2, 0x03, 0x01, 0xaa,
+    0xe1, 0x03, 0x10, 0xaa,
+    0xa1, 0x83, 0x1e, 0xf8,
+    0xa3, 0x03, 0x1e, 0xf8,
+    0xa5, 0x83, 0x1d, 0xf8,
+    0x60, 0x0f, 0x57, 0xf9,
+    0xc9, 0x6e, 0xfc, 0x97,
+    0xa1, 0x83, 0x5e, 0xf8,
+    0x39, 0x00, 0x00, 0x94,
+    0xe1, 0x03, 0x00, 0xaa,
+    0xa1, 0x03, 0x1d, 0xf8,
+    0x35, 0x6e, 0xfc, 0x97,
+    0xa0, 0x03, 0x1f, 0xf8,
+    0x41, 0x3f, 0x40, 0xf9,
+    0x21, 0x34, 0x63, 0xf9,
+    0x3f, 0x00, 0x16, 0x6b,
+    0xc1, 0x01, 0x00, 0x54,
+    0x40, 0x3f, 0x40, 0xf9,
+    0x00, 0x0c, 0x51, 0xf9,
+    0x70, 0x23, 0x40, 0xf9,
+    0x1f, 0x00, 0x10, 0x6b,
+    0x61, 0x00, 0x00, 0x54,
+    0x62, 0xf3, 0x7c, 0xf9,
+    0x40, 0x07, 0x09, 0x94,
+    0x70, 0x27, 0x40, 0x91,
+    0x10, 0xa2, 0x47, 0xf9,
+    0xf0, 0x01, 0x00, 0xf9,
+    0x64, 0x2b, 0x40, 0xf9,
+    0xe2, 0x80, 0xba, 0x97,
+    0xe1, 0x03, 0x00, 0xaa,
+    0xa0, 0x83, 0x5e, 0xf8,
+    0xf1, 0x26, 0x80, 0xd2,
+    0x22, 0x68, 0x71, 0xb8,
+    0x42, 0x80, 0x1c, 0x8b,
+    0xa2, 0x03, 0x1e, 0xf8,
+    0x01, 0xf0, 0x5f, 0xf8,
+    0x21, 0x7c, 0x4c, 0xd3,
+    0x3f, 0xec, 0x22, 0xf1,
+    0x21, 0x02, 0x00, 0x54,
+    0x40, 0x3f, 0x40, 0xf9,
+    0x00, 0x20, 0x68, 0xf9,
+    0x1f, 0x00, 0x16, 0x6b,
+    0xa1, 0x01, 0x00, 0x54,
+    0x40, 0x3f, 0x40, 0xf9,
+    0x00, 0x0c, 0x51, 0xf9,
+    0x70, 0x23, 0x40, 0xf9,
+    0x1f, 0x00, 0x10, 0x6b,
+    0x61, 0x00, 0x00, 0x54,
+    0x62, 0xf3, 0x7c, 0xf9,
+    0x26, 0x07, 0x09, 0x94,
+    0x70, 0x27, 0x40, 0x91,
+    0x10, 0xce, 0x46, 0xf9,
+    0xf0, 0x01, 0x00, 0xf9,
+    0x64, 0x2b, 0x40, 0xf9,
+    0xc8, 0x80, 0xba, 0x97,
+    0xa1, 0x03, 0x5f, 0xf8,
+    0xd0, 0x82, 0x00, 0x91,
+    0x3f, 0x00, 0x10, 0x6b,
+    0xa1, 0x00, 0x00, 0x54,
+    0xa1, 0x03, 0x5e, 0xf8,
+    0x61, 0x00, 0x20, 0x36,
+    0xc0, 0x82, 0x00, 0x91,
+    0x02, 0x00, 0x00, 0x14,
+    0xc0, 0xc2, 0x00, 0x91,
+];
+static HOME_HIDE_EDIT_TEMPLATE_MASK: &[u8] = &[
+    0x00, 0x00, 0x00, 0xfc, // word 0: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, // word 12: 0xffc003ff volatile
+    0x00, 0x00, 0x00, 0xfc, // word 13: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 18: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, // word 21: 0xffc003ff volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, // word 25: 0xffc003ff volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, // word 29: 0xffc003ff volatile
+    0x00, 0x00, 0x00, 0xfc, // word 30: 0xfc000000 volatile
+    0xff, 0x03, 0xc0, 0xff, // word 31: 0xffc003ff volatile
+    0xff, 0x03, 0xc0, 0xff, // word 32: 0xffc003ff volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 35: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, // word 44: 0xffc003ff volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, // word 47: 0xffc003ff volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, // word 51: 0xffc003ff volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff, // word 55: 0xffc003ff volatile
+    0x00, 0x00, 0x00, 0xfc, // word 56: 0xfc000000 volatile
+    0xff, 0x03, 0xc0, 0xff, // word 57: 0xffc003ff volatile
+    0xff, 0x03, 0xc0, 0xff, // word 58: 0xffc003ff volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 61: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_HIDE_EDIT_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 272,
+        expected: 0x910082c0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100c2c0, // add x0,x22,#0x20 -> add x0,x22,#0x30 (false)
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// `ValidDeleteShortcutMenuItem`："删除"菜单项入口；返回路径末尾恒改为 false 单例以隐藏该项。
+static HOME_HIDE_DELETE_TEMPLATE_BYTES: &[u8] = &[
+    0x3f, 0x40, 0x1f, 0xf1,
+    0x40, 0x01, 0x00, 0x54,
+    0xa1, 0x03, 0x5f, 0xf8,
+    0x01, 0x01, 0x20, 0x36,
+    0xa1, 0x03, 0x5e, 0xf8,
+    0xc1, 0x00, 0x20, 0x37,
+    0xa1, 0x83, 0x5e, 0xf8,
+    0x81, 0x00, 0x20, 0x36,
+    0x61, 0x00, 0x7c, 0xd2,
+    0xe0, 0x03, 0x01, 0xaa,
+    0x02, 0x00, 0x00, 0x14,
+    0xc0, 0xc2, 0x00, 0x91,
+    0xd9, 0x69, 0xfc, 0x17,
+    0xfd, 0x79, 0xbf, 0xa9,
+];
+static HOME_HIDE_DELETE_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc, // word 12: 0xfc000000 volatile
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_HIDE_DELETE_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 32,
+        expected: 0xd27c0061,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x9100c2c1, // eor x1,x3,#0x10 -> add x1,x22,#0x30 (false)
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// ---- 新版桌面替代布局模板（通过 feature alternatives 与既有主/替代布局互斥选择） ----
+
+// `_getTopPadding` 替代布局：指令重排后的完整 21 字窗口；补丁保留原语义并改写分支目标。
+static HOME_DRAWER_TOP_1675_TEMPLATE_BYTES: &[u8] = &[
+    0xe0, 0x03, 0x01, 0xaa,
+    0xe1, 0x03, 0x02, 0xaa,
+    0xa2, 0x83, 0x1f, 0xf8,
+    0x58, 0x72, 0x0f, 0x94,
+    0xa0, 0x00, 0x20, 0x36,
+    0x00, 0x1c, 0x20, 0x6e,
+    0xef, 0x03, 0x1d, 0xaa,
+    0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6,
+    0xa0, 0x83, 0x5f, 0xf8,
+    0x71, 0x23, 0x80, 0xd2,
+    0x01, 0x68, 0x71, 0xb8,
+    0x21, 0x80, 0x1c, 0x8b,
+    0x70, 0x23, 0x40, 0xf9,
+    0x3f, 0x00, 0x10, 0x6b,
+    0xa0, 0x04, 0x00, 0x54,
+    0xa1, 0x00, 0x20, 0x37,
+    0x00, 0x1c, 0x20, 0x6e,
+    0xef, 0x03, 0x1d, 0xaa,
+    0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6,
+];
+static HOME_DRAWER_TOP_1675_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc,
+    0x1f, 0x00, 0xf8, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x1f, 0x00, 0x00, 0xff,
+    0x1f, 0x00, 0xf8, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_DRAWER_TOP_1675_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 0,
+        expected: 0xaa0103e0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf81f03a1,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 36,
+        expected: 0xf85f83a0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xa97f07a0,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 44,
+        expected: 0xb8716801,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb8716822,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 48,
+        expected: 0x8b1c8021,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x8b1c8042,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 56,
+        expected: 0x6b10003f,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x6b10005f,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 64,
+        expected: 0x372000a1,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: 0x37200002,
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 64,
+            copy_mask: 0x0007ffe0,
+        },
+    },
+    AotPatch {
+        offset: 68,
+        expected: 0x6e201c00,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb8417002,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 72,
+        expected: 0xaa1d03ef,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x8b1c8042,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 76,
+        expected: 0xa8c179fd,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb840b042,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 80,
+        expected: 0xd65f03c0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x3727fe22,
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// `_buildTextWidget` 前置判断替代布局：22 字窗口；含未缩放 LDUR/STUR 结构掩码、分支重定位与指令消隐。
+static HOME_DRAWER_EARLY_1675_TEMPLATE_BYTES: &[u8] = &[
+    0xe0, 0x03, 0x02, 0xaa,
+    0xa2, 0x03, 0x1f, 0xf8,
+    0xe2, 0x03, 0x01, 0xaa,
+    0xa1, 0x83, 0x1f, 0xf8,
+    0xe1, 0x03, 0x03, 0xaa,
+    0x01, 0x1c, 0xa0, 0x4e,
+    0xa3, 0x83, 0x1e, 0xf8,
+    0xa0, 0x03, 0x1a, 0xfc,
+    0x21, 0x00, 0x80, 0xd2,
+    0x67, 0x61, 0x20, 0x94,
+    0xe2, 0x03, 0x00, 0xaa,
+    0xa0, 0x83, 0x5e, 0xf8,
+    0xa2, 0x03, 0x1e, 0xf8,
+    0x40, 0xf0, 0x00, 0xb8,
+    0x71, 0x23, 0x80, 0xd2,
+    0x01, 0x68, 0x71, 0xb8,
+    0x21, 0x80, 0x1c, 0x8b,
+    0x70, 0x23, 0x40, 0xf9,
+    0x3f, 0x00, 0x10, 0x6b,
+    0x60, 0x37, 0x00, 0x54,
+    0x41, 0x01, 0x20, 0x36,
+    0xe1, 0x03, 0x00, 0xaa,
+];
+static HOME_DRAWER_EARLY_1675_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x0f, 0xe0, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xfc,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0x1f, 0x00, 0x00, 0xff,
+    0x1f, 0x00, 0xf8, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+];
+static HOME_DRAWER_EARLY_1675_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 0,
+        expected: 0xaa0203e0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xa93f07a2,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 4,
+        expected: 0xf81f03a2,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf81e83a3,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 8,
+        expected: 0xaa0103e2,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xfc0003a0,
+        derive: PatchDerive::CopyBitsFrom {
+            source_offset: 28,
+            copy_mask: A64_UNSCALED_OFFSET_IMM9_MASK,
+        },
+    },
+    AotPatch {
+        offset: 12,
+        expected: 0xf81f83a1,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd2802371,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 16,
+        expected: 0xaa0303e1,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb8716864,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 20,
+        expected: 0x4ea01c01,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x8b1c8084,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 24,
+        expected: 0xf81e83a3,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf9402370,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 28,
+        expected: 0xfc1a03a0,
+        expected_mask: A64_UNSCALED_OFFSET_STRUCT_MASK,
+        replacement: 0x6b10009f,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 32,
+        expected: 0xd2800021,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x54000000,
+        derive: PatchDerive::RetargetBranch { source_offset: 76 },
+    },
+    AotPatch {
+        offset: 36,
+        expected: 0x94206167,
+        expected_mask: A64_BL_STRUCT_MASK,
+        // 非无字模式直接走正常标题构建路径，避免把工作区也当作无字模式隐藏标题。
+        replacement: 0x372000a4,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 40,
+        expected: 0xaa0003e2,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb8417024,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 44,
+        expected: 0xf85e83a0,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x8b1c8084,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 48,
+        expected: 0xf81e03a2,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb840b084,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 52,
+        expected: 0xb800f040,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x37200004,
+        derive: PatchDerive::RetargetBranch { source_offset: 80 },
+    },
+    AotPatch {
+        offset: 56,
+        expected: 0xd2802371,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd2800021,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 60,
+        expected: 0xb8716801,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0x94000000,
+        derive: PatchDerive::RetargetBranch { source_offset: 36 },
+    },
+    AotPatch {
+        offset: 64,
+        expected: 0x8b1c8021,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf85e83a3,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 68,
+        expected: 0xf9402370,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf81e03a0,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 72,
+        expected: 0x6b10003f,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xb800f003,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 76,
+        expected: 0x54003760,
+        expected_mask: A64_B_COND_STRUCT_MASK,
+        replacement: 0xaa0303e1,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 80,
+        expected: 0x36200141,
+        expected_mask: A64_TBZ_TBNZ_STRUCT_MASK,
+        replacement: 0xd503201f,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 84,
+        expected: 0xaa0003e1,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd503201f,
+        derive: PatchDerive::Fixed,
+    },
+];
+
+// `HotseatsList._migrateOverflowFixedToWorkspaceIfNeeded` 替代布局：19 字窗口，两处立即数上限调整。
+static HOME_DOCK_MIGRATE_1675_TEMPLATE_BYTES: &[u8] = &[
+    0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6,
+    0xa0, 0x83, 0x5f, 0xf8,
+    0x01, 0xb0, 0x42, 0xb8,
+    0x21, 0x80, 0x1c, 0x8b,
+    0x22, 0xb0, 0x40, 0xb8,
+    0x43, 0x7c, 0x41, 0x93,
+    0x7f, 0x14, 0x00, 0xf1,
+    0xac, 0x00, 0x00, 0x54,
+    0xe0, 0x03, 0x16, 0xaa,
+    0xef, 0x03, 0x1d, 0xaa,
+    0xfd, 0x79, 0xc1, 0xa8,
+    0xc0, 0x03, 0x5f, 0xd6,
+    0xa2, 0x00, 0x80, 0xd2,
+    0x64, 0x3b, 0x40, 0xf9,
+    0x08, 0x11, 0x13, 0x94,
+    0xe1, 0x03, 0x00, 0xaa,
+    0x64, 0x2b, 0x43, 0xf9,
+    0x62, 0x80, 0x1a, 0x94,
+];
+static HOME_DOCK_MIGRATE_1675_TEMPLATE_MASK: &[u8] = &[
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff,
+    0x00, 0x00, 0x00, 0xfc,
+    0xff, 0xff, 0xff, 0xff,
+    0xff, 0x03, 0xc0, 0xff,
+    0x00, 0x00, 0x00, 0xfc,
+];
+static HOME_DOCK_MIGRATE_1675_PATCHES: &[AotPatch] = &[
+    AotPatch {
+        offset: 28,
+        expected: 0xf100147f,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xf100247f,
+        derive: PatchDerive::Fixed,
+    },
+    AotPatch {
+        offset: 52,
+        expected: 0xd28000a2,
+        expected_mask: PATCH_MASK_EXACT,
+        replacement: 0xd2800122,
+        derive: PatchDerive::Fixed,
+    },
+];
+
+
 const HOME_AOT_WORLD_TEMPLATE_INDEX: usize = 0;
 const HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX: usize = 1;
 const HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX: usize = 2;
@@ -1527,6 +2367,16 @@ const HOME_AOT_SHARE_ONITEM_TEMPLATE_INDEX: usize = 13;
 const HOME_AOT_SHORTCUT_BACKDROP_TEMPLATE_INDEX: usize = 14;
 const HOME_AOT_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_INDEX: usize = 15;
 const HOME_AOT_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_INDEX: usize = 16;
+const HOME_AOT_HIDE_APP_DETAILS_TEMPLATE_INDEX: usize = 17;
+const HOME_AOT_HIDE_UNINSTALL_TEMPLATE_INDEX: usize = 18;
+const HOME_AOT_HIDE_SMALL_WINDOW_TEMPLATE_INDEX: usize = 19;
+const HOME_AOT_HIDE_SPLIT_SCREEN_TEMPLATE_INDEX: usize = 20;
+const HOME_AOT_HIDE_ICON_SIZE_TEMPLATE_INDEX: usize = 21;
+const HOME_AOT_HIDE_EDIT_TEMPLATE_INDEX: usize = 22;
+const HOME_AOT_HIDE_DELETE_TEMPLATE_INDEX: usize = 23;
+const HOME_AOT_DRAWER_TOP_1675_TEMPLATE_INDEX: usize = 24;
+const HOME_AOT_DRAWER_EARLY_1675_TEMPLATE_INDEX: usize = 25;
+const HOME_AOT_DOCK_MIGRATE_1675_TEMPLATE_INDEX: usize = 26;
 
 static AOT_SIGNATURES: &[AotSignature] = &[
     AotSignature {
@@ -1682,6 +2532,96 @@ static AOT_SIGNATURES: &[AotSignature] = &[
         fallback_patches: &[],
         validation_only: false,
     },
+    AotSignature {
+        name: "home-hide-app-details-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_HIDE_APP_DETAILS_TEMPLATE_BYTES,
+        mask: HOME_HIDE_APP_DETAILS_TEMPLATE_MASK,
+        patches: HOME_HIDE_APP_DETAILS_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-hide-uninstall-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_HIDE_UNINSTALL_TEMPLATE_BYTES,
+        mask: HOME_HIDE_UNINSTALL_TEMPLATE_MASK,
+        patches: HOME_HIDE_UNINSTALL_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-hide-small-window-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_HIDE_SMALL_WINDOW_TEMPLATE_BYTES,
+        mask: HOME_HIDE_SMALL_WINDOW_TEMPLATE_MASK,
+        patches: HOME_HIDE_SMALL_WINDOW_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-hide-split-screen-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_HIDE_SPLIT_SCREEN_TEMPLATE_BYTES,
+        mask: HOME_HIDE_SPLIT_SCREEN_TEMPLATE_MASK,
+        patches: HOME_HIDE_SPLIT_SCREEN_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-hide-icon-size-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_HIDE_ICON_SIZE_TEMPLATE_BYTES,
+        mask: HOME_HIDE_ICON_SIZE_TEMPLATE_MASK,
+        patches: HOME_HIDE_ICON_SIZE_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-hide-edit-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_HIDE_EDIT_TEMPLATE_BYTES,
+        mask: HOME_HIDE_EDIT_TEMPLATE_MASK,
+        patches: HOME_HIDE_EDIT_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-hide-delete-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_HIDE_DELETE_TEMPLATE_BYTES,
+        mask: HOME_HIDE_DELETE_TEMPLATE_MASK,
+        patches: HOME_HIDE_DELETE_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-drawer-top-padding-1675-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_DRAWER_TOP_1675_TEMPLATE_BYTES,
+        mask: HOME_DRAWER_TOP_1675_TEMPLATE_MASK,
+        patches: HOME_DRAWER_TOP_1675_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-drawer-text-early-1675-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_DRAWER_EARLY_1675_TEMPLATE_BYTES,
+        mask: HOME_DRAWER_EARLY_1675_TEMPLATE_MASK,
+        patches: HOME_DRAWER_EARLY_1675_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
+    AotSignature {
+        name: "home-dock-migrate-1675-template",
+        module: HOME_APP_LIB,
+        bytes: HOME_DOCK_MIGRATE_1675_TEMPLATE_BYTES,
+        mask: HOME_DOCK_MIGRATE_1675_TEMPLATE_MASK,
+        patches: HOME_DOCK_MIGRATE_1675_PATCHES,
+        fallback_patches: &[],
+        validation_only: false,
+    },
 ];
 
 const HOME_WORLD_SITES: [usize; 1] = [HOME_AOT_WORLD_TEMPLATE_INDEX];
@@ -1691,6 +2631,13 @@ const HOME_DRAWER_SITES: [usize; 4] = [
     HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX,
     HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX,
 ];
+const HOME_DRAWER_1675_SITES: [usize; 4] = [
+    HOME_AOT_DRAWER_TOP_1675_TEMPLATE_INDEX,
+    HOME_AOT_DRAWER_EARLY_1675_TEMPLATE_INDEX,
+    HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX,
+    HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX,
+];
+const HOME_DRAWER_ALTS: [&[usize]; 1] = [&HOME_DRAWER_1675_SITES];
 const HOME_REPORT_SITES: [usize; 1] = [HOME_AOT_REPORT_TEMPLATE_INDEX];
 const HOME_SHARE_SITES: [usize; 2] = [
     HOME_AOT_SHARE_TEMPLATE_INDEX,
@@ -1702,6 +2649,13 @@ const HOME_SHORTCUT_GLASS_SITES: [usize; 4] = [
     HOME_AOT_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_INDEX,
     HOME_AOT_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_INDEX,
 ];
+const HOME_HIDE_APP_DETAILS_SITES: [usize; 1] = [HOME_AOT_HIDE_APP_DETAILS_TEMPLATE_INDEX];
+const HOME_HIDE_UNINSTALL_SITES: [usize; 1] = [HOME_AOT_HIDE_UNINSTALL_TEMPLATE_INDEX];
+const HOME_HIDE_SMALL_WINDOW_SITES: [usize; 1] = [HOME_AOT_HIDE_SMALL_WINDOW_TEMPLATE_INDEX];
+const HOME_HIDE_SPLIT_SCREEN_SITES: [usize; 1] = [HOME_AOT_HIDE_SPLIT_SCREEN_TEMPLATE_INDEX];
+const HOME_HIDE_ICON_SIZE_SITES: [usize; 1] = [HOME_AOT_HIDE_ICON_SIZE_TEMPLATE_INDEX];
+const HOME_HIDE_EDIT_SITES: [usize; 1] = [HOME_AOT_HIDE_EDIT_TEMPLATE_INDEX];
+const HOME_HIDE_DELETE_SITES: [usize; 1] = [HOME_AOT_HIDE_DELETE_TEMPLATE_INDEX];
 const HOME_DOCK_FIXED_NEW_SITES: [usize; 2] = [
     HOME_AOT_DOCK_FIXED_NEW_TEMPLATE_INDEX,
     HOME_AOT_DOCK_MIGRATE_TEMPLATE_INDEX,
@@ -1710,7 +2664,12 @@ const HOME_DOCK_FIXED_OLD_SITES: [usize; 2] = [
     HOME_AOT_DOCK_FIXED_OLD_TEMPLATE_INDEX,
     HOME_AOT_DOCK_MIGRATE_TEMPLATE_INDEX,
 ];
-const HOME_DOCK_FIXED_ALTS: [&[usize]; 1] = [&HOME_DOCK_FIXED_OLD_SITES];
+const HOME_DOCK_FIXED_1675_SITES: [usize; 2] = [
+    HOME_AOT_DOCK_FIXED_NEW_TEMPLATE_INDEX,
+    HOME_AOT_DOCK_MIGRATE_1675_TEMPLATE_INDEX,
+];
+const HOME_DOCK_FIXED_ALTS: [&[usize]; 2] =
+    [&HOME_DOCK_FIXED_OLD_SITES, &HOME_DOCK_FIXED_1675_SITES];
 const HOME_DOCK_RECENT_NEW_SITES: [usize; 1] = [HOME_AOT_DOCK_RECENT_NEW_TEMPLATE_INDEX];
 const HOME_DOCK_RECENT_OLD_SITES: [usize; 1] = [HOME_AOT_DOCK_RECENT_OLD_TEMPLATE_INDEX];
 const HOME_DOCK_RECENT_ALTS: [&[usize]; 1] = [&HOME_DOCK_RECENT_OLD_SITES];
@@ -1722,7 +2681,14 @@ const HOME_FEATURE_SHARE: usize = 3;
 const HOME_FEATURE_SHORTCUT_GLASS: usize = 4;
 const HOME_FEATURE_DOCK_FIXED: usize = 5;
 const HOME_FEATURE_DOCK_RECENTS: usize = 6;
-const HOME_FEATURE_COUNT: usize = 7;
+const HOME_FEATURE_HIDE_APP_DETAILS: usize = 7;
+const HOME_FEATURE_HIDE_UNINSTALL: usize = 8;
+const HOME_FEATURE_HIDE_SMALL_WINDOW: usize = 9;
+const HOME_FEATURE_HIDE_SPLIT_SCREEN: usize = 10;
+const HOME_FEATURE_HIDE_ICON_SIZE: usize = 11;
+const HOME_FEATURE_HIDE_EDIT: usize = 12;
+const HOME_FEATURE_HIDE_DELETE: usize = 13;
+const HOME_FEATURE_COUNT: usize = 14;
 
 static HOME_FEATURE_SPECS: [HomeFeatureSpec; HOME_FEATURE_COUNT] = [
     HomeFeatureSpec {
@@ -1735,7 +2701,7 @@ static HOME_FEATURE_SPECS: [HomeFeatureSpec; HOME_FEATURE_COUNT] = [
         name: "drawer_titles",
         config_key: HOME_CONFIG_DRAWER_KEY,
         sites: &HOME_DRAWER_SITES,
-        alternatives: &[],
+        alternatives: &HOME_DRAWER_ALTS,
     },
     HomeFeatureSpec {
         name: "hide_report",
@@ -1767,6 +2733,48 @@ static HOME_FEATURE_SPECS: [HomeFeatureSpec; HOME_FEATURE_COUNT] = [
         sites: &HOME_DOCK_RECENT_NEW_SITES,
         alternatives: &HOME_DOCK_RECENT_ALTS,
     },
+    HomeFeatureSpec {
+        name: "hide_app_details",
+        config_key: HOME_CONFIG_HIDE_APP_DETAILS_KEY,
+        sites: &HOME_HIDE_APP_DETAILS_SITES,
+        alternatives: &[],
+    },
+    HomeFeatureSpec {
+        name: "hide_uninstall",
+        config_key: HOME_CONFIG_HIDE_UNINSTALL_KEY,
+        sites: &HOME_HIDE_UNINSTALL_SITES,
+        alternatives: &[],
+    },
+    HomeFeatureSpec {
+        name: "hide_small_window",
+        config_key: HOME_CONFIG_HIDE_SMALL_WINDOW_KEY,
+        sites: &HOME_HIDE_SMALL_WINDOW_SITES,
+        alternatives: &[],
+    },
+    HomeFeatureSpec {
+        name: "hide_split_screen",
+        config_key: HOME_CONFIG_HIDE_SPLIT_SCREEN_KEY,
+        sites: &HOME_HIDE_SPLIT_SCREEN_SITES,
+        alternatives: &[],
+    },
+    HomeFeatureSpec {
+        name: "hide_icon_size",
+        config_key: HOME_CONFIG_HIDE_ICON_SIZE_KEY,
+        sites: &HOME_HIDE_ICON_SIZE_SITES,
+        alternatives: &[],
+    },
+    HomeFeatureSpec {
+        name: "hide_edit",
+        config_key: HOME_CONFIG_HIDE_EDIT_KEY,
+        sites: &HOME_HIDE_EDIT_SITES,
+        alternatives: &[],
+    },
+    HomeFeatureSpec {
+        name: "hide_delete",
+        config_key: HOME_CONFIG_HIDE_DELETE_KEY,
+        sites: &HOME_HIDE_DELETE_SITES,
+        alternatives: &[],
+    },
 ];
 /// 桌面补丁的定位/启用/恢复串行化；保证 `MOD_*` 扫描上下文不被并发覆盖。
 static HOME_LOCK: Mutex<()> = Mutex::new(());
@@ -1787,6 +2795,13 @@ const HOME_STATUS_PATCH_FAILED: i32 = 4;
 const HOME_STATUS_DISABLED: i32 = 5;
 
 static HOME_FEATURE_STATES: [HomeFeatureState; HOME_FEATURE_COUNT] = [
+    HomeFeatureState::new(),
+    HomeFeatureState::new(),
+    HomeFeatureState::new(),
+    HomeFeatureState::new(),
+    HomeFeatureState::new(),
+    HomeFeatureState::new(),
+    HomeFeatureState::new(),
     HomeFeatureState::new(),
     HomeFeatureState::new(),
     HomeFeatureState::new(),
@@ -2072,6 +3087,16 @@ fn validate_patch_list(
             (PatchDerive::Fixed, A64_BL_STRUCT_MASK) => {
                 if !is_a64_bl(patch.expected) {
                     return Err("structural patch expected must be BL");
+                }
+                if (patch.expected & patch.expected_mask)
+                    == (patch.replacement & patch.expected_mask)
+                {
+                    return Err("patch replacement equals expected");
+                }
+            }
+            (PatchDerive::Fixed, A64_UNSCALED_OFFSET_STRUCT_MASK) => {
+                if (patch.expected & 0x3b20_0000) != 0x3800_0000 {
+                    return Err("structural patch expected must be unscaled LDUR/STUR");
                 }
                 if (patch.expected & patch.expected_mask)
                     == (patch.replacement & patch.expected_mask)
@@ -3920,6 +4945,13 @@ struct HomeNativeConfig {
     shortcut_glass: bool,
     dock_fixed_apps: bool,
     dock_recent_apps: bool,
+    hide_app_details: bool,
+    hide_uninstall: bool,
+    hide_small_window: bool,
+    hide_split_screen: bool,
+    hide_icon_size: bool,
+    hide_edit: bool,
+    hide_delete: bool,
     updated_at: u64,
 }
 
@@ -3932,6 +4964,13 @@ fn home_native_config_flags(config: &HomeNativeConfig) -> [bool; HOME_FEATURE_CO
         config.shortcut_glass,
         config.dock_fixed_apps,
         config.dock_recent_apps,
+        config.hide_app_details,
+        config.hide_uninstall,
+        config.hide_small_window,
+        config.hide_split_screen,
+        config.hide_icon_size,
+        config.hide_edit,
+        config.hide_delete,
     ]
 }
 
@@ -3967,7 +5006,7 @@ fn parse_home_native_bool(raw_value: &str) -> Result<bool, &'static str> {
     }
 }
 
-/// 解析原生配置文件：只认七个功能开关与可选 `updated_at`，缺单个开关时该项按关闭处理；
+/// 解析原生配置文件：只认各功能开关与可选 `updated_at`，缺单个开关时该项按关闭处理；
 /// 无任何功能键返回 None，重复键或非法布尔值返回错误。
 fn parse_home_native_config_entry(text: &str) -> Result<Option<HomeNativeConfig>, &'static str> {
     let mut flags: [Option<bool>; HOME_FEATURE_COUNT] = [None; HOME_FEATURE_COUNT];
@@ -4013,6 +5052,13 @@ fn parse_home_native_config_entry(text: &str) -> Result<Option<HomeNativeConfig>
         shortcut_glass: flags[HOME_FEATURE_SHORTCUT_GLASS].unwrap_or(false),
         dock_fixed_apps: flags[HOME_FEATURE_DOCK_FIXED].unwrap_or(false),
         dock_recent_apps: flags[HOME_FEATURE_DOCK_RECENTS].unwrap_or(false),
+        hide_app_details: flags[HOME_FEATURE_HIDE_APP_DETAILS].unwrap_or(false),
+        hide_uninstall: flags[HOME_FEATURE_HIDE_UNINSTALL].unwrap_or(false),
+        hide_small_window: flags[HOME_FEATURE_HIDE_SMALL_WINDOW].unwrap_or(false),
+        hide_split_screen: flags[HOME_FEATURE_HIDE_SPLIT_SCREEN].unwrap_or(false),
+        hide_icon_size: flags[HOME_FEATURE_HIDE_ICON_SIZE].unwrap_or(false),
+        hide_edit: flags[HOME_FEATURE_HIDE_EDIT].unwrap_or(false),
+        hide_delete: flags[HOME_FEATURE_HIDE_DELETE].unwrap_or(false),
         updated_at: updated_at.unwrap_or(0),
     }))
 }
@@ -8462,6 +9508,151 @@ pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nat
     jni_get_home_feature_status(HOME_FEATURE_DOCK_RECENTS)
 }
 
+/// JNI：隐藏快捷菜单“应用详情”按钮，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetShortcutHideAppDetails(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(
+        HOME_FEATURE_HIDE_APP_DETAILS,
+        enabled,
+        "setShortcutHideAppDetails",
+    )
+}
+
+/// JNI：查询隐藏快捷菜单“应用详情”按钮补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetShortcutHideAppDetailsStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_HIDE_APP_DETAILS)
+}
+
+/// JNI：隐藏快捷菜单“卸载”按钮，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetShortcutHideUninstall(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(HOME_FEATURE_HIDE_UNINSTALL, enabled, "setShortcutHideUninstall")
+}
+
+/// JNI：查询隐藏快捷菜单“卸载”按钮补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetShortcutHideUninstallStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_HIDE_UNINSTALL)
+}
+
+/// JNI：隐藏快捷菜单“小窗”按钮，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetShortcutHideSmallWindow(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(
+        HOME_FEATURE_HIDE_SMALL_WINDOW,
+        enabled,
+        "setShortcutHideSmallWindow",
+    )
+}
+
+/// JNI：查询隐藏快捷菜单“小窗”按钮补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetShortcutHideSmallWindowStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_HIDE_SMALL_WINDOW)
+}
+
+/// JNI：隐藏快捷菜单“分屏”按钮，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetShortcutHideSplitScreen(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(
+        HOME_FEATURE_HIDE_SPLIT_SCREEN,
+        enabled,
+        "setShortcutHideSplitScreen",
+    )
+}
+
+/// JNI：查询隐藏快捷菜单“分屏”按钮补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetShortcutHideSplitScreenStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_HIDE_SPLIT_SCREEN)
+}
+
+/// JNI：隐藏快捷菜单“图标大小”按钮，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetShortcutHideIconSize(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(HOME_FEATURE_HIDE_ICON_SIZE, enabled, "setShortcutHideIconSize")
+}
+
+/// JNI：查询隐藏快捷菜单“图标大小”按钮补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetShortcutHideIconSizeStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_HIDE_ICON_SIZE)
+}
+
+/// JNI：隐藏快捷菜单“编辑”按钮，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetShortcutHideEdit(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(HOME_FEATURE_HIDE_EDIT, enabled, "setShortcutHideEdit")
+}
+
+/// JNI：查询隐藏快捷菜单“编辑”按钮补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetShortcutHideEditStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_HIDE_EDIT)
+}
+
+/// JNI：隐藏快捷菜单“删除”按钮，enabled=1 启用并尝试补丁；enabled=0 恢复原始指令。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeSetShortcutHideDelete(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+    enabled: u8,
+) -> i32 {
+    jni_set_home_feature(HOME_FEATURE_HIDE_DELETE, enabled, "setShortcutHideDelete")
+}
+
+/// JNI：查询隐藏快捷菜单“删除”按钮补丁真实状态。
+#[no_mangle]
+pub extern "C" fn Java_cn_ianzb_hyperrefine_hook_nativehook_NativeHomeBridge_nativeGetShortcutHideDeleteStatus(
+    _env: *mut c_void,
+    _obj: *mut c_void,
+) -> i32 {
+    jni_get_home_feature_status(HOME_FEATURE_HIDE_DELETE)
+}
+
 /// 框架入口：与 libxposed 原生入口 `native_init` 一一对应（C ABI）。
 #[no_mangle]
 pub extern "C" fn native_init(entries: *const NativeAPIEntries) -> Option<NativeOnModuleLoaded> {
@@ -9166,6 +10357,244 @@ mod tests {
         0xa8c179fd,
         0xd65f03c0,
         0x941cc31d,
+    ];
+
+    // 真实桌面 libapp.so 308 样本窗口（7 个独立快捷菜单模板对应地址，测试内嵌常量）。
+    const HIDE_WINDOWS_308: [&[u32]; 7] = [
+        // hide-appdetails
+        &[
+            0x9a911201, 0xaa0103e2, 0x14000002, 0x9100c2c2, 0xf85e83a1, 0xf840f023, 0xb4000063, 0x9100c2c1,
+            0x14000002, 0x910082c1, 0x37200062, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fb08ef, 0x9100c2c0,
+            0x17fb08ed,
+        ],
+        // hide-uninstall
+        &[
+            0xaa0103e2, 0xf85f03a1, 0xd28026f1, 0xb8716843, 0x8b1c8063, 0x37200081, 0xd27c0061, 0xaa0103e0,
+            0x14000002, 0x9100c2c0, 0x17fb088a, 0xa9bf79fd, 0xaa0f03fd, 0xd10401ef,
+        ],
+        // hide-smallwindow
+        &[
+            0xf944f021, 0xf81d83a0, 0x94069f7e, 0xf85d83a1, 0xaa0003e2, 0xf9403b64, 0x97b71ea8, 0x910082c0,
+            0x17fb0b6d, 0xf85f03a1, 0xf85e83a2, 0xf85e03a3, 0x94000002, 0x17fb0b68, 0xa9bf79fd,
+        ],
+        // hide-multismallwindow
+        &[
+            0xf85e03a1, 0xaa0003e2, 0xf9403b64, 0x97b721d0, 0xf85f03a1, 0x37200061, 0x910082c0, 0x14000002,
+            0xf85e83a0, 0x17fb0e91, 0x9406a7b2, 0xa9bf79fd,
+        ],
+        // hide-appiconsize
+        &[
+            0x910082d0, 0x6b10003f, 0x54000141, 0xf85f03a1, 0x36200101, 0xf85d03a1, 0xf85d83a2, 0x6b01005f,
+            0x54000080, 0xd27c0061, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fb0a40, 0xa9bf79fd,
+        ],
+        // hide-edit
+        &[
+            0x17fb0800, 0xa9bf79fd, 0xaa0f03fd, 0xd100e1ef, 0xf81f83b6, 0xf81f03a1, 0xaa0203f0, 0xaa0103e2,
+            0xaa1003e1, 0xf81e83a1, 0xf81e03a3, 0xf81d83a5, 0xf9570360, 0x97fb08b0, 0xf85e83a1, 0x94000039,
+            0xaa0003e1, 0xf81d03a1, 0x97fb081c, 0xf81f03a0, 0xf9403f41, 0xf95f2421, 0x6b16003f, 0x540001c1,
+            0xf9403f40, 0xf94ef000, 0xf9402370, 0x6b10001f, 0x54000061, 0xf97cc762, 0x94069772, 0x91402770,
+            0xf946e610, 0xf90001f0, 0xf9402b64, 0x97c17dd0, 0xaa0003e1, 0xf85e83a0, 0xd28026f1, 0xb8716822,
+            0x8b1c8042, 0xf81e03a2, 0xf85ff001, 0xd34c7c21, 0xf122683f, 0x54000221, 0xf9403f40, 0xf9675800,
+            0x6b16001f, 0x540001a1, 0xf9403f40, 0xf94ef000, 0xf9402370, 0x6b10001f, 0x54000061, 0xf97cc762,
+            0x94069758, 0x91402770, 0xf9461210, 0xf90001f0, 0xf9402b64, 0x97c17db6, 0xf85f03a1, 0x910082d0,
+            0x6b10003f, 0x540000a1, 0xf85e03a1, 0x36200061, 0x910082c0, 0x14000002, 0x9100c2c0,
+        ],
+        // hide-delete
+        &[
+            0xf11f403f, 0x54000140, 0xf85f03a1, 0x36200101, 0xf85e03a1, 0x372000c1, 0xf85e83a1, 0x36200081,
+            0xd27c0061, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fb063c, 0xa9bf79fd,
+        ],
+    ];
+
+    // 真实桌面 libapp.so 1029 样本窗口（7 个独立快捷菜单模板对应地址，测试内嵌常量）。
+    const HIDE_WINDOWS_1029: [&[u32]; 7] = [
+        // hide-appdetails
+        &[
+            0x9a911201, 0xaa0103e2, 0x14000002, 0x9100c2c2, 0xf85e83a1, 0xf840f023, 0xb4000063, 0x9100c2c1,
+            0x14000002, 0x910082c1, 0x37200062, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fc6f08, 0x9100c2c0,
+            0x17fc6f06,
+        ],
+        // hide-uninstall
+        &[
+            0xaa0103e2, 0xf85f03a1, 0xd28026f1, 0xb8716843, 0x8b1c8063, 0x37200081, 0xd27c0061, 0xaa0103e0,
+            0x14000002, 0x9100c2c0, 0x17fc6ea3, 0xa9bf79fd, 0xaa0f03fd, 0xd10401ef,
+        ],
+        // hide-smallwindow
+        &[
+            0xf947d821, 0xf81d83a0, 0x94090f4c, 0xf85d83a1, 0xaa0003e2, 0xf9403b64, 0x97b1c1ff, 0x910082c0,
+            0x17fc7186, 0xf85f03a1, 0xf85e83a2, 0xf85e03a3, 0x94000002, 0x17fc7181, 0xa9bf79fd,
+        ],
+        // hide-multismallwindow
+        &[
+            0xf85e03a1, 0xaa0003e2, 0xf9403b64, 0x97b1c527, 0xf85f03a1, 0x37200061, 0x910082c0, 0x14000002,
+            0xf85e83a0, 0x17fc74aa, 0x94091780, 0xa9bf79fd,
+        ],
+        // hide-appiconsize
+        &[
+            0x910082d0, 0x6b10003f, 0x54000141, 0xf85f03a1, 0x36200101, 0xf85d03a1, 0xf85d83a2, 0x6b01005f,
+            0x54000080, 0xd27c0061, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fc7059, 0xa9bf79fd,
+        ],
+        // hide-edit
+        &[
+            0x17fc6e19, 0xa9bf79fd, 0xaa0f03fd, 0xd100e1ef, 0xf81f83b6, 0xf81f03a1, 0xaa0203f0, 0xaa0103e2,
+            0xaa1003e1, 0xf81e83a1, 0xf81e03a3, 0xf81d83a5, 0xf9570f60, 0x97fc6ec9, 0xf85e83a1, 0x94000039,
+            0xaa0003e1, 0xf81d03a1, 0x97fc6e35, 0xf81f03a0, 0xf9403f41, 0xf9633421, 0x6b16003f, 0x540001c1,
+            0xf9403f40, 0xf9510c00, 0xf9402370, 0x6b10001f, 0x54000061, 0xf97cf362, 0x94090740, 0x91402770,
+            0xf947a210, 0xf90001f0, 0xf9402b64, 0x97ba80e2, 0xaa0003e1, 0xf85e83a0, 0xd28026f1, 0xb8716822,
+            0x8b1c8042, 0xf81e03a2, 0xf85ff001, 0xd34c7c21, 0xf122ec3f, 0x54000221, 0xf9403f40, 0xf9682000,
+            0x6b16001f, 0x540001a1, 0xf9403f40, 0xf9510c00, 0xf9402370, 0x6b10001f, 0x54000061, 0xf97cf362,
+            0x94090726, 0x91402770, 0xf946ce10, 0xf90001f0, 0xf9402b64, 0x97ba80c8, 0xf85f03a1, 0x910082d0,
+            0x6b10003f, 0x540000a1, 0xf85e03a1, 0x36200061, 0x910082c0, 0x14000002, 0x9100c2c0,
+        ],
+        // hide-delete
+        &[
+            0xf11f403f, 0x54000140, 0xf85f03a1, 0x36200101, 0xf85e03a1, 0x372000c1, 0xf85e83a1, 0x36200081,
+            0xd27c0061, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fc69d9, 0xa9bf79fd,
+        ],
+    ];
+
+    // 真实桌面 libapp.so 1383 样本窗口（7 个独立快捷菜单模板对应地址，测试内嵌常量）。
+    const HIDE_WINDOWS_1383: [&[u32]; 7] = [
+        // hide-appdetails
+        &[
+            0x9a911201, 0xaa0103e2, 0x14000002, 0x9100c2c2, 0xf85e83a1, 0xf840f023, 0xb4000063, 0x9100c2c1,
+            0x14000002, 0x910082c1, 0x37200062, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fc5b8b, 0x9100c2c0,
+            0x17fc5b89,
+        ],
+        // hide-uninstall
+        &[
+            0xaa0103e2, 0xf85f03a1, 0xd28026f1, 0xb8716843, 0x8b1c8063, 0x37200081, 0xd27c0061, 0xaa0103e0,
+            0x14000002, 0x9100c2c0, 0x17fc5b26, 0xa9bf79fd, 0xaa0f03fd, 0xd10401ef,
+        ],
+        // hide-smallwindow
+        &[
+            0xf9452421, 0xf81d83a0, 0x94094e52, 0xf85d83a1, 0xaa0003e2, 0xf9403b64, 0x97b9ec0f, 0x910082c0,
+            0x17fc5e09, 0xf85f03a1, 0xf85e83a2, 0xf85e03a3, 0x94000002, 0x17fc5e04, 0xa9bf79fd,
+        ],
+        // hide-multismallwindow
+        &[
+            0xf85e03a1, 0xaa0003e2, 0xf9403b64, 0x97b9ef39, 0xf85f03a1, 0x37200061, 0x910082c0, 0x14000002,
+            0xf85e83a0, 0x17fc612f, 0x94095688, 0xa9bf79fd,
+        ],
+        // hide-appiconsize
+        &[
+            0x910082d0, 0x6b10003f, 0x54000141, 0xf85f03a1, 0x36200101, 0xf85d03a1, 0xf85d83a2, 0x6b01005f,
+            0x54000080, 0xd27c0061, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fc5cdc, 0xa9bf79fd,
+        ],
+        // hide-edit
+        &[
+            0x17fc5a9c, 0xa9bf79fd, 0xaa0f03fd, 0xd100e1ef, 0xf81f83b6, 0xf81f03a1, 0xaa0203f0, 0xaa0103e2,
+            0xaa1003e1, 0xf81e83a1, 0xf81e03a3, 0xf81d83a5, 0xf9570f60, 0x97fc5b4c, 0xf85e83a1, 0x94000039,
+            0xaa0003e1, 0xf81d03a1, 0x97fc5ab8, 0xf81f03a0, 0xf9403f41, 0xf963bc21, 0x6b16003f, 0x540001c1,
+            0xf9403f40, 0xf9528000, 0xf9402370, 0x6b10001f, 0x54000061, 0xf97cf762, 0x94094646, 0x91402b70,
+            0xf940de10, 0xf90001f0, 0xf9402b64, 0x97b8e0d6, 0xaa0003e1, 0xf85e83a0, 0xd28026f1, 0xb8716822,
+            0x8b1c8042, 0xf81e03a2, 0xf85ff001, 0xd34c7c21, 0xf123403f, 0x54000221, 0xf9403f40, 0xf968ec00,
+            0x6b16001f, 0x540001a1, 0xf9403f40, 0xf9528000, 0xf9402370, 0x6b10001f, 0x54000061, 0xf97cf762,
+            0x9409462c, 0x91402b70, 0xf9400a10, 0xf90001f0, 0xf9402b64, 0x97b8e0bc, 0xf85f03a1, 0x910082d0,
+            0x6b10003f, 0x540000a1, 0xf85e03a1, 0x36200061, 0x910082c0, 0x14000002, 0x9100c2c0,
+        ],
+        // hide-delete
+        &[
+            0xf11f403f, 0x54000140, 0xf85f03a1, 0x36200101, 0xf85e03a1, 0x372000c1, 0xf85e83a1, 0x36200081,
+            0xd27c0061, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fc57b8, 0xa9bf79fd,
+        ],
+    ];
+
+    // 真实桌面 libapp.so 1675 样本窗口（7 个独立快捷菜单模板对应地址，测试内嵌常量）。
+    const HIDE_WINDOWS_1675: [&[u32]; 7] = [
+        // hide-appdetails
+        &[
+            0x9a911201, 0xaa0103e2, 0x14000002, 0x9100c2c2, 0xf85e83a1, 0xf840f023, 0xb4000063, 0x9100c2c1,
+            0x14000002, 0x910082c1, 0x37200062, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fa086d, 0x9100c2c0,
+            0x17fa086b,
+        ],
+        // hide-uninstall
+        &[
+            0xaa0103e2, 0xf85f03a1, 0xd28026f1, 0xb8716843, 0x8b1c8063, 0x37200081, 0xd27c0061, 0xaa0103e0,
+            0x14000002, 0x9100c2c0, 0x17fa0808, 0xa9bf79fd, 0xaa0f03fd, 0xd10401ef,
+        ],
+        // hide-smallwindow
+        &[
+            0xf9452821, 0xf81d83a0, 0x940714d3, 0xf85d83a1, 0xaa0003e2, 0xf9403b64, 0x97affd1e, 0x910082c0,
+            0x17fa0aeb, 0xf85f03a1, 0xf85e83a2, 0xf85e03a3, 0x94000002, 0x17fa0ae6, 0xa9bf79fd,
+        ],
+        // hide-multismallwindow
+        &[
+            0xf85e03a1, 0xaa0003e2, 0xf9403b64, 0x97b00030, 0xf85f03a1, 0x37200061, 0x910082c0, 0x14000002,
+            0xf85e83a0, 0x17fa0df9, 0x94071cf1, 0xa9bf79fd,
+        ],
+        // hide-appiconsize
+        &[
+            0x910082d0, 0x6b10003f, 0x54000141, 0xf85f03a1, 0x36200101, 0xf85d03a1, 0xf85d83a2, 0x6b01005f,
+            0x54000080, 0xd27c0061, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fa09be, 0xa9bf79fd,
+        ],
+        // hide-edit
+        &[
+            0x17fa077e, 0xa9bf79fd, 0xaa0f03fd, 0xd100e1ef, 0xf81f83b6, 0xf81f03a1, 0xaa0203f0, 0xaa0103e2,
+            0xaa1003e1, 0xf81e83a1, 0xf81e03a3, 0xf81d83a5, 0xf9598f60, 0x97fa082e, 0xf85e83a1, 0x94000039,
+            0xaa0003e1, 0xf81d03a1, 0x97fa079a, 0xf81f03a0, 0xf9403f41, 0xf9640021, 0x6b16003f, 0x540001c1,
+            0xf9403f40, 0xf9529400, 0xf9402370, 0x6b10001f, 0x54000061, 0xf97d8f62, 0x94070cc7, 0x91402b70,
+            0xf9419210, 0xf90001f0, 0xf9402b64, 0x97ba81eb, 0xaa0003e1, 0xf85e83a0, 0xd28026f1, 0xb8716822,
+            0x8b1c8042, 0xf81e03a2, 0xf85ff001, 0xd34c7c21, 0xf121883f, 0x54000221, 0xf9403f40, 0xf9694000,
+            0x6b16001f, 0x540001a1, 0xf9403f40, 0xf9529400, 0xf9402370, 0x6b10001f, 0x54000061, 0xf97d8f62,
+            0x94070cad, 0x91402b70, 0xf940be10, 0xf90001f0, 0xf9402b64, 0x97ba81d1, 0xf85f03a1, 0x910082d0,
+            0x6b10003f, 0x540000a1, 0xf85e03a1, 0x36200061, 0x910082c0, 0x14000002, 0x9100c2c0,
+        ],
+        // hide-delete
+        &[
+            0xf11f403f, 0x54000140, 0xf85f03a1, 0x36200101, 0xf85e03a1, 0x372000c1, 0xf85e83a1, 0x36200081,
+            0xd27c0061, 0xaa0103e0, 0x14000002, 0x9100c2c0, 0x17fa049a, 0xa9bf79fd,
+        ],
+    ];
+
+    const DRAWER_TOP_1675_WORDS: [u32; 21] = [
+        0xaa0103e0, 0xaa0203e1, 0xf81f83a2, 0x940f7258, 0x362000a0, 0x6e201c00, 0xaa1d03ef, 0xa8c179fd,
+        0xd65f03c0, 0xf85f83a0, 0xd2802371, 0xb8716801, 0x8b1c8021, 0xf9402370, 0x6b10003f, 0x540004a0,
+        0x372000a1, 0x6e201c00, 0xaa1d03ef, 0xa8c179fd, 0xd65f03c0,
+    ];
+
+    const DRAWER_EARLY_1675_WORDS: [u32; 22] = [
+        0xaa0203e0, 0xf81f03a2, 0xaa0103e2, 0xf81f83a1, 0xaa0303e1, 0x4ea01c01, 0xf81e83a3, 0xfc1a03a0,
+        0xd2800021, 0x94206167, 0xaa0003e2, 0xf85e83a0, 0xf81e03a2, 0xb800f040, 0xd2802371, 0xb8716801,
+        0x8b1c8021, 0xf9402370, 0x6b10003f, 0x54003760, 0x36200141, 0xaa0003e1,
+    ];
+
+    const DOCK_MIGRATE_1675_WORDS: [u32; 19] = [
+        0xa8c179fd, 0xd65f03c0, 0xf85f83a0, 0xb842b001, 0x8b1c8021, 0xb840b022, 0x93417c43, 0xf100147f,
+        0x540000ac, 0xaa1603e0, 0xaa1d03ef, 0xa8c179fd, 0xd65f03c0, 0xd28000a2, 0xf9403b64, 0x94131108,
+        0xaa0003e1, 0xf9432b64, 0x941a8062,
+    ];
+
+    const DRAWER_CONFIG_1675_WORDS: [u32; 9] = [
+        0xf85f83a0, 0xfc1983a0, 0xb8417001, 0x8b1c8021, 0xb840b022, 0x8b1c8042, 0x372000a2, 0xb8407022,
+        0x8b1c8042,
+    ];
+
+    const DRAWER_THIRD_1675_WORDS: [u32; 6] = [
+        0xd27c0020, 0xf85f03a1, 0xf81f83a0, 0x97cf6ba3, 0xf81f03a0, 0x94152219,
+    ];
+
+    const DOCK_FIXED_NEW_1675_WORDS: [u32; 22] = [
+        0xa9bf79fd, 0xaa0f03fd, 0x94450e2e, 0x372000a0, 0xd28001a0, 0xaa1d03ef, 0xa8c179fd, 0xd65f03c0,
+        0x94000019, 0x91402770, 0xf9444a10, 0x6b10001f, 0x54000161, 0x97ffe0bf, 0xf27c001f, 0x9a9f07e1,
+        0xd1000421, 0x927df021, 0x91004821, 0x93417c20, 0xaa1d03ef, 0xa8c179fd,
+    ];
+
+    const HIDE_SAMPLE_TAGS: [(&str, [&[u32]; 7]); 4] = [
+        ("308", HIDE_WINDOWS_308),
+        ("1029", HIDE_WINDOWS_1029),
+        ("1383", HIDE_WINDOWS_1383),
+        ("1675", HIDE_WINDOWS_1675),
+    ];
+
+    const HIDE_FEATURE_TEMPLATES: [(usize, usize); 7] = [
+        (HOME_FEATURE_HIDE_APP_DETAILS, HOME_AOT_HIDE_APP_DETAILS_TEMPLATE_INDEX),
+        (HOME_FEATURE_HIDE_UNINSTALL, HOME_AOT_HIDE_UNINSTALL_TEMPLATE_INDEX),
+        (HOME_FEATURE_HIDE_SMALL_WINDOW, HOME_AOT_HIDE_SMALL_WINDOW_TEMPLATE_INDEX),
+        (HOME_FEATURE_HIDE_SPLIT_SCREEN, HOME_AOT_HIDE_SPLIT_SCREEN_TEMPLATE_INDEX),
+        (HOME_FEATURE_HIDE_ICON_SIZE, HOME_AOT_HIDE_ICON_SIZE_TEMPLATE_INDEX),
+        (HOME_FEATURE_HIDE_EDIT, HOME_AOT_HIDE_EDIT_TEMPLATE_INDEX),
+        (HOME_FEATURE_HIDE_DELETE, HOME_AOT_HIDE_DELETE_TEMPLATE_INDEX),
     ];
 
     fn stamp_words(hit: usize, words: &[u32]) {
@@ -10080,7 +11509,7 @@ mod tests {
 
     #[test]
     fn home_signatures_are_registered_as_templates() {
-        assert_eq!(AOT_SIGNATURES.len(), 17);
+        assert_eq!(AOT_SIGNATURES.len(), 27);
         assert_eq!(HOME_AOT_WORLD_TEMPLATE_INDEX, 0);
         assert_eq!(HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX, 1);
         assert_eq!(HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX, 2);
@@ -10098,6 +11527,18 @@ mod tests {
         assert_eq!(HOME_AOT_SHORTCUT_BACKDROP_TEMPLATE_INDEX, 14);
         assert_eq!(HOME_AOT_SHORTCUT_BACKDROP_MATERIAL_TEMPLATE_INDEX, 15);
         assert_eq!(HOME_AOT_SHORTCUT_MATERIAL_EFFECTIVE_TEMPLATE_INDEX, 16);
+        assert_eq!(HOME_AOT_HIDE_APP_DETAILS_TEMPLATE_INDEX, 17);
+        assert_eq!(HOME_AOT_HIDE_UNINSTALL_TEMPLATE_INDEX, 18);
+        assert_eq!(HOME_AOT_HIDE_SMALL_WINDOW_TEMPLATE_INDEX, 19);
+        assert_eq!(HOME_AOT_HIDE_SPLIT_SCREEN_TEMPLATE_INDEX, 20);
+        assert_eq!(HOME_AOT_HIDE_ICON_SIZE_TEMPLATE_INDEX, 21);
+        assert_eq!(HOME_AOT_HIDE_EDIT_TEMPLATE_INDEX, 22);
+        assert_eq!(HOME_AOT_HIDE_DELETE_TEMPLATE_INDEX, 23);
+        assert_eq!(HOME_AOT_DRAWER_TOP_1675_TEMPLATE_INDEX, 24);
+        assert_eq!(HOME_AOT_DRAWER_EARLY_1675_TEMPLATE_INDEX, 25);
+        assert_eq!(HOME_AOT_DOCK_MIGRATE_1675_TEMPLATE_INDEX, 26);
+        assert!(HOME_FEATURE_MAX_PATCHES >= 40);
+        assert_eq!(HOME_FEATURE_MAX_SITES, 4);
         for sig in AOT_SIGNATURES {
             assert_eq!(sig.module, HOME_APP_LIB);
             assert!(validate_signature(sig).is_ok());
@@ -10261,7 +11702,7 @@ mod tests {
         assert_eq!(report.mask[136..140], [0x00, 0x00, 0x00, 0xfc]);
 
         assert_eq!(HOME_FEATURE_SPECS.len(), HOME_FEATURE_COUNT);
-        assert_eq!(HOME_FEATURE_COUNT, 7);
+        assert_eq!(HOME_FEATURE_COUNT, 14);
         assert_eq!(HOME_FEATURE_SPECS[HOME_FEATURE_WORLD].name, "world_circulate");
         assert_eq!(
             HOME_FEATURE_SPECS[HOME_FEATURE_WORLD].config_key,
@@ -10289,6 +11730,19 @@ mod tests {
             &[
                 HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX,
                 HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX,
+                HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX,
+                HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX,
+            ]
+        );
+        assert_eq!(
+            HOME_FEATURE_SPECS[HOME_FEATURE_DRAWER].alternatives,
+            &[HOME_DRAWER_1675_SITES.as_slice()]
+        );
+        assert_eq!(
+            HOME_DRAWER_1675_SITES,
+            [
+                HOME_AOT_DRAWER_TOP_1675_TEMPLATE_INDEX,
+                HOME_AOT_DRAWER_EARLY_1675_TEMPLATE_INDEX,
                 HOME_AOT_DRAWER_THIRD_TEMPLATE_INDEX,
                 HOME_AOT_DRAWER_CONFIG_TEMPLATE_INDEX,
             ]
@@ -10346,7 +11800,17 @@ mod tests {
         );
         assert_eq!(
             HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_FIXED].alternatives,
-            &[HOME_DOCK_FIXED_OLD_SITES.as_slice()]
+            &[
+                HOME_DOCK_FIXED_OLD_SITES.as_slice(),
+                HOME_DOCK_FIXED_1675_SITES.as_slice(),
+            ]
+        );
+        assert_eq!(
+            HOME_DOCK_FIXED_1675_SITES,
+            [
+                HOME_AOT_DOCK_FIXED_NEW_TEMPLATE_INDEX,
+                HOME_AOT_DOCK_MIGRATE_1675_TEMPLATE_INDEX,
+            ]
         );
         assert_eq!(
             HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_RECENTS].name,
@@ -10364,6 +11828,86 @@ mod tests {
             HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_RECENTS].alternatives,
             &[HOME_DOCK_RECENT_OLD_SITES.as_slice()]
         );
+        let hide_features = [
+            (
+                HOME_FEATURE_HIDE_APP_DETAILS,
+                "hide_app_details",
+                HOME_CONFIG_HIDE_APP_DETAILS_KEY,
+                HOME_AOT_HIDE_APP_DETAILS_TEMPLATE_INDEX,
+                "home-hide-app-details-template",
+                68,
+                1,
+            ),
+            (
+                HOME_FEATURE_HIDE_UNINSTALL,
+                "hide_uninstall",
+                HOME_CONFIG_HIDE_UNINSTALL_KEY,
+                HOME_AOT_HIDE_UNINSTALL_TEMPLATE_INDEX,
+                "home-hide-uninstall-template",
+                56,
+                1,
+            ),
+            (
+                HOME_FEATURE_HIDE_SMALL_WINDOW,
+                "hide_small_window",
+                HOME_CONFIG_HIDE_SMALL_WINDOW_KEY,
+                HOME_AOT_HIDE_SMALL_WINDOW_TEMPLATE_INDEX,
+                "home-hide-small-window-template",
+                60,
+                2,
+            ),
+            (
+                HOME_FEATURE_HIDE_SPLIT_SCREEN,
+                "hide_split_screen",
+                HOME_CONFIG_HIDE_SPLIT_SCREEN_KEY,
+                HOME_AOT_HIDE_SPLIT_SCREEN_TEMPLATE_INDEX,
+                "home-hide-split-screen-template",
+                48,
+                2,
+            ),
+            (
+                HOME_FEATURE_HIDE_ICON_SIZE,
+                "hide_icon_size",
+                HOME_CONFIG_HIDE_ICON_SIZE_KEY,
+                HOME_AOT_HIDE_ICON_SIZE_TEMPLATE_INDEX,
+                "home-hide-icon-size-template",
+                60,
+                1,
+            ),
+            (
+                HOME_FEATURE_HIDE_EDIT,
+                "hide_edit",
+                HOME_CONFIG_HIDE_EDIT_KEY,
+                HOME_AOT_HIDE_EDIT_TEMPLATE_INDEX,
+                "home-hide-edit-template",
+                284,
+                1,
+            ),
+            (
+                HOME_FEATURE_HIDE_DELETE,
+                "hide_delete",
+                HOME_CONFIG_HIDE_DELETE_KEY,
+                HOME_AOT_HIDE_DELETE_TEMPLATE_INDEX,
+                "home-hide-delete-template",
+                56,
+                1,
+            ),
+        ];
+        for (feature, name, key, template_index, template_name, bytes_len, patch_count) in
+            hide_features
+        {
+            let spec = &HOME_FEATURE_SPECS[feature];
+            assert_eq!(spec.name, name);
+            assert_eq!(spec.config_key, key);
+            assert_eq!(spec.sites, &[template_index]);
+            assert!(spec.alternatives.is_empty());
+            let sig = &AOT_SIGNATURES[template_index];
+            assert_eq!(sig.name, template_name);
+            assert_eq!(sig.bytes.len(), bytes_len);
+            assert_eq!(sig.patches.len(), patch_count);
+            assert!(!sig.validation_only);
+            assert!(validate_signature(sig).is_ok());
+        }
         for feature in &HOME_FEATURE_SPECS {
             assert!(!feature.sites.is_empty());
             assert!(feature.sites.len() <= HOME_FEATURE_MAX_SITES);
@@ -11329,6 +12873,34 @@ mod tests {
         replacement: 0xf81f_03a1,
         derive: PatchDerive::Fixed,
     }];
+    static SCAN_STRUCT_UNSCALED_LDUR_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0xfc1a_03a0,
+        expected_mask: A64_UNSCALED_OFFSET_STRUCT_MASK,
+        replacement: 0x6b10_009f,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_STRUCT_UNSCALED_STUR_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0xf81e_03a0,
+        expected_mask: A64_UNSCALED_OFFSET_STRUCT_MASK,
+        replacement: 0x6b10_009f,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_STRUCT_UNSCALED_NOT_LDUR_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0xaa01_03e0,
+        expected_mask: A64_UNSCALED_OFFSET_STRUCT_MASK,
+        replacement: 0x6b10_009f,
+        derive: PatchDerive::Fixed,
+    }];
+    static SCAN_STRUCT_UNSCALED_SAME_MASKED_PATCHES: &[AotPatch] = &[AotPatch {
+        offset: 0,
+        expected: 0xfc1a_03a0,
+        expected_mask: A64_UNSCALED_OFFSET_STRUCT_MASK,
+        replacement: 0xfc1a_13a0,
+        derive: PatchDerive::Fixed,
+    }];
     static SCAN_RETARGET_NONZERO_PATCHES: &[AotPatch] = &[AotPatch {
         offset: 0,
         expected: 0x5400_0000,
@@ -11645,6 +13217,38 @@ mod tests {
                 SCAN_STRUCT_BL_NOT_BL_PATCHES
             )),
             Err("structural patch expected must be BL")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_STRUCT_UNSCALED_LDUR_PATCHES
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_STRUCT_UNSCALED_STUR_PATCHES
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_STRUCT_UNSCALED_NOT_LDUR_PATCHES
+            )),
+            Err("structural patch expected must be unscaled LDUR/STUR")
+        );
+        assert_eq!(
+            validate_signature(&test_sig(
+                SCAN_A_BYTES,
+                SCAN_A_MASK,
+                SCAN_STRUCT_UNSCALED_SAME_MASKED_PATCHES
+            )),
+            Err("patch replacement equals expected")
         );
         assert_eq!(
             validate_signature(&test_sig(
@@ -14107,7 +15711,7 @@ mod tests {
     }
 
     #[test]
-    fn home_native_config_parses_seven_feature_keys_and_rejects_bad_entries() {
+    fn home_native_config_parses_fourteen_feature_keys_and_rejects_bad_entries() {
         let all_keys = [
             HOME_CONFIG_KEY,
             HOME_CONFIG_DRAWER_KEY,
@@ -14116,14 +15720,22 @@ mod tests {
             HOME_CONFIG_SHORTCUT_GLASS_KEY,
             HOME_CONFIG_DOCK_FIXED_KEY,
             HOME_CONFIG_DOCK_RECENTS_KEY,
+            HOME_CONFIG_HIDE_APP_DETAILS_KEY,
+            HOME_CONFIG_HIDE_UNINSTALL_KEY,
+            HOME_CONFIG_HIDE_SMALL_WINDOW_KEY,
+            HOME_CONFIG_HIDE_SPLIT_SCREEN_KEY,
+            HOME_CONFIG_HIDE_ICON_SIZE_KEY,
+            HOME_CONFIG_HIDE_EDIT_KEY,
+            HOME_CONFIG_HIDE_DELETE_KEY,
         ];
+        assert_eq!(all_keys.len(), HOME_FEATURE_COUNT);
         let mut content = String::from("version=1\nupdated_at=99\n");
         for key in all_keys {
             content.push_str(key);
             content.push_str("=1\n");
         }
         let parsed = parse_home_native_config_entry(&content)
-            .expect("valid seven-key config")
+            .expect("valid fourteen-key config")
             .expect("some config");
         assert_eq!(
             parsed,
@@ -14135,61 +15747,91 @@ mod tests {
                 shortcut_glass: true,
                 dock_fixed_apps: true,
                 dock_recent_apps: true,
+                hide_app_details: true,
+                hide_uninstall: true,
+                hide_small_window: true,
+                hide_split_screen: true,
+                hide_icon_size: true,
+                hide_edit: true,
+                hide_delete: true,
                 updated_at: 99,
             }
         );
         let flags = home_native_config_flags(&parsed);
         assert_eq!(flags, [true; HOME_FEATURE_COUNT]);
         let rendered = home_config_keys_text(flags);
-        for key in all_keys {
-            assert!(rendered.contains(&format!("{key}=1")));
-        }
+        let expected_rendered = all_keys
+            .iter()
+            .map(|key| format!("{key}=1"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(rendered, expected_rendered);
 
-        // 仅含新键也构成有效配置，其他未写键默认关闭。
+        // 每个键与功能索引一一对应：单独开启只置位自身；关闭拼写等价；重复/非法布尔整文件拒绝。
+        let mut names = std::collections::HashSet::new();
+        let mut keys = std::collections::HashSet::new();
+        for (feature, spec) in HOME_FEATURE_SPECS.iter().enumerate() {
+            assert_eq!(spec.config_key, all_keys[feature]);
+            assert!(names.insert(spec.name), "duplicate feature name {}", spec.name);
+            assert!(
+                keys.insert(spec.config_key),
+                "duplicate config key {}",
+                spec.config_key
+            );
+            let single = parse_home_native_config_entry(&format!("{}=1\n", spec.config_key))
+                .unwrap()
+                .unwrap();
+            let single_flags = home_native_config_flags(&single);
+            assert!(single_flags[feature]);
+            assert_eq!(single_flags.iter().filter(|&&flag| flag).count(), 1);
+            assert_eq!(single.updated_at, 0);
+            let mut expected_flags = [false; HOME_FEATURE_COUNT];
+            expected_flags[feature] = true;
+            assert_eq!(single_flags, expected_flags);
+            let zero = parse_home_native_config_entry(&format!("{}=0\n", spec.config_key))
+                .unwrap()
+                .unwrap();
+            let off = parse_home_native_config_entry(&format!("{}=off\n", spec.config_key))
+                .unwrap()
+                .unwrap();
+            assert_eq!(zero, off);
+            assert_eq!(
+                home_native_config_flags(&zero),
+                [false; HOME_FEATURE_COUNT]
+            );
+            assert_eq!(
+                parse_home_native_config_entry(&format!("{}=1\n{}=off\n", spec.config_key, spec.config_key)),
+                Err("duplicate key")
+            );
+            assert_eq!(
+                parse_home_native_config_entry(&format!("{}=maybe\n", spec.config_key)),
+                Err("invalid boolean value")
+            );
+        }
+        assert_eq!(names.len(), HOME_FEATURE_COUNT);
+        assert_eq!(keys.len(), HOME_FEATURE_COUNT);
+
+        // 旧配置缺少新键时必须按关闭处理，旧键保持独立生效。
         let partial = parse_home_native_config_entry(
             "home_long_press_share_app=on\nhome_tablet_dock_unlock_recents=true\n",
         )
         .unwrap()
         .unwrap();
-        assert!(partial.share_app);
-        assert!(partial.dock_recent_apps);
-        assert!(!partial.enabled);
-        assert!(!partial.show_drawer_titles);
-        assert!(!partial.hide_report);
-        assert!(!partial.shortcut_glass);
-        assert!(!partial.dock_fixed_apps);
+        assert_eq!(
+            home_native_config_flags(&partial),
+            {
+                let mut expected = [false; HOME_FEATURE_COUNT];
+                expected[HOME_FEATURE_SHARE] = true;
+                expected[HOME_FEATURE_DOCK_RECENTS] = true;
+                expected
+            }
+        );
         assert_eq!(partial.updated_at, 0);
-
-        for (key, field) in [
-            (HOME_CONFIG_SHARE_KEY, 0usize),
-            (HOME_CONFIG_SHORTCUT_GLASS_KEY, 1usize),
-            (HOME_CONFIG_DOCK_FIXED_KEY, 2usize),
-            (HOME_CONFIG_DOCK_RECENTS_KEY, 3usize),
-        ] {
-            assert_eq!(
-                parse_home_native_config_entry(&format!("{key}=1\n{key}=off\n")),
-                Err("duplicate key")
-            );
-            assert_eq!(
-                parse_home_native_config_entry(&format!("{key}=maybe\n")),
-                Err("invalid boolean value")
-            );
-            let entry = parse_home_native_config_entry(&format!("{key}=0\n"))
-                .unwrap()
-                .unwrap();
-            let values = [
-                entry.share_app,
-                entry.shortcut_glass,
-                entry.dock_fixed_apps,
-                entry.dock_recent_apps,
-            ];
-            assert!(!values[field]);
-            assert_eq!(
-                parse_home_native_config_entry(&format!("{key}=off\n"))
-                    .unwrap()
-                    .unwrap(),
-                entry
-            );
+        let legacy = parse_home_native_config_entry("home_hide_recents_world_circulate=1\n")
+            .unwrap()
+            .unwrap();
+        for (feature, &flag) in home_native_config_flags(&legacy).iter().enumerate() {
+            assert_eq!(flag, feature == HOME_FEATURE_WORLD);
         }
         assert_eq!(
             parse_home_native_config_entry("version=1\nupdated_at=5\nother_key=1\n"),
@@ -14347,6 +15989,957 @@ mod tests {
                 .iter()
                 .any(|l| l.contains("rollback wrote pre-operation value to 2/2")));
         });
+    }
+
+    #[test]
+    fn hide_templates_define_exact_contracts_and_volatile_masks() {
+        let cases: [(usize, &str, usize, &[(usize, u32, u32, u32)]); 7] = [
+            (
+                HOME_AOT_HIDE_APP_DETAILS_TEMPLATE_INDEX,
+                "home-hide-app-details-template",
+                68,
+                &[(36, 0x9100_82c1, PATCH_MASK_EXACT, 0x9100_c2c1)],
+            ),
+            (
+                HOME_AOT_HIDE_UNINSTALL_TEMPLATE_INDEX,
+                "home-hide-uninstall-template",
+                56,
+                &[(24, 0xd27c_0061, PATCH_MASK_EXACT, 0x9100_c2c1)],
+            ),
+            (
+                HOME_AOT_HIDE_SMALL_WINDOW_TEMPLATE_INDEX,
+                "home-hide-small-window-template",
+                60,
+                &[
+                    (28, 0x9100_82c0, PATCH_MASK_EXACT, 0x9100_c2c0),
+                    (48, 0x9400_0000, A64_BL_STRUCT_MASK, 0x9100_c2c0),
+                ],
+            ),
+            (
+                HOME_AOT_HIDE_SPLIT_SCREEN_TEMPLATE_INDEX,
+                "home-hide-split-screen-template",
+                48,
+                &[
+                    (24, 0x9100_82c0, PATCH_MASK_EXACT, 0x9100_c2c0),
+                    (32, 0xf85e_83a0, PATCH_MASK_EXACT, 0x9100_c2c0),
+                ],
+            ),
+            (
+                HOME_AOT_HIDE_ICON_SIZE_TEMPLATE_INDEX,
+                "home-hide-icon-size-template",
+                60,
+                &[(36, 0xd27c_0061, PATCH_MASK_EXACT, 0x9100_c2c1)],
+            ),
+            (
+                HOME_AOT_HIDE_EDIT_TEMPLATE_INDEX,
+                "home-hide-edit-template",
+                284,
+                &[(272, 0x9100_82c0, PATCH_MASK_EXACT, 0x9100_c2c0)],
+            ),
+            (
+                HOME_AOT_HIDE_DELETE_TEMPLATE_INDEX,
+                "home-hide-delete-template",
+                56,
+                &[(32, 0xd27c_0061, PATCH_MASK_EXACT, 0x9100_c2c1)],
+            ),
+        ];
+        for (index, name, expected_len, expected_patches) in cases {
+            let sig = &AOT_SIGNATURES[index];
+            assert_eq!(sig.name, name);
+            assert!(!sig.validation_only);
+            assert_eq!(sig.bytes.len(), expected_len);
+            assert_eq!(sig.mask.len(), expected_len);
+            assert_eq!(sig.patches.len(), expected_patches.len());
+            let template_words = words_of(sig.bytes);
+            let template_mask = words_of(sig.mask);
+            assert!(template_matches_words(sig, &template_words), "{name}");
+            for (patch, expected) in sig.patches.iter().zip(expected_patches.iter()) {
+                assert_eq!(patch.offset, expected.0, "{name}");
+                assert_eq!(patch.expected, expected.1, "{name}");
+                assert_eq!(patch.expected_mask, expected.2, "{name}");
+                assert_eq!(patch.replacement, expected.3, "{name}");
+                assert_eq!(patch.derive, PatchDerive::Fixed, "{name}");
+                let word = template_words[patch.offset / 4];
+                assert!(patch_word_matches(patch, word), "{name}");
+                assert_eq!(
+                    patch_replacement_with_source(patch, word, None),
+                    Some(patch.replacement),
+                    "{name}"
+                );
+                assert_ne!(word, patch.replacement, "{name}");
+            }
+
+            // 通配位全量翻转后仍必须命中同一模板且补丁期望不变。
+            let mut volatile_words = template_words.clone();
+            for word_index in 0..volatile_words.len() {
+                volatile_words[word_index] ^= !template_mask[word_index];
+            }
+            assert!(template_matches_words(sig, &volatile_words), "{name}");
+            for patch in sig.patches {
+                let word = volatile_words[patch.offset / 4];
+                assert!(patch_word_matches(patch, word), "{name} off={}", patch.offset);
+                assert_eq!(
+                    patch_replacement_with_source(patch, word, None),
+                    Some(patch.replacement),
+                    "{name}"
+                );
+            }
+
+            // 固定骨架位被改动时必须拒绝匹配。
+            let mut broken = template_words.clone();
+            let fixed_bit = template_mask[0] & template_mask[0].wrapping_neg();
+            assert_ne!(fixed_bit, 0, "{name}");
+            broken[0] ^= fixed_bit;
+            assert!(!template_matches_words(sig, &broken), "{name}");
+            let first = &sig.patches[0];
+            let flip = first.expected_mask & first.expected_mask.wrapping_neg();
+            assert_ne!(flip, 0, "{name}");
+            let wrong_word = template_words[first.offset / 4] ^ flip;
+            assert!(!patch_word_matches(first, wrong_word), "{name}");
+            assert_eq!(
+                patch_replacement_with_source(first, wrong_word, None),
+                None,
+                "{name}"
+            );
+        }
+
+        // 编辑窗口首字属于前一函数末尾且不可被补丁改写，仅尾段返回路径单字补丁。
+        let edit = &AOT_SIGNATURES[HOME_AOT_HIDE_EDIT_TEMPLATE_INDEX];
+        assert_eq!(edit.bytes.len() / 4, 71);
+        assert_eq!(edit.mask[0..4], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(edit.patches.len(), 1);
+        assert_eq!(edit.patches[0].offset, 272);
+        assert_eq!(edit.patches[0].expected, 0x9100_82c0);
+        assert_eq!(edit.patches[0].replacement, 0x9100_c2c0);
+    }
+
+    #[test]
+    fn hide_templates_match_real_sample_windows_uniquely() {
+        for (tag, windows) in HIDE_SAMPLE_TAGS {
+            let mem = PageAlignedMemory::new();
+            let base = mem.0.as_ptr() as usize;
+            let mut hits = Vec::new();
+            for (position, &(_, template_index)) in HIDE_FEATURE_TEMPLATES.iter().enumerate() {
+                let hit = base + 0x100 + position * 0x140;
+                assert_eq!(
+                    windows[position].len(),
+                    AOT_SIGNATURES[template_index].bytes.len() / 4,
+                    "tag={tag} position={position}"
+                );
+                stamp_words(hit, windows[position]);
+                hits.push(hit);
+            }
+            let backend = FakeBackend::new(4096, base, 8192, vec![]);
+            for (position, &(feature, template_index)) in
+                HIDE_FEATURE_TEMPLATES.iter().enumerate()
+            {
+                let sig = &AOT_SIGNATURES[template_index];
+                assert_eq!(
+                    scan_signature_with(sig, base, 8192, &backend),
+                    ScanOutcome::Found(hits[position]),
+                    "tag={tag} sig={}",
+                    sig.name
+                );
+                let spec = &HOME_FEATURE_SPECS[feature];
+                assert_eq!(
+                    select_unique_feature_sites(spec, AOT_SIGNATURES, base, 8192, &backend),
+                    FeatureChoice::One {
+                        sites: spec.sites.to_vec(),
+                        hits: vec![hits[position]],
+                    },
+                    "tag={tag} feature={}",
+                    spec.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hide_templates_apply_restore_and_abort_on_mismatch_or_unknown_window() {
+        let windows_1029 = HIDE_SAMPLE_TAGS[1].1;
+        for (position, &(feature, template_index)) in HIDE_FEATURE_TEMPLATES.iter().enumerate() {
+            let sig = &AOT_SIGNATURES[template_index];
+            let spec = &HOME_FEATURE_SPECS[feature];
+            let words = windows_1029[position];
+            let hit_offset = 0x100;
+
+            // 正常应用：所有补丁落位且其余指令不变，探针报告 Applied。
+            let mem = PageAlignedMemory::new();
+            let base = mem.0.as_ptr() as usize;
+            let hit = base + hit_offset;
+            stamp_words(hit, words);
+            let backend = FakeBackend::new(4096, base, 8192, vec![]);
+            let patches = apply_template_sites(
+                spec.name,
+                &[template_site(sig, hit)],
+                base,
+                8192,
+                &backend,
+            )
+            .expect("hide template apply should succeed");
+            assert_eq!(patches.len(), sig.patches.len(), "{}", spec.name);
+            for (patch, concrete) in sig.patches.iter().zip(patches.iter()) {
+                assert_eq!(concrete.addr, hit + patch.offset, "{}", spec.name);
+                assert_eq!(
+                    concrete.original, words[patch.offset / 4],
+                    "{}",
+                    spec.name
+                );
+                assert_eq!(
+                    read_word(hit + patch.offset),
+                    patch.replacement,
+                    "{}",
+                    spec.name
+                );
+            }
+            for (word_index, &word) in words.iter().enumerate() {
+                let offset = word_index * 4;
+                if sig.patches.iter().any(|patch| patch.offset == offset) {
+                    continue;
+                }
+                assert_eq!(
+                    read_word(hit + offset),
+                    word,
+                    "{} unexpected write at {offset}",
+                    spec.name
+                );
+            }
+            assert_eq!(
+                probe_concrete_outcome(&patches, base, 8192, &backend),
+                Ok(ProbeOutcome::Applied),
+                "{}",
+                spec.name
+            );
+
+            // 恢复：全部原指令回写且探针报告 Reverted。
+            assert!(rewrite_concrete_patches(
+                spec.name,
+                &patches,
+                1,
+                base,
+                8192,
+                &backend,
+                false
+            ));
+            for (word_index, &word) in words.iter().enumerate() {
+                assert_eq!(
+                    read_word(hit + word_index * 4),
+                    word,
+                    "{} restore mismatch at {}",
+                    spec.name,
+                    word_index * 4
+                );
+            }
+            assert_eq!(
+                probe_concrete_outcome(&patches, base, 8192, &backend),
+                Ok(ProbeOutcome::Reverted),
+                "{}",
+                spec.name
+            );
+
+            // 期望指令不匹配：预检失败，不写入任何字节也不改页权限。
+            let first = &sig.patches[0];
+            let mut mismatched = words.to_vec();
+            let flip = first.expected_mask & first.expected_mask.wrapping_neg();
+            assert_ne!(flip, 0, "{}", spec.name);
+            mismatched[first.offset / 4] ^= flip;
+            let mem = PageAlignedMemory::new();
+            let base = mem.0.as_ptr() as usize;
+            let hit = base + hit_offset;
+            stamp_words(hit, &mismatched);
+            let backend = FakeBackend::new(4096, base, 8192, vec![]);
+            assert!(apply_template_sites(
+                spec.name,
+                &[template_site(sig, hit)],
+                base,
+                8192,
+                &backend
+            )
+            .is_none());
+            assert_eq!(read_word(hit + first.offset), mismatched[first.offset / 4]);
+            backend.with_state(|st| {
+                assert!(st.write_calls.is_empty(), "{}", spec.name);
+                assert!(st.mprotect_calls.is_empty(), "{}", spec.name);
+                assert!(
+                    st.logs.iter().any(|line| line.contains("validation failed")),
+                    "{}",
+                    spec.name
+                );
+            });
+
+            // 未知窗口：模板掩码不命中，功能级选择返回 None，且不产生任何写入。
+            let mut unknown = words.to_vec();
+            let mask_words = words_of(sig.mask);
+            let masked_bit = mask_words[0] & mask_words[0].wrapping_neg();
+            assert_ne!(masked_bit, 0, "{}", spec.name);
+            unknown[0] ^= masked_bit;
+            let mem = PageAlignedMemory::new();
+            let base = mem.0.as_ptr() as usize;
+            let hit = base + hit_offset;
+            stamp_words(hit, &unknown);
+            let backend = FakeBackend::new(4096, base, 8192, vec![]);
+            assert_eq!(
+                select_unique_feature_sites(spec, AOT_SIGNATURES, base, 8192, &backend),
+                FeatureChoice::None,
+                "{}",
+                spec.name
+            );
+            // 扫描未命中完整模板时生产路径不会解析补丁，自然也不会有任何写入。
+            backend.with_state(|st| {
+                assert!(st.write_calls.is_empty(), "{}", spec.name);
+                assert!(st.mprotect_calls.is_empty(), "{}", spec.name);
+            });
+        }
+    }
+
+    #[test]
+    fn drawer_and_dock_1675_variant_templates_define_exact_contracts_and_derivations() {
+        let top = &AOT_SIGNATURES[HOME_AOT_DRAWER_TOP_1675_TEMPLATE_INDEX];
+        assert_eq!(top.name, "home-drawer-top-padding-1675-template");
+        assert_eq!(top.bytes.len(), 84);
+        assert_eq!(top.mask.len(), 84);
+        assert_eq!(top.patches.len(), 10);
+        assert_eq!(words_of(top.bytes).as_slice(), &DRAWER_TOP_1675_WORDS);
+        assert_eq!(
+            words_of(top.mask),
+            vec![
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xfc00_0000,
+                A64_TBZ_TBNZ_STRUCT_MASK,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+                A64_B_COND_STRUCT_MASK,
+                A64_TBZ_TBNZ_STRUCT_MASK,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+                0xffff_ffff,
+            ]
+        );
+        assert!(template_matches_words(top, &DRAWER_TOP_1675_WORDS));
+
+        let early = &AOT_SIGNATURES[HOME_AOT_DRAWER_EARLY_1675_TEMPLATE_INDEX];
+        assert_eq!(early.name, "home-drawer-text-early-1675-template");
+        assert_eq!(early.bytes.len(), 88);
+        assert_eq!(early.mask.len(), 88);
+        assert_eq!(early.patches.len(), 22);
+        assert_eq!(words_of(early.bytes).as_slice(), &DRAWER_EARLY_1675_WORDS);
+        assert_eq!(early.mask[28..32], [0xff, 0x0f, 0xe0, 0xff]);
+        assert_eq!(early.mask[36..40], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(early.mask[76..80], [0x1f, 0x00, 0x00, 0xff]);
+        assert_eq!(early.mask[80..84], [0x1f, 0x00, 0xf8, 0xff]);
+        assert!(template_matches_words(early, &DRAWER_EARLY_1675_WORDS));
+
+        let mig = &AOT_SIGNATURES[HOME_AOT_DOCK_MIGRATE_1675_TEMPLATE_INDEX];
+        assert_eq!(mig.name, "home-dock-migrate-1675-template");
+        assert_eq!(mig.bytes.len(), 76);
+        assert_eq!(mig.mask.len(), 76);
+        assert_eq!(mig.patches.len(), 2);
+        assert_eq!(words_of(mig.bytes).as_slice(), &DOCK_MIGRATE_1675_WORDS);
+        assert_eq!(mig.mask[56..60], [0xff, 0x03, 0xc0, 0xff]);
+        assert_eq!(mig.mask[60..64], [0x00, 0x00, 0x00, 0xfc]);
+        assert_eq!(mig.mask[68..72], [0xff, 0x03, 0xc0, 0xff]);
+        assert_eq!(mig.mask[72..76], [0x00, 0x00, 0x00, 0xfc]);
+        assert!(template_matches_words(mig, &DOCK_MIGRATE_1675_WORDS));
+
+        for (sig, expected_words) in [
+            (top, DRAWER_TOP_1675_WORDS.as_slice()),
+            (early, DRAWER_EARLY_1675_WORDS.as_slice()),
+            (mig, DOCK_MIGRATE_1675_WORDS.as_slice()),
+        ] {
+            for patch in sig.patches {
+                let word = expected_words[patch.offset / 4];
+                assert!(patch_word_matches(patch, word), "{} off={}", sig.name, patch.offset);
+                let source = match patch.derive {
+                    PatchDerive::Fixed => None,
+                    PatchDerive::CopyBitsFrom { source_offset, .. }
+                    | PatchDerive::RetargetBranch { source_offset } => {
+                        Some(expected_words[source_offset / 4])
+                    }
+                    PatchDerive::BranchToOffset { .. } => panic!("unexpected derive"),
+                };
+                let derived = patch_replacement_with_source(patch, word, source)
+                    .unwrap_or_else(|| panic!("{} off={} derivation", sig.name, patch.offset));
+                assert_ne!(derived, word, "{} off={}", sig.name, patch.offset);
+                assert_eq!(
+                    patch_word_matches(patch, word ^ (patch.expected_mask & patch.expected_mask.wrapping_neg())),
+                    false,
+                    "{} off={} wrong expected must fail",
+                    sig.name,
+                    patch.offset
+                );
+            }
+        }
+
+        // AotPatch.replacement 保留模板 JSON 基值，派生结果与证据 derivedWord 一致。
+        let top_copy = top.patches.iter().find(|patch| patch.offset == 64).unwrap();
+        assert_eq!(
+            top_copy.derive,
+            PatchDerive::CopyBitsFrom {
+                source_offset: 64,
+                copy_mask: 0x0007_ffe0,
+            }
+        );
+        assert_eq!(top_copy.replacement, 0x3720_0002);
+        assert_eq!(
+            patch_replacement_with_source(
+                top_copy,
+                DRAWER_TOP_1675_WORDS[16],
+                Some(DRAWER_TOP_1675_WORDS[16])
+            ),
+            Some(0x3720_00a2)
+        );
+        assert_eq!(
+            patch_replacement_with_source(top_copy, 0x3727_ffe1, Some(0x3727_ffe1)),
+            Some(0x3727_ffe2)
+        );
+
+        let early_copy = early.patches.iter().find(|patch| patch.offset == 8).unwrap();
+        assert_eq!(
+            early_copy.derive,
+            PatchDerive::CopyBitsFrom {
+                source_offset: 28,
+                copy_mask: A64_UNSCALED_OFFSET_IMM9_MASK,
+            }
+        );
+        assert_eq!(early_copy.replacement, 0xfc00_03a0);
+        assert_eq!(
+            patch_replacement_with_source(
+                early_copy,
+                DRAWER_EARLY_1675_WORDS[2],
+                Some(DRAWER_EARLY_1675_WORDS[7])
+            ),
+            Some(0xfc1a_03a0)
+        );
+
+        let early_unscaled = early.patches.iter().find(|patch| patch.offset == 28).unwrap();
+        assert_eq!(early_unscaled.derive, PatchDerive::Fixed);
+        assert_eq!(early_unscaled.expected, 0xfc1a_03a0);
+        assert_eq!(early_unscaled.expected_mask, A64_UNSCALED_OFFSET_STRUCT_MASK);
+        assert_eq!(early_unscaled.replacement, 0x6b10_009f);
+        assert!(patch_word_matches(early_unscaled, 0xfc1a_03a0));
+        assert!(patch_word_matches(early_unscaled, 0xfc1a_13a0));
+        assert!(!patch_word_matches(early_unscaled, 0xfc1a_03a1));
+        assert_eq!(
+            patch_replacement_with_source(early_unscaled, 0xfc1a_13a0, None),
+            Some(0x6b10_009f)
+        );
+
+        let early_branch = early.patches.iter().find(|patch| patch.offset == 32).unwrap();
+        assert_eq!(
+            early_branch.derive,
+            PatchDerive::RetargetBranch { source_offset: 76 }
+        );
+        assert_eq!(early_branch.replacement, 0x5400_0000);
+        assert_eq!(
+            patch_replacement_with_source(
+                early_branch,
+                DRAWER_EARLY_1675_WORDS[8],
+                Some(DRAWER_EARLY_1675_WORDS[19])
+            ),
+            Some(0x5400_38c0)
+        );
+
+        let early_empty = early.patches.iter().find(|patch| patch.offset == 52).unwrap();
+        assert_eq!(
+            early_empty.derive,
+            PatchDerive::RetargetBranch { source_offset: 80 }
+        );
+        assert_eq!(early_empty.replacement, 0x3720_0004);
+        assert_eq!(
+            patch_replacement_with_source(
+                early_empty,
+                DRAWER_EARLY_1675_WORDS[13],
+                Some(DRAWER_EARLY_1675_WORDS[20])
+            ),
+            Some(0x3720_0224)
+        );
+
+        let early_bl = early.patches.iter().find(|patch| patch.offset == 60).unwrap();
+        assert_eq!(
+            early_bl.derive,
+            PatchDerive::RetargetBranch { source_offset: 36 }
+        );
+        assert_eq!(early_bl.replacement, 0x9400_0000);
+        assert_eq!(
+            patch_replacement_with_source(
+                early_bl,
+                DRAWER_EARLY_1675_WORDS[15],
+                Some(DRAWER_EARLY_1675_WORDS[9])
+            ),
+            Some(0x9420_6161)
+        );
+
+        let early_note_word = early.patches.iter().find(|patch| patch.offset == 36).unwrap();
+        assert_eq!(early_note_word.expected_mask, A64_BL_STRUCT_MASK);
+        assert_eq!(early_note_word.replacement, 0x3720_00a4);
+        let early_config = early.patches.iter().find(|patch| patch.offset == 40).unwrap();
+        assert_eq!(early_config.expected, 0xaa00_03e2);
+        assert_eq!(early_config.replacement, 0xb841_7024);
+        let early_cond = early.patches.iter().find(|patch| patch.offset == 76).unwrap();
+        assert_eq!(early_cond.expected_mask, A64_B_COND_STRUCT_MASK);
+        assert_eq!(early_cond.replacement, 0xaa03_03e1);
+        let early_tbz = early.patches.iter().find(|patch| patch.offset == 80).unwrap();
+        assert_eq!(early_tbz.expected_mask, A64_TBZ_TBNZ_STRUCT_MASK);
+        assert_eq!(early_tbz.replacement, A64_NOP);
+        let early_tail = early.patches.iter().find(|patch| patch.offset == 84).unwrap();
+        assert_eq!(early_tail.expected_mask, PATCH_MASK_EXACT);
+        assert_eq!(early_tail.replacement, A64_NOP);
+
+        // 完整派生序列必须与主布局语义一致：非无字模式走正常标题路径，
+        // 无字模式仅自定义配置（抽屉）保留标题；缺任一分支或错位都会回归。
+        let early_derived: Vec<(usize, u32)> = early
+            .patches
+            .iter()
+            .map(|patch| {
+                let word = DRAWER_EARLY_1675_WORDS[patch.offset / 4];
+                let source = match patch.derive {
+                    PatchDerive::Fixed => None,
+                    PatchDerive::CopyBitsFrom { source_offset, .. }
+                    | PatchDerive::RetargetBranch { source_offset } => {
+                        Some(DRAWER_EARLY_1675_WORDS[source_offset / 4])
+                    }
+                    PatchDerive::BranchToOffset { .. } => panic!("unexpected derive"),
+                };
+                (
+                    patch.offset,
+                    patch_replacement_with_source(patch, word, source).unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            early_derived,
+            vec![
+                (0, 0xa93f_07a2),
+                (4, 0xf81e_83a3),
+                (8, 0xfc1a_03a0),
+                (12, 0xd280_2371),
+                (16, 0xb871_6864),
+                (20, 0x8b1c_8084),
+                (24, 0xf940_2370),
+                (28, 0x6b10_009f),
+                (32, 0x5400_38c0),
+                (36, 0x3720_00a4),
+                (40, 0xb841_7024),
+                (44, 0x8b1c_8084),
+                (48, 0xb840_b084),
+                (52, 0x3720_0224),
+                (56, 0xd280_0021),
+                (60, 0x9420_6161),
+                (64, 0xf85e_83a3),
+                (68, 0xf81e_03a0),
+                (72, 0xb800_f003),
+                (76, 0xaa03_03e1),
+                (80, A64_NOP),
+                (84, A64_NOP),
+            ]
+        );
+
+        let mig_first = mig.patches[0];
+        assert_eq!(mig_first.offset, 28);
+        assert_eq!(mig_first.expected, 0xf100_147f);
+        assert_eq!(mig_first.expected_mask, PATCH_MASK_EXACT);
+        assert_eq!(mig_first.replacement, 0xf100_247f);
+        assert_eq!(mig_first.derive, PatchDerive::Fixed);
+        let mig_second = mig.patches[1];
+        assert_eq!(mig_second.offset, 52);
+        assert_eq!(mig_second.expected, 0xd280_00a2);
+        assert_eq!(mig_second.expected_mask, PATCH_MASK_EXACT);
+        assert_eq!(mig_second.replacement, 0xd280_0122);
+        assert_eq!(mig_second.derive, PatchDerive::Fixed);
+
+        // 通配位翻转仍命中；固定位改动拒绝。
+        for (sig, base_words) in [
+            (top, DRAWER_TOP_1675_WORDS.as_slice()),
+            (early, DRAWER_EARLY_1675_WORDS.as_slice()),
+            (mig, DOCK_MIGRATE_1675_WORDS.as_slice()),
+        ] {
+            let masks = words_of(sig.mask);
+            let mut volatile = base_words.to_vec();
+            for (index, word) in volatile.iter_mut().enumerate() {
+                *word ^= !masks[index];
+            }
+            assert!(template_matches_words(sig, &volatile), "{}", sig.name);
+            let mut broken = base_words.to_vec();
+            let bit = masks[0] & masks[0].wrapping_neg();
+            broken[0] ^= bit;
+            assert!(!template_matches_words(sig, &broken), "{}", sig.name);
+        }
+    }
+
+    #[test]
+    fn drawer_and_dock_1675_variants_match_new_windows_and_old_templates_reject_them() {
+        let pair_indices = [
+            (
+                HOME_AOT_DRAWER_TOP_1675_TEMPLATE_INDEX,
+                HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX,
+                DRAWER_TOP_1675_WORDS.as_slice(),
+            ),
+            (
+                HOME_AOT_DRAWER_EARLY_1675_TEMPLATE_INDEX,
+                HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX,
+                DRAWER_EARLY_1675_WORDS.as_slice(),
+            ),
+            (
+                HOME_AOT_DOCK_MIGRATE_1675_TEMPLATE_INDEX,
+                HOME_AOT_DOCK_MIGRATE_TEMPLATE_INDEX,
+                DOCK_MIGRATE_1675_WORDS.as_slice(),
+            ),
+        ];
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let hits = [base + 0x100, base + 0x300, base + 0x600];
+        for (position, &(_, _, words)) in pair_indices.iter().enumerate() {
+            stamp_words(hits[position], words);
+        }
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        for (position, &(new_index, old_index, _)) in pair_indices.iter().enumerate() {
+            assert_eq!(
+                scan_signature_with(&AOT_SIGNATURES[new_index], base, 8192, &backend),
+                ScanOutcome::Found(hits[position])
+            );
+            assert_eq!(
+                scan_signature_with(&AOT_SIGNATURES[old_index], base, 8192, &backend),
+                ScanOutcome::NotFound
+            );
+        }
+
+        // 旧版真实样本窗口（含旧布局迁移模板自身字节）不得命中 1675 变体模板。
+        let old_migrate_words = words_of(HOME_DOCK_MIGRATE_TEMPLATE_BYTES);
+        let old_windows: [&[u32]; 3] = [
+            &DRAWER_TOP_WORDS,
+            &DRAWER_EARLY_WORDS,
+            &old_migrate_words,
+        ];
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let old_hits = [base + 0x100, base + 0x300, base + 0x600];
+        for (position, words) in old_windows.iter().enumerate() {
+            stamp_words(old_hits[position], words);
+        }
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        for &(new_index, old_index, _) in &pair_indices {
+            assert_eq!(
+                scan_signature_with(&AOT_SIGNATURES[old_index], base, 8192, &backend),
+                ScanOutcome::Found(old_hits[match old_index {
+                    HOME_AOT_DRAWER_TOP_TEMPLATE_INDEX => 0,
+                    HOME_AOT_DRAWER_EARLY_TEMPLATE_INDEX => 1,
+                    _ => 2,
+                }])
+            );
+            assert_eq!(
+                scan_signature_with(&AOT_SIGNATURES[new_index], base, 8192, &backend),
+                ScanOutcome::NotFound
+            );
+        }
+    }
+
+    #[test]
+    fn drawer_alternatives_select_old_or_1675_layout_and_reject_conflict_or_partial() {
+        let drawer = &HOME_FEATURE_SPECS[HOME_FEATURE_DRAWER];
+
+        // 旧版主布局完整命中（替代布局共享 third/config 但缺 fresh top/early，仅部分命中）。
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x100, &DRAWER_TOP_WORDS);
+        stamp_words(base + 0x200, &DRAWER_EARLY_WORDS);
+        stamp_words(base + 0x1100, &DRAWER_THIRD_WORDS);
+        stamp_words(base + 0x1300, &DRAWER_CONFIG_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::One {
+                sites: HOME_DRAWER_SITES.to_vec(),
+                hits: vec![base + 0x100, base + 0x200, base + 0x1100, base + 0x1300],
+            }
+        );
+
+        // 1675 替代布局完整命中（主布局 shared 站点部分命中）时选择替代布局。
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x400, &DRAWER_TOP_1675_WORDS);
+        stamp_words(base + 0x500, &DRAWER_EARLY_1675_WORDS);
+        stamp_words(base + 0x1100, &DRAWER_THIRD_1675_WORDS);
+        stamp_words(base + 0x1300, &DRAWER_CONFIG_1675_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::One {
+                sites: HOME_DRAWER_1675_SITES.to_vec(),
+                hits: vec![base + 0x400, base + 0x500, base + 0x1100, base + 0x1300],
+            }
+        );
+
+        // 两个布局同时完整命中：跨布局歧义必须拒绝。
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x100, &DRAWER_TOP_WORDS);
+        stamp_words(base + 0x200, &DRAWER_EARLY_WORDS);
+        stamp_words(base + 0x400, &DRAWER_TOP_1675_WORDS);
+        stamp_words(base + 0x500, &DRAWER_EARLY_1675_WORDS);
+        stamp_words(base + 0x1100, &DRAWER_THIRD_WORDS);
+        stamp_words(base + 0x1300, &DRAWER_CONFIG_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+
+        // 仅部分站点命中且无完整布局：拒绝。
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x400, &DRAWER_TOP_1675_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        stamp_words(base + 0x100, &DRAWER_TOP_WORDS);
+        stamp_words(base + 0x200, &DRAWER_EARLY_WORDS);
+        stamp_words(base + 0x1100, &DRAWER_THIRD_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::Conflict
+        );
+
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        assert_eq!(
+            select_unique_feature_sites(drawer, AOT_SIGNATURES, base, 8192, &backend),
+            FeatureChoice::None
+        );
+    }
+
+    #[test]
+    fn dock_fixed_alternatives_select_new_old_1675_and_reject_conflicts_and_partials() {
+        let fixed = &HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_FIXED];
+        let migrate_old_words = words_of(HOME_DOCK_MIGRATE_TEMPLATE_BYTES);
+        let new_words = DOCK_FIXED_NEW_1675_WORDS;
+        let old_words = words_of(HOME_DOCK_FIXED_OLD_TEMPLATE_BYTES);
+
+        let check_case = |stamp_new: bool,
+                          stamp_old: bool,
+                          stamp_migrate: bool,
+                          stamp_migrate_1675: bool,
+                          expected: FeatureChoice| {
+            let mem = PageAlignedMemory::new();
+            let base = mem.0.as_ptr() as usize;
+            if stamp_new {
+                stamp_words(base + 0x100, &new_words);
+            }
+            if stamp_old {
+                stamp_words(base + 0x200, &old_words);
+            }
+            if stamp_migrate {
+                stamp_words(base + 0x300, &migrate_old_words);
+            }
+            if stamp_migrate_1675 {
+                stamp_words(base + 0x400, &DOCK_MIGRATE_1675_WORDS);
+            }
+            let backend = FakeBackend::new(4096, base, 8192, vec![]);
+            let actual = select_unique_feature_sites(fixed, AOT_SIGNATURES, base, 8192, &backend);
+            let expected = match expected {
+                FeatureChoice::One { sites, hits } => FeatureChoice::One {
+                    sites,
+                    hits: hits
+                        .into_iter()
+                        .map(|offset| base + offset)
+                        .collect(),
+                },
+                other => other,
+            };
+            assert_eq!(actual, expected);
+        };
+        let one = |sites: &'static [usize], offsets: &[usize]| FeatureChoice::One {
+            sites: sites.to_vec(),
+            hits: offsets.to_vec(),
+        };
+
+        // 新版主布局完整命中。
+        check_case(
+            true,
+            false,
+            true,
+            false,
+            one(&HOME_DOCK_FIXED_NEW_SITES, &[0x100, 0x300]),
+        );
+        // 旧版替代布局完整命中。
+        check_case(
+            false,
+            true,
+            true,
+            false,
+            one(&HOME_DOCK_FIXED_OLD_SITES, &[0x200, 0x300]),
+        );
+        // 1675 替代布局完整命中（旧 migrate 不存在）。
+        check_case(
+            true,
+            false,
+            false,
+            true,
+            one(&HOME_DOCK_FIXED_1675_SITES, &[0x100, 0x400]),
+        );
+        // 旧版回退场景：旧布局完整，1675 替代布局仅命中共享 fixed 新模板 + migrate1675。
+        check_case(
+            false,
+            true,
+            true,
+            true,
+            one(&HOME_DOCK_FIXED_OLD_SITES, &[0x200, 0x300]),
+        );
+        // 主布局与旧版布局同时完整命中。
+        check_case(true, true, true, false, FeatureChoice::Conflict);
+        // 主布局与 1675 布局同时完整命中。
+        check_case(true, false, true, true, FeatureChoice::Conflict);
+        // 三个布局同时完整命中。
+        check_case(true, true, true, true, FeatureChoice::Conflict);
+        // 部分站点命中且无完整布局。
+        check_case(true, false, false, false, FeatureChoice::Conflict);
+        check_case(false, false, false, true, FeatureChoice::Conflict);
+        check_case(false, false, true, false, FeatureChoice::Conflict);
+        // 全部未命中：版本不支持。
+        check_case(false, false, false, false, FeatureChoice::None);
+    }
+
+    #[test]
+    fn drawer_1675_layout_applies_all_derived_patches_and_restores() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let top_hit = base + 0x100;
+        let early_hit = base + 0x200;
+        let third_hit = base + 0x1100;
+        let config_hit = base + 0x1300;
+        stamp_words(top_hit, &DRAWER_TOP_1675_WORDS);
+        stamp_words(early_hit, &DRAWER_EARLY_1675_WORDS);
+        stamp_words(third_hit, &DRAWER_THIRD_1675_WORDS);
+        stamp_words(config_hit, &DRAWER_CONFIG_1675_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        let spec = &HOME_FEATURE_SPECS[HOME_FEATURE_DRAWER];
+        let FeatureChoice::One { sites, hits } =
+            select_unique_feature_sites(spec, AOT_SIGNATURES, base, 8192, &backend)
+        else {
+            panic!("expected 1675 drawer layout");
+        };
+        assert_eq!(sites, HOME_DRAWER_1675_SITES.to_vec());
+        assert_eq!(hits, vec![top_hit, early_hit, third_hit, config_hit]);
+        let template_sites: Vec<TemplateSite> = sites
+            .iter()
+            .zip(hits.iter())
+            .map(|(&index, &hit)| template_site(&AOT_SIGNATURES[index], hit))
+            .collect();
+        let patches = apply_template_sites(spec.name, &template_sites, base, 8192, &backend)
+            .expect("1675 drawer apply");
+        assert_eq!(patches.len(), 33);
+        assert!(patches.len() <= HOME_FEATURE_MAX_PATCHES);
+        assert_eq!(read_word(top_hit), 0xf81f_03a1);
+        assert_eq!(read_word(top_hit + 64), 0x3720_00a2);
+        assert_eq!(read_word(early_hit + 8), 0xfc1a_03a0);
+        assert_eq!(read_word(early_hit + 28), 0x6b10_009f);
+        assert_eq!(read_word(early_hit + 32), 0x5400_38c0);
+        assert_eq!(read_word(early_hit + 36), 0x3720_00a4);
+        assert_eq!(read_word(early_hit + 40), 0xb841_7024);
+        assert_eq!(read_word(early_hit + 52), 0x3720_0224);
+        assert_eq!(read_word(early_hit + 60), 0x9420_6161);
+        assert_eq!(read_word(early_hit + 76), 0xaa03_03e1);
+        assert_eq!(read_word(early_hit + 80), A64_NOP);
+        assert_eq!(read_word(early_hit + 84), A64_NOP);
+        assert_eq!(read_word(third_hit), 0x9100_82c0);
+        assert_eq!(
+            probe_concrete_outcome(&patches, base, 8192, &backend),
+            Ok(ProbeOutcome::Applied)
+        );
+        assert!(rewrite_concrete_patches(
+            spec.name,
+            &patches,
+            sites.len(),
+            base,
+            8192,
+            &backend,
+            false
+        ));
+        for (offset, expected) in DRAWER_TOP_1675_WORDS.iter().enumerate() {
+            assert_eq!(read_word(top_hit + offset * 4), *expected);
+        }
+        for (offset, expected) in DRAWER_EARLY_1675_WORDS.iter().enumerate() {
+            assert_eq!(read_word(early_hit + offset * 4), *expected);
+        }
+        for (offset, expected) in DRAWER_THIRD_1675_WORDS.iter().enumerate() {
+            assert_eq!(read_word(third_hit + offset * 4), *expected);
+        }
+        for (offset, expected) in DRAWER_CONFIG_1675_WORDS.iter().enumerate() {
+            assert_eq!(read_word(config_hit + offset * 4), *expected);
+        }
+        assert_eq!(
+            probe_concrete_outcome(&patches, base, 8192, &backend),
+            Ok(ProbeOutcome::Reverted)
+        );
+    }
+
+    #[test]
+    fn dock_fixed_1675_layout_applies_and_restores() {
+        let mem = PageAlignedMemory::new();
+        let base = mem.0.as_ptr() as usize;
+        let fixed_hit = base + 0x100;
+        let migrate_hit = base + 0x400;
+        stamp_words(fixed_hit, &DOCK_FIXED_NEW_1675_WORDS);
+        stamp_words(migrate_hit, &DOCK_MIGRATE_1675_WORDS);
+        let backend = FakeBackend::new(4096, base, 8192, vec![]);
+        let spec = &HOME_FEATURE_SPECS[HOME_FEATURE_DOCK_FIXED];
+        let FeatureChoice::One { sites, hits } =
+            select_unique_feature_sites(spec, AOT_SIGNATURES, base, 8192, &backend)
+        else {
+            panic!("expected 1675 dock fixed layout");
+        };
+        assert_eq!(sites, HOME_DOCK_FIXED_1675_SITES.to_vec());
+        assert_eq!(hits, vec![fixed_hit, migrate_hit]);
+        let template_sites: Vec<TemplateSite> = sites
+            .iter()
+            .zip(hits.iter())
+            .map(|(&index, &hit)| template_site(&AOT_SIGNATURES[index], hit))
+            .collect();
+        let patches = apply_template_sites(spec.name, &template_sites, base, 8192, &backend)
+            .expect("1675 dock fixed apply");
+        assert_eq!(patches.len(), 3);
+        assert_eq!(read_word(fixed_hit + 52), 0x9100_c2c0);
+        assert_eq!(read_word(migrate_hit + 28), 0xf100_247f);
+        assert_eq!(read_word(migrate_hit + 52), 0xd280_0122);
+        assert_eq!(
+            probe_concrete_outcome(&patches, base, 8192, &backend),
+            Ok(ProbeOutcome::Applied)
+        );
+        assert!(rewrite_concrete_patches(
+            spec.name,
+            &patches,
+            sites.len(),
+            base,
+            8192,
+            &backend,
+            false
+        ));
+        for (offset, expected) in DOCK_FIXED_NEW_1675_WORDS.iter().enumerate() {
+            assert_eq!(read_word(fixed_hit + offset * 4), *expected);
+        }
+        for (offset, expected) in DOCK_MIGRATE_1675_WORDS.iter().enumerate() {
+            assert_eq!(read_word(migrate_hit + offset * 4), *expected);
+        }
+        assert_eq!(
+            probe_concrete_outcome(&patches, base, 8192, &backend),
+            Ok(ProbeOutcome::Reverted)
+        );
     }
 
     #[test]
